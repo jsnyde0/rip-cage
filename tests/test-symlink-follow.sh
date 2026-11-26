@@ -13,7 +13,7 @@
 #   S8   on_dangling=follow: mount synthesis adds second bind mount
 #   S9   on_dangling=warn: mount synthesis adds second bind mount + loud log
 #   S10  mode=ro: bind mount spec includes :ro suffix
-#   S11  mode=rw: bind mount spec omits :ro suffix
+#   S11  instruction text (AGENTS.md) mounts :ro (rip-cage-1hbw)
 #   S12  scope=parent: mount source is dirname of target
 #   S13  scope=file: mount source is the leaf target file
 #   S14  Collision with FHS reserved path (e.g. /etc/foo) → abort loud
@@ -376,10 +376,11 @@ YAML
 # S14 (reserved-path collision), S15* (fingerprint determinism), and the
 # rescoped S19/S20/S22/S22b below.
 
-# S11: mode=rw — bind mount spec omits :ro suffix
-# (acc 8)
+# S11: an absolute-symlinked instruction-text leaf (AGENTS.md) mounts :ro
+# (acc 8; rip-cage-1hbw — was "mode=rw omits :ro" until ADR-027 D5 made host
+# instruction text read-only by default, ADR-019 D1 cage-config list)
 # ---------------------------------------------------------------------------
-test_s11_mode_rw() {
+test_s11_instruction_text_ro() {
   setup_sandbox
   local target_dir="${TEST_HOME}/canonical"
   mkdir -p "$target_dir"
@@ -390,7 +391,6 @@ test_s11_mode_rw() {
 
   local ws="${TEST_HOME}/workspace"
   mkdir -p "$ws"
-  # Default (rw) — no .rip-cage.yaml
 
   local out exit_code=0
   out=$(HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" bash -c "
@@ -401,15 +401,15 @@ test_s11_mode_rw() {
     source '/tmp/rc-sfl-mount-print-helper.sh'; _print_mounts
   " 2>&1) || exit_code=$?
 
-  # The mount should be present WITHOUT :ro
+  # The mount must be present WITH :ro, and never without it.
   local has_rw_mount has_ro_mount
   has_rw_mount=$(echo "$out" | grep "MOUNT:" | grep "${norm_target}:${norm_target}" | grep -v ":ro" | grep -c "." || true)
   has_ro_mount=$(echo "$out" | grep "MOUNT:" | grep -c "${norm_target}:${norm_target}:ro" || true)
 
-  if [[ "$exit_code" -eq 0 && "$has_rw_mount" -gt 0 && "$has_ro_mount" -eq 0 ]]; then
-    pass "11" "mode=rw: bind mount spec omits :ro suffix"
+  if [[ "$exit_code" -eq 0 && "$has_ro_mount" -gt 0 && "$has_rw_mount" -eq 0 ]]; then
+    pass "11" "instruction text (AGENTS.md) symlink-follow mount carries :ro"
   else
-    fail "11" "mode=rw bind mount spec" "exit=$exit_code has_rw=$has_rw_mount has_ro=$has_ro_mount mounts=$(echo "$out" | grep "MOUNT:")"
+    fail "11" "instruction-text mount mode" "exit=$exit_code has_rw=$has_rw_mount has_ro=$has_ro_mount mounts=$(echo "$out" | grep "MOUNT:")"
   fi
   teardown_sandbox
 }
@@ -780,6 +780,103 @@ test_s_pi_auth_leaf_never_followed() {
   teardown_sandbox
 }
 
+# rip-cage-1hbw: pi's cage-config leaves (ADR-019 D1 list) are never followed.
+# On a dotpi-managed host settings.json / models.json are absolute symlinks into
+# a dotfiles repo; following them handed the guest host pi config, read-write.
+# These leaves are filtered before the reserved-path check, so the case runs on
+# a stock Linux host too.
+test_s_pi_cage_config_leaves_never_followed() {
+  setup_sandbox
+  local ws="${TEST_HOME}/workspace" tgt_dir="${TEST_HOME}/managed"
+  mkdir -p "$ws" "$tgt_dir" "${TEST_HOME}/empty-pi-agent"
+  local leaf
+  for leaf in settings.json models.json keybindings.json; do
+    printf '{}\n' > "${tgt_dir}/${leaf}"
+    ln -s "${tgt_dir}/${leaf}" "${TEST_HOME}/.pi/agent/${leaf}"
+  done
+  for leaf in themes extensions bin; do
+    mkdir -p "${tgt_dir}/${leaf}"
+    ln -s "${tgt_dir}/${leaf}" "${TEST_HOME}/.pi/agent/${leaf}"
+  done
+
+  local out exit_code=0
+  out=$(HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" bash -c "
+    source '$RC'
+    _UP_RUN_ARGS=()
+    wt_detected=false
+    _up_prepare_docker_mounts '$ws' 'testcage'
+    source '/tmp/rc-sfl-mount-print-helper.sh'; _print_mounts
+  " 2>&1) || exit_code=$?
+
+  local leaked
+  leaked=$(echo "$out" | grep "MOUNT:" | grep -c "${tgt_dir}" || true)
+  if [[ "$exit_code" -eq 0 && "$leaked" -eq 0 ]]; then
+    pass "pi-config-leaves" "settings.json/models.json/keybindings.json/themes/extensions/bin symlinks are never mounted"
+  else
+    fail "pi-config-leaves" "a pi cage-config leaf reached the run args" "exit=$exit_code mounts: $(echo "$out" | grep "MOUNT:" | grep "${tgt_dir}")"
+  fi
+
+  # Label-lock: the fingerprint agrees with the mount filter — the same as an
+  # empty pi dir. The empty dir is passed as pi_root; HOME stays the fixture.
+  local fp_with fp_empty
+  fp_with=$(HOME="$TEST_HOME" bash -c "source '$RC'; _symlink_follow_fingerprint '${TEST_HOME}/.pi/agent' rw follow file" 2>/dev/null)
+  fp_empty=$(HOME="$TEST_HOME" bash -c "source '$RC'; _symlink_follow_fingerprint '${TEST_HOME}/empty-pi-agent' rw follow file" 2>/dev/null)
+  if [[ -n "$fp_with" && "$fp_with" == "$fp_empty" ]]; then
+    pass "pi-config-leaves-fp" "fingerprint ignores pi cage-config leaves (matches the mount filter)"
+  else
+    fail "pi-config-leaves-fp" "fingerprint still hashes a pi cage-config leaf" "with=$fp_with empty=$fp_empty"
+  fi
+  teardown_sandbox
+}
+
+# rip-cage-1hbw: the one classifier both the mount loop and the fingerprint use.
+test_s_pi_leaf_mode_classifier() {
+  local root="/h/.pi/agent" got bad=""
+  local leaf want
+  for leaf in auth.json settings.json models.json keybindings.json themes extensions bin; do
+    got=$(bash -c "source '$RC'; _pi_sfl_leaf_mode '${root}/${leaf}' '${root}' rw")
+    [[ "$got" == "skip" ]] || bad+=" ${leaf}=${got}(want skip)"
+  done
+  for leaf in AGENTS.md SYSTEM.md APPEND_SYSTEM.md skills prompts roles; do
+    got=$(bash -c "source '$RC'; _pi_sfl_leaf_mode '${root}/${leaf}' '${root}' rw")
+    [[ "$got" == "ro" ]] || bad+=" ${leaf}=${got}(want ro)"
+  done
+  # Anything else (sessions/ is ADR-019 D1's rw durable state) keeps the default.
+  for want in rw ro; do
+    got=$(bash -c "source '$RC'; _pi_sfl_leaf_mode '${root}/sessions' '${root}' ${want}")
+    [[ "$got" == "$want" ]] || bad+=" sessions(default ${want})=${got}"
+  done
+  # A same-named leaf outside the pi root is not classified.
+  got=$(bash -c "source '$RC'; _pi_sfl_leaf_mode '/elsewhere/settings.json' '${root}' rw")
+  [[ "$got" == "rw" ]] || bad+=" /elsewhere/settings.json=${got}(want rw)"
+  if [[ -z "$bad" ]]; then
+    pass "pi-leaf-mode" "classifier: cage-config skip, instruction text ro, rest default"
+  else
+    fail "pi-leaf-mode" "classifier mismatch" "$bad"
+  fi
+}
+
+# rip-cage-1hbw: the fingerprint hashes an instruction-text leaf at mode ro,
+# whatever default mode it is handed — so a cage created before this fix (rw
+# lines in its label) is refused on resume and recreated with the ro mount.
+test_s_pi_instruction_fp_ro() {
+  setup_sandbox
+  local target_dir="${TEST_HOME}/canonical"
+  mkdir -p "$target_dir"
+  echo "hello" > "${target_dir}/AGENTS.md"
+  ln -s "${target_dir}/AGENTS.md" "${TEST_HOME}/.pi/agent/AGENTS.md"
+  local norm_target expected got
+  norm_target=$(readlink -f "${target_dir}/AGENTS.md")
+  expected=$(bash -c "source '$RC'; printf 'policy: on_dangling=follow, scope=file, mode=rw\n%s → %s (ro)\n' '${TEST_HOME}/.pi/agent/AGENTS.md' '${norm_target}' | sort | _up_sha256")
+  got=$(HOME="$TEST_HOME" bash -c "source '$RC'; _symlink_follow_fingerprint '${TEST_HOME}/.pi/agent' rw follow file" 2>/dev/null)
+  if [[ -n "$got" && "$got" == "$expected" ]]; then
+    pass "pi-instruction-fp" "fingerprint hashes the AGENTS.md leaf as (ro)"
+  else
+    fail "pi-instruction-fp" "fingerprint does not hash AGENTS.md as ro" "got=$got expected=$expected"
+  fi
+  teardown_sandbox
+}
+
 # ---------------------------------------------------------------------------
 # S20: Denylist gating — dangling symlink with .aws-class target → skipped + warn
 # ADR-023 D5/D6 (incidental surface: warn-and-skip, not fail-loud).
@@ -1036,13 +1133,16 @@ test_s4_broken_symlink_chain_aborts
 test_s5_workspace_not_scanned
 run_needs_unreserved_scratch 8 test_s8_on_dangling_follow
 run_needs_unreserved_scratch 9 test_s9_on_dangling_warn
-run_needs_unreserved_scratch 11 test_s11_mode_rw
+run_needs_unreserved_scratch 11 test_s11_instruction_text_ro
 run_needs_unreserved_scratch 13 test_s13_scope_file
 test_s14_fhs_reserved_collision
 test_s15_fingerprint_deterministic
 test_s17_d5_label_invariant
 test_s_adr019_pi_mount_preserved
 test_s_pi_auth_leaf_never_followed
+test_s_pi_cage_config_leaves_never_followed
+test_s_pi_leaf_mode_classifier
+test_s_pi_instruction_fp_ro
 run_needs_unreserved_scratch 20 test_s20_denylist_blocks_aws_symlink_target
 run_needs_unreserved_scratch 21 test_s21_denylist_allows_non_matching_target
 test_s22_fingerprint_excludes_denylisted_targets

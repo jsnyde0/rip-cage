@@ -409,6 +409,33 @@ _collect_dangling_symlinks() {
 }
 
 
+# _pi_sfl_leaf_mode — classify one symlink-follow link under the pi agent dir.
+# Parameters: $1 link (host path), $2 pi_root, $3 default mode (ro|rw).
+# Prints one of:
+#   skip — never mounted: the credential (auth.json, pi rides msb secrets) and
+#          ADR-019 D1's cage-config leaves (settings.json, models.json,
+#          keybindings.json, themes/, extensions/, bin/), which resolve to the
+#          cage-owned dir and are never sourced from the host (rip-cage-1hbw).
+#   ro   — host instruction text (AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md,
+#          skills/, prompts/, roles/), read-only by default (ADR-027 D5).
+#   the default mode — anything else (e.g. sessions/, ADR-019 D1's rw durable state).
+# The ONE predicate both the mount loop in _up_prepare_docker_mounts and
+# _symlink_follow_fingerprint use, so the fingerprint never drifts from the
+# honest post-filter mount set (label-lock / filter-the-fingerprint-too).
+_pi_sfl_leaf_mode() {
+  local link="$1" pi_root="$2" default_mode="$3"
+  if [[ "$(dirname "$link")" == "$pi_root" ]]; then
+    case "$(basename "$link")" in
+      auth.json|settings.json|models.json|keybindings.json|themes|extensions|bin)
+        printf 'skip'; return 0 ;;
+      AGENTS.md|SYSTEM.md|APPEND_SYSTEM.md|skills|prompts|roles)
+        printf 'ro'; return 0 ;;
+    esac
+  fi
+  printf '%s' "$default_mode"
+}
+
+
 # _symlink_follow_fingerprint — compute sha256 fingerprint over sorted
 # "<link> → <target> (<mode>)" lines plus a policy header, for the
 # symlink-follow mount set. Used for the rc.symlink-follow-fingerprint
@@ -418,10 +445,11 @@ _collect_dangling_symlinks() {
 #   $2  mode       — ro|rw
 #   $3  on_dangling — follow|skip|warn|error (default: follow)
 #   $4  scope      — file|parent (default: file)
-# The pi_root/auth.json leaf is always excluded from the hash — IDENTICAL
-# predicate to the mount-loop leaf-filter in _up_prepare_docker_mounts, so the
-# fingerprint never drifts from the honest post-filter mount set (label-lock /
-# filter-the-fingerprint-too). ADR-023 D2 FIRM still holds: the fingerprint
+# Each leaf is classified by _pi_sfl_leaf_mode — the SAME predicate the mount
+# loop in _up_prepare_docker_mounts uses: skipped leaves (auth.json, pi
+# cage-config) are excluded from the hash and every other line carries the
+# leaf's actual mount mode, so the fingerprint never drifts from the honest
+# post-filter mount set (label-lock / filter-the-fingerprint-too). ADR-023 D2 FIRM still holds: the fingerprint
 # reflects the POST-protected-paths mount set, since skipped targets never reach
 # the hash. That check needs no workspace — the protected-paths list is host-global.
 # Output: sha256 hex string on stdout (always; empty set hashes to a fixed value)
@@ -431,14 +459,12 @@ _symlink_follow_fingerprint() {
   # fingerprint even when the scanned symlink set is identical.
   local lines="policy: on_dangling=${on_dangling}, scope=${scope}, mode=${mode}"$'\n'
   if [[ -d "$pi_root" ]]; then
-    local link target mount_src
+    local link target mount_src leaf_mode
     while IFS='|' read -r link target; do
       [[ -z "$link" ]] && continue
-      # Identical predicate to the mount-loop leaf-filter — the credential leaf
-      # never mounts, so the fingerprint reflects the honest post-filter set.
-      if [[ "$link" == "${pi_root}/auth.json" ]]; then
-        continue
-      fi
+      # Identical predicate to the mount-loop leaf-filter (_pi_sfl_leaf_mode).
+      leaf_mode=$(_pi_sfl_leaf_mode "$link" "$pi_root" "$mode")
+      [[ "$leaf_mode" == "skip" ]] && continue
       # Compute the actual mount source — mirrors the scope branch in the mount loop
       # so the denylist gate and the fingerprint both reflect what actually mounts.
       # ADR-023 D7 FIRM: check/fingerprint the realpath-resolved actual mount source.
@@ -463,7 +489,7 @@ _symlink_follow_fingerprint() {
       if _mount_src_overlaps_authority_dir "$mount_src" "${_UP_CONF_DIR:-}"; then
         continue
       fi
-      lines+="${link} → ${mount_src} (${mode})"$'\n'
+      lines+="${link} → ${mount_src} (${leaf_mode})"$'\n'
     done < <(_collect_dangling_symlinks "$pi_root" "$on_dangling" 2>/dev/null || true)
   fi
   # Sort for stability, then hash
@@ -692,9 +718,10 @@ _up_prepare_docker_mounts() {
   # Whitelist of rip-cage-managed dotfile mount roots to scan for absolute
   # symlinks that would be dangling inside the cage. /workspace is NEVER on
   # this list (D2 FIRM: whitelist not blacklist).
-  # Scanner root ~/.pi/agent: its other absolute dangling symlinks keep
-  # mounting. rc mounts no host auth.json (ADR-019 D1, rip-cage-3w82), so the
-  # auth.json leaf is filtered out in the loop below rather than followed.
+  # Scanner root ~/.pi/agent: _pi_sfl_leaf_mode classifies each leaf. The
+  # credential (auth.json, rip-cage-3w82) and pi's cage-config leaves (ADR-019
+  # D1, rip-cage-1hbw) are filtered out rather than followed; host instruction
+  # text mounts ro (ADR-027 D5); any other leaf keeps _sfl_mode.
   # Per D3: second bind mount at host-target path (mirror), not sanitized.
   # Per ADR-001 D1: mount expansions always log to stderr.
   local _SFL_SCAN_ROOTS=()
@@ -731,15 +758,19 @@ _up_prepare_docker_mounts() {
     while IFS='|' read -r _sfl_link _sfl_target; do
       [[ -z "$_sfl_link" ]] && continue
 
-      # The pi credential is never mounted (pi rides msb `secrets:`), and this
-      # symlink-follow synthesis path is a SECOND mount route to it when
-      # auth.json is an absolute dotpi-managed symlink. Filter the specific
-      # credential LEAF (not the whole scan root: ~/.pi/agent may contain other
-      # legitimate absolute dangling symlinks that must keep mounting).
+      # The pi credential is never mounted (pi rides msb `secrets:`), nor is
+      # pi's cage-config (ADR-019 D1: settings.json, models.json, ... resolve to
+      # the cage-owned dir, never the host); this symlink-follow path is a SECOND
+      # mount route to them when they are absolute dotpi-managed symlinks. Filter
+      # those specific LEAVES (not the whole scan root: ~/.pi/agent may contain
+      # other legitimate absolute dangling symlinks that must keep mounting), and
+      # mount host instruction text ro (ADR-027 D5).
       # IDENTICAL predicate to the fingerprint filter in _symlink_follow_fingerprint
       # — the two must never diverge (label-lock / filter-the-fingerprint-too).
-      if [[ "$_sfl_link" == "${HOME}/.pi/agent/auth.json" ]]; then
-        log "symlink-follow auth.json leaf intentionally skipped (pi credentials ride msb secrets)"
+      local _sfl_leaf_mode
+      _sfl_leaf_mode=$(_pi_sfl_leaf_mode "$_sfl_link" "${HOME}/.pi/agent" "$_sfl_mode")
+      if [[ "$_sfl_leaf_mode" == "skip" ]]; then
+        log "symlink-follow ${_sfl_link##*/} leaf intentionally skipped (pi credentials ride msb secrets; pi cage-config is never sourced from the host)"
         continue
       fi
 
@@ -824,10 +855,10 @@ _up_prepare_docker_mounts() {
 
       # Mount spec (mode).
       local _sfl_mode_suffix=""
-      [[ "$_sfl_mode" == "ro" ]] && _sfl_mode_suffix=":ro"
+      [[ "$_sfl_leaf_mode" == "ro" ]] && _sfl_mode_suffix=":ro"
 
       # Always log per ADR-001 D1 (unconditional mount-expansion log).
-      echo "[rip-cage] follow-symlink: ${_sfl_link} → ${_sfl_target} (${_sfl_mode})" >&2
+      echo "[rip-cage] follow-symlink: ${_sfl_link} → ${_sfl_target} (${_sfl_leaf_mode})" >&2
       _UP_RUN_ARGS+=(-v "${_sfl_mount_src}:${_sfl_mount_src}${_sfl_mode_suffix}")
     done <<< "$_sfl_collected"
   done
@@ -835,7 +866,7 @@ _up_prepare_docker_mounts() {
   unset _sfl_scope _sfl_mode _sfl_cfg_result
   unset _sfl_root _sfl_link _sfl_target _sfl_collected
   unset _sfl_reserved _sfl_rp _sfl_collision _sfl_arg _sfl_dest
-  unset _sfl_mount_src _sfl_mode_suffix
+  unset _sfl_mount_src _sfl_mode_suffix _sfl_leaf_mode
 
   # Pi state: container-local cage-owned dir (ADR-019 D1 evolved). The host's
   # auth.json is NEVER mounted: it carries the operator's real logins (including
