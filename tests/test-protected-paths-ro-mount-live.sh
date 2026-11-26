@@ -233,6 +233,9 @@ fi
 while IFS= read -r _entry; do
   _entry="${_entry#"${_entry%%[![:space:]]*}"}"; _entry="${_entry%"${_entry##*[![:space:]]}"}"
   [[ -z "$_entry" || "$_entry" == \#* || "$_entry" == .env* ]] && continue
+  # Directive lines (rip-cage-npbb): prune: only steers the scan; file: names a file.
+  [[ "$_entry" == prune:* ]] && continue
+  _entry="${_entry#file:}"
   _src="${T}/p-src-${_entry#.}"
   mkdir -p "$_src"
   printf '%s\n' "$MARKER" > "${_src}/${_entry}"
