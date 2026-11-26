@@ -244,19 +244,20 @@ _protected_paths_conf_bind_mounts() {
     | if type == "string" then
         split(":") as $f
         | select(($f | length) > 1)
-        | select(($f | length) > 3
+        | select(contains("\\") or contains("\t") or contains("\n") or contains("\r")
+                 or ($f | length) > 3
                  or ($f[1] | startswith("/") | not)
                  or (($f | length) == 3
                      and ($f[2] | split(",") | any(. != "ro" and . != "rw" and (test("^[^=]+=") | not)))))
       elif type == "object" and (.bind // null) != null then
-        select(((.bind | tostring) + "\n" + ((.target // "") | tostring)) | contains(":"))
+        select(((.bind | tostring) + "\n" + ((.target // "") | tostring)) | (contains(":") or contains("\\") or contains("\t") or contains("\r")))
         | "bind: \(.bind), target: \(.target // "")"
       else empty end
   ')" || { echo "Error: could not read the mounts list in the cage config ${_conf}." >&2; return 1; }
   if [[ -n "${_bad}" ]]; then
-    echo "Error: the cage config ${_conf} has a mount whose host or guest path contains ':' (or whose guest path is not absolute), so rc cannot tell where its host path ends:" >&2
+    echo "Error: the cage config ${_conf} has a mount whose host or guest path contains ':', a backslash, a tab or a line break (or whose guest path is not absolute), so rc cannot tell where its host path ends or check the path as written:" >&2
     printf '  %s\n' "${_bad}" >&2
-    echo "Refusing to launch before any msb call: rc's protected-paths scan could walk the wrong tree (ADR-031 D2, fail closed), and msb itself rejects ':' in a mount path, with no escape syntax. Rename the directory so its path carries no ':', or mount a ':'-free parent or subdirectory instead." >&2
+    echo "Refusing to launch before any msb call: rc's protected-paths scan could walk the wrong tree (ADR-031 D2, fail closed), and msb itself rejects ':' in a mount path, with no escape syntax. Rename the directory so its path carries no ':', backslash, tab or line break, or mount a parent or subdirectory without one instead." >&2
     return 1
   fi
 
@@ -704,13 +705,17 @@ _protected_paths_conf_authority_dir_mount() {
 # --------------------------------------------------------------------------
 # _protected_paths_conf_host_srcs CONF_FILE
 #
-# Echo one "KEY<TAB>ABSOLUTE_PATH" row for every host path the cage config
+# Echo, NUL-delimited, a KEY then an ABSOLUTE_PATH for every host path the cage config
 # reads through a key OTHER than .mounts bind rows (rip-cage-gt9j). msb 0.7.8's
 # --conf schema, measured (bead rip-cage-gt9j): a protected file reaches the
 # guest through
 #   mounts[].disk                 {disk: HOST_IMG, target}
-#   image                         a string starting / ./ ../ (host rootfs), or
-#                                 {bind: DIR} / {disk: IMG}
+#   image                         a string that is exactly "." or "..", or starts
+#                                 / ./ ../ (host rootfs), or {bind: DIR} /
+#                                 {disk: IMG}. A bare name ("ubuntu") is an OCI
+#                                 ref even beside a same-named local dir: msb
+#                                 0.7.8 pulls it from the registry (measured,
+#                                 rip-cage-gt9j QA fold-in); "./name" is the path.
 #   patches[].copy_file.src       copied into the rootfs before boot
 #   patches[].copy_dir.src        likewise, a whole tree
 #   patch_files[]                 a file of {patches: [...]} whose own copy srcs
@@ -723,7 +728,9 @@ _protected_paths_conf_authority_dir_mount() {
 #
 # A relative path resolves against the config file's directory (a patch_files
 # entry's against that file's directory), as msb does; "~/" expands to $HOME.
-# Fails closed (non-zero, reason on stderr) when the config or a patch_files
+# Paths travel NUL-delimited (jq --raw-output0, jq >= 1.7), never through @tsv,
+# which escapes backslash, tab and newline and so changes the path the walk
+# checks. Fails closed (non-zero, reason on stderr) when the config or a patch_files
 # file cannot be read or parsed: rc cannot rule out what it copies.
 # --------------------------------------------------------------------------
 _protected_paths_conf_host_srcs() {
@@ -732,31 +739,36 @@ _protected_paths_conf_host_srcs() {
     (.patches // [])[]? | objects
     | ( (.copy_file | objects | .src // empty | ["patches[].copy_file.src", tostring]),
         (.copy_dir  | objects | .src // empty | ["patches[].copy_dir.src",  tostring]) )'
-  local _json _rows _key _path _dir
+  local _json _rowsf _key _path _dir
+  _rowsf="$(mktemp)" || return 1
   if ! _json="$(yq -o=json '.' "${_conf}" 2>&1)"; then
     echo "Error: could not parse the cage config ${_conf}: ${_json}" >&2
-    return 1
+    rm -f "${_rowsf}"; return 1
   fi
-  _rows="$(printf '%s\n' "${_json}" | jq -r '
+  if ! printf '%s\n' "${_json}" | jq --raw-output0 '
     ( .image
-      | if type == "string" then (select(test("^(/|\\./|\\.\\./)")) | ["image", .])
+      | if type == "string" then (select(test("^(/|\\./|\\.\\./|\\.\\.?$)")) | ["image", .])
         elif type == "object" then
           ( (.bind // empty | ["image.bind", tostring]), (.disk // empty | ["image.disk", tostring]) )
         else empty end ),
     ( (.mounts // [])[]? | objects | .disk // empty | ["mounts[].disk", tostring] ),
     ( '"${_jq_patches}"' ),
     ( (.patch_files // [])[]? | ["patch_files", tostring] )
-    | @tsv')" || { echo "Error: could not read the host-path keys of the cage config ${_conf}." >&2; return 1; }
-  [[ -z "${_rows}" ]] && return 0
+    | .[]' > "${_rowsf}"; then
+    echo "Error: could not read the host-path keys of the cage config ${_conf}." >&2
+    rm -f "${_rowsf}"; return 1
+  fi
+  [[ -s "${_rowsf}" ]] || { rm -f "${_rowsf}"; return 0; }
 
-  local _confdir _pf _pfjson _pfrows _pfkey
+  local _confdir _pf _pfjson _pfrowsf _pfkey
   _confdir="$(dirname "${_conf}")"
-  while IFS=$'\t' read -r _key _path; do
+  # shellcheck disable=SC2094 # the early-exit rm only drops the file the loop reads
+  while IFS= read -r -d '' _key && IFS= read -r -d '' _path; do
     [[ -z "${_path}" ]] && continue
     case "${_path}" in [~]/*) _path="${HOME}/${_path:2}" ;; esac
     [[ "${_path}" == /* ]] || _path="${_confdir}/${_path}"
     if [[ "${_key}" != patch_files ]]; then
-      printf '%s\t%s\n' "${_key}" "${_path}"
+      printf '%s\0%s\0' "${_key}" "${_path}"
       continue
     fi
     # A patch_files entry is itself read as {patches: [...]}; its copy srcs
@@ -764,18 +776,23 @@ _protected_paths_conf_host_srcs() {
     _pf="${_path}"
     if [[ ! -r "${_pf}" ]] || ! _pfjson="$(yq -o=json '.' "${_pf}" 2>&1)"; then
       echo "Error: the cage config ${_conf} lists patch_files entry ${_pf}, which rc cannot read or parse, so rc cannot rule out that it copies a protected path into the cage. Refusing to launch before any msb call (ADR-031 D2, fail closed). Fix or remove that entry." >&2
-      return 1
+      rm -f "${_rowsf}"; return 1
     fi
-    _pfrows="$(printf '%s\n' "${_pfjson}" | jq -r "${_jq_patches} | @tsv")" \
-      || { echo "Error: could not read the patches of patch_files entry ${_pf} (cage config ${_conf})." >&2; return 1; }
+    _pfrowsf="$(mktemp)" || { rm -f "${_rowsf}"; return 1; }
+    if ! printf '%s\n' "${_pfjson}" | jq --raw-output0 "${_jq_patches} | .[]" > "${_pfrowsf}"; then
+      echo "Error: could not read the patches of patch_files entry ${_pf} (cage config ${_conf})." >&2
+      rm -f "${_rowsf}" "${_pfrowsf}"; return 1
+    fi
     _dir="$(dirname "${_pf}")"
-    while IFS=$'\t' read -r _pfkey _path; do
+    while IFS= read -r -d '' _pfkey && IFS= read -r -d '' _path; do
       [[ -z "${_path}" ]] && continue
       case "${_path}" in [~]/*) _path="${HOME}/${_path:2}" ;; esac
       [[ "${_path}" == /* ]] || _path="${_dir}/${_path}"
-      printf 'patch_files[%s] %s\t%s\n' "${_pf}" "${_pfkey}" "${_path}"
-    done <<< "${_pfrows}"
-  done <<< "${_rows}"
+      printf 'patch_files[%s] %s\0%s\0' "${_pf}" "${_pfkey}" "${_path}"
+    done < "${_pfrowsf}"
+    rm -f "${_pfrowsf}"
+  done < "${_rowsf}"
+  rm -f "${_rowsf}"
 }
 
 # --------------------------------------------------------------------------
@@ -794,9 +811,22 @@ _protected_paths_conf_host_srcs() {
 # --------------------------------------------------------------------------
 _protected_paths_conf_host_src_refuse() {
   local _conf="$1"
-  local _rows _key _path _real _resolved _entry _found _list _e
-  _rows="$(_protected_paths_conf_host_srcs "${_conf}")" || return 1
-  [[ -z "${_rows}" ]] && return 0
+  local _rowsf _rc
+  _rowsf="$(mktemp)" || return 1
+  # NUL-delimited rows (see _protected_paths_conf_host_srcs); a temp file, as
+  # a command substitution drops NUL.
+  _protected_paths_conf_host_srcs "${_conf}" > "${_rowsf}" || { rm -f "${_rowsf}"; return 1; }
+  [[ -s "${_rowsf}" ]] || { rm -f "${_rowsf}"; return 0; }
+  _protected_paths_conf_host_src_scan "${_conf}" "${_rowsf}"; _rc=$?
+  rm -f "${_rowsf}"
+  return "${_rc}"
+}
+
+# _protected_paths_conf_host_src_scan CONF_FILE ROWS_FILE -- the body of
+# _protected_paths_conf_host_src_refuse, over the NUL-delimited rows file.
+_protected_paths_conf_host_src_scan() {
+  local _conf="$1" _rowsf="$2"
+  local _key _path _real _resolved _entry _found _list _e
   _protected_paths_check_deps || return 1
   local _entries
   _entries="$(_protected_paths_load)" || return 1
@@ -820,7 +850,7 @@ _protected_paths_conf_host_src_refuse() {
   local _secrets_real=""
   [[ -d "$(_protected_paths_secrets_dir)" ]] && _secrets_real="$(cd "$(_protected_paths_secrets_dir)" 2>/dev/null && pwd -P)"
 
-  while IFS=$'\t' read -r _key _path; do
+  while IFS= read -r -d '' _key && IFS= read -r -d '' _path; do
     [[ -z "${_path}" ]] && continue
     while [[ "${_path}" == */ && "${_path}" != "/" ]]; do _path="${_path%/}"; done
     _real="$(cd "$(dirname "${_path}")" 2>/dev/null && printf '%s/%s\n' "$(pwd -P)" "$(basename "${_path}")")" || _real="${_path}"
@@ -839,7 +869,7 @@ _protected_paths_conf_host_src_refuse() {
       echo "Error: the cage config ${_conf} key ${_key} names the directory ${_path}, which contains the protected path ${_found}. Refusing to launch before any msb call: a copied or attached tree cannot be covered the way a mount can, so rip-cage does not let one carry a credential store into a cage (ADR-031 D2a). Narrow ${_key} to a tree without it, or remove that entry from ${_conf}. Protected-paths list this run read: ${_list:-\$RC_PROTECTED_PATHS, \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped beside rc}" >&2
       return 1
     fi
-  done <<< "${_rows}"
+  done < "${_rowsf}"
   return 0
 }
 

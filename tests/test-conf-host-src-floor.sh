@@ -153,6 +153,41 @@ mk_conf "$T/conf/im3.yaml"
 yq -i ".image = {\"disk\": \"${CJ}\"}" "$T/conf/im3.yaml"
 refused "image.disk = protected file" "$T/conf/im3.yaml" "image.disk" "$CJ"
 
+echo "=== F1: backslash / tab / newline in a src path (lossless extraction) ==="
+# A directory whose NAME carries the character, symlinked or real, holding a
+# protected file: the walk must target the real path, not a tsv-escaped one.
+mkdir -p "$T/odd"
+ln -s "$HOME" "$T/odd/bs\\k"
+TABD="$T/odd/t"$'\t'"d"; NLD="$T/odd/n"$'\n'"d"
+mkdir -p "$TABD" "$NLD"
+printf '{"MARKER_gt9j":"x"}\n' > "$TABD/.claude.json"
+printf '{"MARKER_gt9j":"x"}\n' > "$NLD/.claude.json"
+printf 'harmless\n' > "$NLD/ok.txt"
+i=0
+for _d in "$T/odd/bs\\k" "$TABD" "$NLD"; do
+  i=$((i + 1))
+  mk_conf "$T/conf/odd${i}.yaml"
+  P="$_d" yq -i '.patches = [{"copy_dir": {"src": strenv(P), "dst": "/opt/d"}}]' "$T/conf/odd${i}.yaml"
+  refused "copy_dir src with backslash/tab/newline in its name (${i})" "$T/conf/odd${i}.yaml" "patches[].copy_dir.src" "contains the protected path"
+done
+mk_conf "$T/conf/oddm.yaml"
+P="$T/odd/bs\\k" yq -i '.mounts += [strenv(P) + ":/m"]' "$T/conf/oddm.yaml"
+refused "mount src with a backslash in its name refused, not walked as another path" "$T/conf/oddm.yaml" "backslash"
+
+echo "=== F2: image '.' and '..' are host rootfs paths; bare names stay OCI refs ==="
+printf '{"MARKER_gt9j":"x"}\n' > "$T/conf/.claude.json"
+mk_conf "$T/conf/imd.yaml"
+yq -i '.image = "."' "$T/conf/imd.yaml"
+refused "image: . (the conf dir) holding a protected file" "$T/conf/imd.yaml" "image" ".claude.json"
+mk_conf "$T/conf/sub/imdd.yaml"
+yq -i '.image = ".."' "$T/conf/sub/imdd.yaml"
+refused "image: .. holding a protected file" "$T/conf/sub/imdd.yaml" "image" ".claude.json"
+mkdir -p "$T/conf/ubuntu"; printf '{"MARKER_gt9j":"x"}\n' > "$T/conf/ubuntu/.claude.json"
+mk_conf "$T/conf/imb.yaml"
+yq -i '.image = "ubuntu"' "$T/conf/imb.yaml"
+allowed "image: bare name beside a same-named local dir stays an OCI ref (msb 0.7.8 pulls it)" "$T/conf/imb.yaml"
+rm -f "$T/conf/.claude.json"
+
 echo "=== controls: nothing protected -> allowed ==="
 mk_conf "$T/conf/ok1.yaml" "patches:
   - copy_file:
