@@ -259,6 +259,7 @@ fi
 #   /etc/rip-cage/release            `: > /etc/rip-cage/release` RUN: the unforgeable "inside a cage" marker
 #   /etc/rip-cage/boot.json          `COPY cage/boot/boot.json`: declares what STARTS inside the cage
 #   /etc/rip-cage/settings.json      `COPY cage/agent/settings.json`: the settings template init copies each boot
+#   /etc/rip-cage/preference-keys    `COPY cage/agent/preference-keys`: the allowlist of operator taste keys init may copy into settings (ADR-027 D5)
 #   /usr/local/bin/bd                `COPY ...bd-wrapper.sh`: the bd wrapper (see bd-wrapper below)
 #   /usr/local/bin/bd-real           `COPY --from=go-builder`: the real binary the wrapper defers to
 #   /usr/local/bin/init-rip-cage.sh  `COPY cage/init/init-rip-cage.sh`: this probe's own caller
@@ -274,6 +275,7 @@ _rc_floor_guard_paths=(
   /etc/rip-cage/release
   /etc/rip-cage/boot.json
   /etc/rip-cage/settings.json
+  /etc/rip-cage/preference-keys
   /usr/local/bin/bd
   /usr/local/bin/bd-real
   /usr/local/bin/init-rip-cage.sh

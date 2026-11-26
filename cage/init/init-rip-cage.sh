@@ -333,6 +333,63 @@ _rc_start_daemons() {
   unset _rc_di _rc_daemon_count
 }
 
+# _rc_apply_preferences PREFS KEYS SETTINGS (rip-cage-vgtv.5, ADR-027 D5):
+# copy the allowlisted top-level keys of the operator's Claude preferences file
+# into the user-level settings file. KEYS is the floor allowlist
+# (/etc/rip-cage/preference-keys: root-owned, guarded by the floor probe); a
+# key not on it never lands. Fail-closed: an allowlist that is absent,
+# unreadable or empty applies no key, and the log says why. Only scalar values
+# (string/number/boolean) are applied: a value that is an object or array under
+# an allowed key could smuggle wiring (hooks, permissions), so it is dropped.
+# A preferences file that is a symlink, not a regular file, or over 64 KiB is
+# refused whole. No PREFS file at all is the normal case and logs nothing.
+# Logs key names only (as JSON strings, so a hostile name cannot forge a line).
+_rc_apply_preferences() {
+  local _prefs="$1" _keys="$2" _settings="$3" _max=65536
+  local _keys_json _size _result _applied _tmp
+  [ -e "$_prefs" ] || [ -L "$_prefs" ] || return 0
+  if [ -L "$_prefs" ]; then
+    echo "[rip-cage] Preferences not applied: $_prefs is a symlink"; return 0
+  fi
+  if [ ! -f "$_prefs" ]; then
+    echo "[rip-cage] Preferences not applied: $_prefs is not a regular file"; return 0
+  fi
+  _size="$(wc -c < "$_prefs" 2>/dev/null | tr -d ' ')"
+  if [ -z "$_size" ] || [ "$_size" -gt "$_max" ]; then
+    echo "[rip-cage] Preferences not applied: $_prefs is too large or unreadable (limit ${_max} bytes)"; return 0
+  fi
+  if [ ! -f "$_keys" ] || [ ! -r "$_keys" ]; then
+    echo "[rip-cage] Preferences not applied: the key allowlist $_keys is absent or unreadable (fail-closed)"; return 0
+  fi
+  if ! _keys_json="$(jq -R -n -c '[inputs | gsub("^[ \\t\\r]+|[ \\t\\r]+$"; "") | select(length > 0 and (startswith("#") | not))]' "$_keys" 2>/dev/null)" \
+     || [ "$_keys_json" = "[]" ]; then
+    echo "[rip-cage] Preferences not applied: the key allowlist $_keys is empty or unparseable (fail-closed)"; return 0
+  fi
+  if ! _result="$(jq -c --argjson k "$_keys_json" '
+        if type != "object" then error("not an object") else . end
+        | . as $p
+        | ($p | with_entries(select((.key | IN($k[])) and (.value | type | IN("string", "number", "boolean"))))) as $a
+        | { applied: $a,
+            names: ($a | keys_unsorted | map(tojson) | join(" ")),
+            dropped: ([$p | keys_unsorted[] | select(. as $x | $a | has($x) | not)
+                       | . as $x | (tojson + (if ($k | index($x)) then " (not a scalar value)" else " (not on the allowlist)" end))] | join(", ")) }
+      ' "$_prefs" 2>/dev/null)"; then
+    echo "[rip-cage] Preferences not applied: $_prefs is not a JSON object (or is invalid JSON)"; return 0
+  fi
+  _applied="$(printf '%s' "$_result" | jq -c '.applied')"
+  _tmp="$(mktemp "${_settings}.XXXXXX")" || { echo "[rip-cage] WARNING: preferences not applied: cannot create a temp file next to $_settings"; return 0; }
+  if jq --argjson a "$_applied" '. + $a' "$_settings" > "$_tmp" 2>/dev/null; then
+    mv "$_tmp" "$_settings"
+  else
+    rm -f "$_tmp"
+    echo "[rip-cage] WARNING: preferences not applied: jq failed merging into $_settings"; return 0
+  fi
+  echo "[rip-cage] Preferences applied: $(printf '%s' "$_result" | jq -r '.names | if . == "" then "(none)" else . end')"
+  _tmp="$(printf '%s' "$_result" | jq -r '.dropped')"
+  [ -n "$_tmp" ] && echo "[rip-cage] Preferences dropped: $_tmp"
+  return 0
+}
+
 # Sourcing guard: when a host test sources this file with RC_INIT_LIB_ONLY
 # set, stop here -- before any of the imperative init work below runs -- so
 # only the function definitions above get loaded. Chosen over extracting
@@ -545,6 +602,12 @@ else
   cp /etc/rip-cage/settings.json ~/.claude/settings.json
 fi
 [ "$_rc_settings_cage_local" = 1 ] && echo "[rip-cage] Settings installed"
+# Operator taste keys (rip-cage-vgtv.5): only the floor allowlist's keys, only into
+# the cage-local user-level file, never over a config-mounted settings.json.
+if [ "$_rc_settings_cage_local" = 1 ]; then
+  _rc_apply_preferences /home/agent/.rc-context/claude-preferences.json \
+    /etc/rip-cage/preference-keys ~/.claude/settings.json
+fi
 
 # 2. Copy CLAUDE.md files (skip if source missing or empty)
 mkdir -p ~/.claude
@@ -604,7 +667,7 @@ else
 fi
 
 # 3. Link skills and commands from host (staged via .rc-context/)
-for _rc_asset in skills commands agents; do
+for _rc_asset in skills commands agents output-styles; do
   if [ -d "/home/agent/.rc-context/${_rc_asset}" ]; then
     # A cage config that mounts ~/.claude/<asset> itself (the pre-rip-cage-mxr8
     # template did, for skills) puts a mountpoint here. rm -rf cannot remove a

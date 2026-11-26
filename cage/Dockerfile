@@ -188,6 +188,13 @@ COPY tests/test-host-tool.sh /usr/local/lib/rip-cage/test-host-tool.sh
 RUN chown root:root /usr/local/lib/rip-cage/test-host-tool.sh \
     && chmod 0555 /usr/local/lib/rip-cage/test-host-tool.sh
 COPY cage/agent/settings.json /etc/rip-cage/settings.json
+# The Claude preferences key allowlist (ADR-027 D5, floor): init copies only these
+# top-level keys from the operator's preferences file into the user-level settings.
+# Root-owned 0444, guarded by the floor probe. An operator widens it with a COPY
+# over this path in their own Dockerfile, never by editing rip-cage.
+COPY cage/agent/preference-keys /etc/rip-cage/preference-keys
+RUN chown root:root /etc/rip-cage/preference-keys \
+    && chmod 0444 /etc/rip-cage/preference-keys
 # cage-claude.md, cage-pi.md and the CC managed-settings floor-lock are provisioned
 # by composable recipes — examples/claude/, examples/pi/ and examples/dcg/
 # respectively: each recipe's Dockerfile.snippet COPYs its own file under USER root.

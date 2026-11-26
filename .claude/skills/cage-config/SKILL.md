@@ -107,6 +107,61 @@ directory as the host side. Named volumes (`rc-state-*`,
 Full list and what each one buys:
 [`references/mount-set.md`](references/mount-set.md).
 
+## Your Claude taste: the preferences file (optional)
+
+A cage does not read your host `~/.claude/settings.json` (it carries hooks and
+permissions that would rewire the cage). Your taste (model, effort, output
+style) rides one file you own, the cage copies only the keys on the image's
+**allowlist**, and the allowlist is floor: image data at
+`/etc/rip-cage/preference-keys`, so a list widened in your own Dockerfile is the
+one honoured. Skip this section if you want the cage's defaults.
+
+1. Read the allowlist from the built image into `$KEYS` (docker is the build
+   tool, so it is on the host that built the image; use your image tag):
+
+```bash
+KEYS="$(mktemp)"; docker run --rm --entrypoint cat "${IMAGE:-rip-cage:latest}" /etc/rip-cage/preference-keys > "$KEYS"
+```
+
+2. Extract only those keys from host settings.json (never print or `cat` that
+   file), write the preferences file `0600`, and uncomment the two template
+   lines in your cage config `$CONF` (output-styles only if the host dir
+   exists: msb fails the boot on an absent mount source). Needs `jq`; only
+   string, number and boolean values are copied.
+
+<!-- skill-step:preferences -->
+```bash
+PREFS="${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/claude-preferences.json"
+if [ -f "$HOME/.claude/settings.json" ]; then
+  mkdir -p "$(dirname "$PREFS")"
+  _tmp="$(umask 077; mktemp "$PREFS.XXXXXX")"
+  jq --argjson k "$(jq -R -n -c '[inputs | gsub("^[ \\t\\r]+|[ \\t\\r]+$"; "") | select(length > 0 and (startswith("#") | not))]' "$KEYS")" \
+     'with_entries(select((.key | IN($k[])) and (.value | type | IN("string", "number", "boolean"))))' \
+     "$HOME/.claude/settings.json" > "$_tmp" && mv "$_tmp" "$PREFS" && chmod 600 "$PREFS" \
+     || { rm -f "$_tmp"; echo "could not extract preferences from host settings.json"; exit 1; }
+  STYLES=""
+  [ -d "$HOME/.claude/output-styles" ] && STYLES="$(cd "$HOME/.claude/output-styles" && pwd -P)"
+  P="$(cd "$(dirname "$PREFS")" && pwd -P)/$(basename "$PREFS")" S="$STYLES" \
+    awk '
+      /^  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>\/\.config\/rip-cage\/claude-preferences\.json:/ { print "  - \"" ENVIRON["P"] ":/home/agent/.rc-context/claude-preferences.json:ro\""; next }
+      /^  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>\/\.claude\/output-styles:/ && ENVIRON["S"] != "" { print "  - \"" ENVIRON["S"] ":/home/agent/.rc-context/output-styles:ro\""; next }
+      { print }' "$CONF" > "$CONF.new" && cat "$CONF.new" > "$CONF" && rm -f "$CONF.new"
+  echo "preferences file written ($PREFS); output-styles line: $([ -n "$STYLES" ] && echo uncommented || echo left commented)"
+else
+  echo "no host ~/.claude/settings.json: nothing to project"
+fi
+```
+
+*Done when:* `$PREFS` exists `0600` and holds only allowlisted keys
+(`jq 'keys' "$PREFS"` lists names, not values), the preferences line in `$CONF`
+is uncommented, the output-styles line is uncommented only if
+`~/.claude/output-styles` exists, and `rc up --dry-run <project>` exits 0. Init
+logs `Preferences applied:` and `Preferences dropped:` at the next boot; a
+`not applied` line names why (allowlist absent or empty, a symlinked or over
+64 KiB file). To widen the allowlist, `COPY` your own list over
+`/etc/rip-cage/preference-keys` in your Dockerfile (see
+[`cage-image`](../cage-image/SKILL.md)); `rc` has no flag for it.
+
 ## The floor you do not write: protected paths
 
 Independent of this file, `rc up` reads a list of path components that must

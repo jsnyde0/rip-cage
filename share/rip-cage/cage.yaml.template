@@ -87,6 +87,17 @@ mounts:
   # holds no real token; read-only, so the guest never rewrites a host file.
   # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.config/rip-cage/pi-codex/auth.json:/home/agent/.pi/agent/auth.json:ro"
 
+  # --- your Claude taste, off by default (ADR-027 D5) --------------------
+  # Two read-only lines. The first carries the preferences FILE: init copies
+  # only the keys on the image's allowlist (/etc/rip-cage/preference-keys:
+  # model, effortLevel, outputStyle, alwaysThinkingEnabled) into the cage's
+  # user-level settings.json, never hooks, permissions or MCP servers. The
+  # second carries your host output styles, so an `outputStyle` can name one.
+  # The cage-config skill writes the file and uncomments these; msb fails the
+  # boot on a source that does not exist, so uncomment only what is there.
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.config/rip-cage/claude-preferences.json:/home/agent/.rc-context/claude-preferences.json:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/output-styles:/home/agent/.rc-context/output-styles:ro"
+
   # --- secret covers (ADR-030 class-C masking, as plain config) ----------
   # An empty read-only file mounted over a secret the cage has no business
   # reading. The cage sees the name and zero bytes. Point the source at any

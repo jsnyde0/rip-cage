@@ -1,0 +1,9 @@
+# Floor allowlist (ADR-027 D5): the top-level Claude settings keys init copies
+# from the operator's preferences file into the user-level settings.json.
+# One key per line; blank lines and # lines are ignored. Baked root-owned at
+# /etc/rip-cage/preference-keys. Widen it with a COPY over that file in your own
+# Dockerfile, never by editing rip-cage. Only scalar values are ever applied.
+model
+effortLevel
+outputStyle
+alwaysThinkingEnabled
