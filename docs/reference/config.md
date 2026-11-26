@@ -67,11 +67,15 @@ mounts:
   - "/Users/you/code/my-app:/workspace"
 
   # THE TWO LINES THAT MAKE A CLAUDE SESSION SURVIVE A RECREATE.
-  - "/Users/you/.claude/projects:/home/agent/.claude/projects"
-  - "/Users/you/.claude/sessions:/home/agent/.claude/sessions"
+  # Narrow on purpose: this project's own transcripts and a sessions dir of
+  # this cage's own (ADR-027 D5).
+  - "/Users/you/.claude/projects/-Users-you-code-my-app:/home/agent/.claude/projects/-Users-you-code-my-app"
+  - "/Users/you/.claude/sessions/my-app:/home/agent/.claude/sessions"
 ```
 
-**The session mounts are not optional if you care about continuity.** Adding a host to the allowlist recreates the cage; without `~/.claude/projects` and `~/.claude/sessions` on the host, the running conversation goes with it. The config owns these two lines; `rc` adds neither, and `rc up` warns when one is missing.
+**The session mounts are not optional if you care about continuity.** Adding a host to the allowlist recreates the cage; without this project's transcripts and the cage's sessions on the host, the running conversation goes with it. The config owns these two lines; `rc` adds neither, and `rc up` warns when one is missing.
+
+**The lines are narrow, not whole-directory (ADR-027 D5).** The first mounts only `~/.claude/projects/<project key>`, where the key is the project's resolved absolute path with every `/` and `.` turned into `-` (the name Claude Code gives the project's directory, and what `rc` exports as `RC_HOST_PROJECT_KEY`). The second mounts a per-cage directory, `~/.claude/sessions/<cage name>`, at the guest's `~/.claude/sessions`. A cage therefore reads and writes its own project's transcripts and memory and nothing of any other project's. `rc up` creates both host directories when the config names them, so the bind sources exist before `msb create`. The shipped template carries them as placeholders (`<HOST_PROJECT_KEY>`, `<CAGE-NAME>`) and the `cage-config` skill fills them.
 
 **Host skills need no line.** `rc` projects `~/.claude/skills` itself (read-only at `/home/agent/.rc-context/skills`, symlinked into `~/.claude/skills` by init). Mounting `~/.claude/skills` from the config puts a mountpoint where that symlink goes; `rc up` warns and init leaves the mount in place.
 

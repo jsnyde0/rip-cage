@@ -40,7 +40,8 @@ echo "=== test-cage-claude-projects-host-bound.sh ==="
 echo ""
 
 # ---------------------------------------------------------------------------
-# R1: host-bound -- mounts[] has the projects guest path with a host source.
+# R1: host-bound -- mounts[] has the cage's own projects/<key> guest path with a
+# host source (the narrowed shape, ADR-027 D5, rip-cage-p4ss.7).
 # ---------------------------------------------------------------------------
 echo "-- R1: host-bound projects mount present --"
 
@@ -48,7 +49,7 @@ R1_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-cpb-r1-stub-XXXXXX")
 cat > "${R1_STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 case " $* " in
-  *" inspect "*) echo '{"status":"Running","config":{"mounts":[{"type":"bind","host":"/Users/jonatanpi/.claude/projects","guest":"/home/agent/.claude/projects"}]}}'; exit 0 ;;
+  *" inspect "*) echo '{"status":"Running","config":{"mounts":[{"type":"bind","host":"/Users/jonatanpi/.claude/projects/-Users-x-ws","guest":"/home/agent/.claude/projects/-Users-x-ws"},{"type":"bind","host":"/Users/jonatanpi/.claude/sessions/c","guest":"/home/agent/.claude/sessions"}]}}'; exit 0 ;;
   *) echo "stub: unhandled args: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -138,6 +139,24 @@ else
   fail "R4 msb inspect failure -> return 2" "got exit $R4_RC"
 fi
 rm -rf "${R4_STUB_DIR}"
+
+# ---------------------------------------------------------------------------
+# R5: a sessions-only mount is not host-bound for projects (the projects
+# mount is what carries transcripts); R6: a legacy whole-dir projects mount
+# still counts as host-bound.
+# ---------------------------------------------------------------------------
+echo ""
+echo "-- R5/R6: sessions-only, legacy whole-dir --"
+for _case in R5:1:'{"type":"bind","host":"/h/.claude/sessions/c","guest":"/home/agent/.claude/sessions"}' R6:0:'{"type":"bind","host":"/h/.claude/projects","guest":"/home/agent/.claude/projects"}'; do
+  _id="${_case%%:*}"; _rest="${_case#*:}"; _want="${_rest%%:*}"; _mount="${_rest#*:}"
+  _d=$(mktemp -d "${TMPDIR:-/tmp}/rc-cpb-${_id}-stub-XXXXXX")
+  printf '#!/usr/bin/env bash\ncase " $* " in\n  *" inspect "*) echo '"'"'{"status":"Running","config":{"mounts":[%s]}}'"'"'; exit 0 ;;\n  *) exit 1 ;;\nesac\n' "$_mount" > "${_d}/msb"
+  chmod +x "${_d}/msb"
+  _got=0
+  PATH="${_d}:$PATH" bash -c "source '$MSB_LIB'; _cage_claude_projects_host_bound 'x-cage'" || _got=$?
+  if [[ "$_got" -eq "$_want" ]]; then pass "$_id -> return $_want"; else fail "$_id -> return $_want" "got exit $_got"; fi
+  find "$_d" -delete
+done
 
 # ---------------------------------------------------------------------------
 echo ""

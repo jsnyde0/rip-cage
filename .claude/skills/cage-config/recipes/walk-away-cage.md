@@ -39,7 +39,8 @@ Without the two Claude session mounts, the recreate takes the session with it
 and the walk-away is over.
 
 Keep both lines from the template
-(`~/.claude/projects`, `~/.claude/sessions`), and keep the named volumes. See
+(`~/.claude/projects/<project-key>`, `~/.claude/sessions/<cage-name>`, placeholders
+filled as the skill's session-mounts section says), and keep the named volumes. See
 [`../references/mount-set.md`](../references/mount-set.md) for what each buys.
 
 *Done when:* both mount lines and the `rc-state-*` / `rc-history-*` volumes are

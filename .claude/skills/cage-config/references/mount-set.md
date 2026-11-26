@@ -29,8 +29,8 @@ reason.
 | Mount | Carries | Lose it and |
 |---|---|---|
 | `<project>:/workspace` | your code | the cage has nothing to work on |
-| `<home>/.claude/projects` | Claude Code transcripts, per project | the session cannot resume — the conversation is gone |
-| `<home>/.claude/sessions` | session index and state | same |
+| `~/.claude/projects/<project-key>` (guest: the same path under `/home/agent`) | this project's Claude Code transcripts and memory; the key is the resolved project path with `/` and `.` as `-` | the session cannot resume — the conversation is gone |
+| `~/.claude/sessions/<cage-name>` (guest: `/home/agent/.claude/sessions`) | this cage's session index and state | same |
 | `rc-state-<cage>` → `/home/agent/.claude-state` | cage-local agent state | state resets each recreate |
 | `rc-history-<cage>` → `/commandhistory` | shell history | history resets each recreate |
 | `rc-mise-cache-<cage>` → `/home/agent/.local/share/mise` | toolchain cache, per cage | runtimes re-download each recreate |
@@ -39,6 +39,9 @@ reason.
 what makes "add a host, recreate, keep working" a two-minute interruption
 instead of a lost session. The template flags them for that reason. rc does
 not add them for you; `rc up` warns, naming the line, when a config lacks one.
+Both are narrow on purpose (ADR-027 D5): the project's own key and a per-cage
+sessions dir, so a cage cannot read or edit another project's transcripts or
+memory. `rc up` creates the two host directories.
 
 **Skills are not in this list.** rc projects `~/.claude/skills` itself: it
 mounts the host dir read-only at `/home/agent/.rc-context/skills`, and init

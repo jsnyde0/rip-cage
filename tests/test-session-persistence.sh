@@ -159,10 +159,19 @@ fi
 
 # Bind-mount check via /proc/mounts (mountpoint(1) not guaranteed inside image)
 # shellcheck disable=SC2016,SC2088  # $2 is awk's; ~ is label text, not a path
-if msb exec "$CONTAINER_NAME" -- awk '$2 == "/home/agent/.claude/projects" { found=1; exit } END { exit !found }' /proc/mounts; then
-  check "~/.claude/projects is a mountpoint inside container" pass
+# rip-cage-p4ss.7: the cage mounts only its own project key, not the whole dir.
+if msb exec "$CONTAINER_NAME" -- awk -v p="/home/agent/.claude/projects/$HOST_KEY" '$2 == p { found=1; exit } END { exit !found }' /proc/mounts; then
+  check "~/.claude/projects/<key> is a mountpoint inside container" pass
 else
-  check "~/.claude/projects is a mountpoint inside container" fail
+  check "~/.claude/projects/<key> is a mountpoint inside container" fail
+fi
+# Probe (2): ls ~/.claude/projects from the guest lists this cage's key (plus
+# init's -workspace link) and no other project's.
+PROJ_LS=$(msb exec "$CONTAINER_NAME" -- ls -A /home/agent/.claude/projects 2>/dev/null </dev/null | grep -vxF -e "$HOST_KEY" -e "-workspace" || true)
+if [[ -z "$PROJ_LS" ]]; then
+  check "guest projects dir lists only this cage's key" pass
+else
+  check "guest projects dir lists only this cage's key" fail "also lists: $PROJ_LS"
 fi
 # shellcheck disable=SC2016,SC2088  # $2 is awk's; ~ is label text, not a path
 if msb exec "$CONTAINER_NAME" -- awk '$2 == "/home/agent/.claude/sessions" { found=1; exit } END { exit !found }' /proc/mounts; then

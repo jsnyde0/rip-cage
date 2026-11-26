@@ -101,8 +101,8 @@ image: rip-cage:latest
 workdir: /workspace
 mounts:
   - "${WS}:/workspace"
-  - "${H}/.claude/projects:/home/agent/.claude/projects"
-  - "${H}/.claude/sessions:/home/agent/.claude/sessions"
+  - "${H}/.claude/projects/$(printf '%s' "$WS" | tr '/.' '-'):/home/agent/.claude/projects/$(printf '%s' "$WS" | tr '/.' '-')"
+  - "${H}/.claude/sessions/t:/home/agent/.claude/sessions"
 network:
   policy: none
   allow:

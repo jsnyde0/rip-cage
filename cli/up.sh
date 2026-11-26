@@ -569,6 +569,32 @@ _seed_claude_home_dirs() {
 }
 
 
+# _seed_claude_session_sources CONF — create the host directories a config's
+# narrowed session mounts name (rip-cage-p4ss.7, ADR-027 D5). The template
+# mounts ~/.claude/projects/<project key> and ~/.claude/sessions/<cage>, not
+# the whole dirs, and a bind source must exist before msb create. Only string
+# mounts whose host side sits under ~/.claude/projects/ or ~/.claude/sessions/
+# are touched, and never a path with a `..` component; nothing else in the
+# config is created for the operator. Idempotent; no yq or no config: silent.
+_seed_claude_session_sources() {
+  local _conf="$1" _entry _src _h _hr
+  [[ -n "$_conf" && -r "$_conf" ]] || return 0
+  command -v yq &>/dev/null || return 0
+  _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
+  while IFS= read -r _entry; do
+    [[ -n "$_entry" ]] || continue
+    _src="${_entry%%:*}"
+    [[ "$_src" == *..* ]] && continue
+    for _h in "$HOME" "$_hr"; do
+      case "$_src" in
+        "${_h}/.claude/projects/"?*|"${_h}/.claude/sessions/"?*)
+          mkdir -p -- "$_src" ;;
+      esac
+    done
+  done < <(yq -r '.mounts // [] | .[] | select(tag == "!!str")' "$_conf" 2>/dev/null)
+}
+
+
 # _up_prepare_docker_mounts — build the mount (-v) portion of run_args.
 #
 # Globals read:    wt_detected, wt_name, wt_main_git (set by _up_detect_worktree)
@@ -990,6 +1016,7 @@ _up_prepare_docker_mounts() {
   local _host_project_key
   _host_project_key=$(printf '%s' "$_path" | tr '/.' '-')
   mkdir -p "${HOME}/.claude/projects/${_host_project_key}"
+  _seed_claude_session_sources "${_UP_CAGE_CONF:-}"
   _UP_RUN_ARGS+=(-e "RC_HOST_PROJECT_KEY=${_host_project_key}")
 
   # THE TOOL-DECLARED DATA MOUNTS WENT WITH THE MANIFEST (ADR-031 D4). A tool
@@ -1929,7 +1956,7 @@ _up_check_cctok_secret() {
 # Reads the config with yq, a pure read, so it runs under --dry-run too. No
 # yq or no readable config: silent, same as the checks above.
 _up_warn_claude_home_mounts() {
-  local _conf="$1"
+  local _conf="$1" _name="${2:-<CAGE-NAME>}" _path="${3:-}"
   [[ -n "$_conf" && -r "$_conf" ]] || return 0
   command -v yq &>/dev/null || return 0
 
@@ -1947,11 +1974,25 @@ _up_warn_claude_home_mounts() {
 
   # The hint names a resolved HOME: msb does not follow a host-side symlink in
   # a bind source, so a line built from an unresolved HOME could fail at boot.
-  local _home _sub
+  local _home _sub _key _hint _have
   _home=$(cd "$HOME" 2>/dev/null && pwd -P) || _home="$HOME"
+  _key=$(printf '%s' "$_path" | tr '/.' '-')
+  [[ -n "$_path" ]] || _key="<HOST_PROJECT_KEY>"
   for _sub in projects sessions; do
-    if ! grep -qxF "/home/agent/.claude/${_sub}" <<<"$_targets"; then
-      echo "Warning: cage config ${_conf} does not mount ~/.claude/${_sub}, so Claude sessions will not survive a cage recreate. Add this line to its mounts: (the shipped template carries it): - \"${_home}/.claude/${_sub}:/home/agent/.claude/${_sub}\"" >&2
+    # The narrowed shape (ADR-027 D5) mounts ~/.claude/projects/<key> at the same
+    # guest subpath; sessions mounts a per-cage host dir at the guest sessions
+    # dir. A legacy whole-dir mount also counts: it persists sessions, it is
+    # only the wider shape.
+    _have=0
+    grep -qxF "/home/agent/.claude/${_sub}" <<<"$_targets" && _have=1
+    [[ "$_sub" == projects ]] && grep -q "^/home/agent/\.claude/projects/." <<<"$_targets" && _have=1
+    if [[ "$_have" -eq 0 ]]; then
+      if [[ "$_sub" == projects ]]; then
+        _hint="${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}"
+      else
+        _hint="${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions"
+      fi
+      echo "Warning: cage config ${_conf} does not mount ~/.claude/${_sub}, so Claude sessions will not survive a cage recreate. Add this line to its mounts: (the shipped template carries it, with placeholders): - \"${_hint}\"" >&2
     fi
   done
   if grep -qxF "/home/agent/.claude/skills" <<<"$_targets"; then
@@ -1987,10 +2028,10 @@ _up_warn_transcript_loss() {
   case "$_tl_rc" in
     0) return 0 ;;
     1)
-      log "WARNING: ~/.claude/projects is NOT host-bound on ${_name} (its config lacks the mount, or the cage predates it) — this recreate discards the guest's ephemeral overlay, so any in-flight caged-claude conversation transcripts on it are LOST. The recreated cage persists sessions to the host only if its config mounts ~/.claude/projects and ~/.claude/sessions (the two shipped-template lines; rc up warns when they are missing)."
+      log "WARNING: this cage's ~/.claude/projects/<project key> is NOT host-bound on ${_name} (its config lacks the mount, or the cage predates it) — this recreate discards the guest's ephemeral overlay, so any in-flight caged-claude conversation transcripts on it are LOST. The recreated cage persists sessions to the host only if its config mounts ~/.claude/projects/<project key> and ~/.claude/sessions/<cage> (the two shipped-template lines; rc up warns when they are missing)."
       ;;
     *)
-      log "WARNING: could not determine whether ~/.claude/projects is host-bound on ${_name} (msb inspect check failed) — proceeding with the recreate without the transcript-loss check."
+      log "WARNING: could not determine whether the cage's ~/.claude/projects mount is host-bound on ${_name} (msb inspect check failed) — proceeding with the recreate without the transcript-loss check."
       ;;
   esac
   return 0
@@ -3180,7 +3221,7 @@ cmd_up() {
   fi
 
   # rip-cage-mxr8: warn-only, before any msb call; see the function header.
-  _up_warn_claude_home_mounts "$_UP_CAGE_CONF"
+  _up_warn_claude_home_mounts "$_UP_CAGE_CONF" "$_conf_name" "$path"
 
   # ADR-002 D11: classify every repo nested below a read-write mount once (hide
   # or skip), refuse the mounts that would defeat a hide, and hand the result

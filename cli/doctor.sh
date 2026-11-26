@@ -487,10 +487,10 @@ _doctor_format_transcript_persistence_probe() {
   _cage_claude_projects_host_bound "$name" || _tp_rc=$?
   case "$_tp_rc" in
     0)
-      echo "OK — ~/.claude/projects is host-bound (conversations persist across a recreate)"
+      echo "OK — ~/.claude/projects is host-bound (this cage's project key persists across a recreate)"
       ;;
     1)
-      echo "WARN — ~/.claude/projects is NOT host-bound on this cage; add the shipped template's ~/.claude/projects and ~/.claude/sessions mount lines to its config, then 'rc up --replace' to gain host session persistence — that recreate warns loudly first, because it would lose any in-flight caged-claude conversations on this cage"
+      echo "WARN — ~/.claude/projects is NOT host-bound on this cage; add the shipped template's ~/.claude/projects/<project key> and ~/.claude/sessions/<cage> mount lines to its config (placeholders filled, see the cage-config skill), then 'rc up --replace' to gain host session persistence — that recreate warns loudly first, because it would lose any in-flight caged-claude conversations on this cage"
       ;;
     *)
       echo "INFO — could not determine host-bind status for ~/.claude/projects (msb inspect check failed)"

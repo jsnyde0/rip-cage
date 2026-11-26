@@ -56,7 +56,7 @@ T1_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-t1-stub-XXXXXX")
 cat > "${T1_STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 case " $* " in
-  *" inspect "*) echo '{"status":"Running","config":{"mounts":[{"type":"bind","host":"/Users/jonatanpi/.claude/projects","guest":"/home/agent/.claude/projects"}]}}'; exit 0 ;;
+  *" inspect "*) echo '{"status":"Running","config":{"mounts":[{"type":"bind","host":"/Users/jonatanpi/.claude/projects/-Users-x-ws","guest":"/home/agent/.claude/projects/-Users-x-ws"}]}}'; exit 0 ;;
   *) echo "stub: unhandled args: $*" >&2; exit 1 ;;
 esac
 STUB

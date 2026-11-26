@@ -211,8 +211,8 @@ if gexec 30 getent hosts example.com >/dev/null 2>&1; then fail "E2 example.com 
 # line still present -- boots, and rc up names both problems before msb
 # instead of init failing. Same cage name, recreated via --replace.
 LEGACY_CONF="${T}/legacy.yaml"
-sed -e '\#/.claude/projects:/home/agent/.claude/projects"#d' \
-    -e '\#/.claude/sessions:/home/agent/.claude/sessions"#d' \
+sed -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
+    -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions"#d' \
     -e "s#^  - \"${WS}:/workspace\"#&\\
   - \"${HOME}/.claude/skills:/home/agent/.claude/skills:ro\"#" \
     "$CONF" > "$LEGACY_CONF"

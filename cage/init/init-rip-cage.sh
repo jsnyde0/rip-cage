@@ -681,14 +681,18 @@ unset _pi_substrate _pi_stage _pi_dest _pi_mount
 # with sessions started outside the cage.
 #
 # Fallback: when no bind mount is present (the cage config omits the
-# template's ~/.claude/projects line -- rc appends none since rip-cage-mxr8 --
+# template's ~/.claude/projects/<key> line -- rc appends none since rip-cage-mxr8 --
 # or a cage from a pre-dn2 rc), fall back to the .claude-state volume.
 _is_mountpoint() {
   # mountpoint(1) isn't guaranteed installed; /proc/mounts is.
   awk -v p="$1" '$2 == p { found=1; exit } END { exit !found }' /proc/mounts
 }
 
-if _is_mountpoint /home/agent/.claude/projects; then
+# The template mounts only THIS project's key dir (ADR-027 D5), so the mountpoint
+# to find is projects/<key>; a legacy config mounting the whole projects dir
+# still counts.
+if _is_mountpoint /home/agent/.claude/projects \
+    || { [ -n "${RC_HOST_PROJECT_KEY:-}" ] && _is_mountpoint "/home/agent/.claude/projects/${RC_HOST_PROJECT_KEY}"; }; then
   echo "[rip-cage] Sessions persisted to host (~/.claude/projects bind-mounted)"
   if [ -n "${RC_HOST_PROJECT_KEY:-}" ]; then
     mkdir -p "/home/agent/.claude/projects/${RC_HOST_PROJECT_KEY}"
@@ -990,7 +994,7 @@ if _rc_leave_mounted /home/agent/.claude/.claude.json; then
   # .claude.json means claude starts unconfigured (onboarding). Say so, with the
   # operator-side remedy.
   if [ ! -s /home/agent/.claude/.claude.json ]; then
-    echo "[rip-cage] WARNING: /home/agent/.claude/.claude.json is absent and ~/.claude is a cage-config mount, so claude (CLAUDE_CONFIG_DIR=/home/agent/.claude) starts unconfigured (onboarding). Remedy: in this cage's config mounts, replace the whole ~/.claude mount with the template's two session lines (~/.claude/projects and ~/.claude/sessions); init then writes a working .claude.json into the cage's own ~/.claude. The host ~/.claude.json is never mounted (rip-cage-p4ss.8)" >&2
+    echo "[rip-cage] WARNING: /home/agent/.claude/.claude.json is absent and ~/.claude is a cage-config mount, so claude (CLAUDE_CONFIG_DIR=/home/agent/.claude) starts unconfigured (onboarding). Remedy: in this cage's config mounts, replace the whole ~/.claude mount with the template's two session lines (~/.claude/projects/<project key> and ~/.claude/sessions/<cage>); init then writes a working .claude.json into the cage's own ~/.claude. The host ~/.claude.json is never mounted (rip-cage-p4ss.8)" >&2
   fi
 elif [ -s ~/.claude/.claude.json.seed ]; then
   if _rc_cj_tmp="$(mktemp ~/.claude/.claude.json.XXXXXX)"; then

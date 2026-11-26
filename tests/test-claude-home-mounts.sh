@@ -54,6 +54,8 @@ done
 H="${T}/home"
 WS="${T}/ws"
 mkdir -p "$H/.claude/skills/demo" "$WS" "$H/.config/rip-cage/secrets"
+# The project key rc computes (RC_HOST_PROJECT_KEY): the path with / and . as -.
+KEY=$(printf '%s' "$WS" | tr '/.' '-')
 echo '{}' > "$H/.claude.json"
 printf '%s' "$DUMMY_TOKEN" > "$H/.config/rip-cage/secrets/CCTOK"
 chmod 600 "$H/.config/rip-cage/secrets/CCTOK"
@@ -66,6 +68,7 @@ _conf_from_template() {
   sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
       -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${H}#g" \
       -e "s#<CAGE-NAME>#mxr8-test#g" \
+      -e "s#<HOST_PROJECT_KEY>#${KEY}#g" \
       "$@" "$TEMPLATE" > "$_out"
 }
 
@@ -119,10 +122,22 @@ if [[ -z "$dups" ]]; then
 else
   fail "(a) duplicate guest paths (msb refuses these): ${dups//$'\n'/ }"
 fi
-for _p in /home/agent/.claude/projects /home/agent/.claude/sessions; do
+# rip-cage-p4ss.7: the template mounts this cage's own project key and a
+# per-cage sessions dir, never the whole dirs (ADR-027 D5).
+for _p in "/home/agent/.claude/projects/${KEY}" /home/agent/.claude/sessions; do
   n=$(_guest_paths "$CONF_A" | grep -cxF "$_p")
   if [[ "$n" -eq 1 ]]; then pass "(a) ${_p} mounted exactly once"; else fail "(a) ${_p} mounted ${n} times"; fi
 done
+if grep -qE '/\.claude/projects:|/\.claude/sessions:' "$CONF_A"; then
+  fail "(a) template mounts a whole ~/.claude/projects or sessions dir: $(grep -E '/\.claude/(projects|sessions):' "$CONF_A")"
+else
+  pass "(a) template mounts no whole projects/sessions dir"
+fi
+if [[ -d "${H}/.claude/sessions/mxr8-test" && -d "${H}/.claude/projects/${KEY}" ]]; then
+  pass "(a) rc seeded the per-cage sessions dir and the project-key dir the config mounts"
+else
+  fail "(a) host mount sources missing: $(find "${H}/.claude/sessions" "${H}/.claude/projects" -maxdepth 1 2>&1 | tr '\n' ' ')"
+fi
 if grep -q '/home/agent/.rc-context/skills:ro' <<<"$OUT"; then
   pass "(a) rc still projects host skills at /home/agent/.rc-context/skills"
 else
@@ -135,6 +150,16 @@ else
 fi
 _no_side_effects "(a)"
 
+# rip-cage-p4ss.7: the narrowed projects mount sits one level below
+# ~/.claude/projects, so msb would create that parent root-owned and init's
+# -workspace link would fail with Permission denied (seen live). The image
+# pre-creates it as agent so the parent exists before the mount.
+if grep -qE '^RUN mkdir -p .*/home/agent/\.claude/projects' "${REPO_ROOT}/cage/Dockerfile"; then
+  pass "(a) image pre-creates ~/.claude/projects (agent-owned parent of the narrowed mount)"
+else
+  fail "(a) cage/Dockerfile does not pre-create /home/agent/.claude/projects"
+fi
+
 # =============================================================================
 # (b) a config WITHOUT the two session lines: boots (dry-run 0) and warns,
 #     naming each line to add
@@ -143,19 +168,21 @@ echo ""
 echo "=== (b) config missing the session lines ==="
 CONF_B="${T}/b.yaml"
 _conf_from_template "$CONF_B" \
-  -e '\#/.claude/projects:/home/agent/.claude/projects"#d' \
-  -e '\#/.claude/sessions:/home/agent/.claude/sessions"#d'
+  -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
+  -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions"#d'
 _dry_run "$CONF_B"
 if [[ $RCODE -eq 0 ]]; then pass "(b) rc up --dry-run still exits 0 (warn, never refuse)"; else fail "(b) exit ${RCODE}"; fi
 for _sub in projects sessions; do
+  if [[ "$_sub" == projects ]]; then _want="\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}\""
+  else _want="\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions\""; fi
   if grep -qF "does not mount ~/.claude/${_sub}" <<<"$OUT" \
-      && grep -qF "\"${H}/.claude/${_sub}:/home/agent/.claude/${_sub}\"" <<<"$OUT"; then
+      && grep -qE -- "$_want" <<<"$OUT"; then
     pass "(b) warning names the missing ~/.claude/${_sub} line"
   else
     fail "(b) no warning naming ~/.claude/${_sub}: $(grep -i warning <<<"$OUT" | head -3)"
   fi
 done
-n=$(_guest_paths "$CONF_B" | grep -cxF /home/agent/.claude/projects)
+n=$(_guest_paths "$CONF_B" | grep -cxF "/home/agent/.claude/projects/${KEY}")
 if [[ "$n" -eq 0 ]]; then pass "(b) rc added no projects mount of its own"; else fail "(b) rc still appends a projects mount (${n})"; fi
 _no_side_effects "(b)"
 

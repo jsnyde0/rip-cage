@@ -247,8 +247,10 @@ USER agent
 WORKDIR /home/agent
 # Pre-create mount targets so Docker inherits agent ownership on first use.
 # If msb creates a mount target root-owned, init-rip-cage.sh hands it back via
-# `sudo own-agent-dir` (see sudoers above).
-RUN mkdir -p /home/agent/.claude /home/agent/.claude-state /home/agent/.local/share/mise
+# `sudo own-agent-dir` (see sudoers above). ~/.claude/projects is the parent of the
+# template's narrowed per-project mount (ADR-027 D5): created here, msb does not make
+# it root-owned, and init can link -workspace inside it.
+RUN mkdir -p /home/agent/.claude /home/agent/.claude/projects /home/agent/.claude-state /home/agent/.local/share/mise
 # Mise global config: enable idiomatic version file detection for tools that use
 # .nvmrc (node) and packageManager field in package.json (yarn). Without this,
 # mise's core backends don't detect these files even with legacy_version_file=true.

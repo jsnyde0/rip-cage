@@ -54,10 +54,17 @@ mounts:
   # mounts the running session is gone with it. rc does not add them for you
   # (it warns at `rc up` when they are missing).
   #
+  # Both lines are NARROW on purpose (ADR-027 D5): the cage gets its own
+  # project's transcripts and memory, never another project's, and a sessions
+  # dir of its own. Fill the placeholders (the cage-config skill says how):
+  # <HOST_PROJECT_KEY> is the project path with every `/` and `.` turned into
+  # `-` (the dir name under ~/.claude/projects); <CAGE-NAME> names this cage.
+  # rc creates both host directories at `rc up`.
+  #
   # Host skills need NO line here: rc projects ~/.claude/skills itself (see
   # WHAT rc ADDS above). Do not mount ~/.claude/skills in this file.
-  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/projects:/home/agent/.claude/projects"
-  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/sessions:/home/agent/.claude/sessions"
+  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/projects/<HOST_PROJECT_KEY>:/home/agent/.claude/projects/<HOST_PROJECT_KEY>"
+  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/sessions/<CAGE-NAME>:/home/agent/.claude/sessions"
 
   # --- named volumes (map form) ------------------------------------------
   # State msb owns rather than the host filesystem. `create: ensure-exists`

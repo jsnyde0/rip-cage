@@ -72,7 +72,8 @@ mk_conf() {
   local _f="$1" _m; shift
   {
     printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\n' "$PROJ"
-    printf '  - "%s/.claude/projects:/home/agent/.claude/projects"\n  - "%s/.claude/sessions:/home/agent/.claude/sessions"\n' "$HOME" "$HOME"
+    _k=$(printf '%s' "$PROJ" | tr '/.' '-')
+  printf '  - "%s/.claude/projects/%s:/home/agent/.claude/projects/%s"\n  - "%s/.claude/sessions/t:/home/agent/.claude/sessions"\n' "$HOME" "$_k" "$_k" "$HOME"
     for _m in "$@"; do printf '  - "%s"\n' "$_m"; done
     printf 'network:\n  policy: none\n  strict: false\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
   } > "$_f"

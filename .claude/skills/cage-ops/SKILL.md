@@ -78,7 +78,7 @@ msb logs <cage> --source system --json | grep 'denied by network policy'
 3. Retry the operation.
 
 **The session survives that recreate** as long as the config mounts
-`~/.claude/projects` and `~/.claude/sessions`, which the shipped template does.
+this cage's `~/.claude/projects/<project key>` and a `~/.claude/sessions/<cage>` dir, which the shipped template does.
 Named volumes survive too. Only the guest's own scratch is lost — an ad-hoc
 install you did at runtime, nothing else.
 

@@ -590,7 +590,7 @@ _msb_secret_violations_from_trace_log() {
 # rip-cage-aa4t: predicate for the `rc up --replace` transcript-persistence warning.
 # `rc up --replace` cold-recreates a cage (stop -> remove -> create); the guest's
 # ephemeral rootfs overlay is destroyed by that recreate. A cage whose
-# config mounts ~/.claude/projects (the shipped template's line; since
+# config mounts ~/.claude/projects/<project key> (the shipped template's line; since
 # rip-cage-mxr8 rc appends none itself) keeps caged-claude conversation
 # transcripts across a recreate -- but a config without that line, or a cage
 # created by a pre-2026-07-08 `rc`, keeps them ONLY on the doomed overlay. This predicate distinguishes that legacy state from
@@ -599,8 +599,10 @@ _msb_secret_violations_from_trace_log() {
 # `guest` fields; only `type == "Bind"` entries carry `host` at all).
 #
 # Returns:
-#   0 -- host-bound (a mounts[] entry has host != null and
-#        guest == "/home/agent/.claude/projects")
+#   0 -- host-bound (a mounts[] entry has host != null and guest is
+#        "/home/agent/.claude/projects/<key>" -- the narrowed shape the
+#        template mounts, ADR-027 D5 -- or the legacy whole
+#        "/home/agent/.claude/projects")
 #   1 -- NOT host-bound (mounts[] readable, no such entry -- the legacy,
 #        transcript-loss-risk state this bead guards against)
 #   2 -- COULDN'T CHECK (msb inspect itself failed, e.g. cage gone or
@@ -613,7 +615,7 @@ _cage_claude_projects_host_bound() {
   raw=$(_msb_inspect_json "$name") || return 2
   local mounts_json
   mounts_json=$(jq -c '.config.mounts // []' <<<"$raw" 2>/dev/null) || return 2
-  if jq -e '.[]? | select(.host != null and .guest == "/home/agent/.claude/projects")' \
+  if jq -e '.[]? | select(.host != null and (.guest == "/home/agent/.claude/projects" or (.guest | startswith("/home/agent/.claude/projects/"))))' \
       <<<"$mounts_json" >/dev/null 2>&1; then
     return 0
   fi

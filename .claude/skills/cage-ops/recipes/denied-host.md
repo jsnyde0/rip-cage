@@ -97,7 +97,7 @@ for network rules, so the cage is gracefully stopped, removed, and recreated
 against the now-current config.
 
 **What survives:** the workspace, the Claude session (via the
-`~/.claude/projects` and `~/.claude/sessions` mounts), and the named volumes.
+`~/.claude/projects/<project key>` and `~/.claude/sessions/<cage>` mounts), and the named volumes.
 **What is lost:** the guest's own scratch — anything installed at runtime that
 was not baked into the image and not on a mount.
 

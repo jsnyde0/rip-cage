@@ -32,7 +32,7 @@ live-mutation path, so there is no hot reload to reach for.
 | | Why |
 |---|---|
 | the workspace | it is a host mount |
-| the Claude session | the `~/.claude/projects` and `~/.claude/sessions` mounts |
+| the Claude session | the `~/.claude/projects/<project key>` and `~/.claude/sessions/<cage>` mounts |
 | host skills, the host Claude config | mounts, read-only |
 | `rc-state-<cage>`, `rc-history-<cage>`, `rc-mise-cache-<cage>` | named volumes outlive the sandbox |
 
@@ -56,7 +56,7 @@ Removes the sandbox **and** its two named volumes, `rc-state-<cage>` and
 `rc destroy` deletes them explicitly.
 
 **Survives:** the workspace and every other host mount — including
-`~/.claude/projects` and `~/.claude/sessions`, so a Claude session is still
+`~/.claude/projects/<project key>` and `~/.claude/sessions/<cage>`, so a Claude session is still
 resumable after a destroy.
 
 **Lost:** cage-local agent state and shell history.

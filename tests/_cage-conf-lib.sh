@@ -46,20 +46,24 @@ if [[ -z "${_CAGE_CONF_WATCHER_STARTED:-}" ]]; then
   disown $! 2>/dev/null || true
 fi
 
-# _cage_conf_claude_session_lines
+# _cage_conf_claude_session_lines PROJECT-DIR CAGE-NAME
 #
-# Echo the template's two Claude-session mount lines (~/.claude/projects and
-# ~/.claude/sessions). Since rip-cage-mxr8 the config owns them and rc appends
-# neither, so a fixture without them boots a cage whose sessions do not
-# persist, and every rc up on it warns. rc up seeds both host dirs before
-# msb create, so the bind sources always exist. Reads $HOME at call time: a
-# suite that sandboxes HOME per cage calls the generator with that HOME set.
-# No line mounts the host ~/.claude.json: rc up refuses it (rip-cage-p4ss.8).
+# Echo the template's two Claude-session mount lines, filled the way the
+# cage-config skill fills them (ADR-027 D5, rip-cage-p4ss.7): the cage's own
+# ~/.claude/projects/<project key> (the key is PROJECT-DIR with / and . as -,
+# as rc computes RC_HOST_PROJECT_KEY) and a per-cage ~/.claude/sessions/<name>.
+# Since rip-cage-mxr8 the config owns them and rc appends neither, so a fixture
+# without them boots a cage whose sessions do not persist, and every rc up on
+# it warns. rc up creates both host directories before msb create. Reads $HOME
+# at call time: a suite that sandboxes HOME per cage calls the generator with
+# that HOME set. No line mounts the host ~/.claude.json: rc up refuses it
+# (rip-cage-p4ss.8).
 _cage_conf_claude_session_lines() {
-  local _home
+  local _home _key
   _home=$(cd "$HOME" 2>/dev/null && pwd -P) || _home="$HOME"
-  printf '  - "%s/.claude/projects:/home/agent/.claude/projects"\n' "$_home"
-  printf '  - "%s/.claude/sessions:/home/agent/.claude/sessions"\n' "$_home"
+  _key=$(printf '%s' "$1" | tr '/.' '-')
+  printf '  - "%s/.claude/projects/%s:/home/agent/.claude/projects/%s"\n' "$_home" "$_key" "$_key"
+  printf '  - "%s/.claude/sessions/%s:/home/agent/.claude/sessions"\n' "$_home" "$2"
 }
 
 # cage_conf_for <project-dir> [image-ref] [host ...]
@@ -69,7 +73,7 @@ _cage_conf_claude_session_lines() {
 # image, a workspace mount, a working directory, a default-deny egress policy
 # with one allowed host) so a test asserting on the launch argv sees a
 # representative one, not a degenerate one. It also carries the template's
-# Claude session mounts (_cage_conf_claude_session_lines) and, like the shipped
+# narrowed Claude session mounts (_cage_conf_claude_session_lines) and, like the shipped
 # template, no host-Claude-config mount (rip-cage-p4ss.8).
 #
 # HOSTS are bare domains, one `<host>:tcp:443` network.allow line each, same as
@@ -120,7 +124,7 @@ image: ${_image}
 workdir: /workspace
 mounts:
   - "${_proj}:/workspace"
-$(_cage_conf_claude_session_lines)
+$(_cage_conf_claude_session_lines "$_proj" "$(basename "$_proj")")
 network:
   policy: none
   strict: false
@@ -190,7 +194,7 @@ mounts:
   - named: "rc-history-${_name}"
     target: /commandhistory
     create: ensure-exists
-$(_cage_conf_claude_session_lines)
+$(_cage_conf_claude_session_lines "$_proj" "$_name")
 network:
   policy: none
   strict: false
