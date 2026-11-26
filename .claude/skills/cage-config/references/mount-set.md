@@ -43,17 +43,19 @@ Both are narrow on purpose (ADR-027 D5): the project's own key and a per-cage
 sessions dir, so a cage cannot read or edit another project's transcripts or
 memory. `rc up` creates the two host directories.
 
-**Skills are not in this list.** rc projects `~/.claude/skills` itself: it
-mounts the host dir read-only at `/home/agent/.rc-context/skills`, and init
-symlinks `~/.claude/skills` to it. A config that mounts `~/.claude/skills` too
-sits a mountpoint where that symlink goes; `rc up` warns and init leaves the
-mount in place, so relatively-symlinked skills may not resolve. Delete the line.
+**Your agent setup is in the file too, not in this list.** Skills, commands,
+agents, both `CLAUDE.md` files and the pi text pieces are read-only rows at
+`/home/agent/.rc-context/<name>` that `rc` no longer adds (rip-cage-1spv); the
+[cage-config skill](../SKILL.md#your-agent-setup-skills-commands-agents-claudemd-pi)
+fills them, and a skill or agent that is a symlink needs its target's parent
+mounted too. They are not session-survival mounts: a cold recreate re-reads the
+host dirs, so nothing is lost with the cage.
 
 ---
 
 ## Read-only where read-only is enough
 
-rc's own skills projection is read-only, and so is any host path whose content
+The skills, commands, agents and `CLAUDE.md` rows are read-only, and so is any host path whose content
 the cage needs only to read. A read-write mount of a host file the HOST later
 executes (agent config, hooks) would hand an agent that followed injected
 instructions (ADR-024, in scope) a write into it.

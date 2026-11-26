@@ -10,7 +10,8 @@
 # DOTPI_DIR is where that mount lands inside the cage: your host checkout's path
 # relative to your host home, placed under /home/agent. It must match the
 # mounts in your config, because ~/.claude/skills links into dotpi/agent by
-# RELATIVE symlinks, which resolve against the cage home. Change the default if
+# RELATIVE symlinks, which resolve against the cage home (the skills row in
+# your config stages the directory). Change the default if
 # your checkout lives elsewhere.
 #
 # USER root is required for /usr/local/bin. Switch BACK to agent at the end of

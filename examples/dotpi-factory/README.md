@@ -54,9 +54,10 @@ Paste their snippets first, then this one.
    arguments, so edit the `ARG` line itself.
 
    Why that path: your host `~/.claude/skills` entries link into
-   `dotpi/agent/skills` by **relative** symlinks. rc projects those symlinks
-   into the cage, where they resolve against the cage home, so the checkout
-   must sit at the same path relative to it.
+   `dotpi/agent/skills` by **relative** symlinks. Your config's skills row
+   (the `cage-config` skill writes it) stages that directory in the cage,
+   where the links resolve against the cage home, so the checkout must sit at
+   the same path relative to it.
 
 3. **Build it:**
 

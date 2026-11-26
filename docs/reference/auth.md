@@ -44,7 +44,7 @@ chmod 600 ~/.config/rip-cage/secrets/CCTOK
 
 `rc up` reads that file and exports it for msb, so an unattended run needs no pre-export.
 
-A cage config mount that equals or contains `$XDG_CONFIG_HOME/rip-cage/secrets` is refused before any msb call (`SECRETS_DIR_INSIDE_MOUNT`), and one of rc's own skill/agent/pi-substrate symlink-parent mounts that would contain it is skipped with a stderr warning instead — either way, the file above never rides into a cage as a mounted directory.
+A cage config mount that equals or contains `$XDG_CONFIG_HOME/rip-cage/secrets` is refused before any msb call (`SECRETS_DIR_INSIDE_MOUNT`), and `rc up`'s printed suggestion for a skill-symlink row never names a parent that would contain it (it names the target alone, or none) — either way, the file above never rides into a cage as a mounted directory.
 
 ### `rc auth`
 
@@ -89,7 +89,7 @@ Full model for credentials you nominate yourself, including the shapes `--secret
 
 ## pi auth
 
-**rc never mounts the host's `~/.pi/agent/auth.json`.** That file holds every login the operator's pi has made, the Anthropic subscription included, and a read-write bind would let the guest rewrite a host file. `rc up` sets `PI_CODING_AGENT_DIR=/home/agent/.pi/agent` (a cage-local dir, [ADR-019](../decisions/ADR-019-pi-coding-agent-support.md) D1) and stamps the constant label `rc.auth.credential-mounts.pi=none`; the symlink-follow path skips an `auth.json` leaf too.
+**rc never mounts the host's `~/.pi/agent/auth.json`.** That file holds every login the operator's pi has made, the Anthropic subscription included, and a read-write bind would let the guest rewrite a host file. `rc up` sets `PI_CODING_AGENT_DIR=/home/agent/.pi/agent` (a cage-local dir, [ADR-019](../decisions/ADR-019-pi-coding-agent-support.md) D1) and stamps the constant label `rc.auth.credential-mounts.pi=none`; the cage-config skill never writes a row for it either.
 
 **Provider API keys ride msb `secrets:`** in the project config, the same mechanism as the Claude login above: a `secrets:` entry binds the key to the provider's host, an `env:` line exposes the placeholder under the variable name pi reads (for example `OPENROUTER_API_KEY`), and `network.allow` carries the provider's `:tcp:443` line. The guest holds only the placeholder. How to write the entry and where the value lives on the host: the [`cage-config`](../../.claude/skills/cage-config/SKILL.md) skill.
 
