@@ -54,8 +54,8 @@ done
 H="${T}/home"
 WS="${T}/ws"
 mkdir -p "$H/.claude/skills/demo" "$WS" "$H/.config/rip-cage/secrets"
-# The project key rc computes (RC_HOST_PROJECT_KEY): the path with / and . as -.
-KEY=$(printf '%s' "$WS" | tr '/.' '-')
+# The project key rc computes (RC_HOST_PROJECT_KEY): every non-alphanumeric as -.
+KEY=$(printf '%s' "$WS" | tr -c 'A-Za-z0-9' '-')
 echo '{}' > "$H/.claude.json"
 printf '%s' "$DUMMY_TOKEN" > "$H/.config/rip-cage/secrets/CCTOK"
 chmod 600 "$H/.config/rip-cage/secrets/CCTOK"
@@ -206,6 +206,65 @@ else
   fail "(c) no warning about the legacy skills line: $(grep -i warning <<<"$OUT" | head -3)"
 fi
 _no_side_effects "(c)"
+
+# =============================================================================
+# (d) a config mounting ~/.claude/projects/<X> with X != the computed key: warned
+#     (rip-cage-p4ss.7 QA fold-in) -- host persistence is silently lost otherwise
+# =============================================================================
+echo ""
+echo "=== (d) config mounting the wrong project key ==="
+CONF_D="${T}/d.yaml"
+_conf_from_template "$CONF_D" -e "s#projects/${KEY}#projects/-wrong-key#g"
+_dry_run "$CONF_D"
+if [[ $RCODE -eq 0 ]]; then pass "(d) rc up --dry-run exits 0 (warn, never refuse)"; else fail "(d) exit ${RCODE}"; fi
+if grep -qF "${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}" <<<"$OUT" \
+    && grep -qF "does not mount ~/.claude/projects/${KEY}" <<<"$OUT"; then
+  pass "(d) warning names the expected key and the line to write"
+else
+  fail "(d) no wrong-key warning naming ${KEY}: $(grep -i warning <<<"$OUT" | head -3)"
+fi
+
+# =============================================================================
+# (e) a legacy config mounting the WHOLE projects and sessions dirs: stays bound
+#     (no missing-mount warning) but one warning names the cross-project
+#     exposure and the two narrowed lines
+# =============================================================================
+echo ""
+echo "=== (e) legacy whole-dir lines ==="
+CONF_E="${T}/e.yaml"
+_conf_from_template "$CONF_E" \
+  -e "s#projects/${KEY}:/home/agent/.claude/projects/${KEY}#projects:/home/agent/.claude/projects#" \
+  -e "s#sessions/mxr8-test:#sessions:#"
+_dry_run "$CONF_E"
+if [[ $RCODE -eq 0 ]]; then pass "(e) rc up --dry-run exits 0"; else fail "(e) exit ${RCODE}"; fi
+if grep -qF 'does not mount ~/.claude' <<<"$OUT"; then
+  fail "(e) a legacy whole-dir config was reported as unbound"
+else
+  pass "(e) legacy whole-dir config still counts as bound"
+fi
+if [[ $(grep -c 'mounts the whole ~/.claude' <<<"$OUT") -eq 1 ]] \
+    && grep -qF "${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}" <<<"$OUT" \
+    && grep -qF "${H}/.claude/sessions/" <<<"$OUT"; then
+  pass "(e) one warning names the exposure and both narrowed lines"
+else
+  fail "(e) no (single) legacy whole-dir warning: $(grep -i warning <<<"$OUT" | head -3)"
+fi
+
+# =============================================================================
+# (f) key encoding matches host Claude: every non-alphanumeric byte -> '-'
+# =============================================================================
+echo ""
+echo "=== (f) key encoding ==="
+WSF="${T}/proj C.d_x"
+mkdir -p "$WSF"
+_want_key=$(printf '%s' "$WSF" | sed 's#[^A-Za-z0-9]#-#g')
+OUTF=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$CONF_A" PATH="${BIN}:${PATH}" \
+        bash "$RC" up --dry-run "$WSF" 2>&1 </dev/null)
+if grep -qF "Would set RC_HOST_PROJECT_KEY=${_want_key} " <<<"$OUTF" && [[ "$_want_key" == *proj-C-d-x ]]; then
+  pass "(f) 'proj C.d_x' -> '...proj-C-d-x' (space and underscore encoded)"
+else
+  fail "(f) key not ${_want_key}: $(grep RC_HOST_PROJECT_KEY <<<"$OUTF")"
+fi
 
 echo ""
 echo "--- Results: ${FAILURES} failure(s) ---"

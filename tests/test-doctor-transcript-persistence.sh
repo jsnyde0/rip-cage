@@ -152,6 +152,29 @@ else
 fi
 rm -rf "${T3_STUB_DIR}"
 
+# T4 (rip-cage-p4ss.7 QA fold-in): a mounted key that is not the computed key
+# must not read OK.
+T4_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-t4-stub-XXXXXX")
+cat > "${T4_STUB_DIR}/msb" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" inspect "*) echo '{"status":"Running","config":{"labels":{"rc.source.path":"/tmp/ws"},"mounts":[{"type":"bind","host":"/h/.claude/projects/-tmp-WRONG","guest":"/home/agent/.claude/projects/-tmp-WRONG"}]}}'; exit 0 ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "${T4_STUB_DIR}/msb"
+T4_OUT=$(PATH="${T4_STUB_DIR}:$PATH" bash -c "
+  source '$MSB_LIB'
+  $(extract_probe)
+  _doctor_format_transcript_persistence_probe 't4-cage'
+")
+if [[ "$T4_OUT" == WARN* && "$T4_OUT" == *-tmp-ws* ]]; then
+  pass "T4 wrong mounted key -> WARN naming the expected key"
+else
+  fail "T4 wrong mounted key -> WARN naming -tmp-ws" "got: $T4_OUT"
+fi
+find "$T4_STUB_DIR" -delete
+
 # ---------------------------------------------------------------------------
 echo ""
 if [[ "$FAILURES" -gt 0 ]]; then

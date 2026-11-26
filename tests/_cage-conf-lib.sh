@@ -61,7 +61,7 @@ fi
 _cage_conf_claude_session_lines() {
   local _home _key
   _home=$(cd "$HOME" 2>/dev/null && pwd -P) || _home="$HOME"
-  _key=$(printf '%s' "$1" | tr '/.' '-')
+  _key=$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')
   printf '  - "%s/.claude/projects/%s:/home/agent/.claude/projects/%s"\n' "$_home" "$_key" "$_key"
   printf '  - "%s/.claude/sessions/%s:/home/agent/.claude/sessions"\n' "$_home" "$2"
 }

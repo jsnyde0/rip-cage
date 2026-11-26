@@ -8,7 +8,7 @@
 #      ~/.claude/projects/-workspace/ lands on the host under
 #      ~/.claude/projects/<encoded-host-path>/ and survives `rc destroy`.
 #
-# The host-key encoding matches Claude Code's convention: tr '/.' '-'.
+# The host-key encoding matches Claude Code's convention: tr -c 'A-Za-z0-9' '-'.
 #
 # Note: Phase 1 (rc init devcontainer.json) was removed in rip-cage-kt25.
 # The VS Code devcontainer path is no longer supported.
@@ -85,7 +85,7 @@ DRY_PROJECT="$DRY_TMP/dryrun-fixture"
 mkdir -p "$DRY_PROJECT"
 DRY_OUT=$(RC_CAGE_CONF="$(cage_conf_for "$DRY_PROJECT")" "$RC" --dry-run up "$DRY_PROJECT" 2>&1 || true)
 DRY_PROJECT_RESOLVED=$(cd "$DRY_PROJECT" && pwd -P)
-EXPECTED_DRY_KEY=$(printf '%s' "$DRY_PROJECT_RESOLVED" | tr '/.' '-')
+EXPECTED_DRY_KEY=$(printf '%s' "$DRY_PROJECT_RESOLVED" | tr -c 'A-Za-z0-9' '-')
 
 # rip-cage-mxr8: the CONFIG owns the projects/sessions mounts (cage_conf_for
 # writes the template's two lines); rc appends neither and warns when a config
@@ -135,7 +135,7 @@ E2E_PROJECT="$E2E_TMP/rc/dn2-test"
 mkdir -p "$E2E_PROJECT"
 CONTAINER_NAME="rc-dn2-test"
 E2E_PROJECT_RESOLVED=$(cd "$E2E_PROJECT" && pwd -P)
-HOST_KEY=$(printf '%s' "$E2E_PROJECT_RESOLVED" | tr '/.' '-')
+HOST_KEY=$(printf '%s' "$E2E_PROJECT_RESOLVED" | tr -c 'A-Za-z0-9' '-')
 HOST_PROJECTS_DIR="$HOME/.claude/projects/$HOST_KEY"
 
 # Pre-clean any leftover cage from a prior run of this exact deterministic name.

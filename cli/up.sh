@@ -1014,7 +1014,7 @@ _up_prepare_docker_mounts() {
   # _up_warn_claude_home_mounts names the lines when a config lacks them.
   _seed_claude_home_dirs "${HOME}/.claude"
   local _host_project_key
-  _host_project_key=$(printf '%s' "$_path" | tr '/.' '-')
+  _host_project_key=$(_rc_host_project_key "$_path")
   mkdir -p "${HOME}/.claude/projects/${_host_project_key}"
   _seed_claude_session_sources "${_UP_CAGE_CONF:-}"
   _UP_RUN_ARGS+=(-e "RC_HOST_PROJECT_KEY=${_host_project_key}")
@@ -1960,12 +1960,18 @@ _up_warn_claude_home_mounts() {
   [[ -n "$_conf" && -r "$_conf" ]] || return 0
   command -v yq &>/dev/null || return 0
 
-  local _targets="" _entry _guest
+  local _targets="" _entry _guest _host _sess_whole=0
   while IFS= read -r _entry; do
     [[ -n "$_entry" ]] || continue
+    _host="${_entry%%:*}"
+    _host="${_host%/}"
     _guest="${_entry#*:}"
     _guest="${_guest%%:*}"
     _guest="${_guest%/}"
+    # A sessions line is narrow when its HOST side is a per-cage dir below
+    # ~/.claude/sessions; the guest path alone cannot tell (both shapes mount at
+    # /home/agent/.claude/sessions). String-form mounts only.
+    [[ "$_guest" == /home/agent/.claude/sessions && "$_host" == */.claude/sessions ]] && _sess_whole=1
     _targets+="${_guest}"$'\n'
   done < <(yq -r '.mounts // [] | .[] | select(tag == "!!str")' "$_conf" 2>/dev/null)
   while IFS= read -r _guest; do
@@ -1975,26 +1981,38 @@ _up_warn_claude_home_mounts() {
   # The hint names a resolved HOME: msb does not follow a host-side symlink in
   # a bind source, so a line built from an unresolved HOME could fail at boot.
   local _home _sub _key _hint _have
+  local -a _legacy=()
   _home=$(cd "$HOME" 2>/dev/null && pwd -P) || _home="$HOME"
-  _key=$(printf '%s' "$_path" | tr '/.' '-')
+  _key=$(_rc_host_project_key "$_path")
   [[ -n "$_path" ]] || _key="<HOST_PROJECT_KEY>"
   for _sub in projects sessions; do
     # The narrowed shape (ADR-027 D5) mounts ~/.claude/projects/<key> at the same
     # guest subpath; sessions mounts a per-cage host dir at the guest sessions
     # dir. A legacy whole-dir mount also counts: it persists sessions, it is
     # only the wider shape.
+    # A mount of projects/<other key> does not count: the cage's transcripts
+    # land under its own key, off the mount (QA fold-in).
     _have=0
     grep -qxF "/home/agent/.claude/${_sub}" <<<"$_targets" && _have=1
-    [[ "$_sub" == projects ]] && grep -q "^/home/agent/\.claude/projects/." <<<"$_targets" && _have=1
-    if [[ "$_have" -eq 0 ]]; then
+    [[ "$_sub" == projects ]] && grep -qxF "/home/agent/.claude/projects/${_key}" <<<"$_targets" && _have=1
+    if [[ "$_have" -eq 1 ]]; then
+      if [[ "$_sub" == projects ]]; then
+        grep -qxF "/home/agent/.claude/projects" <<<"$_targets" && _legacy+=("$_sub")
+      else
+        [[ "$_sess_whole" -eq 1 ]] && _legacy+=("$_sub")
+      fi
+    else
       if [[ "$_sub" == projects ]]; then
         _hint="${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}"
       else
         _hint="${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions"
       fi
-      echo "Warning: cage config ${_conf} does not mount ~/.claude/${_sub}, so Claude sessions will not survive a cage recreate. Add this line to its mounts: (the shipped template carries it, with placeholders): - \"${_hint}\"" >&2
+      echo "Warning: cage config ${_conf} does not mount ~/.claude/${_sub}$([[ "$_sub" == projects ]] && echo "/${_key} (this project's key)"), so Claude sessions will not survive a cage recreate. Add this line to its mounts: (the shipped template carries it, with placeholders): - \"${_hint}\"" >&2
     fi
   done
+  if [[ ${#_legacy[@]} -gt 0 ]]; then
+    echo "Warning: cage config ${_conf} mounts the whole ~/.claude/${_legacy[*]// /, ~/.claude/} dir, so every project's transcripts and memory (and every cage's session files) are readable and writable from inside this cage. Sessions still persist; to narrow, replace the line(s) with: - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\" and - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\" (ADR-027 D5)." >&2
+  fi
   if grep -qxF "/home/agent/.claude/skills" <<<"$_targets"; then
     echo "Warning: cage config ${_conf} mounts ~/.claude/skills itself. rc already projects host skills (via /home/agent/.rc-context/skills and an init-time symlink); delete that mounts: line. Until then init leaves the config's mount in place and skips the symlink, so relatively-symlinked skills may not resolve." >&2
   fi
@@ -3738,7 +3756,7 @@ cmd_up() {
         done < <(_collect_symlink_parents "${HOME}/.claude/agents")
       fi
       local _dry_host_key
-      _dry_host_key=$(printf '%s' "$path" | tr '/.' '-')
+      _dry_host_key=$(_rc_host_project_key "$path")
       echo "Would set RC_HOST_PROJECT_KEY=${_dry_host_key} (unifies -workspace sessions with host project key)"
       [[ "$would_action" != "would_attach" ]] && echo "Would run init script"
 

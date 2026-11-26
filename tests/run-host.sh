@@ -801,6 +801,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-msb-crashed-state.sh"   # rip-cage-4ev0: msb Crashed reads as stopped (exited), so rc up resumes it and --replace --dry-run plans the recreate, no CONTAINER_STATE_UNSUPPORTED; an unseen status (Paused) is still refused; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-up-resume-conf-secrets.sh"   # rip-cage-l18a: plain-resume of a stopped cage exports the conf secrets: (CCTOK) from the host secrets file before msb start; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-claude-home-mounts.sh"   # rip-cage-mxr8: config owns ~/.claude/projects+sessions, rc owns the skills projection; template dry-run names each guest path once; fake docker+msb shims, host-only
+  run_test "${SCRIPT_DIR}/test-init-mountpoint-escapes.sh"   # rip-cage-p4ss.7: init mountpoint test decodes /proc/mounts octal escapes
   run_test "${SCRIPT_DIR}/test-net-strict-default.sh"   # rip-cage-q146: template sets network.strict: false (msb 0.7.3 flipped the default); rc up warns naming the line when a config lacks it; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-msb-exec-stdin.sh"   # rip-cage-q146: non-interactive msb exec closes stdin (msb 0.7.3 waits for stdin EOF on a pipe/socket, which hung rc doctor under an agent shell); fake msb, host-only
   run_test "${SCRIPT_DIR}/test-sha256-fallback.sh"   # rip-cage-vw7c: rc hashes through one helper that uses shasum, else sha256sum, else names both in an error (Arch keeps shasum off the default PATH); symlink-farm PATHs, host-only

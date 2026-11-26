@@ -104,7 +104,7 @@ image: rip-cage:latest
 workdir: /workspace
 mounts:
   - "${GM_WS}:/workspace"
-  - "${GM_HOME}/.claude/projects/$(printf '%s' "$GM_WS" | tr '/.' '-'):/home/agent/.claude/projects/$(printf '%s' "$GM_WS" | tr '/.' '-')"
+  - "${GM_HOME}/.claude/projects/$(printf '%s' "$GM_WS" | tr -c 'A-Za-z0-9' '-'):/home/agent/.claude/projects/$(printf '%s' "$GM_WS" | tr -c 'A-Za-z0-9' '-')"
   - "${GM_HOME}/.claude/sessions/gm:/home/agent/.claude/sessions"
 network:
   policy: none

@@ -29,7 +29,7 @@ reason.
 | Mount | Carries | Lose it and |
 |---|---|---|
 | `<project>:/workspace` | your code | the cage has nothing to work on |
-| `~/.claude/projects/<project-key>` (guest: the same path under `/home/agent`) | this project's Claude Code transcripts and memory; the key is the resolved project path with `/` and `.` as `-` | the session cannot resume — the conversation is gone |
+| `~/.claude/projects/<project-key>` (guest: the same path under `/home/agent`) | this project's Claude Code transcripts and memory; the key is the resolved project path with every non-alphanumeric character as `-` | the session cannot resume — the conversation is gone |
 | `~/.claude/sessions/<cage-name>` (guest: `/home/agent/.claude/sessions`) | this cage's session index and state | same |
 | `rc-state-<cage>` → `/home/agent/.claude-state` | cage-local agent state | state resets each recreate |
 | `rc-history-<cage>` → `/commandhistory` | shell history | history resets each recreate |

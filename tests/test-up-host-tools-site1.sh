@@ -53,7 +53,7 @@ mk_conf() {
   local _f="$1" _proj="$2"; shift 2
   {
     printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\n' "$_proj"
-    _k=$(printf '%s' "$_proj" | tr '/.' '-')
+    _k=$(printf '%s' "$_proj" | tr -c 'A-Za-z0-9' '-')
     printf "  - \"%s/.claude/projects/%s:/home/agent/.claude/projects/%s\"\n  - \"%s/.claude/sessions/t:/home/agent/.claude/sessions\"\n" "$HOME" "$_k" "$_k" "$HOME"
     local _r
     for _r in "$@"; do printf '  - "%s"\n' "$_r"; done

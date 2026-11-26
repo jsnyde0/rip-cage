@@ -159,6 +159,27 @@ for _case in R5:1:'{"type":"bind","host":"/h/.claude/sessions/c","guest":"/home/
 done
 
 # ---------------------------------------------------------------------------
+# R7/R8 (rip-cage-p4ss.7 QA fold-in): the cage's rc.source.path label fixes the
+# key rc computed; a mount of projects/<other key> is NOT host-bound.
+# ---------------------------------------------------------------------------
+echo ""
+echo "-- R7/R8: mounted key vs the computed key --"
+_key_stub() { # DIR GUESTKEY
+  printf '#!/usr/bin/env bash\ncase " $* " in\n  *" inspect "*) echo '"'"'{"status":"Running","config":{"labels":{"rc.source.path":"/tmp/my proj.d"},"mounts":[{"type":"bind","host":"/h/.claude/projects/%s","guest":"/home/agent/.claude/projects/%s"}]}}'"'"'; exit 0 ;;\n  *) exit 1 ;;\nesac\n' "$2" "$2" > "$1/msb"
+  chmod +x "$1/msb"
+}
+R7_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-cpb-r7-stub-XXXXXX")
+_key_stub "$R7_DIR" "-tmp-WRONG"
+R7_RC=0
+PATH="${R7_DIR}:$PATH" bash -c "source '$MSB_LIB'; _cage_claude_projects_host_bound 'r7-cage'" || R7_RC=$?
+if [[ "$R7_RC" -eq 1 ]]; then pass "R7 mounted key != computed key -> return 1"; else fail "R7 wrong key -> 1" "got exit $R7_RC"; fi
+_key_stub "$R7_DIR" "-tmp-my-proj-d"
+R8_RC=0
+PATH="${R7_DIR}:$PATH" bash -c "source '$MSB_LIB'; _cage_claude_projects_host_bound 'r8-cage'" || R8_RC=$?
+if [[ "$R8_RC" -eq 0 ]]; then pass "R8 mounted key == computed key -> return 0"; else fail "R8 matching key -> 0" "got exit $R8_RC"; fi
+find "$R7_DIR" -delete
+
+# ---------------------------------------------------------------------------
 echo ""
 if [[ "$FAILURES" -gt 0 ]]; then
   echo "FAILED: $FAILURES of $TOTAL tests"

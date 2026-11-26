@@ -75,7 +75,7 @@ SOCK="${STATE_ROOT}/${NAME}/host-tool.sock"
 mk_conf() {
   {
     printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\n' "$2"
-    _k=$(printf '%s' "$2" | tr '/.' '-')
+    _k=$(printf '%s' "$2" | tr -c 'A-Za-z0-9' '-')
     printf "  - \"%s/.claude/projects/%s:/home/agent/.claude/projects/%s\"\n  - \"%s/.claude/sessions/t:/home/agent/.claude/sessions\"\n" "$HOME" "$_k" "$_k" "$HOME"
     printf 'network:\n  policy: none\n  strict: false\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
   } > "$1"

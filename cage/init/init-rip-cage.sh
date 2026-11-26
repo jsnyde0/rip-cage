@@ -684,8 +684,13 @@ unset _pi_substrate _pi_stage _pi_dest _pi_mount
 # template's ~/.claude/projects/<key> line -- rc appends none since rip-cage-mxr8 --
 # or a cage from a pre-dn2 rc), fall back to the .claude-state volume.
 _is_mountpoint() {
-  # mountpoint(1) isn't guaranteed installed; /proc/mounts is.
-  awk -v p="$1" '$2 == p { found=1; exit } END { exit !found }' /proc/mounts
+  # mountpoint(1) isn't guaranteed installed; /proc/mounts is. Field 2 escapes
+  # space, tab, newline and backslash as octal (\040 ...): decode before
+  # comparing. Optional 2nd arg: a mounts file (tests).
+  MP="$1" awk 'BEGIN { p = ENVIRON["MP"] } { f = $2
+      gsub(/\\040/, " ", f); gsub(/\\011/, "\t", f); gsub(/\\012/, "\n", f); gsub(/\\134/, "\\", f)
+      if (f == p) { found=1; exit } }
+    END { exit !found }' "${2:-/proc/mounts}"
 }
 
 # The template mounts only THIS project's key dir (ADR-027 D5), so the mountpoint

@@ -585,6 +585,17 @@ _msb_secret_violations_from_trace_log() {
 }
 
 
+# _rc_host_project_key PATH -- echo the directory name host Claude gives PATH
+# under ~/.claude/projects: every byte outside [A-Za-z0-9] becomes `-` (QA
+# observed `proj C.d_x` -> `proj-C-d-x`; rip-cage-p4ss.7). The one definition rc up,
+# the dry-run, the host-bound check and the cage-config skill all follow.
+# Assumption (not verified): Claude maps non-ASCII per character; `tr` here is
+# per byte, so a non-ASCII path can yield more `-` than Claude writes.
+_rc_host_project_key() {
+  printf '%s' "$1" | tr -c 'A-Za-z0-9' '-'
+}
+
+
 # _cage_claude_projects_host_bound NAME
 #
 # rip-cage-aa4t: predicate for the `rc up --replace` transcript-persistence warning.
@@ -601,8 +612,11 @@ _msb_secret_violations_from_trace_log() {
 # Returns:
 #   0 -- host-bound (a mounts[] entry has host != null and guest is
 #        "/home/agent/.claude/projects/<key>" -- the narrowed shape the
-#        template mounts, ADR-027 D5 -- or the legacy whole
-#        "/home/agent/.claude/projects")
+#        template mounts, ADR-027 D5 -- where <key> is the key rc computes from
+#        the cage's rc.source.path label (a mount of any OTHER key is not
+#        bound: the transcripts land on the overlay); or the legacy whole
+#        "/home/agent/.claude/projects". With no readable label, any
+#        projects/<key> counts.)
 #   1 -- NOT host-bound (mounts[] readable, no such entry -- the legacy,
 #        transcript-loss-risk state this bead guards against)
 #   2 -- COULDN'T CHECK (msb inspect itself failed, e.g. cage gone or
@@ -611,11 +625,13 @@ _msb_secret_violations_from_trace_log() {
 #        spuriously refusing/failing on a transient inspect hiccup.
 _cage_claude_projects_host_bound() {
   local name="$1"
-  local raw
+  local raw _src _key=""
   raw=$(_msb_inspect_json "$name") || return 2
   local mounts_json
   mounts_json=$(jq -c '.config.mounts // []' <<<"$raw" 2>/dev/null) || return 2
-  if jq -e '.[]? | select(.host != null and (.guest == "/home/agent/.claude/projects" or (.guest | startswith("/home/agent/.claude/projects/"))))' \
+  _src=$(jq -r '.config.labels["rc.source.path"] // empty' <<<"$raw" 2>/dev/null) || _src=""
+  [[ -n "$_src" ]] && _key=$(_rc_host_project_key "$_src")
+  if jq -e --arg k "$_key" '.[]? | select(.host != null and (.guest == "/home/agent/.claude/projects" or ($k == "" and (.guest | startswith("/home/agent/.claude/projects/"))) or ($k != "" and .guest == ("/home/agent/.claude/projects/" + $k))))' \
       <<<"$mounts_json" >/dev/null 2>&1; then
     return 0
   fi

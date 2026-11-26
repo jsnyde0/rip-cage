@@ -13,7 +13,7 @@
 #     the fake-bin shim under the checkout) -> <GM_ROOT> / <REPO_ROOT>.
 #     Both the nominal path and its OS-resolved realpath are scrubbed (macOS
 #     /tmp -> /private/tmp symlink), AND both are scrubbed in their
-#     `tr '/.' '-'`-SLUGIFIED form (`rc up`'s RC_HOST_PROJECT_KEY derivation
+#     `tr -c 'A-Za-z0-9' '-'`-SLUGIFIED form (`rc up`'s RC_HOST_PROJECT_KEY derivation
 #     emits this — a plain path-substring scrub can't catch it, the slashes
 #     are already gone). See `gm_scrub_root_script` for the ordering
 #     invariant (realpath-before-nominal) this requires.
@@ -39,7 +39,7 @@ _gm_sed_escape() {
 # script fragment that scrubs every form of RAW_ROOT into <NAME> /
 # <NAME_SLUG>, in this order:
 #   1. RAW_ROOT's OS-resolved realpath (if it differs from the raw string)
-#   2. that realpath's `tr '/.' '-'`-slugified form
+#   2. that realpath's `tr -c 'A-Za-z0-9' '-'`-slugified form
 #   3. RAW_ROOT itself (the raw/nominal string)
 #   4. RAW_ROOT's slugified form
 #   5. (only when ALSO_BASENAME="true") RAW_ROOT's bare `basename` as a
@@ -80,10 +80,10 @@ gm_scrub_root_script() {
   local _script=""
   if [[ -n "$_real" && "$_real" != "$_raw" ]]; then
     _script="s|$(_gm_sed_escape "$_real")|<${_name}>|g; "
-    _script="${_script}s|$(_gm_sed_escape "$(printf '%s' "$_real" | tr '/.' '-')")|<${_name}_SLUG>|g; "
+    _script="${_script}s|$(_gm_sed_escape "$(printf '%s' "$_real" | tr -c 'A-Za-z0-9' '-')")|<${_name}_SLUG>|g; "
   fi
   _script="${_script}s|$(_gm_sed_escape "$_raw")|<${_name}>|g; "
-  _script="${_script}s|$(_gm_sed_escape "$(printf '%s' "$_raw" | tr '/.' '-')")|<${_name}_SLUG>|g"
+  _script="${_script}s|$(_gm_sed_escape "$(printf '%s' "$_raw" | tr -c 'A-Za-z0-9' '-')")|<${_name}_SLUG>|g"
 
   # rc.cage-conf-sha is a CONTENT hash of the cage config, and that content
   # legitimately contains the per-run sandbox path this function is already

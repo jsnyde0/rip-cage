@@ -171,7 +171,7 @@ fi
 # E4: determinism -- two independent runs (fresh mktemp sandbox each) yield
 # the same captured argv after scrubbing the per-run TEST_HOME path. Reuses
 # lib/scrub.sh's `gm_scrub_root_script` (realpath-before-nominal, raw AND
-# `tr '/.' '-'`-slugified forms -- the RC_HOST_PROJECT_KEY seam) rather than
+# `tr -c 'A-Za-z0-9' '-'`-slugified forms -- the RC_HOST_PROJECT_KEY seam) rather than
 # a bespoke regex: a private regex here previously only stripped the
 # mktemp-random SUFFIX, leaving the ABSOLUTE TMPDIR PREFIX (machine/CI-
 # specific, e.g. macOS /var/folders/... vs Linux /tmp) baked into the

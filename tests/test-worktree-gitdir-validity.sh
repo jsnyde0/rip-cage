@@ -70,7 +70,7 @@ image: rip-cage:latest
 workdir: /workspace
 mounts:
   - "${_ws}:/workspace"
-  - "${H}/.claude/projects/$(printf '%s' "$_ws" | tr '/.' '-'):/home/agent/.claude/projects/$(printf '%s' "$_ws" | tr '/.' '-')"
+  - "${H}/.claude/projects/$(printf '%s' "$_ws" | tr -c 'A-Za-z0-9' '-'):/home/agent/.claude/projects/$(printf '%s' "$_ws" | tr -c 'A-Za-z0-9' '-')"
   - "${H}/.claude/sessions/t:/home/agent/.claude/sessions"
 network:
   policy: none
@@ -207,7 +207,7 @@ image: rip-cage:latest
 workdir: /workspace
 mounts:
   - "${_ws}:/workspace"
-  - "${H}/.claude/projects/$(printf '%s' "$_ws" | tr '/.' '-'):/home/agent/.claude/projects/$(printf '%s' "$_ws" | tr '/.' '-')"
+  - "${H}/.claude/projects/$(printf '%s' "$_ws" | tr -c 'A-Za-z0-9' '-'):/home/agent/.claude/projects/$(printf '%s' "$_ws" | tr -c 'A-Za-z0-9' '-')"
   - "${H}/.claude/sessions/t:/home/agent/.claude/sessions"
 network:
   policy: none

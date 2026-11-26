@@ -57,7 +57,7 @@ mounts:
   # Both lines are NARROW on purpose (ADR-027 D5): the cage gets its own
   # project's transcripts and memory, never another project's, and a sessions
   # dir of its own. Fill the placeholders (the cage-config skill says how):
-  # <HOST_PROJECT_KEY> is the project path with every `/` and `.` turned into
+  # <HOST_PROJECT_KEY> is the project path with every non-alphanumeric character turned into
   # `-` (the dir name under ~/.claude/projects); <CAGE-NAME> names this cage.
   # rc creates both host directories at `rc up`.
   #
