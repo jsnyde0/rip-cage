@@ -109,6 +109,12 @@ EOF
 run_match --list "$T/bad5.md" --argv "$T/ok.argv"
 if [[ "$EX" -ne 0 && "$OUT" == *"LIST-ERROR"*"no rows"* ]]; then pass "M3e an empty list is refused, not read as 'nothing to match'"; else fail "M3e (ex=${EX})" "$OUT"; fi
 
+mk_list "$T/bad6.md" <<'EOF'
+| `-v /home/agent/.rc-context/skills:ro` | mechanic | - | relabelled with the D5 cell blanked |
+EOF
+run_match --list "$T/bad6.md" --argv "$T/ok.argv"
+if [[ "$EX" -ne 0 && "$OUT" == *"LIST-ERROR"*".rc-context/skills"* ]]; then pass "M3f a D5 projection guest path labelled mechanic refused even with a '-' D5 cell"; else fail "M3f (ex=${EX})" "$OUT"; fi
+
 # ---------------------------------------------------------------------------
 echo "=== M4: the real list against both recorded snapshots ==="
 EMPTY="${SNAP_DIR}/up-run-args-e2e.argv"

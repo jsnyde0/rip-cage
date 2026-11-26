@@ -187,6 +187,10 @@ fi
 # i.e. BEFORE teardown_sandbox.
 # ---------------------------------------------------------------------------
 RUN1_ARGV=$(cat "$RUN_CAPTURE" 2>/dev/null | sed -E -e "$(gm_scrub_root_script "$TEST_HOME" "TEST_HOME" true)")
+# rip-cage-vgtv.7: the ratchet (tests/test-argv-ratchet.sh) reads the LIVE argv,
+# not the recorded snapshot, so a launch argument added to cli/ is named even
+# before anyone re-records. It sets RC_ARGV_DUMP_DIR; nothing else does.
+[[ -n "${RC_ARGV_DUMP_DIR:-}" ]] && printf '%s\n' "$RUN1_ARGV" > "${RC_ARGV_DUMP_DIR}/empty-home.argv"
 teardown_sandbox
 
 setup_sandbox
@@ -281,6 +285,7 @@ setup_sandbox
 populate_sandbox
 run_real_up
 POP_ARGV=$(scrub_populated < "$RUN_CAPTURE" 2>/dev/null)
+[[ -n "${RC_ARGV_DUMP_DIR:-}" ]] && printf '%s\n' "$POP_ARGV" > "${RC_ARGV_DUMP_DIR}/populated-home.argv"
 teardown_sandbox
 
 setup_sandbox

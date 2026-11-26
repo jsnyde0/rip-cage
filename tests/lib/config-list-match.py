@@ -38,6 +38,14 @@ FLAGS_WITH_VALUE = {
     "--conf", "--name", "--log-level", "--workdir", "-p", "-e", "--label",
     "-v", "--mount-file", "--tmpfs", "--vsock", "--secret",
 }
+# rip-cage-vgtv.7: the ADR-027 D5 projection rows' guest paths. A row whose token
+# mounts one of these must be `default <bead>`, whatever its D5 column says, so
+# a hard-wired projection cannot be relabelled mechanic to escape the bead rule.
+D5_GUEST_PATHS = (
+    "/home/agent/.rc-context/*",       # skills, commands, agents, both CLAUDE.md, pi pieces, preferences, output-styles
+    "/home/agent/.claude/projects*",   # D5 projects/sessions default row
+    "/home/agent/.claude/sessions*",
+)
 HIDDEN_SRC = re.compile(r"(^|/)hidden-repo$")
 
 
@@ -69,6 +77,11 @@ def parse_list(text):
         if d5 != "-" and not kind.startswith("default "):
             errors.append(f"LIST-ERROR line {n}: `{tok}` implements D5 row '{d5}' so its Kind must be default <bead>, not '{kind}'")
         flag, _, key = tok.partition(" ")
+        if flag in ("-v", "--mount-file") and key and not kind.startswith("default "):
+            guest = re.sub(r"^(=|hidden:)", "", key)
+            guest = re.sub(r":ro$", "", guest)
+            if any(fnmatch.fnmatchcase(guest, g) for g in D5_GUEST_PATHS):
+                errors.append(f"LIST-ERROR line {n}: `{tok}` mounts {guest}, an ADR-027 D5 projection path, so its Kind must be default <bead>, not '{kind}'")
         if flag in ("-v", "-e", "--label") and key and set(key) <= {"*"}:
             errors.append(f"LIST-ERROR line {n}: `{tok}` is too broad: a flag-wide pattern can never miss")
         rows.append(row)
