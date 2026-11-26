@@ -4,6 +4,8 @@ Give a cage a memory tool's store: one host folder, mounted read-write, that the
 
 Not floor, never on by default. `rc` names no memory tool and ships no memory line ([ADR-005](../../docs/decisions/ADR-005-ecosystem-tools.md) D12); the shipped template carries neither line below. This is the "a memory tool's store" row of [ADR-027](../../docs/decisions/ADR-027-agent-substrate-projection.md) D5: a recipe, with a host folder mounted `rw` as the recommended shape. Claude's own per-project memory is not this recipe: it rides the template's project-key mount.
 
+**Read [section 3](#3-read-this-before-you-compose-it-the-cage-trusts-the-folder-and-the-host-trusts-what-the-cage-writes) before you merge anything:** the cage reads every note in the folder, and a prompt-injected cage can write a note a host agent later trusts.
+
 The lines to merge are in [`cage.yaml.fragment`](cage.yaml.fragment). Placeholders: `<ABSOLUTE_PATH_TO_YOUR_MEMORY_FOLDER>`, `<STORE_VARIABLE>`.
 
 ## 1. The mount and the store variable
@@ -33,4 +35,4 @@ The host folder is the recommended shape because it loses nothing on a crash and
 
 ## Done when
 
-`rc up --dry-run --conf <your config>` exits 0. In the cage, `touch /home/agent/memory/probe` succeeds, and `ls <ABSOLUTE_PATH_TO_YOUR_MEMORY_FOLDER>/probe` on the host shows the file.
+`rc up --dry-run --conf <your config>` exits 0. In the cage, `touch /home/agent/memory/probe` succeeds, and `ls <ABSOLUTE_PATH_TO_YOUR_MEMORY_FOLDER>/probe` on the host shows the file. Then delete it (`rm <ABSOLUTE_PATH_TO_YOUR_MEMORY_FOLDER>/probe`) so the probe does not stay in your real memory folder.
