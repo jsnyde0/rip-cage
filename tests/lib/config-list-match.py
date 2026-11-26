@@ -20,20 +20,33 @@ Token notation (also stated in the config.md section): `FLAG KEY`, where KEY is
                     prefixed "=" when the host path is the same string (a
                     mirror mount) and "hidden:" when the host side is rc's
                     hidden-repo placeholder directory
-  -e                variable name       --label  label key
-  --tmpfs           guest path          --vsock  port
-  anything else     the flag alone (value elided); unknown flags keep their value
-Row patterns are fnmatch globs against that string.
+  -e                NAME=VALUE          --label  KEY=VALUE
+  --tmpfs           guest path          --vsock  PATH:PORT (the whole value)
+  --workdir, --log-level, -p   the flag and its value
+  --conf, --name, --cpus, --memory, --replace
+                    the flag alone (the value is computed per launch, elided)
+  anything else     the flag and its value
+Row patterns are fnmatch globs against that string. `{protected}` in a row
+stands for one name from the protected-paths list (the guest path's basename
+must match a line of it). A row's "When it appears" cell may open with `xN:` to
+declare that its token appears up to N times in one snapshot; otherwise a row
+with no glob in its name matches at most one token, and every token at most
+once.
 """
 
 import argparse
 import fnmatch
 import json
+import os
 import re
 import sys
 
 HEADING = re.compile(r"^## What `rc up` adds to the `msb create` argv\s*$")
 KIND_OK = re.compile(r"^(floor|mechanic|default rip-cage-[a-z0-9]+(\.[0-9]+)*)$")
+# Flags a row may name bare (value elided): the value is computed per launch.
+BARE_OK = {"--conf", "--name", "--replace", "--cpus", "--memory", "--pids-limit"}
+FLAG_WORD = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]*$")
+MULT_DECL = re.compile(r"^x([0-9]+):\s")
 FLAGS_WITH_VALUE = {
     "--conf", "--name", "--log-level", "--workdir", "-p", "-e", "--label",
     "-v", "--mount-file", "--tmpfs", "--vsock", "--secret",
@@ -47,6 +60,51 @@ D5_GUEST_PATHS = (
     "/home/agent/.claude/sessions*",
 )
 HIDDEN_SRC = re.compile(r"(^|/)hidden-repo$")
+D5_EXACT = ("/home/agent/.rc-context",)
+PROTECTED_NAMES = []  # loaded from the protected-paths list (--protected-paths)
+
+
+def has_literal(key):
+    """True when KEY holds a literal character: an alphanumeric outside a
+    bracket class, or a non-negated bracket class holding one. `*?`, `/*`,
+    `[!x]*` and `[/]*` hold none, so a row of that shape can match anything."""
+    i, n = 0, len(key)
+    while i < n:
+        c = key[i]
+        if c == "[":
+            j = key.find("]", i + 2)
+            if j < 0:
+                return False
+            cls = key[i + 1:j]
+            if not cls.startswith(("!", "^")) and any(ch.isalnum() for ch in cls):
+                return True
+            i = j + 1
+            continue
+        if c.isalnum():
+            return True
+        i += 1
+    return False
+
+
+def is_d5_guest(guest):
+    return guest in D5_EXACT or any(fnmatch.fnmatchcase(guest, g) for g in D5_GUEST_PATHS)
+
+
+def guest_of(flag, key):
+    """The guest path a -v / --mount-file / --tmpfs key names."""
+    guest = re.sub(r"^(=|hidden:)", "", key)
+    return re.sub(r":ro$", "", guest)
+
+
+def load_protected(path):
+    names = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            names.append(re.sub(r"^(file|prune):", "", line))
+    return names
 
 
 def parse_list(text):
@@ -82,8 +140,16 @@ def parse_list(text):
             guest = re.sub(r":ro$", "", guest)
             if any(fnmatch.fnmatchcase(guest, g) for g in D5_GUEST_PATHS):
                 errors.append(f"LIST-ERROR line {n}: `{tok}` mounts {guest}, an ADR-027 D5 projection path, so its Kind must be default <bead>, not '{kind}'")
-        if flag in ("-v", "-e", "--label") and key and set(key) <= {"*"}:
-            errors.append(f"LIST-ERROR line {n}: `{tok}` is too broad: a flag-wide pattern can never miss")
+        if not FLAG_WORD.match(flag):
+            errors.append(f"LIST-ERROR line {n}: `{tok}` is too broad: the row must start with one literal flag")
+        elif not key and flag not in BARE_OK:
+            errors.append(f"LIST-ERROR line {n}: `{tok}` is too broad: a flag-wide pattern can never miss (only {', '.join(sorted(BARE_OK))} stand alone)")
+        elif key and not has_literal(key):
+            errors.append(f"LIST-ERROR line {n}: `{tok}` is too broad: its key has no literal character, so it can match any argument")
+        m = MULT_DECL.match(cells[3])
+        row["mult"] = int(m.group(1)) if m else 1
+        name_part = key.split("=", 1)[0] if flag in ("-e", "--label") else key
+        row["single"] = not re.search(r"[*?\[{]", name_part)
         rows.append(row)
     if not rows and not errors:
         errors.append("LIST-ERROR: no rows found under the section heading (a list that reads empty would match nothing)")
@@ -114,18 +180,10 @@ def extract_tokens(argv_lines):
             continue
         val = argv_lines[i + 1] if i + 1 < n else ""
         raw = f"{a} {val}"
-        if a in ("--conf", "--name", "--log-level", "--workdir"):
+        if a in ("--conf", "--name"):
             toks.append((a, raw))
-        elif a == "-p":
-            toks.append((f"-p {val}", raw))
-        elif a == "-e":
-            toks.append((f"-e {val.split('=', 1)[0]}", raw))
-        elif a == "--label":
-            toks.append((f"--label {val.split('=', 1)[0]}", raw))
-        elif a == "--tmpfs":
-            toks.append((f"--tmpfs {val}", raw))
-        elif a == "--vsock":
-            toks.append((f"--vsock {val.rsplit(':', 1)[-1]}", raw))
+        elif a in ("-p", "-e", "--label", "--tmpfs", "--vsock", "--log-level", "--workdir"):
+            toks.append((f"{a} {val}", raw))
         elif a in ("-v", "--mount-file"):
             toks.append((f"{a} {mount_key(val)}", raw))
         else:
@@ -146,23 +204,55 @@ def mount_key(spec):
 
 
 def row_matches(row_token, token):
+    if "{protected}" in row_token:
+        if not fnmatch.fnmatchcase(token, row_token.replace("{protected}", "*")):
+            return False
+        flag, _, key = token.partition(" ")
+        base = guest_of(flag, key).rsplit("/", 1)[-1]
+        return any(fnmatch.fnmatchcase(base, name) for name in PROTECTED_NAMES)
     return fnmatch.fnmatchcase(token, row_token)
 
 
 def match_snapshot(rows, argv_lines):
+    """Return (tokens, misses, dups, kind_errors); the last three are lists of strings."""
     toks = extract_tokens(argv_lines)
-    misses = [(t, raw) for t, raw in toks if not any(row_matches(r["token"], t) for r in rows)]
-    return toks, misses
+    misses, kind_errors, owned, seen = [], [], {}, {}
+    for t, _raw in toks:
+        hits = [r for r in rows if row_matches(r["token"], t)]
+        if not hits:
+            misses.append(t)
+            continue
+        owner = hits[0]
+        owned[owner["line"]] = owned.get(owner["line"], []) + [t]
+        if not owner["single"]:
+            seen[t] = seen.get(t, 0) + 1
+        flag, _, key = t.partition(" ")
+        if flag in ("-v", "--mount-file") and is_d5_guest(guest_of(flag, key)):
+            if not any(r["kind"].startswith("default ") for r in hits):
+                kinds = ", ".join(sorted({r["kind"] for r in hits}))
+                kind_errors.append(f"{t} mounts an ADR-027 D5 projection path but only rows of Kind {kinds} name it; a `default <bead>` row must")
+    dups = []
+    for r in rows:
+        ts = owned.get(r["line"], [])
+        if r["single"] and len(ts) > r["mult"]:
+            dups.append(f"{r['token']} x{len(ts)} (row allows {r['mult']}): {', '.join(ts)}")
+    for t, c in seen.items():
+        if c > 1 and not any(t in d for d in dups):
+            dups.append(f"{t} x{c}")
+    return toks, misses, dups, kind_errors
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--list", help="docs/reference/config.md")
     ap.add_argument("--argv", action="append", default=[], help="argv snapshot (one argument per line); repeatable")
+    ap.add_argument("--protected-paths", default=None, help="the protected-paths list a {protected} row reads (default: share/rip-cage/protected-paths)")
     ap.add_argument("--entries", action="store_true", help="print the list rows as JSON")
     ap.add_argument("--tokens", action="store_true", help="print each snapshot's extracted tokens")
     args = ap.parse_args(argv)
 
+    pp = args.protected_paths or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "share", "rip-cage", "protected-paths")
+    PROTECTED_NAMES[:] = load_protected(pp) if os.path.exists(pp) else []
     rows, errors = [], []
     if args.list:
         with open(args.list, encoding="utf-8") as fh:
@@ -182,11 +272,15 @@ def main(argv=None):
                 print(f"{path}: {t}")
         if not args.list:
             continue
-        toks, misses = match_snapshot(rows, lines)
-        for t, _raw in misses:
+        toks, misses, dups, kind_errors = match_snapshot(rows, lines)
+        for t in misses:
             print(f"MISS {path}: {t}")
-        print(f"snapshot {path}: {len(toks)} tokens, {len(misses)} misses")
-        failed = failed or bool(misses)
+        for d in dups:
+            print(f"DUP {path}: {d}")
+        for k in kind_errors:
+            print(f"KIND {path}: {k}")
+        print(f"snapshot {path}: {len(toks)} tokens, {len(misses)} misses, {len(dups)} duplicates, {len(kind_errors)} kind errors")
+        failed = failed or bool(misses or dups or kind_errors)
     return 1 if failed else 0
 
 

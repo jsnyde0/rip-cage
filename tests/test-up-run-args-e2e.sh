@@ -99,6 +99,7 @@ teardown_sandbox() {
 # Sets RC_OUT/RC_ERR/RC_EXIT/RUN_CAPTURE (path to the captured `msb create`
 # argv, one arg per line — empty/absent if `msb create` was never reached).
 RC_OUT="" RC_ERR="" RC_EXIT=0 RUN_CAPTURE=""
+UP_EXTRA=()   # extra `rc up` flags for a scenario (the full scenario below); empty elsewhere
 run_real_up() {
   RUN_CAPTURE=$(mktemp "${TMPDIR:-/tmp}/rc-up-args-e2e-capture-XXXXXX")
   rm -f "$RUN_CAPTURE"  # shim appends; start absent so "never reached" is detectable
@@ -106,12 +107,12 @@ run_real_up() {
   _outfile=$(mktemp) _errfile=$(mktemp)
   set +e
   PATH="${GM_FAKEBIN}:${PATH}" \
-    HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" \
+    HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" XDG_STATE_HOME="${TEST_HOME}/.local/state" \
     RC_CAGE_CONF="$(cage_conf_for "$TEST_WS")" \
     GM_DOCKER_IMAGE_VERSION="$(cat "${REPO_ROOT}/VERSION" 2>/dev/null || echo unknown)" \
     GM_MSB_CREATE_CAPTURE="$RUN_CAPTURE" \
     PI_SKIP_VERSION_CHECK="$P_PI_SKIP" PI_CACHE_RETENTION="$P_PI_CACHE" \
-    ${RC_RUNNER:-} "$RC" --output json up "$TEST_WS" >"$_outfile" 2>"$_errfile" < /dev/null
+    ${RC_RUNNER:-} "$RC" --output json up ${UP_EXTRA[@]+"${UP_EXTRA[@]}"} "$TEST_WS" >"$_outfile" 2>"$_errfile" < /dev/null
   RC_EXIT=$?
   set -e 2>/dev/null || true
   set +e
@@ -342,6 +343,59 @@ elif [[ "$POP_ARGV" == "$(cat "$POP_SNAPSHOT")" ]]; then
 else
   fail "P3: populated golden snapshot match" "argv differs from the recorded baseline:
 $(diff <(cat "$POP_SNAPSHOT"; echo) <(printf '%s\n' "$POP_ARGV"))"
+fi
+
+# ===========================================================================
+# FULL SCENARIO (rip-cage-vgtv.7 QA fold-in). The two snapshots above never pass
+# --port/--cpus/--memory/--replace, plant no host-tool declaration, no nested
+# repo and no protected name inside the workspace, so the argv branches behind
+# them (-p, --cpus, --memory, --replace, --vsock, --tmpfs, --mount-file, hidden
+# repo mount, rc.state-dir) were never in a snapshot the ratchet reads. This
+# third scenario lights every optional branch, and dumps the real create argv
+# plus the --dry-run argv. Only the ratchet (RC_ARGV_DUMP_DIR set) asks for it;
+# it asserts nothing itself (tests/test-argv-ratchet.sh A2c checks the argv
+# is not vacuous), and records no golden snapshot.
+# ===========================================================================
+populate_full_sandbox() {
+  populate_sandbox
+  local h="$TEST_HOME"
+  # a git identity without a space: the --dry-run line is one space-joined string
+  printf '[user]\n\tname = FixtureUser\n\temail = fixture@example.invalid\n' > "$h/.gitconfig"
+  # a host-tool declaration beside the cage config (ADR-032 D2); argv[0] outside every mount
+  mkdir -p "$h/bin"
+  printf '#!/bin/sh\nexit 0\n' > "$h/bin/tool"; chmod 0755 "$h/bin/tool"
+  printf 'tools:\n  demo:\n    verbs:\n      go:\n        argv: ["%s/bin/tool"]\n        timeout: 30s\n' "$h" \
+    > "$h/.rc-test-cage-workspace.tools.yaml"
+  # a nested repo (hidden-repo mount) and protected names inside the workspace (--tmpfs, --mount-file)
+  mkdir -p "$TEST_WS/nested-repo" "$TEST_WS/.ssh"
+  HOME="$h" XDG_CONFIG_HOME="$h/.config" git -C "$TEST_WS/nested-repo" init -q 2>/dev/null
+  echo "x" > "$TEST_WS/.ssh/known"
+  echo "SECRET=1" > "$TEST_WS/.env"
+}
+
+if [[ -n "${RC_ARGV_DUMP_DIR:-}" ]]; then
+  setup_sandbox
+  populate_full_sandbox
+  UP_EXTRA=(--port 18080 --cpus 2 --memory 2G --replace)
+  # the host-tool socket path is capped near 107 bytes; a long TMPDIR (the host gate's scratch root) overruns it
+  RC_STATE_DIR=$(mktemp -d /tmp/rcs-XXXXXX); export RC_STATE_DIR
+  run_real_up
+  scrub_populated < "$RUN_CAPTURE" > "${RC_ARGV_DUMP_DIR}/full.argv" 2>/dev/null
+  # the --dry-run argv: one "Would run:" line, split back into one argument per line
+  _dry_out=$(mktemp)
+  set +e
+  PATH="${GM_FAKEBIN}:${PATH}" HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" XDG_STATE_HOME="${TEST_HOME}/.local/state" \
+    RC_CAGE_CONF="$(cage_conf_for "$TEST_WS")" \
+    GM_DOCKER_IMAGE_VERSION="$(cat "${REPO_ROOT}/VERSION" 2>/dev/null || echo unknown)" \
+    PI_SKIP_VERSION_CHECK="$P_PI_SKIP" PI_CACHE_RETENTION="$P_PI_CACHE" \
+    "$RC" up --dry-run "${UP_EXTRA[@]}" "$TEST_WS" >"$_dry_out" 2>/dev/null < /dev/null
+  set +e
+  grep '^Would run: ' "$_dry_out" | head -1 | sed -e 's/^Would run: //' | tr ' ' '\n' \
+    | scrub_populated > "${RC_ARGV_DUMP_DIR}/dry-run.argv"
+  rm -f "$_dry_out"
+  rm -rf "$RC_STATE_DIR"; unset RC_STATE_DIR
+  UP_EXTRA=()
+  teardown_sandbox
 fi
 
 echo ""
