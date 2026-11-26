@@ -69,26 +69,18 @@ mounts:
   # THE TWO LINES THAT MAKE A CLAUDE SESSION SURVIVE A RECREATE.
   - "/Users/you/.claude/projects:/home/agent/.claude/projects"
   - "/Users/you/.claude/sessions:/home/agent/.claude/sessions"
-
-  # Host Claude config, READ-ONLY. See below.
-  - "/Users/you/.claude.json:/home/agent/.claude.json:ro"
 ```
 
 **The session mounts are not optional if you care about continuity.** Adding a host to the allowlist recreates the cage; without `~/.claude/projects` and `~/.claude/sessions` on the host, the running conversation goes with it. The config owns these two lines; `rc` adds neither, and `rc up` warns when one is missing.
 
 **Host skills need no line.** `rc` projects `~/.claude/skills` itself (read-only at `/home/agent/.rc-context/skills`, symlinked into `~/.claude/skills` by init). Mounting `~/.claude/skills` from the config puts a mountpoint where that symlink goes; `rc up` warns and init leaves the mount in place.
 
-**`~/.claude.json` is `:ro` on purpose.** Init snapshots it to a seed file (`~/.claude/.claude.json.seed`) at every boot. Read-write would hand a prompt-injected agent a write into the `mcpServers` and `hooks` that your **host** Claude later executes ([ADR-024](../decisions/ADR-024-prompt-injection-threat-model.md)). Drop the line entirely if you do not run Claude Code in this cage. What claude does with the seed depends on the shape:
+**The host `~/.claude.json` is never mounted** (ADR-027 D5). It holds user-scope `mcpServers` tokens, account metadata and per-project history, and anything the guest can read can leave over an allowed channel. `rc up` refuses a config that mounts it, and a `.claude.json` inside a mounted tree is covered (the `.claude.json` line in the [protected-paths list](../../share/rip-cage/protected-paths)). An operator who keeps their own copy of that list does not get the line (rc never merges the two); `rc up` prints a notice naming the shipped entries the copy lacks. What claude does instead depends on the shape:
 
-- **Base image, no recipe.** The image sets `CLAUDE_CONFIG_DIR=/home/agent/.claude`, and init writes `~/.claude/.claude.json` from the seed plus `hasSeenAutoDefaultNudge: true` and `projects["/workspace"].hasTrustDialogAccepted: true` on every boot (rip-cage-jimf.9, rip-cage-7812), so neither the auto-mode nudge nor the workspace-trust dialog stops an unattended start, even when your host file never trusted `/workspace`. The in-cage claude reads and writes that copy, never the mount. Cost: edits you make to the host `~/.claude.json` (new MCP servers, settings) reach the cage at its next boot only, and other state claude wrote into the in-cage copy is rebuilt from the seed on each boot. That copy is **one shared writable file**: two claude instances in one cage without the recipe both rewrite it, which re-exposes the non-atomic-rewrite hazard of [ADR-006](../decisions/ADR-006-multi-agent-architecture.md) — run a second claude under the `examples/claude` recipe instead.
-- **With the `examples/claude` recipe.** Its session wrapper treats the image default as unset and uses `~/.claude-sessions/<handle>`, seeded once from the seed and then owned by that session dir. On every launch the wrapper sets `hasSeenAutoDefaultNudge: true` and `projects["/workspace"].hasTrustDialogAccepted: true` in that session's `.claude.json` (rip-cage-ik49), so the recipe path starts unattended past both, like the base image. Init's `~/.claude/.claude.json` is unused there, and host edits do not arrive at boot; they reach a session dir only when it is created.
-- **Whole `~/.claude` mounted read-write** (instead of the two session lines). Init writes nothing into that mount (it is your host dir), so claude, pointed at `/home/agent/.claude`, finds no `.claude.json` there unless your host `~/.claude` already has one. It then starts unconfigured (onboarding) and creates the file in your host `~/.claude`. Init prints a WARNING that claude starts unconfigured, naming the remedy. Remedy, one more line in the cage config's `mounts:`, nested inside the directory mount:
+- **Base image, no recipe.** The image sets `CLAUDE_CONFIG_DIR=/home/agent/.claude`. Init writes a minimal seed (`~/.claude/.claude.json.seed`, `hasCompletedOnboarding: true`) on every boot and builds `~/.claude/.claude.json` from it plus `hasSeenAutoDefaultNudge: true` and `projects["/workspace"].hasTrustDialogAccepted: true` (rip-cage-jimf.9, rip-cage-7812), so neither onboarding, the auto-mode nudge nor the workspace-trust dialog stops an unattended start. The seed carries no MCP servers or account data. That copy is **one shared writable file**: two claude instances in one cage without the recipe both rewrite it, which re-exposes the non-atomic-rewrite hazard of [ADR-006](../decisions/ADR-006-multi-agent-architecture.md) — run a second claude under the `examples/claude` recipe instead.
+- **With the `examples/claude` recipe.** Its session wrapper treats the image default as unset and uses `~/.claude-sessions/<handle>`, seeded once from init's seed and then owned by that session dir. On every launch the wrapper sets `hasSeenAutoDefaultNudge: true` and `projects["/workspace"].hasTrustDialogAccepted: true` in that session's `.claude.json` (rip-cage-ik49), so the recipe path starts unattended past both. Init's `~/.claude/.claude.json` is unused there.
 
-  ```yaml
-    - "/Users/you/.claude.json:/home/agent/.claude/.claude.json:ro"
-  ```
-
-  msb 0.7.4 accepts the nested file mount; the guest reads your host file at that path, read-only (`tests/test-init-mount-guard-live.sh` G14-G17). The nudge flag then has no writable home in this shape, so the auto-mode nudge may show.
+A cage created before this rule held a seed copied from the host file; its first boot without the mount replaces that seed and `~/.claude/.claude.json` with the synthesised ones. A session dir the recipe wrapper seeded earlier is not rewritten.
 
 ### Named volumes
 

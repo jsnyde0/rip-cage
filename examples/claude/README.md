@@ -68,21 +68,21 @@ entry to PATH ahead of this one.
 - **Seeding is idempotent:** a session dir with `.claude.json` already present
   is left alone. A fresh one gets three classes of seed: symlinked read-mostly
   inputs from `~/.claude` (settings, skills, commands, CLAUDE.md), a *copy* of
-  `~/.claude.json` (carries `mcpServers`/auth/onboarding — a symlink here would
-  make every session share one mutable file), and its own fresh writable dirs
+  init's synthesised seed (onboarding skip only — the host `~/.claude.json` never
+  reaches the cage; a symlink here would make every session share one mutable file), and its own fresh writable dirs
   (`backups/`, etc).
-- **The seed source is a stable init-time snapshot** (`~/.claude/.claude.json.seed`,
-  taken by init before the wrapper's first invocation), not the live virtiofs
-  mount — a host-side atomic rewrite of `~/.claude.json` breaks the mount
-  handle the container holds, and reading through a broken handle would seed an
-  empty config and silently drop MCP servers.
+- **The seed source is init's synthesised seed** (`~/.claude/.claude.json.seed`,
+  written by init before the wrapper's first invocation). It carries no MCP
+  servers or account data: the host `~/.claude.json` holds tokens and is never
+  mounted into a cage (ADR-027 D5). A user-scope MCP server a session needs is
+  added inside the session, or reaches the cage by a route you compose
+  explicitly.
 - **The bypass-permissions dialog is pre-accepted** in the per-session (writable)
   copy of `.claude.json`, and `--dangerously-skip-permissions` is prepended at
   argv level if absent. Both are *restating* the cage's already-declared policy
   (`permissions.defaultMode=bypassPermissions` in `cage/agent/settings.json`),
-  not a new grant — the host `~/.claude.json` mount is read-only, so an
-  in-session accept can never persist there, and the dialog would otherwise
-  block every restored/spawned pane on every cold boot.
+  not a new grant — the dialog would otherwise block every restored/spawned
+  pane on every cold boot.
 
 ## Destructive-command guard
 

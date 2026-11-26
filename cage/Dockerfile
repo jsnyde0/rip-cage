@@ -26,8 +26,9 @@ ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
 # claude reads its global config from $CLAUDE_CONFIG_DIR/.claude.json. Pointing it at
-# the default dir moves that file off the host's read-only ~/.claude.json mount onto
-# init's writable copy (rip-cage-jimf.9); settings.json, projects/, sessions/ stay put.
+# the default dir puts that file in the cage's own ~/.claude, a writable copy init
+# builds from its synthesised seed (rip-cage-jimf.9); the host ~/.claude.json is never
+# mounted (rip-cage-p4ss.8). settings.json, projects/, sessions/ stay put.
 ENV CLAUDE_CONFIG_DIR=/home/agent/.claude
 
 # System packages

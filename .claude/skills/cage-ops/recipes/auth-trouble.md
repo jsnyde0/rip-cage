@@ -79,16 +79,16 @@ not a bug.
 Interactive `claude` in the cage asks for a theme or shows a login wall, rather
 than failing with an auth message.
 
-That is a **seed** problem, not a credential problem. At boot, init snapshots
-the mounted host Claude config to a seed file under `~/.claude`; when no host
-config is mounted, it synthesizes a minimal seed carrying
-`hasCompletedOnboarding: true` so those screens are skipped.
+That is a **seed** problem, not a credential problem. At boot, init
+synthesizes a minimal seed under `~/.claude` carrying
+`hasCompletedOnboarding: true` so those screens are skipped (the host Claude
+config is never mounted).
 
 ```bash
 msb exec <cage> -- sh -c 'ls -l /home/agent/.claude/.claude.json.seed'
 ```
 
-- **Missing** → init did not run, or ran before the mount existed. Check the
+- **Missing** → init did not run. Check the
   `rc up` output for the init sentinel; `rc up --replace <project>` to re-run
   it.
 - **Present, screens still appear** → the agent is using a different config

@@ -413,8 +413,6 @@ cexec bash -c '
   SEED_SRC=""
   if [[ -f /home/agent/.claude/.claude.json.seed ]]; then
     SEED_SRC="/home/agent/.claude/.claude.json.seed"
-  elif [[ -f /home/agent/.claude.json ]]; then
-    SEED_SRC="/home/agent/.claude.json"
   fi
   if [[ -n "$SEED_SRC" ]]; then
     cp "$SEED_SRC" '"${AUTH_CHECK_DIR}"'/.claude.json
@@ -482,8 +480,6 @@ cexec bash -c '
   SEED_SRC=""
   if [[ -f /home/agent/.claude/.claude.json.seed ]]; then
     SEED_SRC="/home/agent/.claude/.claude.json.seed"
-  elif [[ -f /home/agent/.claude.json ]]; then
-    SEED_SRC="/home/agent/.claude.json"
   fi
   if [[ -n "$SEED_SRC" ]]; then
     cp "$SEED_SRC" '"${PROBE_SESSION_DIR}"'/.claude.json

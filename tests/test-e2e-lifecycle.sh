@@ -539,8 +539,7 @@ fi
 #   2. ANTHROPIC_API_KEY set → no warn
 #   3. Neither → "WARNING: No auth found"
 #
-# ~/.claude.json (an ordinary read-only mount line cage_conf_for writes when
-# this HOME has the file, unrelated to the OAuth credential) no longer
+# ~/.claude.json (never mounted, rip-cage-p4ss.8; unrelated to the OAuth credential) no longer
 # factors into the warn at all -- the simplification drops that branch
 # along with the credentials-file one, per the "warning fires when neither
 # CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set" contract. So a

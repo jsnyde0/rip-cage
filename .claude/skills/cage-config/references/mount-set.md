@@ -31,7 +31,6 @@ reason.
 | `<project>:/workspace` | your code | the cage has nothing to work on |
 | `<home>/.claude/projects` | Claude Code transcripts, per project | the session cannot resume — the conversation is gone |
 | `<home>/.claude/sessions` | session index and state | same |
-| `<home>/.claude.json:ro` | the host Claude config | in-cage Claude has no config to seed from |
 | `rc-state-<cage>` → `/home/agent/.claude-state` | cage-local agent state | state resets each recreate |
 | `rc-history-<cage>` → `/commandhistory` | shell history | history resets each recreate |
 | `rc-mise-cache-<cage>` → `/home/agent/.local/share/mise` | toolchain cache, per cage | runtimes re-download each recreate |
@@ -51,15 +50,16 @@ mount in place, so relatively-symlinked skills may not resolve. Delete the line.
 
 ## Read-only where read-only is enough
 
-One line is `:ro` deliberately (rc's own skills projection is read-only too):
+rc's own skills projection is read-only, and so is any host path whose content
+the cage needs only to read. A read-write mount of a host file the HOST later
+executes (agent config, hooks) would hand an agent that followed injected
+instructions (ADR-024, in scope) a write into it.
 
-- **`~/.claude.json`** — the host Claude config. In-cage Claude only needs to
-  READ it: init snapshots it to a seed file under `~/.claude` at boot and the
-  agent works from that copy. Read-write would hand an agent that followed
-  injected instructions (ADR-024, in scope) a write into `mcpServers` and
-  `hooks` — entries your HOST Claude later executes with real credentials.
-
-`ro` is not caution here; it is the whole reason the line is safe to have.
+**The host Claude config (`~/.claude.json`) is never mounted, at any mode.** It
+holds user-scope `mcpServers` tokens, account metadata and per-project
+history. `rc up` refuses a config that mounts it and covers it inside a mounted
+tree (the `.claude.json` line in the protected-paths list). In-cage Claude
+works from init's synthesised seed under `~/.claude`.
 
 ---
 

@@ -84,9 +84,8 @@ This is where the leak usually is, because the credential-shaped files are in
 - **Git:** authenticate over HTTPS with the per-cage token msb injects. Do not
   mount an ssh agent socket or a key directory into either cage.
 - **The host Claude config** (`~/.claude.json`) is a single file shared by both
-  accounts. Mount it read-only, as the template does — read-only is what stops
-  one cage from editing the `mcpServers` and `hooks` that the HOST Claude later
-  executes.
+  accounts and carries tokens. Mount it in neither cage: `rc up` refuses the
+  line, and each cage works from its own synthesised seed.
 - **Project-specific secrets:** cover them with an empty read-only file mount.
   See the template's secret-covers block.
 

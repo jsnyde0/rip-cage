@@ -121,11 +121,9 @@ trap cleanup EXIT
 _build_scratch_claude_home() {
   local _base="$1"
   mkdir -p "${_base}/claude-dir"
-  if [[ -f "${HOME}/.claude.json" ]]; then
-    jq -c '{hasCompletedOnboarding, oauthAccount}' "${HOME}/.claude.json" > "${_base}/claude.json"
-  else
-    echo '{}' > "${_base}/claude.json"
-  fi
+  # A static fixture: the host ~/.claude.json holds tokens and is never read
+  # or copied (rip-cage-p4ss.8). This file is an msb-level mount fixture only.
+  echo '{"hasCompletedOnboarding": true}' > "${_base}/claude.json"
 }
 
 NET_RULES=(

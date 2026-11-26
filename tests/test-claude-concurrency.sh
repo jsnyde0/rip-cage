@@ -4,11 +4,11 @@
 # Verifies per-session Claude config isolation (rip-cage-p1p):
 #   1. Concurrent-race proof   — two claude -p runs with distinct CLAUDE_CONFIG_DIR
 #   2. Isolation proof         — distinct .claude.json files; shared .credentials.json symlink
-#   3a. MCP-carryover proof    — real set-equality: seeded session MCP set == base snapshot set (non-empty)
+#   3a. Seed carries no host data — the seed holds no oauthAccount/mcpServers; a seeded session mirrors it (rip-cage-p4ss.8)
 #   3b. MCP-sentinel supplement — deterministic: an injected sentinel survives seed-by-copy
-#   3c. R4 regression guard    — snapshot-seeded despite broken live ~/.claude.json mount
+#   3c. R4 regression guard    — the wrapper seeds from the seed file, not from any other path
 #   4. No-leftover guard       — no session-written files leaked into shared ~/.claude root
-#   5. Single-agent no-regression — one-agent claude -p succeeds; auth-bootstrap intact
+#   5. Single-agent no-regression — one-agent claude -p succeeds; seed + in-cage config present; 5b: host ~/.claude.json not mounted
 #   6. Git-author proof        — herdr session (HERDR_SESSION) sets GIT_AUTHOR_NAME=<handle>
 #
 # NEGATIVE CONTROL: manufactures the sticky-miss trigger state directly (not
@@ -406,93 +406,46 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 3a: MCP-carryover proof — real set-equality vs base snapshot (PRIMARY)
-# The snapshot ~/.claude/.claude.json.seed (taken at init time while the mount
-# was intact) carries mcpServers + oauthAccount. A session seeded from it must
-# carry the same content as the snapshot.
-#
-# The 4 claude.ai connectors in this env are account-managed and flow through
-# oauthAccount (not mcpServers, which may legitimately be empty). So:
-#   - mcpServers: set-equality between snapshot and session (may both be empty)
-#   - oauthAccount: must be present and non-null in BOTH snapshot and session
-#     (this is the non-vacuous carryover signal — if absent, seed failed to carry
-#     the connectors that power the actual claude.ai MCP servers)
-# Non-vacuous: if oauthAccount is absent in the snapshot → FAIL.
+# Step 3a: the seed carries nothing from the host (rip-cage-p4ss.8)
+# The seed ~/.claude/.claude.json.seed is synthesised by init; the host's
+# ~/.claude.json (mcpServers tokens, oauthAccount) never reaches the cage
+# (ADR-027 D5 floor row). Assert the seed holds no oauthAccount and no
+# mcpServers, and that a session the wrapper seeds from it mirrors that.
 # ---------------------------------------------------------------------------
 echo ""
-echo "=== Step 3a: MCP-carryover proof (set-equality vs base snapshot) ==="
+echo "=== Step 3a: seed carries no host account data; a seeded session mirrors it ==="
 
 MCP_SEED_DIR=/home/agent/.claude-sessions/conctest-mcp-setequal
 
-# Possession-only: oauthAccount carries the account-managed claude.ai
-# connectors, which only flow through a snapshot taken from a real,
-# credentialed ~/.claude.json. Under non-possession there is no guarantee the
-# synthesized/carried seed carries an oauthAccount at all (rip-cage-t7cu: a
-# fully non-possession cage without a host ~/.claude.json falls back to a
-# minimal synthesized seed with no oauthAccount) — named-skip rather than
-# asserting a posture-ineligible connector carryover.
-if [[ "$POSSESSION" != "true" ]]; then
-  echo "SKIP (non-possession posture): oauthAccount/mcpServers carryover assertion — no possession-backed credential snapshot to carry oauthAccount"
+_seed_exists=$(cexec bash -c "[ -f /home/agent/.claude/.claude.json.seed ] && [ -s /home/agent/.claude/.claude.json.seed ] && echo yes || echo no")
+if [[ "$_seed_exists" != "yes" ]]; then
+  fail "Step 3a: ~/.claude/.claude.json.seed is absent or empty — init did not synthesise it (prerequisite)" ""
 else
-  # Positive sentinel: the snapshot must exist and be non-empty
-  _seed_exists=$(cexec bash -c "[ -f /home/agent/.claude/.claude.json.seed ] && [ -s /home/agent/.claude/.claude.json.seed ] && echo yes || echo no")
-  if [[ "$_seed_exists" != "yes" ]]; then
-    fail "Step 3a: ~/.claude/.claude.json.seed is absent or empty — R4 snapshot was not taken at init time (prerequisite for set-equality test)" ""
+  _base_oauth=$(cexec bash -c "jq -r 'if .oauthAccount then \"present\" else \"absent\" end' /home/agent/.claude/.claude.json.seed 2>/dev/null" || echo "jq-failed")
+  _base_mcp_keys=$(cexec bash -c "jq -r '(.mcpServers // {}) | keys | sort | .[]' /home/agent/.claude/.claude.json.seed 2>/dev/null" || true)
+  if [[ "$_base_oauth" == "absent" && -z "$_base_mcp_keys" ]]; then
+    pass "Step 3a: seed has no oauthAccount and no mcpServers"
   else
-    # Non-vacuous check: oauthAccount must be present in the snapshot (it carries the connectors)
-    _base_oauth=$(cexec bash -c "jq -r 'if .oauthAccount then \"present\" else \"absent\" end' /home/agent/.claude/.claude.json.seed 2>/dev/null" || echo "jq-failed")
-    if [[ "$_base_oauth" != "present" ]]; then
-      fail "Step 3a: snapshot ~/.claude/.claude.json.seed has no oauthAccount — snapshot did not carry account-managed connectors" \
-        "oauthAccount: $(cexec bash -c "jq '.oauthAccount // \"null\"' /home/agent/.claude/.claude.json.seed 2>/dev/null" || echo 'jq-failed')"
+    fail "Step 3a: seed carries host-shaped data" "oauthAccount=$_base_oauth mcpServers=[$(echo "$_base_mcp_keys" | tr '\n' ' ')]"
+  fi
+
+  # rip-cage-sw6s: seeding a fresh session is the claude-recipe wrapper's OWN
+  # mechanism; without the recipe composed the invocation fails to exec, so
+  # gate the session assertion on composition.
+  if [[ "$COMPOSED" != "true" ]]; then
+    echo "SKIP: Step 3a session-seed assertion — claude-recipe not composed (tools[claude].launch unset); seed assertion above already ran"
+  else
+    cexec rm -rf "$MCP_SEED_DIR"
+    msb exec \
+      -e CLAUDE_CONFIG_DIR="$MCP_SEED_DIR" \
+      "$CONTAINER" -- \
+      "$CLAUDE_BIN" --version >/dev/null 2>&1 || true
+    _session_oauth=$(cexec bash -c "jq -r 'if .oauthAccount then \"present\" else \"absent\" end' '${MCP_SEED_DIR}/.claude.json' 2>/dev/null" || echo "jq-failed")
+    _session_mcp_keys=$(cexec bash -c "jq -r '(.mcpServers // {}) | keys | sort | .[]' '${MCP_SEED_DIR}/.claude.json' 2>/dev/null" || true)
+    if [[ "$_session_oauth" == "absent" && "$_base_mcp_keys" == "$_session_mcp_keys" ]]; then
+      pass "Step 3a: seeded session mirrors the seed (no oauthAccount, same mcpServers keys)"
     else
-      # Read MCP server keys from the snapshot (may be empty in this env — that's OK)
-      _base_mcp_keys=$(cexec bash -c "jq -r '(.mcpServers // {}) | keys | sort | .[]' /home/agent/.claude/.claude.json.seed 2>/dev/null" || true)
-      echo "  Base snapshot: oauthAccount=present, mcpServers keys: [$(echo "$_base_mcp_keys" | tr '\n' ' ' | sed 's/ $//'  )]"
-
-      # rip-cage-sw6s: seeding a fresh session here is the claude-recipe
-      # wrapper's OWN mechanism (examples/claude/claude-session-wrapper.sh
-      # copies the R4 snapshot into a fresh CLAUDE_CONFIG_DIR) — the
-      # claude invocation below only exists to
-      # trigger it. Without the recipe composed, that invocation fails to
-      # exec entirely (ENOENT) and every downstream assertion would read a
-      # never-created session file, misreporting a missing-binary condition
-      # as "seed-by-copy broken". Gate on composition; the base-snapshot
-      # assertions above (oauthAccount presence in the snapshot itself) are
-      # floor-level (R4, cage/init/init-rip-cage.sh) and already ran
-      # unconditionally above.
-      if [[ "$COMPOSED" != "true" ]]; then
-        echo "SKIP: Step 3a session-seed assertion — claude-recipe not composed (tools[claude].launch unset); base-snapshot oauthAccount check above already ran"
-      else
-        # Seed a fresh session using the wrapper WITHOUT RC_P1P_JSON_BASE override,
-        # so it uses the snapshot (R4 path — ~/.claude/.claude.json.seed).
-        cexec rm -rf "$MCP_SEED_DIR"
-        msb exec \
-          -e CLAUDE_CONFIG_DIR="$MCP_SEED_DIR" \
-          "$CONTAINER" -- \
-          "$CLAUDE_BIN" --version >/dev/null 2>&1 || true
-
-        # Assert oauthAccount is present in the seeded session
-        _session_oauth=$(cexec bash -c "jq -r 'if .oauthAccount then \"present\" else \"absent\" end' '${MCP_SEED_DIR}/.claude.json' 2>/dev/null" || echo "jq-failed")
-        # Assert mcpServers set-equality
-        _session_mcp_keys=$(cexec bash -c "jq -r '(.mcpServers // {}) | keys | sort | .[]' '${MCP_SEED_DIR}/.claude.json' 2>/dev/null" || true)
-
-        echo "  Session: oauthAccount=$_session_oauth, mcpServers keys: [$(echo "$_session_mcp_keys" | tr '\n' ' ' | sed 's/ $//')]"
-
-        _3a_ok=true
-        if [[ "$_session_oauth" != "present" ]]; then
-          fail "Step 3a: seeded session .claude.json has no oauthAccount — seed-by-copy dropped account connectors" \
-            "session file: ${MCP_SEED_DIR}/.claude.json"
-          _3a_ok=false
-        fi
-        if [[ "$_base_mcp_keys" != "$_session_mcp_keys" ]]; then
-          fail "Step 3a: seeded session mcpServers keys differ from base snapshot" \
-            "base: [$(echo "$_base_mcp_keys" | tr '\n' ',')] | session: [$(echo "$_session_mcp_keys" | tr '\n' ',')]"
-          _3a_ok=false
-        fi
-        if [[ "$_3a_ok" == "true" ]]; then
-          pass "Step 3a: seeded session carries oauthAccount (non-empty) and mcpServers == base snapshot"
-        fi
-      fi
+      fail "Step 3a: seeded session differs from the seed" "oauthAccount=$_session_oauth session keys=[$(echo "$_session_mcp_keys" | tr '\n' ',')]"
     fi
   fi
 fi
@@ -563,27 +516,11 @@ cexec rm -rf "$MCP_SENTINEL_DIR"
 cexec rm -f "$MCP_FIXTURE"
 
 # ---------------------------------------------------------------------------
-# Step 3c: R4 regression guard — snapshot-seeded despite broken live mount
-# Proves the fix: when the live ~/.claude.json is unavailable (simulates the
-# broken virtiofs mount handle), the wrapper seeds from ~/.claude/.claude.json.seed
-# and NOT from the broken live path, producing a non-empty session .claude.json
-# that carries the same MCP server set as the snapshot.
-#
-# Simulation: override the wrapper's fallback with a non-existent path via
-# RC_P1P_JSON_BASE=/nonexistent/path — this bypasses both the snapshot and the
-# live mount in the precedence chain... WAIT — that hits RC_P1P_JSON_BASE first,
-# which in the wrapper is test-hook-highest-priority, not the snapshot path.
-#
-# Correct simulation: the wrapper now resolves: RC_P1P_JSON_BASE > snapshot > live.
-# To simulate "live mount broken, snapshot present": we set NO RC_P1P_JSON_BASE
-# override (so wrapper uses snapshot) and confirm the session is non-empty with
-# correct servers. The R4 fix is that the wrapper's DEFAULT production path now
-# uses the snapshot, not the live mount.
-#
-# To prove the snapshot is the source (not the live mount): temporarily override
-# the live mount path only by ensuring the snapshot differs from what the live
-# mount would give (inject a guard key into the snapshot, seed, assert guard key
-# present — if the live mount were used, the guard key would be absent).
+# Step 3c: R4 regression guard — the wrapper seeds from the seed file
+# Injects a guard key into the seed and asserts a fresh session carries it:
+# the wrapper's production path is RC_P1P_JSON_BASE (test hook) > the seed
+# file ~/.claude/.claude.json.seed > nothing. The host ~/.claude.json is not
+# a source and is not mounted (rip-cage-p4ss.8).
 #
 # Gated on: snapshot present and non-empty (positive sentinel).
 # ---------------------------------------------------------------------------
@@ -687,10 +624,7 @@ fi
 # ---------------------------------------------------------------------------
 # Step 5: Single-agent no-regression
 # One-agent claude -p still succeeds
-# Also verify auth-bootstrap intact: EITHER the live ~/.claude.json mount OR
-# its ~/.claude/.claude.json.seed snapshot is present and non-empty (see the
-# classification comment below — mirrors cli/doctor.sh's HEALTHY/SEEDED/DEAD
-# model, not a stricter invariant of this test file's own invention).
+# Also verify the init-synthesised seed and in-cage config are present and non-empty.
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== Step 5: Single-agent no-regression ==="
@@ -715,119 +649,28 @@ else
   fail "Single-agent stdout does NOT contain READY" "$(cat "$OUT_SINGLE" | head -5)"
 fi
 
-# Auth-bootstrap check: init-rip-cage.sh maintains TWO valid carriers of
-# auth-bootstrap state -- the live ~/.claude.json mount and its
-# ~/.claude/.claude.json.seed snapshot. Asserting ~/.claude.json
-# unconditionally is a FALSE FAILURE whenever only the seed carrier exists
-# (rip-cage-7atw.22 item 4) -- that unconditional check IS the bug this item
-# exists to fix, not coverage to preserve (round-3 review correction: an
-# earlier round of this fix treated the old assertion's strictness as
-# something to keep; the strictness itself was the bug).
-#
-# Pass/fail boundary: live-ok OR seed-ok. Matches cli/doctor.sh's SEEDED
-# classification -- "benign by design ... zero functional impact": init
-# snapshots the mount once at boot while intact, and every runtime consumer
-# reads the snapshot, never the live mount again, so a present seed means
-# auth-bootstrap genuinely IS intact regardless of whether the live handle
-# is currently healthy. This assertion's job is "is auth-bootstrap state
-# present" -- NOT "was the mount composed correctly," which is a DIFFERENT
-# question needing a DIFFERENT oracle (Step 5b below, kept separate on
-# purpose: round-3 review found that folding a mount-composed check into
-# THIS branch's pass/fail boundary produces no new coverage at all --
-# algebraically `(mount-present AND (live-ok OR seed-ok)) OR (mount-absent
-# AND seed-ok)` reduces to plain `live-ok OR seed-ok` -- while ALSO risking
-# exactly the false-failure this item was filed to fix, if the mount-check
-# were ever tightened back into a gate here).
-#
-# The mount-composed signal (/proc/mounts -- empirically confirmed: a
-# carried-mount cage's /proc/mounts contains a line whose field 2 is
-# exactly /home/agent/.claude.json; since b6fbbce the mount is a line in the
-# operator's cage config -- share/rip-cage/cage.yaml.template ships it -- and
-# rc up composes none of its own) is kept here PURELY for
-# labeling/observability -- distinguishing "mount was composed, then went
-# dead" (SEEDED) from "no mount was ever composed" (pure-synthesized) in
-# the output is worth having even though it does not move the pass/fail
-# boundary. CLAUDE_JSON_MOUNTED is also reused by Step 5b below, which DOES
-# use it as a gate -- for a different assertion, against a different oracle.
-if cexec bash -c 'grep -q " /home/agent/.claude.json " /proc/mounts'; then
-  CLAUDE_JSON_MOUNTED=true
-  echo "  .claude.json mount-table entry: present (mount was composed at cage creation)"
+# Auth-bootstrap check: init synthesises ~/.claude/.claude.json.seed and builds
+# ~/.claude/.claude.json from it on every boot (rip-cage-p4ss.8); both must be
+# present and non-empty. The host ~/.claude.json is never a carrier.
+if cexec test -s /home/agent/.claude/.claude.json.seed && cexec test -s /home/agent/.claude/.claude.json; then
+  pass "Seed and in-cage ~/.claude/.claude.json present and non-empty"
 else
-  CLAUDE_JSON_MOUNTED=false
-  echo "  .claude.json mount-table entry: absent (no host ~/.claude.json at cage creation, or the cage config carries no ~/.claude.json mount line)"
-fi
-
-if cexec test -s /home/agent/.claude.json; then
-  if [[ "$CLAUDE_JSON_MOUNTED" == "true" ]]; then
-    pass "Base ~/.claude.json present and non-empty (HEALTHY per cli/doctor.sh's classification)"
-  else
-    pass "Base ~/.claude.json present and non-empty (no mount-table entry found, but the live file itself is present and non-empty)"
-  fi
-elif cexec test -s /home/agent/.claude/.claude.json.seed; then
-  if [[ "$CLAUDE_JSON_MOUNTED" == "true" ]]; then
-    pass "Mount composed but live handle is dead/empty; seed .claude/.claude.json.seed present and non-empty (SEEDED per cli/doctor.sh's classification — benign by design, runtime reads the snapshot)"
-  else
-    pass "Seed .claude/.claude.json.seed present and non-empty (pure-synthesized posture; auth-bootstrap carried via synthesized seed, no live mount was ever composed)"
-  fi
-else
-  fail "Neither ~/.claude.json nor ~/.claude/.claude.json.seed is present and non-empty — auth-bootstrap is genuinely broken (DEAD per cli/doctor.sh's classification)"
+  fail "~/.claude/.claude.json.seed or ~/.claude/.claude.json is absent/empty — init's synthesised config is broken"
 fi
 
 rm -f "$OUT_SINGLE"
 
 # ---------------------------------------------------------------------------
-# Step 5b: Mount-composition regression guard (round-3 review — the
-# coverage the round-2 reviewer was right to want restored, with the
-# correct oracle this time)
-#
-# Step 5 above answers "is auth-bootstrap state present" (satisfied by
-# EITHER carrier — correct, per doctor.sh's SEEDED semantics, and NOT
-# re-litigated here). This is a DIFFERENT assertion: "does the cage's
-# mount composition match what the HOST state says it should carry." The
-# only oracle that can see a mount-composition regression is host state,
-# because THIS test runs on the host (not just in-cage) -- host state is
-# ground truth for what SHOULD have been mounted at cage-creation time
-# (the ~/.claude.json mount is a line in the cage's config --
-# share/rip-cage/cage.yaml.template ships it, rc up adds none of its own;
-# mounts are fixed at creation, never re-evaluated on resume).
-#
-# The four host-state x mount-table cases (human ruling on rip-cage-b8kd.58):
-#   host ~/.claude.json present + mount entry present -> pass (composed as expected)
-#   host ~/.claude.json absent  + mount entry absent  -> pass (nothing to compose)
-#   host ~/.claude.json present + mount entry ABSENT  -> SKIP with a printed
-#     reason: the cage config carries no ~/.claude.json mount line. That is a
-#     legitimate operator composition (ADR-005 D12), not a regression; Step 5
-#     above still catches Claude failing to start without it.
-#   host ~/.claude.json absent  + mount entry present -> FAIL loud
-#     (not silently accepted): this can't normally happen -- msb checks each
-#     mount source at boot and refuses a missing one -- so if it's ever
-#     observed, something about this signal or this cage is anomalous and
-#     deserves attention rather than a silent pass.
-#
-# Caveat: reads $HOME on the machine running THIS test script, not
-# necessarily the $HOME that created $CONTAINER. Matches the common case
-# (operator runs this test against a cage they just `rc up`'d in the same
-# shell); a container resolved via RC_TEST_CONTAINER from a different $HOME
-# would need that $HOME exported here too.
+# Step 5b: the host ~/.claude.json is NOT mounted (rip-cage-p4ss.8, ADR-027 D5
+# floor row). Oracle: the guest mount table has no entry at the guest path.
 # ---------------------------------------------------------------------------
 echo ""
-echo "=== Step 5b: Mount-composition regression guard (host state vs mount table) ==="
+echo "=== Step 5b: host ~/.claude.json is not mounted into the cage ==="
 
-_host_claude_json_present=false
-if [[ -f "${HOME}/.claude.json" && -s "${HOME}/.claude.json" ]]; then
-  _host_claude_json_present=true
-fi
-echo "  Host \${HOME}/.claude.json: $([[ "$_host_claude_json_present" == "true" ]] && echo present || echo absent) (HOME=$HOME)"
-
-if [[ "$_host_claude_json_present" == "true" && "$CLAUDE_JSON_MOUNTED" == "true" ]]; then
-  pass "Mount-composition guard: host ~/.claude.json present and the cage's mount table shows the entry — composed as expected"
-elif [[ "$_host_claude_json_present" == "false" && "$CLAUDE_JSON_MOUNTED" == "false" ]]; then
-  pass "Mount-composition guard: host ~/.claude.json absent and the cage's mount table shows no entry — nothing was supposed to be mounted"
-elif [[ "$_host_claude_json_present" == "true" && "$CLAUDE_JSON_MOUNTED" == "false" ]]; then
-  echo "SKIP: Step 5b mount-composition guard — host ~/.claude.json is present but the cage's mount table has no /home/agent/.claude.json entry: this cage's config carries no ~/.claude.json mount line (the shipped share/rip-cage/cage.yaml.template has one). A legitimate composition; nothing to compare."
+if cexec bash -c 'grep -q " /home/agent/.claude.json " /proc/mounts'; then
+  fail "Floor: the cage's mount table has an entry at /home/agent/.claude.json — the host Claude config is mounted"
 else
-  fail "Mount-composition guard: host ~/.claude.json is absent, but the cage's mount table SHOWS a /home/agent/.claude.json entry" \
-    "anomalous state — msb's boot-time check of each mount source should make a mount with no host source impossible"
+  pass "Floor: no mount at /home/agent/.claude.json"
 fi
 
 # ---------------------------------------------------------------------------
@@ -933,18 +776,13 @@ cexec rm -rf "$GIT_TEST_DIR"
 # present. There is NO soft-pass branch. (Fix 1)
 #
 # Posture (rip-cage-7atw.22 item 4, second half): the backup seed used to come
-# from the live ~/.claude.json, which genuinely does not exist under
+# from a path that does not exist (the host ~/.claude.json is never mounted),
 # pure-synthesized posture (cp fails with "cannot stat", the exact symptom
 # the bead named) -- a vacuous setup failure that this control's own "no
 # soft-pass" framing was never designed to distinguish from a real
 # detection miss. Seed the backup from ~/.claude/.claude.json.seed instead:
-# the actual guarantee that this file is present and non-empty is init-rip-
-# cage.sh's R4 snapshot logic (cage/init/init-rip-cage.sh:~490-501), which
-# runs on every successful init and either copies the live mount, preserves
-# an existing seed, or synthesizes a minimal placeholder -- not Step 5 above,
-# whose HEALTHY branch never re-checks the seed at all (it only checks it in
-# the SEEDED/DEAD fallback, so Step 5 passing does not by itself guarantee a
-# seed exists). It is valid config-shaped JSON either way, so the sticky-miss
+# init's R4 logic (cage/init/init-rip-cage.sh) synthesises it on every boot.
+# It is valid config-shaped JSON, so the sticky-miss
 # trigger condition (.claude.json absent + backup present) is reproduced
 # identically regardless of posture. The .credentials.json symlink is gated
 # on the file's existing POSSESSION signal (computed once, top of file) --

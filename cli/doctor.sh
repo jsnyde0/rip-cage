@@ -207,10 +207,7 @@ _doctor_bd_version_compare() {
 # rip-cage-uben: generic dead-handle detection for single-FILE msb `-v`
 # mounts (was a Docker bind mount pre-cutover; same class of mount shape). A
 # host atomic-rename (write tmp + rename over — the standard safe-rewrite
-# idiom, e.g. a host Claude Code session rewriting
-# ~/.claude.json — the one single-file credential-adjacent mount left after
-# rip-cage-ely4.7.17 retired the mounted-credentials-file possession
-# mount) severing the inode a single-file bind mount
+# idiom) severing the inode a single-file bind mount
 # tracks — the mount listing (`docker inspect` pre-cutover; `msb inspect`
 # now, see `_msb_inspect_json` below) keeps showing the mount, but the
 # in-cage destination path goes ENOENT (dead handle) — is CONFIRMED for the
@@ -248,9 +245,8 @@ _doctor_bd_version_compare() {
 # claiming atomic-rename.
 #
 # Enumerates ALL bind mounts on the container (not hardcoded to any one
-# path — ~/.claude.json is the current single-file mount example; the
-# read-write Claude credentials-file mount this once also covered was
-# retired, no fallback, by rip-cage-ely4.7.17). Prints one line per finding:
+# path; the possession-era credentials-file mounts this once covered are
+# retired, no fallback, rip-cage-ely4.7.17). Prints one line per finding:
 #   "HEALTHY <dst>"            — in-cage destination resolves. Reported
 #                                regardless of host source state (missing,
 #                                socket, or regular file all count as
@@ -715,7 +711,7 @@ cmd_doctor() {
     # (rip-cage-uben). Distinct from auth_probe above — the two are unrelated
     # since the possession-era single-file credentials mount was retired
     # (rip-cage-ely4.7.17); this probe still matters for every OTHER
-    # single-file mount a cage carries (e.g. ~/.claude.json).
+    # single-file mount an operator's config declares.
     dead_mounts_probe=$(_doctor_format_dead_mounts "$name" "$source_path")
 
     # Skills mount probe: count entries under ~/.claude/skills (symlink to

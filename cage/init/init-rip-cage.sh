@@ -939,63 +939,49 @@ if [ "$_rc_settings_cage_local" = 1 ] && [ -f ~/.claude/settings.json ]; then
 fi
 unset _cage_host_addr _cage_probe_status _RC_HOST_BRIDGE_STATUS _rc_settings_cage_local
 
-# R4: Snapshot ~/.claude.json → ~/.claude/.claude.json.seed (rip-cage-p1p)
-# MUST run BEFORE the first `claude` invocation below — when the examples/claude
+# R4: synthesised seed ~/.claude/.claude.json.seed (rip-cage-p1p, rip-cage-vwka,
+# rip-cage-p4ss.8)
+# MUST run BEFORE the first `claude` invocation below -- when the examples/claude
 # recipe is composed (its boot.json launch entry routes /usr/bin/claude, the
 # generic tool-launch-wrapper, through the recipe's session wrapper), that wrapper
-# seeds the default session from this snapshot, so it has to exist before
-# `claude --version`. If the recipe is not composed, the snapshot is taken but
-# unused (benign); the base image clears the bypass accept dialog through
-# settings.json instead (rip-cage-jimf).
-# ~/.claude.json is a single-file virtiofs bind mount. An atomic temp+rename
-# rewrite on the host (any Claude run on the host) BREAKS the container's mount
-# handle — the container then sees ENOENT while the host file is intact. The
-# wrapper's cp from the live mount then copies nothing → empty seed → drops
-# MCP/oauthAccount. Snapshotting once here, while the mount is intact at init,
-# decouples per-session seeding from that fragile mount.
+# seeds the default session from this seed, so it has to exist before
+# `claude --version`. If the recipe is not composed, the seed is written but
+# unused by the wrapper (benign); the base image clears the bypass accept dialog
+# through settings.json instead (rip-cage-jimf).
 #
-# Guard: only snapshot a readable, non-empty ~/.claude.json. A broken mount read
-# is ENOENT (fails -f) or empty (fails -s), so this guard cannot clobber a prior
-# good seed with a bad read — it simply skips and the existing seed is preserved.
+# The seed is ALWAYS synthesised here and never derived from the host's
+# ~/.claude.json: that file holds user-scope mcpServers tokens, account metadata
+# and per-project history, and the guest never sees it (ADR-027 D5 floor row;
+# `rc up` refuses a config that mounts it). The synthesis is deliberately minimal
+# and non-credential-shaped -- no oauthAccount / claudeAiOauth fields. Proven
+# sufficient 2026-07-06: {"hasCompletedOnboarding": true, "theme": "dark"} makes
+# interactive claude skip the theme+login onboarding wall (the login screen needs
+# a browser OAuth flow; the secret-injected token already auths the API path).
+# R4b below adds the /workspace trust answer (rip-cage-7812).
 #
-# Non-possession synthesis (rip-cage-vwka): when the live mount is absent, a
-# non-possession cage (auth.per_tool.claude: none) has no ~/.claude.json at
-# all — the wrapper's seed chain then comes up empty, forcing interactive
-# claude through the full theme+login onboarding wall (unusable in-cage: the
-# login screen needs a browser OAuth flow, and the placeholder token +
-# mediator injection already auth the API path throughout). Synthesize a
-# minimal seed instead, ONLY if no seed exists yet — this must never clobber
-# a prior good snapshot (e.g. one taken on an earlier boot before the host
-# mount broke). Deliberately minimal and non-credential-shaped: no
-# oauthAccount / claudeAiOauth fields. Proven sufficient 2026-07-06:
-# {"hasCompletedOnboarding": true, "theme": "dark"} makes interactive claude
-# skip theme+login. It no longer lands on workspace-trust: R4b below adds the
-# /workspace trust answer to what claude reads, so claude reaches the prompt
-# (rip-cage-7812).
+# Rewritten on EVERY boot, so a cage created while the host file was still
+# mounted (its seed copied from that file) holds the synthesised seed from its
+# first boot without the mount; R4b rebuilds ~/.claude/.claude.json from it in
+# the same boot. A seed a mount provides (_rc_leave_mounted) is the operator's.
 if _rc_leave_mounted /home/agent/.claude/.claude.json.seed; then
   :
-elif [ -f ~/.claude.json ] && [ -s ~/.claude.json ]; then
-  cp ~/.claude.json ~/.claude/.claude.json.seed
-  echo "[rip-cage] Snapshotted ~/.claude.json → ~/.claude/.claude.json.seed (R4 stable seed)"
-elif [ -s ~/.claude/.claude.json.seed ]; then
-  echo "[rip-cage] NOTE: ~/.claude.json not readable/non-empty at init time — existing seed preserved (R4 stable seed)"
 else
   cat > ~/.claude/.claude.json.seed <<'RIPCAGE_SEED_EOF'
 {"hasCompletedOnboarding": true, "theme": "dark"}
 RIPCAGE_SEED_EOF
-  echo "[rip-cage] Synthesized minimal ~/.claude/.claude.json.seed (non-possession onboarding skip, rip-cage-vwka)"
+  echo "[rip-cage] Synthesized minimal ~/.claude/.claude.json.seed (onboarding skip; the host Claude config is never read, rip-cage-p4ss.8)"
 fi
 
 # R4b: writable global config for claude (rip-cage-jimf.9). The image sets
-# CLAUDE_CONFIG_DIR=/home/agent/.claude, so claude reads ~/.claude/.claude.json --
-# NOT the host's read-only ~/.claude.json mount (ADR-019 D3: never mutated here).
-# Build it from the seed plus two startup answers, both of which a ro config can
-# never persist: hasSeenAutoDefaultNudge:true (the "Make auto mode your default
+# CLAUDE_CONFIG_DIR=/home/agent/.claude, so claude reads ~/.claude/.claude.json,
+# a writable copy built here (the host ~/.claude.json is never mounted,
+# rip-cage-p4ss.8). Build it from the synthesised seed plus two startup answers:
+# hasSeenAutoDefaultNudge:true (the "Make auto mode your default
 # permission mode?" nudge) and projects["/workspace"].hasTrustDialogAccepted:true
 # (the workspace-trust dialog, which a host seed without that key would otherwise
 # show on every boot; rip-cage-7812, ADR-024 accepts the /workspace key collapse).
-# Rewritten on EVERY boot (create and resume) so host ~/.claude.json edits reach the
-# cage at boot -- and only at boot. Must precede the first `claude` call below.
+# Rewritten on EVERY boot (create and resume), which also replaces any content a
+# pre-p4ss.8 cage held here. Must precede the first `claude` call below.
 # jq or mktemp failure must not break boot or drop onboarding: fall back to the
 # seed verbatim, or leave the file as it is.
 if _rc_leave_mounted /home/agent/.claude/.claude.json; then
@@ -1004,7 +990,7 @@ if _rc_leave_mounted /home/agent/.claude/.claude.json; then
   # .claude.json means claude starts unconfigured (onboarding). Say so, with the
   # operator-side remedy.
   if [ ! -s /home/agent/.claude/.claude.json ]; then
-    echo "[rip-cage] WARNING: /home/agent/.claude/.claude.json is absent and ~/.claude is a cage-config mount, so claude (CLAUDE_CONFIG_DIR=/home/agent/.claude) starts unconfigured (onboarding). Remedy: in this cage's config mounts, mount the .claude.json from your host home read-only at the guest path /home/agent/.claude/.claude.json (rip-cage-jimf.9)" >&2
+    echo "[rip-cage] WARNING: /home/agent/.claude/.claude.json is absent and ~/.claude is a cage-config mount, so claude (CLAUDE_CONFIG_DIR=/home/agent/.claude) starts unconfigured (onboarding). Remedy: in this cage's config mounts, replace the whole ~/.claude mount with the template's two session lines (~/.claude/projects and ~/.claude/sessions); init then writes a working .claude.json into the cage's own ~/.claude. The host ~/.claude.json is never mounted (rip-cage-p4ss.8)" >&2
   fi
 elif [ -s ~/.claude/.claude.json.seed ]; then
   if _rc_cj_tmp="$(mktemp ~/.claude/.claude.json.XXXXXX)"; then

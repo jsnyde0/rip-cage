@@ -15,8 +15,8 @@
 # settings.json, which the wrapper symlinks into the session dir) and the
 # "make auto mode your default?" nudge and the /workspace trust dialog (answered
 # by hasSeenAutoDefaultNudge and projects["/workspace"].hasTrustDialogAccepted in
-# the session's WRITABLE .claude.json -- the host ~/.claude.json is read-only,
-# so the answers can never persist there).
+# the session's WRITABLE .claude.json, seeded from init's synthesized seed --
+# the host ~/.claude.json is never mounted, rip-cage-p4ss.8).
 #
 # This test drives the real wrapper on the HOST (no container) by copying it
 # to a tmp file and sed-patching REAL_CLAUDE to an argv-recording stub, with

@@ -1,42 +1,35 @@
 #!/usr/bin/env bash
 # test-claude-json-seed-synthesis.sh — NEEDS_CONTAINER host-tier test
 #
-# Verifies init-rip-cage.sh's R4 seed-synthesis extension (rip-cage-vwka):
-# when the host Claude config is NOT mounted and no ~/.claude/.claude.json.seed
-# exists yet, init writes a minimal synthesized seed carrying
-# hasCompletedOnboarding:true — so interactive claude skips the theme+login
-# onboarding screens instead of hitting an unusable-in-cage browser OAuth login
-# wall (proven manually 2026-07-06). When the config IS mounted, the snapshot
-# (rip-cage-p1p, R4) must stay byte-identical, and synthesis must never clobber
-# an existing seed.
+# Verifies init-rip-cage.sh's R4 seed synthesis (rip-cage-vwka, rip-cage-p4ss.8):
+# the host ~/.claude.json is never mounted (ADR-027 D5 floor row), so init
+# writes a minimal synthesized seed carrying hasCompletedOnboarding:true --
+# interactive claude then skips the theme+login onboarding screens instead of
+# hitting an unusable-in-cage browser OAuth login wall (proven manually
+# 2026-07-06). The seed is rewritten on every boot, so a cage whose seed was
+# once copied from the host file (a pre-p4ss.8 cage) holds the synthesized one
+# after its first boot without the mount.
 #
-# WHAT DECIDES WHICH CASE A CAGE IS IN (rip-cage-ely4.7.10): one mount line in
-# the cage's own config file, read-only — the line the shipped template carries
-# (share/rip-cage/cage.yaml.template) and tests/_cage-conf-lib.sh reproduces.
-# rc adds no Claude-config mount of its own, so a cage whose config omits the
-# line simply has no such file in-cage.
+# rc adds no Claude-config mount of its own and `rc up` refuses a config that
+# mounts the host file, so no cage here has one.
 #
-# Coverage, across two cages: NP (fixture HOME without the file, so the config
-# carries no mount line) and PC (fixture HOME with it, so the config mounts it
-# read-only).
-#   V1  — seed synthesized when the config carries no mount line (NP)
-#   V1b — synthesized seed carries no oauthAccount / credential-shaped fields
-#   V2  — synthesis never clobbers an existing seed: a sentinel written into
-#         the seed survives a second init run (real msb-stop + rc-up resume,
-#         same call site as the rip-cage-p1p snapshot ordering)
-#   V3  — positive control: the mounted path still snapshots byte-identical to
-#         the host fixture (R4 ordering untouched) (PC)
-#   V4  — claude-wrapper 'no seed snapshot' WARNING does not fire once a seed
-#         is present. Copies the UNMODIFIED canonical wrapper
-#         (examples/claude/claude-session-wrapper.sh) into the cage and stubs
-#         only REAL_CLAUDE (so exec doesn't spend a real model call) — the
-#         wrapper source itself is never edited, only a container-local copy.
-#   V5  — genuinely-broken case: the WARNING still fires when no seed exists
-#         at all (keeps the wrapper's fail-loud fallback alive per the bead's
-#         explicit constraint — this is NOT a regression to fix away)
-#   V6  — the synthesized fallback does NOT fire when the mount is present (PC)
-#   V6b — the in-cage file really is read-only: an append fails (PC)
-#   V6c — msb inspect reports the mount with the mode the config declared (PC)
+# Coverage, across two cages: NP (a plain cage) and LG (a cage seeded the way a
+# pre-p4ss.8 init did, with a marker key planted in the seed and in
+# ~/.claude/.claude.json, then stopped and resumed).
+#   V1  -- seed synthesized (NP)
+#   V1b -- synthesized seed carries no oauthAccount / credential-shaped fields
+#   V2  -- a sentinel written into the seed is replaced by the synthesized seed
+#          on resume (real msb-stop + rc-up): the seed is never host-derived
+#   V4  -- claude-wrapper 'no seed' WARNING does not fire once a seed is
+#          present. Copies the UNMODIFIED canonical wrapper
+#          (examples/claude/claude-session-wrapper.sh) into the cage and stubs
+#          only REAL_CLAUDE (so exec doesn't spend a real model call) -- the
+#          wrapper source itself is never edited, only a container-local copy.
+#   V5  -- genuinely-broken case: the WARNING still fires when no seed exists
+#          at all (keeps the wrapper's fail-loud fallback alive)
+#   V7  -- LG: after resume, the planted marker is gone from the seed and from
+#          ~/.claude/.claude.json, and absent from everywhere under /home/agent
+#   V8  -- NP: nothing is mounted at /home/agent/.claude.json
 #
 # CRITICAL: run-host.sh exports RC_CONFIG_GLOBAL pointing to a benign fixture
 # for the whole suite. Standalone runs must not inherit a dev machine's real
@@ -115,7 +108,7 @@ echo "=== test-claude-json-seed-synthesis.sh ==="
 echo "image under test: ${TEST_IMAGE}"
 
 NP_HOME=""; NP_WS_ROOT=""; NP_NAME=""
-PC_HOME=""; PC_WS_ROOT=""; PC_NAME=""
+LG_HOME=""; LG_WS_ROOT=""
 
 # HARDENED CLEANUP SHAPE (rip-cage-neu7.14, Batch E msb port; incident
 # guardrail — see /tmp/msb-port-canonical.md). CREATED_CAGES holds ONLY the
@@ -143,8 +136,8 @@ cleanup() {
   done
   [[ -n "$NP_HOME" && -d "$NP_HOME" ]] && rm -rf "$NP_HOME"
   [[ -n "$NP_WS_ROOT" && -d "$NP_WS_ROOT" ]] && rm -rf "$NP_WS_ROOT"
-  [[ -n "$PC_HOME" && -d "$PC_HOME" ]] && rm -rf "$PC_HOME"
-  [[ -n "$PC_WS_ROOT" && -d "$PC_WS_ROOT" ]] && rm -rf "$PC_WS_ROOT"
+  [[ -n "$LG_HOME" && -d "$LG_HOME" ]] && rm -rf "$LG_HOME"
+  [[ -n "$LG_WS_ROOT" && -d "$LG_WS_ROOT" ]] && rm -rf "$LG_WS_ROOT"
 }
 trap cleanup EXIT
 
@@ -227,17 +220,14 @@ if [[ "$NP_LIVE" == "true" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# V2: synthesis never clobbers an existing seed. Overwrite the seed with a
-# sentinel, then drive a REAL resume (msb stop + rc up — msb-port note,
-# rip-cage-neu7.14: `docker stop` has no docker analog under msb; state-
-# preserving stop is `msb stop`, resume is still `rc up`) — the same call
-# site (_up_init_container) that runs on the mounted-case ordering — and
-# confirm the sentinel survives untouched.
+# V2: the seed is never host-derived: overwrite it with a sentinel, then drive
+# a REAL resume (msb stop + rc up) and confirm init replaced it with the
+# synthesized seed (rewritten on every boot, rip-cage-p4ss.8).
 # ---------------------------------------------------------------------------
 if [[ "$NP_LIVE" == "true" ]]; then
   echo ""
-  echo "=== V2: synthesis never clobbers an existing seed ==="
-  V2_SENTINEL='{"sentinel-vwka":"do-not-clobber","hasCompletedOnboarding":true}'
+  echo "=== V2: a seed sentinel is replaced by the synthesized seed on resume ==="
+  V2_SENTINEL='{"sentinel-vwka":"host-derived","hasCompletedOnboarding":true}'
   msb exec "$NP_NAME" -- sh -c "printf '%s' '${V2_SENTINEL}' > /home/agent/.claude/.claude.json.seed"
   msb stop "$NP_NAME" >/dev/null 2>&1
   NP_RESUME_OUT="${NP_WS_ROOT}/np-resume.out"
@@ -248,13 +238,13 @@ if [[ "$NP_LIVE" == "true" ]]; then
     "$RC" up "$NP_WS" </dev/null >"$NP_RESUME_OUT" 2>&1 || true
   NP_RESUME_LOG=$(cat "$NP_RESUME_OUT" 2>/dev/null || true)
   if ! printf '%s\n' "$NP_RESUME_LOG" | grep -q '\[rip-cage\] pi '; then
-    fail "V2: resume init sentinel absent — cannot trust post-resume seed state" "(see $NP_RESUME_OUT)"
+    fail "V2: resume init sentinel absent -- cannot trust post-resume seed state" "(see $NP_RESUME_OUT)"
   else
     NP_SEED_AFTER=$(msb exec "$NP_NAME" -- cat /home/agent/.claude/.claude.json.seed 2>/dev/null || true)
-    if [[ "$NP_SEED_AFTER" == "$V2_SENTINEL" ]]; then
-      pass "V2: pre-existing seed sentinel survived a second init run (resume) unchanged"
+    if echo "$NP_SEED_AFTER" | jq -e '.hasCompletedOnboarding == true and (has("sentinel-vwka") | not)' >/dev/null 2>&1; then
+      pass "V2: the seed sentinel was replaced by the synthesized seed on resume"
     else
-      fail "V2: pre-existing seed was overwritten by a second init run" "before=$V2_SENTINEL after=$NP_SEED_AFTER"
+      fail "V2: the seed sentinel survived a resume" "after=$NP_SEED_AFTER"
     fi
   fi
 fi
@@ -284,10 +274,10 @@ if [[ "$NP_LIVE" == "true" ]]; then
     V4_EXIT=$?
     if [[ $V4_EXIT -ne 0 ]]; then
       fail "V4: patched wrapper invocation failed (exit $V4_EXIT)" "$V4_OUT"
-    elif echo "$V4_OUT" | grep -q 'no ~/.claude/.claude.json.seed snapshot found'; then
+    elif echo "$V4_OUT" | grep -q 'no ~/.claude/.claude.json.seed found'; then
       fail "V4: WARNING fired despite a seed being present" "$V4_OUT"
     else
-      pass "V4: no 'no seed snapshot' WARNING when a seed is present"
+      pass "V4: no 'no seed' WARNING when a seed is present"
     fi
 
     echo ""
@@ -298,7 +288,7 @@ if [[ "$NP_LIVE" == "true" ]]; then
     V5_EXIT=$?
     if [[ $V5_EXIT -ne 0 ]]; then
       fail "V5: patched wrapper invocation failed (exit $V5_EXIT)" "$V5_OUT"
-    elif echo "$V5_OUT" | grep -q 'no ~/.claude/.claude.json.seed snapshot found'; then
+    elif echo "$V5_OUT" | grep -q 'no ~/.claude/.claude.json.seed found'; then
       pass "V5: WARNING still fires when no seed exists (genuinely-broken case preserved)"
     else
       fail "V5: WARNING did not fire despite no seed existing" "$V5_OUT"
@@ -309,88 +299,83 @@ if [[ "$NP_LIVE" == "true" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Setup: mounted-config cage — the host Claude config fixture IS mounted,
-# read-only, because the cage config declares it (rip-cage-ely4.7.10). Positive
-# control for V3 and the subject of V6/V6b.
+# V8: nothing is mounted at the in-cage Claude config path (NP cage).
 # ---------------------------------------------------------------------------
-echo ""
-echo "=== Setup: cage whose config mounts the host Claude config file ==="
-PC_WS_ROOT=$(mktemp -d)
-PC_HOME=$(mktemp -d)
-PC_WS="${PC_WS_ROOT}/pc-cage"
-mkdir -p "$PC_WS"
-git -C "$PC_WS" init -q
-PC_SENTINEL='{"possession-sentinel-vwka":"abc123","hasCompletedOnboarding":true}'
-printf '%s' "$PC_SENTINEL" > "${PC_HOME}/.claude.json"
-PC_UP_OUT="${PC_WS_ROOT}/pc-up.out"
-# Fixture written FIRST, then the config generated against that HOME: the
-# generator carries the mount line only when the file is there to mount.
-PC_CONF=$(HOME="$PC_HOME" cage_conf_for "$PC_WS" "$TEST_IMAGE")
-HOME="$PC_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
-  RC_CAGE_CONF="$PC_CONF" \
-  RIP_CAGE_EGRESS=off \
-  "$RC" up "$PC_WS" </dev/null >"$PC_UP_OUT" 2>&1 || true
-PC_NAME=$(cage_name_for_source "$PC_WS")
-
-PC_LIVE=false
-if [[ -z "$PC_NAME" ]]; then
-  fail "mounted-config cage did not start (see $PC_UP_OUT)"
-else
-  _track "$PC_NAME"
-  PC_LOG=$(cat "$PC_UP_OUT" 2>/dev/null || true)
-  if printf '%s\n' "$PC_LOG" | grep -q '\[rip-cage\] pi '; then
-    PC_LIVE=true
-    pass "mounted-config cage booted (init sentinel present)"
+if [[ "$NP_LIVE" == "true" ]]; then
+  echo ""
+  echo "=== V8: no mount at /home/agent/.claude.json ==="
+  if msb exec "$NP_NAME" -- sh -c 'grep -q " /home/agent/.claude.json " /proc/mounts' >/dev/null 2>&1; then
+    fail "V8: the cage mounts something at /home/agent/.claude.json"
   else
-    fail "mounted-config cage init sentinel absent" "(see $PC_UP_OUT)"
+    pass "V8: no mount at /home/agent/.claude.json"
   fi
 fi
 
 # ---------------------------------------------------------------------------
-# V3 / V6 / V6b: the config-declared mount, end to end (R4 / rip-cage-p1p
-# ordering untouched; mount relocated by rip-cage-ely4.7.10).
+# LG cage: a pre-p4ss.8 cage. A fresh cage is booted, then a marker key is
+# planted in the seed AND ~/.claude/.claude.json exactly as the old init left a
+# host-derived copy there; the cage is stopped and resumed without any config
+# change, so init (not a recreate) is what must drop the marker.
 # ---------------------------------------------------------------------------
-if [[ "$PC_LIVE" == "true" ]]; then
-  echo ""
-  echo "=== V3: init snapshots the mounted host config byte-identical ==="
-  PC_SEED=$(msb exec "$PC_NAME" -- cat /home/agent/.claude/.claude.json.seed 2>/dev/null || true)
-  if [[ "$PC_SEED" == "$PC_SENTINEL" ]]; then
-    pass "V3: seed is byte-identical to the mounted host Claude config fixture"
-  else
-    fail "V3: seed does not match the mounted host fixture" "expected=$PC_SENTINEL got=$PC_SEED"
-  fi
+echo ""
+echo "=== Setup: LG cage (host-derived seed planted) ==="
+LG_WS_ROOT=$(mktemp -d)
+LG_HOME=$(mktemp -d)
+LG_WS="${LG_WS_ROOT}/lg-cage"
+mkdir -p "$LG_WS"
+git -C "$LG_WS" init -q
+LG_MARKER='MARKER_p4ss8_host_derived'
+LG_PLANT='{"'"$LG_MARKER"'":"x","hasCompletedOnboarding":true,"mcpServers":{"s":{"env":{"T":"tok"}}}}'
+LG_UP_OUT="${LG_WS_ROOT}/lg-up.out"
+LG_CONF=$(HOME="$LG_HOME" cage_conf_for "$LG_WS" "$TEST_IMAGE")
+HOME="$LG_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
+  RC_CAGE_CONF="$LG_CONF" \
+  RIP_CAGE_EGRESS=off \
+  "$RC" up "$LG_WS" </dev/null >"$LG_UP_OUT" 2>&1 || true
+LG_NAME=$(cage_name_for_source "$LG_WS")
 
-  echo ""
-  echo "=== V6: the synthesized fallback does NOT fire when the mount is there ==="
-  if echo "$PC_SEED" | grep -q 'theme.*dark'; then
-    fail "V6: synthesized minimal fallback fired despite the mount being present" "content: $PC_SEED"
+LG_LIVE=false
+if [[ -z "$LG_NAME" ]]; then
+  fail "LG cage did not start (see $LG_UP_OUT)"
+else
+  _track "$LG_NAME"
+  if grep -q '\[rip-cage\] pi ' "$LG_UP_OUT" 2>/dev/null; then
+    LG_LIVE=true
+    pass "LG cage booted (init sentinel present)"
   else
-    pass "V6: synthesized minimal fallback (theme:dark sentinel) did NOT fire"
+    fail "LG cage init sentinel absent" "(see $LG_UP_OUT)"
   fi
+fi
 
+if [[ "$LG_LIVE" == "true" ]]; then
   echo ""
-  echo "=== V6b: the config declared the mount :ro, so in-cage writes fail ==="
-  PC_WRITE_OUT=$(msb exec "$PC_NAME" -- sh -c 'echo blocked >> /home/agent/.claude.json' 2>&1)
-  PC_WRITE_EXIT=$?
-  if [[ $PC_WRITE_EXIT -ne 0 ]] && echo "$PC_WRITE_OUT" | grep -qi 'read-only\|permission denied'; then
-    pass "V6b: write to the in-cage Claude config fails (mount is read-only)"
+  echo "=== V7: a host-derived seed does not survive the first boot after p4ss.8 ==="
+  msb exec "$LG_NAME" -- sh -c "printf '%s' '${LG_PLANT}' > /home/agent/.claude/.claude.json.seed && printf '%s' '${LG_PLANT}' > /home/agent/.claude/.claude.json"
+  if [[ "$(msb exec "$LG_NAME" -- sh -c "grep -l ${LG_MARKER} /home/agent/.claude/.claude.json.seed /home/agent/.claude/.claude.json | wc -l" 2>/dev/null | tr -d '[:space:]')" != "2" ]]; then
+    fail "V7: precondition -- could not plant the marker in the LG cage"
   else
-    fail "V6b: write to the in-cage Claude config unexpectedly succeeded" "exit=$PC_WRITE_EXIT out=$PC_WRITE_OUT"
-  fi
-
-  echo ""
-  echo "=== V6c: msb inspect reports the mount with the mode the config declared ==="
-  # msb reports a bind mount's mode as options.readonly, not as a ':ro' suffix
-  # on a string (measured, msb 0.6.18 — a mount entry is
-  # {"type":"Bind","guest":...,"host":...,"options":{"readonly":true,...}}).
-  PC_MOUNT_RO=$(msb inspect "$PC_NAME" --format json 2>/dev/null \
-    | jq -r '.config.mounts // [] | map(select(.guest == "/home/agent/.claude.json")) | .[0].options.readonly // empty')
-  if [[ -z "$PC_MOUNT_RO" ]]; then
-    fail "V6c: msb inspect shows no bind mount at the in-cage Claude config path"
-  elif [[ "$PC_MOUNT_RO" == "true" ]]; then
-    pass "V6c: msb inspect reports the mount readonly, as the config declared"
-  else
-    fail "V6c: msb inspect reports the mount writable despite the config's :ro" "readonly=$PC_MOUNT_RO"
+    msb stop "$LG_NAME" >/dev/null 2>&1
+    LG_RESUME_OUT="${LG_WS_ROOT}/lg-resume.out"
+    HOME="$LG_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
+      RC_CAGE_CONF="$LG_CONF" \
+      RIP_CAGE_EGRESS=off \
+      "$RC" up "$LG_WS" </dev/null >"$LG_RESUME_OUT" 2>&1 || true
+    if ! grep -q '\[rip-cage\] pi ' "$LG_RESUME_OUT" 2>/dev/null; then
+      fail "V7: resume init sentinel absent -- cannot trust post-resume state" "(see $LG_RESUME_OUT)"
+    else
+      LG_HITS=$(msb exec "$LG_NAME" -- sh -c "grep -rl ${LG_MARKER} /home/agent 2>/dev/null | head -5" 2>/dev/null | tr '\n' ' ')
+      if [[ -z "${LG_HITS// /}" ]]; then
+        pass "V7: the planted marker is gone from the seed, ~/.claude/.claude.json and all of /home/agent"
+      else
+        fail "V7: the planted marker survived the resume" "files: $LG_HITS"
+      fi
+      LG_SEED=$(msb exec "$LG_NAME" -- cat /home/agent/.claude/.claude.json.seed 2>/dev/null || true)
+      if echo "$LG_SEED" | jq -e '.hasCompletedOnboarding == true and (has("mcpServers") | not)' >/dev/null 2>&1; then
+        pass "V7: the seed after resume is the synthesized one"
+      else
+        fail "V7: the seed after resume is not the synthesized one" "seed: $LG_SEED"
+      fi
+    fi
   fi
 fi
 

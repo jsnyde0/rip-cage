@@ -16,7 +16,7 @@
 #
 # Seeding (D3):
 #   Class 1 — symlink shared read-mostly inputs from ~/.claude.
-#   Class 2 — copy ~/.claude.json (carries mcpServers, auth, onboarding).
+#   Class 2 — copy the cage's ~/.claude/.claude.json.seed (init's synthesised onboarding skip).
 #   Class 3 — own/fresh per-session dirs Claude writes (backups/, etc.).
 #
 # Idempotent: if the session dir already has .claude.json, skip seeding.
@@ -28,19 +28,18 @@ SESSIONS_BASE="${HOME}/.claude-sessions"
 CLAUDE_BASE="${HOME}/.claude"
 # Seed source resolution (R4 — rip-cage-p1p):
 #   1. RC_P1P_JSON_BASE       — test-hook override (test fixtures only)
-#   2. ~/.claude/.claude.json.seed — stable container-local snapshot (taken at init time,
-#                               decoupled from the virtiofs mount that breaks on host writes)
-#   3. ~/.claude.json          — live mount fallback (mount may be broken if host rewrote it)
+#   2. ~/.claude/.claude.json.seed — init's synthesised seed (the host ~/.claude.json is
+#                               never mounted, rip-cage-p4ss.8)
+#   3. none — Claude creates a fresh .claude.json on first run
 if [[ -n "${RC_P1P_JSON_BASE:-}" ]]; then
   CLAUDE_JSON_BASE="$RC_P1P_JSON_BASE"
 elif [[ -f "${CLAUDE_BASE}/.claude.json.seed" ]]; then
   CLAUDE_JSON_BASE="${CLAUDE_BASE}/.claude.json.seed"
 else
-  # No snapshot present (init never took one, or it was removed). Falling back to the
-  # live virtiofs mount, whose handle may be broken if the host rewrote ~/.claude.json —
-  # this is the exact R4 failure mode, so make the fallback observable rather than silent.
-  echo "[claude-wrapper] WARNING: no ~/.claude/.claude.json.seed snapshot found; seeding from the live ~/.claude.json mount (may be ENOENT/empty if the host rewrote it — R4, rip-cage-p1p)" >&2
-  CLAUDE_JSON_BASE="${HOME}/.claude.json"
+  # No seed present (init never wrote one, or it was removed). Claude then creates
+  # a fresh .claude.json and shows onboarding; make that observable rather than silent.
+  echo "[claude-wrapper] WARNING: no ~/.claude/.claude.json.seed found; the session starts with no config and Claude shows onboarding (R4, rip-cage-p1p)" >&2
+  CLAUDE_JSON_BASE=""
 fi
 
 # ---------------------------------------------------------------------------
@@ -111,12 +110,12 @@ if [[ ! -f "${SESSION_DIR}/.claude.json" ]]; then
     fi
   done
 
-  # Class 2 — copy ~/.claude.json (carries mcpServers, auth, onboarding state).
-  # This is the load-bearing fix: an empty seed drops user-scope MCP servers.
-  if [[ -f "$CLAUDE_JSON_BASE" ]]; then
+  # Class 2 — copy the seed (a per-session writable copy; a symlink here would
+  # make every session share one mutable file).
+  if [[ -n "$CLAUDE_JSON_BASE" && -f "$CLAUDE_JSON_BASE" ]]; then
     cp "$CLAUDE_JSON_BASE" "${SESSION_DIR}/.claude.json"
   else
-    # Base not present (headless with no host mount) — let Claude create fresh
+    # Base not present — let Claude create fresh
     : # nothing — Claude will create .claude.json on first run
   fi
 
@@ -138,13 +137,12 @@ fi
 #   2. "Make auto mode your default permission mode?" -- answered HERE, not by
 #      the floor (the base image leaves it open). Answering it writes
 #      hasSeenAutoDefaultNudge:true to $CLAUDE_CONFIG_DIR/.claude.json. The
-#      host ~/.claude.json is a READ-ONLY mount, so the answer can never
-#      persist there; the per-session .claude.json is a WRITABLE copy, so it is
+#      per-session .claude.json is a WRITABLE copy, so the answer is
 #      seeded here (zkwx spike, brain:rip-cage mail 2026-09-29: with both,
 #      `herdr agent start --kind claude` reached the prompt unattended);
 #   3. the workspace-trust dialog for /workspace -- answered HERE too, by
 #      projects["/workspace"].hasTrustDialogAccepted:true, the same key init
-#      seeds on the base image (rip-cage-7812). A host ~/.claude.json without
+#      seeds on the base image (rip-cage-7812). A seed without
 #      it would otherwise stop every session here (rip-cage-ik49).
 # Runs every invocation (OUTSIDE the seed-once block above) so an already-seeded
 # session dir that survives a resume is retrofitted too. Fully guarded: a
@@ -183,8 +181,7 @@ unset CLAUDE_CODE_CHILD_SESSION
 # bypassPermissions is already the cage's DECLARED policy (cage/agent/
 # settings.json permissions.defaultMode=bypassPermissions). Claude still gates a
 # one-time "Bypass Permissions mode" accept dialog; the global field
-# bypassPermissionsModeAccepted that once answered it cannot persist (host
-# ~/.claude.json is a ro mount) and is not honored by Claude Code 2.1.284
+# bypassPermissionsModeAccepted that once answered it is not honored by Claude Code 2.1.284
 # (rip-cage-jimf). The floor's skipDangerousModePermissionPrompt is the
 # measured answer; this flag is a second layer, not separately measured. Passing
 # --dangerously-skip-permissions states at argv what the cage already declares,
