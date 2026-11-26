@@ -73,6 +73,13 @@ private_key
 .npmrc
 .pypirc
 
+# --- Agent config files that carry tokens ------------------------------
+# The host Claude config holds user-scope mcpServers (env/headers tokens),
+# account metadata and per-project history; the guest never sees it
+# (ADR-027 D5 floor row). Inside a whole-~/.claude mount the name also covers
+# ~/.claude/.claude.json, which is accepted.
+.claude.json
+
 # --- Generic credential files ------------------------------------------
 file:credentials
 .secret

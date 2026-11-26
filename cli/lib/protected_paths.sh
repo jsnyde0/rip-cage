@@ -797,6 +797,24 @@ _protected_paths_enforce() {
   local _list
   _list="$(_protected_paths_resolve 2>/dev/null)" || _list=""
 
+  # rc never merges the shipped list into an operator's own copy, so a copy made
+  # before a shipped entry existed silently lacks it (rip-cage-p4ss.8). Print one
+  # stderr notice naming the shipped lines the copy lacks, once per `rc up` (not
+  # on the --tmpfs-only classification call). Notice only: nothing is merged and
+  # the launch proceeds, so keeping the old list is a knowing act. Silent when
+  # the list in use IS the shipped one.
+  if [[ "${3:-}" != "--tmpfs-only" ]]; then
+    local _ship="${SCRIPT_DIR:-}/share/rip-cage/protected-paths" _strip _missing
+    if [[ -n "${_list}" && -r "${_list}" && -r "${_ship}" && ! "${_list}" -ef "${_ship}" ]]; then
+      _strip='s/[[:space:]]*#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//'
+      _missing="$(sed -e "${_strip}" "${_ship}" | grep -v '^$' | sort -u \
+        | comm -23 - <(sed -e "${_strip}" "${_list}" | grep -v '^$' | sort -u) | paste -sd' ' -)"
+      if [[ -n "${_missing}" ]]; then
+        echo "Notice: your protected-paths list at ${_list} lacks shipped entries: ${_missing}. rc never merges the two lists, so those names are not protected in this cage. Copy the lines from ${_ship} into your list, or keep the old list knowingly." >&2
+      fi
+    fi
+  fi
+
   # Classified repos (_git_classify_repos), passed in by rc up as the third
   # argument: nothing at or under a hidden repo gets a cover, and nothing
   # strictly under a skipped one (a --tmpfs inside the read-only README bind,

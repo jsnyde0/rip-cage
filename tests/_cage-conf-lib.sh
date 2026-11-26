@@ -46,37 +46,15 @@ if [[ -z "${_CAGE_CONF_WATCHER_STARTED:-}" ]]; then
   disown $! 2>/dev/null || true
 fi
 
-# _cage_conf_claude_json_line
-#
-# Echo the read-only host-Claude-config mount line the shipped template
-# carries (share/rip-cage/cage.yaml.template, mounts block), or nothing when
-# this $HOME has no such file — msb fails the boot on a bind source that does
-# not exist, and plenty of fixture HOMEs deliberately have none.
-#
-# READS $HOME AT CALL TIME. A suite that sandboxes HOME per cage must call the
-# generator with that HOME set, in a statement of its own, e.g.
-#   CONF=$(HOME="$FIXTURE_HOME" cage_conf_for "$WS")
-# Generating the config inside the env prefix of the `rc up` call works too —
-# bash applies those assignments left to right — but it hides which HOME the
-# config was written against behind that ordering.
-_cage_conf_claude_json_line() {
-  [[ -f "${HOME}/.claude.json" ]] || return 0
-  # Resolve HOME for the same reason cage_conf_for resolves the project path:
-  # a mktemp HOME on macOS sits under /var, itself a symlink to /private/var,
-  # and msb does not follow a host-side symlink in a bind source.
-  local _home
-  _home=$(cd "$HOME" 2>/dev/null && pwd -P) || _home="$HOME"
-  printf '  - "%s/.claude.json:/home/agent/.claude.json:ro"\n' "$_home"
-}
-
 # _cage_conf_claude_session_lines
 #
 # Echo the template's two Claude-session mount lines (~/.claude/projects and
 # ~/.claude/sessions). Since rip-cage-mxr8 the config owns them and rc appends
 # neither, so a fixture without them boots a cage whose sessions do not
 # persist, and every rc up on it warns. rc up seeds both host dirs before
-# msb create, so the bind sources always exist. Same HOME-at-call-time rule
-# as _cage_conf_claude_json_line.
+# msb create, so the bind sources always exist. Reads $HOME at call time: a
+# suite that sandboxes HOME per cage calls the generator with that HOME set.
+# No line mounts the host ~/.claude.json: rc up refuses it (rip-cage-p4ss.8).
 _cage_conf_claude_session_lines() {
   local _home
   _home=$(cd "$HOME" 2>/dev/null && pwd -P) || _home="$HOME"
@@ -91,9 +69,8 @@ _cage_conf_claude_session_lines() {
 # image, a workspace mount, a working directory, a default-deny egress policy
 # with one allowed host) so a test asserting on the launch argv sees a
 # representative one, not a degenerate one. It also carries the template's
-# read-only host-Claude-config mount when this HOME has that file, so fixtures
-# match what ships (rip-cage-ely4.7.10) — see _cage_conf_claude_json_line for
-# the HOME-at-call-time rule that comes with it.
+# Claude session mounts (_cage_conf_claude_session_lines) and, like the shipped
+# template, no host-Claude-config mount (rip-cage-p4ss.8).
 #
 # HOSTS are bare domains, one `<host>:tcp:443` network.allow line each, same as
 # cage_conf_install's tail. A case whose cage must REACH something (a toolchain
@@ -144,7 +121,6 @@ workdir: /workspace
 mounts:
   - "${_proj}:/workspace"
 $(_cage_conf_claude_session_lines)
-$(_cage_conf_claude_json_line)
 network:
   policy: none
   strict: false
@@ -215,7 +191,6 @@ mounts:
     target: /commandhistory
     create: ensure-exists
 $(_cage_conf_claude_session_lines)
-$(_cage_conf_claude_json_line)
 network:
   policy: none
   strict: false
