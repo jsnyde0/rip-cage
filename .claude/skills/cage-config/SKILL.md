@@ -120,17 +120,24 @@ one honoured. Skip this section if you want the cage's defaults.
    tool, so it is on the host that built the image; use your image tag):
 
 ```bash
-KEYS="$(mktemp)"; docker run --rm --entrypoint cat "${IMAGE:-rip-cage:latest}" /etc/rip-cage/preference-keys > "$KEYS"
+KEYS="$(mktemp)"
+docker run --rm --entrypoint cat "${IMAGE:-rip-cage:latest}" /etc/rip-cage/preference-keys > "$KEYS" \
+  && [ -s "$KEYS" ] && echo "allowlist read: $(grep -cv '^[[:space:]]*\(#\|$\)' "$KEYS") key(s)" \
+  || echo "could not read the allowlist from the image: build it (rc build) or set IMAGE, then rerun this step"
 ```
 
 2. Extract only those keys from host settings.json (never print or `cat` that
    file), write the preferences file `0600`, and uncomment the two template
-   lines in your cage config `$CONF` (output-styles only if the host dir
+   lines in your cage config — set `CONF` to its real path first, e.g.
+   `CONF=~/.config/rip-cage/projects/<cage>.yaml` (output-styles only if the host dir
    exists: msb fails the boot on an absent mount source). Needs `jq`; only
    string, number and boolean values are copied.
 
 <!-- skill-step:preferences -->
 ```bash
+( # subshell: a failure stops this step, not your shell
+[ -s "${KEYS:-}" ] || { echo "allowlist is empty or unread: rerun step 1"; exit 1; }
+[ -f "${CONF:-}" ] || { echo "set CONF to your cage config file first"; exit 1; }
 PREFS="${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/claude-preferences.json"
 if [ -f "$HOME/.claude/settings.json" ]; then
   mkdir -p "$(dirname "$PREFS")"
@@ -150,6 +157,7 @@ if [ -f "$HOME/.claude/settings.json" ]; then
 else
   echo "no host ~/.claude/settings.json: nothing to project"
 fi
+)
 ```
 
 *Done when:* `$PREFS` exists `0600` and holds only allowlisted keys
