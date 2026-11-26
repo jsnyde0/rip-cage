@@ -167,20 +167,24 @@ _protected_paths_load() {
 # --------------------------------------------------------------------------
 _protected_paths_path_match() {
   local _path="$1"
-  local _entries _entry _component
+  local _entries _entry _component _lpath _lentry
   _entries="$(_protected_paths_load)" || return 1
+  # Names compare case-insensitively (QA F6): on a case-insensitive volume
+  # (macOS default) ~/.Claude.json is the same file. tr, never a bash-4 expansion: bash 3.2.
+  _lpath="$(printf '%s' "${_path}" | tr '[:upper:]' '[:lower:]')"
 
   while IFS= read -r _entry; do
     [[ -z "${_entry}" ]] && continue
+    _lentry="$(printf '%s' "${_entry}" | tr '[:upper:]' '[:lower:]')"
     case "${_entry}" in
       # A prune: line names no secret; it only steers the scan.
       prune:*) continue ;;
       # A file: line protects a FILE so named: the last component, never a
       # directory.
       file:*)
-        _component="${_path%/}"
+        _component="${_lpath%/}"
         _component="${_component##*/}"
-        if [[ "${_component}" == "${_entry#file:}" && ! -d "${_path}" ]]; then
+        if [[ "${_component}" == "${_lentry#file:}" && ! -d "${_path}" ]]; then
           printf '%s' "${_entry}"
           return 0
         fi
@@ -189,10 +193,10 @@ _protected_paths_path_match() {
     local _oldifs="$IFS"
     IFS='/'
     # shellcheck disable=SC2206
-    local -a _parts=(${_path})
+    local -a _parts=(${_lpath})
     IFS="$_oldifs"
     for _component in "${_parts[@]}"; do
-      if [[ "${_component}" == "${_entry}" ]]; then
+      if [[ "${_component}" == "${_lentry}" ]]; then
         printf '%s' "${_entry}"
         return 0
       fi
@@ -855,7 +859,7 @@ _protected_paths_enforce() {
       *) _plain+="${_entry}"$'\n' ;;
     esac
     if [[ ${#_find_expr[@]} -gt 0 ]]; then _find_expr+=(-o); fi
-    _find_expr+=(-name "${_entry}")
+    _find_expr+=(-iname "${_entry}")
   done <<< "${_entries}"
   # A name match prints and keeps descending; only a non-matching prune:
   # name stops the walk. -mindepth 1 keeps a mount root that carries a
@@ -871,7 +875,7 @@ _protected_paths_enforce() {
   fi
 
   local _breadcrumb=""
-  local _host _guest _mode _real _component _found _rel _guest_target
+  local _host _guest _mode _real _resolved _component _found _rel _guest_target
   local _targets="" _shadow _t _skipped_here
   local -a _covers=()
 
@@ -903,7 +907,11 @@ _protected_paths_enforce() {
     # at ~/.ssh is caught as surely as the literal path. rc refuses before any
     # msb call, and the message never echoes the mount's contents.
     _real="$(cd "$(dirname "${_host}")" 2>/dev/null && printf '%s/%s\n' "$(pwd -P)" "$(basename "${_host}")")" || _real="${_host}"
-    if [[ "${_tmpfs_only}" != true ]] && _entry="$(_protected_paths_path_match "${_real}")"; then
+    # A symlinked FINAL component is followed too (QA F1): msb follows a
+    # symlinked file source, so /tmp/x -> ~/.claude.json must match on the
+    # resolved path, not only on the link's own name.
+    _resolved="$(_protected_paths_walk_path "${_host}")" || true
+    if [[ "${_tmpfs_only}" != true ]] && { _entry="$(_protected_paths_path_match "${_real}")" || _entry="$(_protected_paths_path_match "${_resolved}")"; }; then
       echo "Error: the cage config ${_conf} mounts ${_host}, which is a protected path ('${_entry}'). Refusing to launch before any msb call: rip-cage does not show a credential store into a cage (ADR-031 D2a). Remove that mount line from ${_conf}, or — if you have decided '${_entry}' is not a secret — remove that line from the protected-paths list this run read: ${_list:-\$RC_PROTECTED_PATHS, \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped beside rc}" >&2
       return 1
     fi

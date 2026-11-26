@@ -79,4 +79,32 @@ if ! grep -v '^[[:space:]]*#' "${REPO_ROOT}/share/rip-cage/cage.yaml.template" |
   pass "F6 template has no .claude.json mount"
 else fail "F6 template still mounts .claude.json"; fi
 
+
+# F7: a single-file source that is a SYMLINK to the protected file (QA F1)
+export RC_PROTECTED_PATHS="$SHIPPED"
+ln -s "$HOME/.claude.json" "$T/link-file"
+conf "$T/symfile.yaml" "  - \"$T/link-file:/opt/cj.json:ro\""
+run "$T/symfile.yaml"
+if [[ $_rc -ne 0 && "$_err" == *".claude.json"* ]]; then pass "F7 symlinked file source refused"
+else fail "F7 symlinked file source not refused (rc $_rc, err: $_err)"; fi
+
+# F8: an alias-named link (~/.CLAUDE.JSON -> .claude.json), relative target
+ln -s ".claude.json" "$HOME/.ALIAS-LINK"
+conf "$T/alias.yaml" "  - \"$HOME/.ALIAS-LINK:/opt/cj.json:ro\""
+run "$T/alias.yaml"
+if [[ $_rc -ne 0 && "$_err" == *".claude.json"* ]]; then pass "F8 alias-named link refused"
+else fail "F8 alias-named link not refused (rc $_rc, err: $_err)"; fi
+
+# F9: a case variant names the same file on a case-insensitive volume (QA F6)
+printf 'x\n' > "$HOME/.Claude.JSON"
+conf "$T/case.yaml" "  - \"$HOME/.Claude.JSON:/opt/cj.json:ro\""
+run "$T/case.yaml"
+if [[ $_rc -ne 0 && "$_err" == *".claude.json"* ]]; then pass "F9 case-variant direct source refused"
+else fail "F9 case-variant direct source not refused (rc $_rc, err: $_err)"; fi
+mkdir -p "$T/ctree"; printf 'x\n' > "$T/ctree/.CLAUDE.json"
+conf "$T/ctree.yaml" "  - \"$T/ctree:/w:ro\""
+run "$T/ctree.yaml"
+if [[ $_rc -eq 0 && "$_out" == *"/w/.CLAUDE.json"* ]]; then pass "F9b case-variant in-tree covered"
+else fail "F9b case-variant in-tree not covered (rc $_rc, out: $_out, err: $_err)"; fi
+
 [[ $FAILURES -eq 0 ]] || { echo "$FAILURES failure(s)"; exit 1; }

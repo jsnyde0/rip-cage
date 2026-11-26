@@ -27,6 +27,10 @@
 # If a cover cannot be expressed for an entry, `rc up` refuses rather than
 # launching uncovered.
 #
+# The cover is NAME-BASED (case-insensitive; a symlinked mount source is
+# followed and matched on its resolved name too), so a hardlink to a listed
+# file under another name inside a mounted tree is not seen.
+#
 # TWO PREFIXES change what a line means:
 #   file:NAME   protects only a FILE so named (the ~/.aws/credentials shape);
 #               a DIRECTORY so named — an SDK's lib/credentials/ — stays
