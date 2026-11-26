@@ -83,6 +83,7 @@ Config-only recipes: no Dockerfile, no image change.
 | Recipe | What it provides |
 |---|---|
 | [examples/workbench/](workbench/) | Repos cloned onto an agent-owned named volume instead of mounted, with a scoped GitHub token and a git credential helper, so commits and pushes are the bridge. Also the rule for repos inside a mounted folder (hidden by rc) and mixed folders. See [workbench/README.md](workbench/README.md). |
+| [examples/memory/](memory/) | A memory tool's store as one host folder mounted read-write, plus the store variable under `env:`. Names the host-read risk (a prompt-injected cage writes a note a host agent later trusts) and compares host folder, named volume and forge clone. Off by default. See [memory/README.md](memory/README.md). |
 
 ---
 

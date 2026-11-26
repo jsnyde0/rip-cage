@@ -1,0 +1,17 @@
+# examples/memory/cage.yaml.fragment -- lines to merge BY HAND into your
+# project config (share/rip-cage/cage.yaml.template is the whole file). rc
+# merges nothing: each block below goes under the top-level key named in its
+# first comment, beside the entries that key already holds. Substitute the
+# <PLACEHOLDERS>. Off by default: the shipped template carries neither line.
+
+# --- merges into the top-level `mounts:` list -------------------------------
+# Read-write on purpose: the cage writes notes here. The host folder must
+# exist before `rc up` (msb refuses an absent mount source).
+mounts:
+  - "<ABSOLUTE_PATH_TO_YOUR_MEMORY_FOLDER>:/home/agent/memory"
+
+# --- merges into the top-level `env:` map -----------------------------------
+# <STORE_VARIABLE> is whatever variable YOUR memory tool reads to find its
+# store (see its docs); the value is the guest path of the mount above.
+env:
+  <STORE_VARIABLE>: "/home/agent/memory"

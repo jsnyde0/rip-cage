@@ -305,6 +305,18 @@ folder; the remedy is to clone it onto your volume.
 `ls -ld <VOLUME_PATH>` shows `agent` as owner and
 `git clone <https-url> <VOLUME_PATH>/<name>` exits 0.
 
+## A memory tool's store
+
+A cage that runs a memory tool mounts its store as one host folder, read-write,
+and names it to the tool under `env:`. Follow
+[`examples/memory/`](../../../examples/memory/README.md) (README plus
+`cage.yaml.fragment`). Read its host-read warning to the human before you add
+the line: a note a cage writes is later read by host agents. Off by default;
+add it only when asked.
+
+*Done when:* `rc up --dry-run --conf <file>` exits 0 and the memory mount line
+in the file carries no `:ro`.
+
 ## What rc adds that no config file can hold
 
 `--name`, `--log-level trace`, `--replace`, reading and exporting the CCTOK
