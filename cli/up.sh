@@ -1985,6 +1985,15 @@ _up_warn_claude_home_mounts() {
   _home=$(cd "$HOME" 2>/dev/null && pwd -P) || _home="$HOME"
   _key=$(_rc_host_project_key "$_path")
   [[ -n "$_path" ]] || _key="<HOST_PROJECT_KEY>"
+  # rip-cage-2slc: a mount of the WHOLE ~/.claude is unsupported (ADR-027 D5).
+  # One warning names the posture and the template's two narrowed lines, then
+  # the function stops: the per-subdir checks below would call that shape
+  # "unbound" (false: it persists everything) or "legacy" (a second warning).
+  # rc does nothing else -- init and the mounts run as configured.
+  if grep -qxF "/home/agent/.claude" <<<"$_targets"; then
+    echo "Warning: cage config ${_conf} mounts the whole ~/.claude, an UNSUPPORTED shape (ADR-027 D5): the cage then runs on the host's own settings.json and CLAUDE.md (no bypassPermissions, no cage deny rules, no CAGE_HOST_ADDR seed), has no .claude.json, and every project's transcripts and memory are writable from inside it. Sessions do persist; rc changes nothing. To move to the supported shape, replace that line with the template's two: - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\" and - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\"." >&2
+    return 0
+  fi
   for _sub in projects sessions; do
     # The narrowed shape (ADR-027 D5) mounts ~/.claude/projects/<key> at the same
     # guest subpath; sessions mounts a per-cage host dir at the guest sessions

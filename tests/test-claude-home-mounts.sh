@@ -251,6 +251,64 @@ else
 fi
 
 # =============================================================================
+# (g) rip-cage-2slc: a config mounting the WHOLE ~/.claude (rw) is UNSUPPORTED
+#     (ADR-027 D5). rc up warns exactly once, names the template's two narrowed
+#     lines, says nothing false about persistence, and does nothing else. Text
+#     and --output json; the template fixture prints neither warning.
+# =============================================================================
+echo ""
+echo "=== (g) whole ~/.claude mount (unsupported posture) ==="
+CONF_G="${T}/g.yaml"
+_conf_from_template "$CONF_G" \
+  -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
+  -e "s#^  - \"[^\"]*/.claude/sessions/[^\"]*:/home/agent/.claude/sessions\"#  - \"${H}/.claude:/home/agent/.claude\"#"
+if ! grep -qF "\"${H}/.claude:/home/agent/.claude\"" "$CONF_G"; then fail "(g) fixture: whole-~/.claude line was not inserted"; fi
+CONF_G2="${T}/g2.yaml"   # whole mount PLUS the narrowed lines: still one warning
+_conf_from_template "$CONF_G2" \
+  -e "s#^  - \"${WS}:/workspace\"#&\\
+  - \"${H}/.claude:/home/agent/.claude\"#"
+for _fx in "$CONF_G" "$CONF_G2"; do
+  _tag="(g:$(basename "$_fx" .yaml))"
+  for _fmt in text json; do
+    : > "$CALL_LOG"
+    if [[ "$_fmt" == json ]]; then _extra=(--output json); else _extra=(); fi
+    OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_fx" PATH="${BIN}:${PATH}" \
+          bash "$RC" up --dry-run "${_extra[@]}" "$WS" 2>&1 </dev/null)
+    RCODE=$?
+    if [[ $RCODE -eq 0 ]]; then pass "${_tag} ${_fmt}: rc up --dry-run exits 0 (warn, never refuse)"; else fail "${_tag} ${_fmt}: exit ${RCODE}: $(tail -3 <<<"$OUT")"; fi
+    nw=$(grep -c '^Warning: cage config' <<<"$OUT")
+    if [[ "$nw" -eq 1 ]] && grep -q '^Warning: cage config .*UNSUPPORTED' <<<"$OUT"; then
+      pass "${_tag} ${_fmt}: exactly one warning, naming the posture UNSUPPORTED"
+    else
+      fail "${_tag} ${_fmt}: want exactly one UNSUPPORTED warning, got ${nw}: $(grep '^Warning: cage config' <<<"$OUT" | cut -c1-120)"
+    fi
+    if grep -qF "\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}\"" <<<"$OUT" \
+        && grep -qE -- "\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions\"" <<<"$OUT"; then
+      pass "${_tag} ${_fmt}: warning names both narrowed template lines"
+    else
+      fail "${_tag} ${_fmt}: narrowed lines not named: $(grep '^Warning: cage config' <<<"$OUT" | cut -c1-200)"
+    fi
+    if grep -qE 'will not survive|does not mount ~/.claude|mounts the whole ~/.claude/|will not persist' <<<"$OUT"; then
+      fail "${_tag} ${_fmt}: a contradicting persistence/legacy-exposure warning fired: $(grep -E 'will not survive|does not mount|mounts the whole' <<<"$OUT" | cut -c1-120)"
+    else
+      pass "${_tag} ${_fmt}: no false persistence / legacy-exposure warning"
+    fi
+    _no_side_effects "${_tag} ${_fmt}"
+  done
+done
+# the shipped template prints neither the posture warning nor a persistence one
+for _fmt in text json; do
+  if [[ "$_fmt" == json ]]; then _extra=(--output json); else _extra=(); fi
+  OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$CONF_A" PATH="${BIN}:${PATH}" \
+        bash "$RC" up --dry-run "${_extra[@]}" "$WS" 2>&1 </dev/null)
+  if grep -qE 'UNSUPPORTED|will not survive|will not persist' <<<"$OUT"; then
+    fail "(g:template) ${_fmt}: warning fired on the shipped template"
+  else
+    pass "(g:template) ${_fmt}: neither warning on the shipped template"
+  fi
+done
+
+# =============================================================================
 # (f) key encoding matches host Claude: every non-alphanumeric byte -> '-'
 # =============================================================================
 echo ""

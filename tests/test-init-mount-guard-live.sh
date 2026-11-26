@@ -22,6 +22,8 @@
 #          image ENV; that dir being the host's own with no .claude.json, init
 #          prints a WARNING naming the remedy (the template's two session lines
 #          instead of the whole mount) and writes nothing.
+#   G16    (rip-cage-2slc) same boot: rc up prints exactly one UNSUPPORTED posture
+#          warning and no false "sessions will not survive" warning.
 #   G14-G15 (rip-cage-p4ss.8) the host ~/.claude.json mounted NESTED at
 #          /home/agent/.claude/.claude.json is refused by rc up before any msb
 #          call, naming .claude.json.
@@ -189,6 +191,17 @@ else
     fail "G12 no jimf.9 warning in the whole-~/.claude shape" "WARNING lines: $(grep -F 'WARNING' "$W_LOG" | head -5 | tr '\n' ' ')"
   fi
   if [[ ! -e "${HOME}/.claude/.claude.json" ]]; then pass "G13 init wrote no .claude.json into the host ~/.claude"; else fail "G13 host ~/.claude/.claude.json appeared after init"; fi
+
+  # --- G16 (rip-cage-2slc): the whole-~/.claude shape is UNSUPPORTED; rc up
+  # warns once about the posture and nothing else changes (G3-G13 above pin
+  # init's unchanged behaviour). The old false "sessions will not survive"
+  # warning must be gone from this very boot.
+  if [[ $(grep -c '^Warning: cage config .*UNSUPPORTED' "$W_LOG") -eq 1 ]] \
+     && ! grep -qE 'will not survive|does not mount ~/.claude|mounts the whole ~/.claude/' "$W_LOG"; then
+    pass "G16 rc up printed exactly one UNSUPPORTED posture warning and no false persistence warning"
+  else
+    fail "G16 posture warning count/contradiction wrong" "Warning lines: $(grep '^Warning:' "$W_LOG" | cut -c1-140 | head -4 | tr '\n' '|')"
+  fi
 
   # --- G14-G15: the host ~/.claude.json mounted read-only NESTED inside the
   # directory mount is the floor row (ADR-027 D5): rc up refuses it.
