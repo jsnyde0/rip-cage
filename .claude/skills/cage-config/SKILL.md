@@ -372,17 +372,39 @@ add it only when asked.
 *Done when:* `rc up --dry-run --conf <file>` exits 0 and the memory mount line
 in the file carries no `:ro`.
 
-## What rc adds that no config file can hold
+## What rc adds beyond your file
 
-`--name`, `--log-level trace`, `--replace`, reading and exporting the CCTOK
-setup-token for msb `--secret`, the host skills projection, the read-only
-parent mounts computed from your skill symlinks, and the protected-path covers.
-Everything else belongs in this file.
+The one full list, each entry marked floor, mechanic or default, is the section
+"What `rc up` adds to the `msb create` argv" in
+[`docs/reference/config.md`](../../../docs/reference/config.md#what-rc-up-adds-to-the-msb-create-argv).
+Read it; this skill keeps no copy. Everything not on it belongs in your file.
 
-**Skills arrive through rc's projection, never a config line.** rc mounts
-`~/.claude/skills` read-only at `/home/agent/.rc-context/skills` and init
-symlinks `~/.claude/skills` to it. A config must not mount `~/.claude/skills`
-itself: `rc up` warns and init skips the symlink.
+**Skills arrive through rc's projection, never a config line.** A config must
+not mount `~/.claude/skills` itself: `rc up` warns and init skips the symlink.
+
+**The device ceiling.** Every mount, named volume, hidden repo and the
+host-tool route is one virtiofs device, and libkrun fails the boot past 104 on
+Linux x86_64 (ADR-002 D11). `rc up` counts on create and converge and refuses
+past it, printing the count. Cut devices by mounting the folder read-only
+(`:ro`: not scanned for repos, one device), mounting only the wanted
+sub-folders, or cloning onto a volume (next).
+
+**Clone or mount.** Mount one project you want edited on the host as it changes;
+clone onto a volume for many repos or a repo the agent owns end to end. The
+side-by-side table is
+[`examples/workbench/README.md`](../../../examples/workbench/README.md) section 9.
+
+**Opting out of a hard-wired projection.** The `default` rows in that list have
+no off switch yet (`rip-cage-1spv` moves them into config lines). Two
+workarounds exist. Run `rc` under another `HOME`. Or mount over the
+destination, which makes init leave it alone: this works for skills, commands,
+agents, `~/.claude/CLAUDE.md` and the pi pieces, but **not for `~/CLAUDE.md`**.
+Init copies that one with no mounted-destination check, so a mount at its
+destination aborts init or is overwritten. For `~/CLAUDE.md` use the other
+workaround.
+
+*Done when:* `rc up --dry-run <project>` exits 0, and every `-v`, `-e` and
+`--label` in its printed `Would run:` argv has a row in that list.
 
 ## Two things never to do
 

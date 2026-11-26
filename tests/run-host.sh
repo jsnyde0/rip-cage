@@ -912,6 +912,7 @@ _run_all_tests() {
   # strictly higher fidelity than the retired replica ever modeled -- no
   # separate helper-level companion needed.
   run_test "${SCRIPT_DIR}/test-up-run-args-e2e.sh"        # §3(i) CRITICAL gate, e2e: real cmd_up through the content-keyed docker+msb shims
+  run_test "${SCRIPT_DIR}/test-config-list-matcher.sh"    # rip-cage-vgtv.3: docs/reference/config.md is the one full list of what rc up adds to the msb create argv; tests/lib/config-list-match.py names every token of the empty-HOME and populated-HOME argv snapshots no row matches (host-only; reused by the vgtv.7 ratchet)
   run_test "${SCRIPT_DIR}/test-build-msb-load.sh"         # rip-cage-7dkq (S1, msb migration): _build_msb_load unit tests (fake docker+msb PATH shims, host-only, no live daemon)
   run_test "${SCRIPT_DIR}/test-up-msb-load-wiring.sh"     # rip-cage-0v47: rc up's new-container/image-absent provisioning block calls _build_msb_load then _msb_warn_image_layer_drift IN THE SAME SHELL right after a successful _pull_or_build (fake docker+msb PATH shims + extract-and-eval against scratch-mutated copies, host-only, no live daemon, never a real cage)
   run_test "${SCRIPT_DIR}/test-msb-boot-smoke.sh"         # rip-cage-7dkq (S1, msb migration): effect-based docker-save->msb-load->boot->in-guest-exec smoke root + negative control (NEEDS_CONTAINER+NEEDS_MSB; self-skips without docker/msb/pre-built image)

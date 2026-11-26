@@ -2260,7 +2260,7 @@ _up_device_ceiling_check() {
     return 0
   fi
   [[ "$_count" -le "$_ceiling" ]] && return 0
-  _UP_DEVICE_CEILING_MSG="this cage would have ${_count} devices, past the ceiling of ${_ceiling} on ${_platform}: libkrun fails the boot (IrqsExhausted) past it. Each mount, named volume, hidden repo and the host-tool route is one device. Mount fewer folders: either mount only the wanted sub-folders, one line each, or mount the folder and let rc hide each repo in it, whichever needs fewer lines (ADR-002 D11)."
+  _UP_DEVICE_CEILING_MSG="this cage would have ${_count} devices, past the ceiling of ${_ceiling} on ${_platform}: libkrun fails the boot (IrqsExhausted) past it. Each mount, named volume, hidden repo and the host-tool route is one device. Mount fewer folders. Pick one: mount the folder read-only (a read-only mount is not scanned for repos and costs one device, so add ':ro' to its config line); or mount only the wanted sub-folders, one line each; or mount the folder read-write and let rc hide each repo in it, whichever needs fewer lines (ADR-002 D11). To work on the repos themselves, clone them onto an agent-owned volume instead: see examples/workbench."
   echo "Error: ${_UP_DEVICE_CEILING_MSG}" >&2
   return 1
 }

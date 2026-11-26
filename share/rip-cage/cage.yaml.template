@@ -13,16 +13,10 @@
 # REPLACES lists, so a defaults file plus a project overlay would silently drop
 # the session mounts and the allowlist. One file, lists complete.
 #
-# WHAT rc ADDS AT LAUNCH, because no config file can hold it: --name,
-# --log-level trace, --replace, the CCTOK host-file -> --secret credential bridge, the
-# host skills projection (~/.claude/skills mounted read-only at
-# /home/agent/.rc-context/skills, which init symlinks into ~/.claude/skills),
-# the read-only parent mounts computed from your skill symlinks, the
-# protected-paths covers, and the git covers: every repo in a read-write mount
-# below gets the git config files, pointers and hooks that exist at launch
-# read-only, so the cage cannot rewrite a command your host's git runs from
-# them (ADR-002 D11, which lists what stays open). Everything else
-# belongs here.
+# WHAT rc ADDS AT LAUNCH, beyond this file: the one full list, with each
+# entry marked floor, mechanic or default, is the section "What `rc up` adds
+# to the `msb create` argv" in docs/reference/config.md. Everything not on
+# that list belongs here.
 #
 # Every host path must be ABSOLUTE and must not traverse a symlink: msb does
 # not follow a host-side symlink in a bind source, and the mount fails at boot

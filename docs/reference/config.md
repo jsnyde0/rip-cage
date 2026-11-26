@@ -172,19 +172,77 @@ The full repair loop when something is denied, and what the denial does and does
 
 ---
 
-## What `rc up` adds that no config file can hold
+## What `rc up` adds to the `msb create` argv
 
-The config is the whole project config, but a few things are computed from the host at launch and belong to `rc`:
+This section is the one full list of what `rc up` puts on the `msb create` command line beyond the `--conf` file. Scope is the argv, not a set of functions: any code path in `cli/` that adds an argument is a row here, or `bash tests/test-config-list-matcher.sh` fails. `rc up --dry-run` prints the argv it would run (`Would run: msb create ...`), and what the dry-run shows is what runs.
 
-| What | Why it cannot be in the file |
-|---|---|
-| `--name` | Derived from the project path |
-| `--log-level trace` | What the denied-host fix-hint mines |
-| `--replace` | A per-launch decision, not a property of the cage |
-| Read-only parent mounts for skill symlinks | Computed by walking the host filesystem |
-| The protected-paths covers | Computed against a host-side list, per mount tree |
+**The one word.** Each row carries exactly one of:
 
-`rc up --dry-run` prints the exact `msb create` argv it would run. What the dry-run shows is what runs.
+- `floor` — safety: what `rc` never does, or refuses, against the caged agent. A config cannot remove it; you can only knowingly edit your own copy of a shipped list or image file ([ADR-005](../decisions/ADR-005-ecosystem-tools.md) D12).
+- `mechanic` — computed per launch from the host or the cage name; a config line cannot hold it.
+- `default <bead>` — an opinion `rc` hard-wires today. The named bead moves it into a visible config line you can delete ([ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D5 direction). Until it lands, the off switch is one of the two workarounds in the [`cage-config`](../../.claude/skills/cage-config/SKILL.md) skill.
+
+**Token notation.** The first column is what the test extracts from an argv: `FLAG KEY`. KEY is, for `-v` and `--mount-file`, the guest path plus `:ro` when read-only (prefixed `=` when the host path is the same string, a mirror mount, and `hidden:` when the host side is `rc`'s hidden-repo placeholder); for `-e`, the variable name; for `--label`, the label key; for `--tmpfs`, the guest path; for `--vsock`, the port. A flag with no key (`--conf`, `--name`, `--log-level`, `--replace`, `--workdir`, `--cpus`, `--memory`) stands alone, its value elided. `*` matches any characters, so a row with `*` is a pattern for a class `rc` computes from your host. The "D5 row" column names the [ADR-027 D5](../decisions/ADR-027-agent-substrate-projection.md) table row a row implements, `-` where none; a D5 projection row is `default`, never `mechanic`.
+
+| Token | Kind | D5 row | When it appears |
+|---|---|---|---|
+| `--conf` | mechanic | - | always: the cage's config file |
+| `--name` | mechanic | - | always: derived from the project path |
+| `--log-level` | mechanic | - | always: `trace`, which the denied-host fix-hint mines |
+| `--replace` | mechanic | - | `rc up --replace` and a converge: a per-launch decision |
+| `--workdir` | mechanic | - | always: `/workspace`; the flag beats the config's `workdir:` for that launch |
+| `--cpus` | mechanic | - | only when you pass `rc up --cpus`; it beats the config's `cpus:` |
+| `--memory` | mechanic | - | only when you pass `rc up --memory`; it beats the config's `memory:` |
+| `-p *` | mechanic | - | only when you pass `rc up --port` |
+| `-v /home/agent/.rc-context/skills:ro` | default rip-cage-1spv | skills, commands, agents | `~/.claude/skills` exists on the host |
+| `-v /home/agent/.rc-context/commands:ro` | default rip-cage-1spv | skills, commands, agents | `~/.claude/commands` exists |
+| `-v /home/agent/.rc-context/agents:ro` | default rip-cage-1spv | skills, commands, agents | `~/.claude/agents` exists |
+| `-v /home/agent/.rc-context/global-claude.md:ro` | default rip-cage-1spv | `~/.claude/CLAUDE.md` | `~/.claude/CLAUDE.md` exists |
+| `-v /home/agent/.rc-context/home-claude.md:ro` | default rip-cage-1spv | `~/CLAUDE.md` | `~/CLAUDE.md` exists |
+| `-v /home/agent/.rc-context/pi-skills:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/skills` exists (symlinks resolved first) |
+| `-v /home/agent/.rc-context/pi-prompts:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/prompts` exists |
+| `-v /home/agent/.rc-context/pi-roles:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/roles` exists |
+| `-v /home/agent/.rc-context/pi-AGENTS.md:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/AGENTS.md` exists |
+| `-v /home/agent/.rc-context/pi-SYSTEM.md:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/SYSTEM.md` exists |
+| `-v /home/agent/.rc-context/pi-APPEND_SYSTEM.md:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/APPEND_SYSTEM.md` exists |
+| `-v =*:ro` | mechanic | - | a symlink in `~/.claude/skills` or `~/.claude/agents` resolves to a directory under `$HOME`: that parent is mounted read-only at its host-absolute path (a target outside `$HOME` is skipped with a warning); also a `~/.pi/agent` symlink to instruction text (next row) |
+| `-v =*` | mechanic | - | an absolute symlink in `~/.pi/agent` points outside it: its target is mounted at its host-absolute path, read-only for instruction text (`AGENTS.md`, `SYSTEM.md`, `APPEND_SYSTEM.md`, `skills`, `prompts`, `roles`), read-write otherwise. `auth.json`, `settings.json`, `models.json`, `keybindings.json`, `themes`, `extensions` and `bin` are filtered out and never mounted |
+| `-v /workspace/.git-main` | mechanic | - | the project is a git worktree: the main `.git` mounted read-write |
+| `-v /workspace/.git:ro` | mechanic | - | the project is a git worktree: the corrected `.git` pointer file |
+| `-v /workspace/.beads` | mechanic | - | the project's `.beads/` is a redirect, or a worktree with no runtime data: the real `.beads/` mounted over it |
+| `-v */.git` | floor | - | a repo in a read-write mount: its `.git` directory pinned over itself, so the covers below have a fixed target (ADR-002 D11) |
+| `-v */.git/*:ro` | floor | - | a repo in a read-write mount: its git config, info, hooks and commondir read-only (ADR-002 D11) |
+| `-v */.git:ro` | floor | - | a submodule or linked worktree's `.git` pointer file, read-only |
+| `-v */.git-main/*:ro` | floor | - | worktree mode: the main repo's config, info and hooks read-only |
+| `-v hidden:*:ro` | floor | - | a git repo nested in a read-write mount: hidden behind one read-only placeholder (ADR-002 D11) |
+| `--tmpfs *` | floor | - | a protected directory name found inside a mounted tree: covered by an empty tmpfs |
+| `--mount-file *:ro` | floor | - | a protected file name found inside a read-write mounted tree: covered by an empty read-only file |
+| `--vsock 7700` | mechanic | - | a host-tool declaration exists beside the config ([ADR-032](../decisions/ADR-032-host-tool-line.md) D6) |
+| `-e RC_MULTIPLEXER` | mechanic | - | always: the multiplexer name, `none` by default |
+| `-e RC_HOST_PROJECT_KEY` | mechanic | - | always: the host's encoded project path, which init uses to unify the session key |
+| `-e CAGE_HOST_ADDR` | mechanic | - | always: the host-gateway hostname |
+| `-e PI_CODING_AGENT_DIR` | mechanic | - | always: `/home/agent/.pi/agent`, pi's own default made visible |
+| `-e PI_SKIP_VERSION_CHECK` | mechanic | - | only when set in your shell: forwarded as is |
+| `-e PI_CACHE_RETENTION` | mechanic | - | only when set in your shell: forwarded as is |
+| `-e GIT_AUTHOR_NAME` | mechanic | - | only when `git config user.name` is set on the host |
+| `-e GIT_AUTHOR_EMAIL` | mechanic | - | only when `git config user.email` is set on the host |
+| `-e BEADS_DOLT_SERVER_MODE` | mechanic | - | the project's `.beads/metadata.json` names a Dolt server mode |
+| `-e BEADS_DOLT_SERVER_HOST` | mechanic | - | same: the host-gateway hostname |
+| `-e BEADS_DOLT_SERVER_PORT` | mechanic | - | same, and `.beads/dolt-server.port` holds a valid port |
+| `--label rc.source.path` | mechanic | - | always: the project path |
+| `--label rc.cage-conf` | mechanic | - | always: which config file launched the cage |
+| `--label rc.cage-conf-sha` | mechanic | - | always: the config's content hash, which makes converge-on-resume terminate |
+| `--label rc.hidden-repos-sha` | mechanic | - | always: the hash of the repos `rc` hides |
+| `--label rc.host-tools` | mechanic | - | always: `present` or `absent` |
+| `--label rc.state-dir` | mechanic | - | only with a host-tool declaration |
+| `--label rc.symlink-follow-fingerprint` | mechanic | - | always: the hash of the `~/.pi/agent` symlink-follow mount set |
+| `--label rc.session.multiplexer` | mechanic | - | always |
+| `--label rc.egress.config-override` | mechanic | - | always |
+| `--label rc.auth.credential-mounts*` | mechanic | - | always: three constant posture labels (`rc.auth.credential-mounts`, `.claude`, `.pi`) |
+
+**Not on the argv, so not rows.** Reading and exporting the CCTOK setup-token for msb `--secret` happens in `rc`'s own process, not on the command line. A protected file inside a read-only mount is covered in-guest after boot and never reaches msb (`Would cover <path> in-guest`). `--pids-limit` and `--add-host` are dropped by `rc`'s translator. The Claude preferences file, `~/.claude/output-styles` and the `~/.claude/projects` and `~/.claude/sessions` mounts are lines in your config, never `rc` additions ([ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D5). `--env-file` lines you pass to `rc up` become `-e` arguments of your own naming, which the matcher does not know.
+
+**The match is scripted.** `uv run tests/lib/config-list-match.py --list docs/reference/config.md --argv <snapshot>` reads this table and an argv snapshot and names every token no row matches. `bash tests/test-config-list-matcher.sh` runs it over the argv of `rc up` under an empty and a populated `$HOME`. A row no snapshot exercises (a worktree, a host-tool route) is still a row: add a fixture line when you add the argument.
 
 ## The floor you do not write: protected paths
 

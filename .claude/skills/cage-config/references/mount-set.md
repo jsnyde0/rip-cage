@@ -99,17 +99,11 @@ package after every recreate, that package belongs in the **image** — see the
 
 ## Mounts rc adds that this file does not show
 
-`rc` computes a few read-only mounts you do not write:
+The one full list, with each entry marked floor, mechanic or default, is the
+section "What `rc up` adds to the `msb create` argv" in
+[`docs/reference/config.md`](../../../../docs/reference/config.md#what-rc-up-adds-to-the-msb-create-argv).
+Read it before you write a mount line that might duplicate one. One action
+stays yours: a skill symlink that is RELATIVE resolves against the cage home,
+not the host, so it needs its own mount line from you.
 
-- **The skills projection.** Host `~/.claude/skills` mounted read-only at
-  `/home/agent/.rc-context/skills`; init symlinks `~/.claude/skills` to it.
-- **Skill-symlink parents.** A skill stored as a symlink into another repo would
-  be a broken symlink inside the cage, so `rc` mounts each symlink target's
-  parent directory read-only at its host-absolute path. A symlink that is
-  RELATIVE resolves against the cage home instead, and needs its own mount line
-  from you.
-- **Protected-path covers.** A credential-shaped name found inside a mounted
-  tree gets covered — an empty read-only file, or an empty tmpfs for a
-  directory. See [`share/rip-cage/protected-paths`](../../../../share/rip-cage/protected-paths).
-
-None is a place to add your own mounts. Yours go in the config.
+Your own mounts go in the config, never in what rc adds.

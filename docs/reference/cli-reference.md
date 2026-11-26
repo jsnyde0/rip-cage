@@ -34,7 +34,7 @@ rc up [path] [--conf FILE] [--replace] [--no-reload] [--port PORT] [--env-file F
 
 `path` is the **project directory**, and defaults to `.` (the current directory). It is never a cage name: the cage name is derived from the directory (see [Cage names](#cage-names)).
 
-`rc up` does the things no config file can hold: it reads the CCTOK setup-token from `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` and exports it for msb's `--secret`, computes read-only parent mounts for your skill symlinks, runs the protected-paths check, and then calls `msb create --conf <file> --name <cage> --log-level trace`. Before any of that it refuses an msb older than 0.7.4, the floor `RC_MSB_MIN_VERSION` in `cli/lib/msb_runtime.sh` (see [auth.md](auth.md#msb-version-floor)); `rc doctor --host` reports the installed version against it.
+`rc up` does the things no config file can hold: it reads the CCTOK setup-token from `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` and exports it for msb's `--secret`, runs the protected-paths check, and then calls `msb create --conf <file>` with the arguments listed in [What `rc up` adds to the `msb create` argv](config.md#what-rc-up-adds-to-the-msb-create-argv). Before any of that it refuses an msb older than 0.7.4, the floor `RC_MSB_MIN_VERSION` in `cli/lib/msb_runtime.sh` (see [auth.md](auth.md#msb-version-floor)); `rc doctor --host` reports the installed version against it.
 
 | Flag | Description |
 |---|---|

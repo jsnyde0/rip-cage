@@ -128,6 +128,10 @@ refused() {
   [[ "$EX" -ne 0 ]] || { _ok=0; echo "  exit was 0"; }
   [[ "$OUT" == *"${_count} devices"* ]] || { _ok=0; echo "  missing '${_count} devices'"; }
   [[ "$OUT" == *"104"* && "$OUT" == *"Linux x86_64"* ]] || { _ok=0; echo "  missing ceiling or platform"; }
+  # rip-cage-vgtv.3 (folds 1a2d): the refusal says what to do next -- a read-only mount of the
+  # folder (not scanned, one device, ADR-002 D11) AND the clone-onto-a-volume recipe.
+  [[ "$OUT" == *"read-only"* ]] || { _ok=0; echo "  missing the read-only mount remedy"; }
+  [[ "$OUT" == *"examples/workbench"* ]] || { _ok=0; echo "  missing examples/workbench"; }
   if grep -Eq '^msb (create|stop|remove)' "$LOG"; then _ok=0; echo "  destructive msb call recorded: $(grep -E '^msb (create|stop|remove)' "$LOG" | head -1)"; fi
   if [[ "$_ok" == 1 ]]; then pass "$_label"; else fail "$_label"; echo "  output: ${OUT}"; fi
 }
