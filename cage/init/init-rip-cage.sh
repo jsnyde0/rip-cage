@@ -358,6 +358,9 @@ _rc_apply_preferences() {
   if [ -z "$_size" ] || [ "$_size" -gt "$_max" ]; then
     echo "[rip-cage] Preferences not applied: $_prefs is too large or unreadable (limit ${_max} bytes)"; return 0
   fi
+  if [ "$_size" -eq 0 ]; then
+    echo "[rip-cage] Preferences not applied: the preferences file is empty; no key applied"; return 0
+  fi
   if [ ! -f "$_keys" ] || [ ! -r "$_keys" ]; then
     echo "[rip-cage] Preferences not applied: the key allowlist $_keys is absent or unreadable (fail-closed)"; return 0
   fi

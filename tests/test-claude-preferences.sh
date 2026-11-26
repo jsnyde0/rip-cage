@@ -117,6 +117,8 @@ hostile_case nullfile 'null'
 hostile_case garbage '{"model":'
 grep -qi 'not a json object' "$T/garbage.log" && pass "P2 garbage: reason logged" || fail "P2 garbage log" "$(cat "$T/garbage.log")"
 hostile_case emptyfile ''
+grep -qi 'preferences file is empty' "$T/emptyfile.log" && ! grep -qi 'jq failed' "$T/emptyfile.log" \
+  && pass "P2 emptyfile: a clear empty-file reason, no jq warning" || fail "P2 emptyfile log" "$(cat "$T/emptyfile.log")"
 hostile_case nullvalues '{"model":null,"effortLevel":{},"outputStyle":[],"alwaysThinkingEnabled":{"hooks":1}}'
 [[ "$(jq -S -c '{model,effortLevel,outputStyle,alwaysThinkingEnabled}' "$T/nullvalues.settings.json")" == '{"alwaysThinkingEnabled":null,"effortLevel":null,"model":null,"outputStyle":null}' ]] \
   && pass "P2 nullvalues: null/object/array values apply nothing" || fail "P2 nullvalues" "$(jq -c . "$T/nullvalues.settings.json")"
