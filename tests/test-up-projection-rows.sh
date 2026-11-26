@@ -82,7 +82,8 @@ run_up() {
   OUT=$(cat "$_o"); ERR=$(cat "$_e")
   rm -f "$_o" "$_e"
 }
-msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' || true; }
+# a read-only `msb inspect` (the cage-state probe) is not a launch call
+msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' | grep -v '^msb inspect ' || true; }
 
 # ---------------------------------------------------------------------------
 echo "=== A: a mount row whose host source is absent is refused before any msb call ==="
@@ -213,7 +214,7 @@ mk_conf "$T/conf/c.yaml" \
   "$H/.claude/agents:/home/agent/.rc-context/agents:ro"
 run_up up --dry-run --conf "$T/conf/c.yaml" "$T/ws"
 _abs="  - \"$H/code/skill-src:$H/code/skill-src:ro\"  # symlink skills/abs-link -> $H/code/skill-src/abs-skill"
-_rel="  - \"$H/.claude/rel-src:/home/agent/.rc-context/rel-src:ro\"  # symlink skills/rel-link -> ../rel-src/rel-skill"
+_rel="  - \"$H/.claude/rel-src/rel-skill:/home/agent/.rc-context/rel-src/rel-skill:ro\"  # symlink skills/rel-link -> ../rel-src/rel-skill"
 _loose="  - \"$H/loose-skill:$H/loose-skill:ro\"  # symlink skills/loose-link -> $H/loose-skill"
 _agent="  - \"$H/code/agent-src:$H/code/agent-src:ro\"  # symlink agents/linked.md -> $H/code/agent-src/linked.md"
 _c_ok=1
@@ -248,7 +249,7 @@ mk_conf "$T/conf/c2.yaml" \
   "$H/.claude/skills:/home/agent/.rc-context/skills:ro" \
   "$H/.claude/agents:/home/agent/.rc-context/agents:ro" \
   "$H/code/skill-src:$H/code/skill-src:ro" \
-  "$H/.claude/rel-src:/home/agent/.rc-context/rel-src:ro" \
+  "$H/.claude/rel-src/rel-skill:/home/agent/.rc-context/rel-src/rel-skill:ro" \
   "$H/loose-skill:$H/loose-skill:ro" \
   "$H/code/agent-src:$H/code/agent-src:ro"
 run_up up --dry-run --conf "$T/conf/c2.yaml" "$T/ws"
@@ -257,7 +258,7 @@ if [[ "$_err_inside" != *"symlink skills/"* && "$_err_inside" != *"symlink agent
 # a relative link covered by a row at the WRONG guest path is still reported
 mk_conf "$T/conf/c3.yaml" \
   "$H/.claude/skills:/home/agent/.rc-context/skills:ro" \
-  "$H/.claude/rel-src:$H/.claude/rel-src:ro"
+  "$H/.claude/rel-src/rel-skill:$H/.claude/rel-src/rel-skill:ro"
 run_up up --dry-run --conf "$T/conf/c3.yaml" "$T/ws"
 if [[ "$ERR" == *"symlink skills/rel-link"* ]]; then pass "C5: a same-path row does not cover a relative link (the guest resolves it under .rc-context)"; else fail "C5: err=${ERR}"; fi
 # a broken symlink is named, no line suggested for it
@@ -339,7 +340,7 @@ else
   fi
   CONF="$T/conf/e.yaml" RC="$RC" PROJECT="$T/ws" bash -c "set -euo pipefail; $STEP2" >"$T/step2.out" 2>&1; _s2=$?
   if [[ "$_s2" == 0 ]]; then pass "E5: step 2 (symlink-parents) runs clean"; else fail "E5: step 2 exit ${_s2}: $(cat "$T/step2.out")"; fi
-  grep -qF "  - \"$H/.claude/rel-src:/home/agent/.rc-context/rel-src:ro\"" "$T/conf/e.yaml" \
+  grep -qF "  - \"$H/.claude/rel-src/rel-skill:/home/agent/.rc-context/rel-src/rel-skill:ro\"" "$T/conf/e.yaml" \
     && grep -qF "  - \"$H/code/skill-src:$H/code/skill-src:ro\"" "$T/conf/e.yaml" \
     && pass "E6: the parent rows were written (absolute: same path; relative: the .rc-context resolution path)" \
     || fail "E6: parent rows missing: $(grep -n 'rc-src\|skill-src' "$T/conf/e.yaml")"
@@ -361,6 +362,167 @@ else
   CONF="$T/conf/e.yaml" RC="$RC" PROJECT="$T/ws" bash -c "set -euo pipefail; $STEP2" >/dev/null 2>&1
   [[ "$(wc -l < "$T/conf/e.yaml")" == "$_before" ]] && pass "E8: step 2 is idempotent" || fail "E8: step 2 grew the config on a second run: $(diff "$T/conf/e.before" "$T/conf/e.yaml")"
 fi
+
+# ---------------------------------------------------------------------------
+# QA fold-in (rip-cage-1spv): a second, adversarial HOME. Each case below is a
+# finding of the non-author break-it pass.
+HOME_SAVE="$HOME"; XDG_SAVE="$XDG_CONFIG_HOME"
+Q="$T/qhome"; mkdir -p "$Q"; Q=$(cd "$Q" && pwd -P)
+export HOME="$Q" XDG_CONFIG_HOME="$Q/.config"
+mkdir -p "$XDG_CONFIG_HOME/rip-cage/secrets" "$Q/.claude/skills" "$Q/.claude/commands" "$Q/.claude/agents" \
+  "$Q/.claude/myskill" "$Q/.claude/projects/otherkey" "$Q/.pi/agent/pisk" "$Q/.pi/agent/skills" "$Q/.pi/agent/prompts" "$Q/.pi/agent/roles" \
+  "$Q/code/p" "$Q/.config/x" "$Q/code/pi-src" "$Q/ext/chain2" "$Q/ext/co:lon/s" "$T/ws/nested/skills/hs" "$Q/ext/ok-skill"
+echo s > "$Q/.claude/myskill/SKILL.md"; echo s > "$Q/code/p/SKILL.md"; echo s > "$Q/.config/x/SKILL.md"; echo s > "$Q/.pi/agent/pisk/SKILL.md"
+echo s > "$Q/ext/co:lon/s/SKILL.md"; echo s > "$Q/ext/chain2/final"; echo s > "$T/ws/nested/skills/hs/SKILL.md"; echo s > "$Q/ext/ok-skill/SKILL.md"
+echo '{"fake":"cred"}' > "$Q/.pi/agent/auth.json"; echo s > "$Q/code/pi-src/pp.md"; mkdir -p "$Q/code/pi-src/psk"; echo s > "$Q/code/pi-src/psk/SKILL.md"
+printf 'sk-ant-oat01-%s' "$(printf 'x%.0s' $(seq 1 100))" > "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK"; chmod 600 "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK"
+git init -q "$T/ws/nested" 2>/dev/null
+ln -s "$Q/.pi/agent/pisk" "$Q/.claude/skills/l-pisk"
+ln -s "$Q/.claude/myskill" "$Q/.claude/skills/l-cl"
+ln -s "$Q/code/p" "$Q/.claude/skills/l-code"
+ln -s "$Q/.config/x" "$Q/.claude/skills/l-cfg"
+ln -s "$Q/.pi/agent/auth.json" "$Q/.claude/skills/l-auth"
+ln -s "$Q/.claude/projects/otherkey" "$Q/.claude/skills/l-proj"
+ln -s "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK" "$Q/.claude/skills/l-tok"
+ln -s "$Q/ext/chain2/final" "$Q/ext/hop1"; ln -s "$Q/ext/hop1" "$Q/.claude/skills/l-chain"
+ln -s "$Q/ext/co:lon/s" "$Q/.claude/skills/l-colon"
+ln -s "$T/ws/nested/skills/hs" "$Q/.claude/skills/l-hid"
+ln -s "$Q/code/pi-src/psk" "$Q/.pi/agent/skills/pi-inner"
+ln -s "$Q/code/pi-src/pp.md" "$Q/.pi/agent/prompts/pi-pp.md"
+echo a > "$Q/.pi/agent/AGENTS.md"
+mk_conf "$T/conf/g.yaml" \
+  "$Q/.claude/skills:/home/agent/.rc-context/skills:ro" \
+  "$Q/.pi/agent/skills:/home/agent/.rc-context/pi-skills:ro" \
+  "$Q/.pi/agent/prompts:/home/agent/.rc-context/pi-prompts:ro" \
+  "$Q/.pi/agent/roles:/home/agent/.rc-context/pi-roles:ro" \
+  "$Q/.pi/agent/AGENTS.md:/home/agent/.rc-context/pi-AGENTS.md:ro" \
+  "$Q/.claude/commands:/home/agent/.rc-context/commands:ro" \
+  "$Q/.claude/agents:/home/agent/.rc-context/agents:ro"
+echo "=== G: QA fold-in -- a suggested row never exposes more than the piece ==="
+run_up up --dry-run --conf "$T/conf/g.yaml" "$T/ws"
+_g_ok=1
+for _t in "$Q/.pi/agent/pisk" "$Q/.claude/myskill" "$Q/code/p" "$Q/.config/x"; do
+  printf '%s\n' "$ERR" | grep -qF "  - \"${_t}:${_t}:ro\"  # symlink skills/" || { _g_ok=0; echo "  missing narrowed row for $_t"; }
+done
+for _w in "$Q/.pi/agent" "$Q/.claude" "$Q/code" "$Q/.config"; do
+  printf '%s\n' "$ERR" | grep -qE "^  - \"${_w}:" && { _g_ok=0; echo "  a row mounts the whole $_w"; }
+done
+[[ "$_g_ok" == 1 ]] && pass "G1: a link under HOME's direct child, ~/.pi/agent, ~/.claude or ~/.config gets the target-only row" || fail "G1: err=${ERR}"
+_g_ok=1
+for _w in auth.json "projects/otherkey" "secrets/CCTOK"; do
+  printf '%s\n' "$ERR" | grep -qE "^  - \".*${_w}[:\"]" && { _g_ok=0; echo "  a row suggests $_w"; }
+done
+if [[ "$_g_ok" == 1 && "$ERR" == *"l-auth"* && "$ERR" == *"l-proj"* && "$ERR" == *"l-tok"* ]]; then
+  pass "G2: pi auth.json, another project's transcripts and the CCTOK file are named with a reason and get no row"
+else
+  fail "G2: ok=${_g_ok} err=${ERR}"
+fi
+# step 2 appends none of those, and the narrowed ones land in the config
+if [[ -n "${STEP2:-}" ]]; then
+  cp "$T/conf/g.yaml" "$T/conf/g2.yaml"
+  CONF="$T/conf/g2.yaml" RC="$RC" PROJECT="$T/ws" bash -c "set -euo pipefail; $STEP2" >"$T/g2.out" 2>&1
+  if grep -qF "\"$Q/code/p:$Q/code/p:ro\"" "$T/conf/g2.yaml" && ! grep -qE 'auth\.json|projects/otherkey|secrets|"'"$Q"'/\.pi/agent:|"'"$Q"'/\.claude:|"'"$Q"'/code:' "$T/conf/g2.yaml"; then
+    pass "G3: step 2 appends the narrowed rows and none of the held-back ones"
+  else
+    fail "G3: $(diff "$T/conf/g.yaml" "$T/conf/g2.yaml"; cat "$T/g2.out")"
+  fi
+fi
+echo "=== H: a symlink chain, an unmountable path, a hidden-repo source ==="
+if printf '%s\n' "$ERR" | grep -F "l-chain" | grep -qiE "chain|itself a symlink" \
+   && printf '%s\n' "$ERR" | grep -F "l-chain" | grep -qF "$Q/ext/chain2/final" \
+   && ! printf '%s\n' "$ERR" | grep -qE '^  - ".*ext/(chain2|hop1)'; then
+  pass "H1: a link to a link is named unsupported, the fix names the final target, no row printed"
+else
+  fail "H1: err=${ERR}"
+fi
+if printf '%s\n' "$ERR" | grep -F "l-colon" | grep -qi "unmountable" && ! printf '%s\n' "$ERR" | grep -qE '^  - ".*co:lon'; then
+  pass "H2: a target with ':' is named unmountable, no row"
+else
+  fail "H2: err=${ERR}"
+fi
+if printf '%s\n' "$ERR" | grep -F "l-hid" | grep -qi "hidden repo" && ! printf '%s\n' "$ERR" | grep -qE '^  - ".*ws/nested'; then
+  pass "H3: a target inside a hidden repo is named, no row, though its guest path lands outside /workspace"
+else
+  fail "H3: err=${ERR}"
+fi
+echo "=== I: pi inner links, --replace hints ==="
+if printf '%s\n' "$ERR" | grep -qF "  - \"$Q/code/pi-src:$Q/code/pi-src:ro\"  # symlink pi-skills/pi-inner" \
+   || { printf '%s\n' "$ERR" | grep -qF "symlink pi-skills/pi-inner" && printf '%s\n' "$ERR" | grep -qF "symlink pi-prompts/pi-pp.md"; }; then
+  pass "I1: a link inside the pi skills and prompts dirs is named with its row"
+else
+  fail "I1: err=${ERR}"
+fi
+if printf '%s\n' "$ERR" | grep -qF "rc up --replace"; then pass "I2: the symlink warning says a running cage needs rc up --replace"; else fail "I2: err=${ERR}"; fi
+mk_conf "$T/conf/g3.yaml"
+run_up up --dry-run --conf "$T/conf/g3.yaml" "$T/ws"
+if [[ "$ERR" == *"declares no row for"* && "$ERR" == *"rc up --replace"* ]]; then pass "I3: the missing-row warning says a running cage needs rc up --replace"; else fail "I3: err=${ERR}"; fi
+
+echo "=== J: rc up refuses a row whose source is inside the secrets dir ==="
+mk_conf "$T/conf/j.yaml" "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK:/home/agent/.rc-context/home-claude.md:ro"
+run_up up --dry-run --conf "$T/conf/j.yaml" "$T/ws"
+if [[ "$EX" -ne 0 && "$ERR" == *"Error:"* && "$ERR" == *"secrets"* && -z "$(msb_calls)" ]]; then pass "J1: a row sourcing the token file is refused, no msb call"; else fail "J1: exit=${EX} err=${ERR}"; fi
+run_up --output json up --dry-run --conf "$T/conf/j.yaml" "$T/ws"
+[[ "$(printf '%s' "$OUT" | jq -r '.code' 2>/dev/null)" == "SECRETS_DIR_INSIDE_MOUNT" ]] && pass "J2: json code SECRETS_DIR_INSIDE_MOUNT" || fail "J2: out=${OUT}"
+mk_conf "$T/conf/j2.yaml" "$Q/.claude/skills/l-tok:/home/agent/.rc-context/home-claude.md:ro"
+run_up up --dry-run --conf "$T/conf/j2.yaml" "$T/ws"
+[[ "$EX" -ne 0 && "$ERR" == *"secrets"* ]] && pass "J3: a row sourcing a symlink that resolves into the secrets dir is refused" || fail "J3: exit=${EX} err=${ERR}"
+mk_conf "$T/conf/j3.yaml"
+printf 'patches:\n  - copy_file:\n      src: "%s"\n      dst: /etc/tok\n' "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK" >> "$T/conf/j3.yaml"
+run_up up --dry-run --conf "$T/conf/j3.yaml" "$T/ws"
+[[ "$EX" -ne 0 && "$ERR" == *"secrets"* ]] && pass "J4: a patches copy_file src inside the secrets dir is refused" || fail "J4: exit=${EX} err=${ERR}"
+
+echo "=== K: skill step 1 ==="
+if [[ -n "$STEP1" ]]; then
+  # a symlinked ~/CLAUDE.md that resolves into the secrets dir is skipped
+  ln -s "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK" "$Q/CLAUDE.md"
+  cp "$TEMPLATE" "$T/conf/k.yaml"
+  CONF="$T/conf/k.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/k1.out" 2>&1
+  if ! grep -qE '^  - ".*home-claude\.md' "$T/conf/k.yaml" && grep -qi "secrets" "$T/k1.out"; then
+    pass "K1: step 1 skips a piece whose resolved source lands inside the secrets dir, and says so"
+  else
+    fail "K1: $(grep -n home-claude "$T/conf/k.yaml"; cat "$T/k1.out")"
+  fi
+  rm -f "$Q/CLAUDE.md"
+  # pre-filled HOME placeholder: the rows still go live and the count is real
+  cp "$TEMPLATE" "$T/conf/k2.yaml"
+  sed -i.bak -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#$Q#g" "$T/conf/k2.yaml"; rm -f "$T/conf/k2.yaml.bak"
+  CONF="$T/conf/k2.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/k2.out" 2>&1
+  _live=$(grep -cE '^  - ".*:/home/agent/\.rc-context/(skills|commands|agents|pi-skills|pi-prompts|pi-roles|pi-AGENTS\.md):ro"' "$T/conf/k2.yaml")
+  if [[ "$_live" == 7 ]] && grep -qE '^pieces uncommented \(7\)' "$T/k2.out"; then
+    pass "K2: pre-filled HOME placeholders: 7 rows go live and the report says 7"
+  else
+    fail "K2: live=${_live} out=$(cat "$T/k2.out")"
+  fi
+  CONF="$T/conf/k2.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/k2b.out" 2>&1
+  grep -qE '^pieces uncommented \(0\)' "$T/k2b.out" && pass "K3: a second run reports 0 changed rows" || fail "K3: $(cat "$T/k2b.out")"
+else
+  fail "K0: skill step 1 not extracted"
+fi
+
+echo "=== L: the pristine template draws one note ==="
+cp "$TEMPLATE" "$T/conf/l.yaml"
+_key=$(printf '%s' "$T/ws" | tr -c 'A-Za-z0-9' '-')
+sed -i.bak -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#$T/ws#" -e "s#<HOST_PROJECT_KEY>#${_key}#g" -e "s#<CAGE-NAME>#t#g" -e "/^  - \"<ABSOLUTE_PATH_TO_YOUR_HOME>/s#<ABSOLUTE_PATH_TO_YOUR_HOME>#$Q#" "$T/conf/l.yaml"; rm -f "$T/conf/l.yaml.bak"
+mkdir -p "$Q/.claude/projects/${_key}" "$Q/.claude/sessions/t"
+run_up up --dry-run --conf "$T/conf/l.yaml" "$T/ws"
+_n=$(printf '%s\n' "$ERR" | grep -c "cage-config skill")
+if [[ "$EX" -eq 0 && "$_n" == 1 && "$ERR" == *"no skills"* ]]; then pass "L1: pristine template: exactly one note, says no skills/commands/agents/CLAUDE.md/pi, names the skill (exit 0)"; else fail "L1: exit=${EX} n=${_n} err=${ERR}"; fi
+run_up --output json up --dry-run --conf "$T/conf/l.yaml" "$T/ws"
+if [[ "$ERR" == *"no skills"* ]] && printf '%s' "$OUT" | jq -e . >/dev/null 2>&1 && [[ "$OUT" != *"no skills"* ]]; then pass "L2: --output json: the note is on stderr, stdout stays one JSON document"; else fail "L2: out=${OUT} err=${ERR}"; fi
+run_up up --dry-run --conf "$T/conf/g.yaml" "$T/ws"
+[[ "$ERR" != *"no skills"* ]] && pass "L3: a config with live rows draws no note" || fail "L3: err=${ERR}"
+
+echo "=== M: an absent source on a running cage warns, on a new or stopped cage refuses ==="
+mk_conf "$T/conf/m.yaml" "$T/nope/skills:/home/agent/.rc-context/skills:ro"
+printf '{"status":"Running","config":{"labels":{"rc.source.path":"%s"}}}\n' "$T/ws" > "$T/inspect-running.json"
+printf '{"status":"Stopped","config":{"labels":{"rc.source.path":"%s"}}}\n' "$T/ws" > "$T/inspect-stopped.json"
+FAKE_MSB_INSPECT_FILE="$T/inspect-running.json" run_up up --dry-run --conf "$T/conf/m.yaml" "$T/ws"
+if [[ "$EX" -eq 0 && "$ERR" == *"Warning:"* && "$ERR" == *"$T/nope/skills"* && "$ERR" != *"Error:"* ]]; then pass "M1: attaching to a RUNNING cage with an absent source warns (exit 0)"; else fail "M1: exit=${EX} err=${ERR}"; fi
+FAKE_MSB_INSPECT_FILE="$T/inspect-stopped.json" run_up up --dry-run --conf "$T/conf/m.yaml" "$T/ws"
+[[ "$EX" -ne 0 && "$ERR" == *"Error:"* ]] && pass "M2: a STOPPED cage (rc up starts a VM) refuses" || fail "M2: exit=${EX} err=${ERR}"
+FAKE_MSB_INSPECT_FILE="$T/inspect-running.json" run_up up --dry-run --replace --conf "$T/conf/m.yaml" "$T/ws"
+[[ "$EX" -ne 0 && "$ERR" == *"Error:"* ]] && pass "M3: --replace on a running cage (recreates) refuses" || fail "M3: exit=${EX} err=${ERR}"
+export HOME="$HOME_SAVE" XDG_CONFIG_HOME="$XDG_SAVE"
 
 # ---------------------------------------------------------------------------
 echo "=== F: the contradicting guards are gone ==="

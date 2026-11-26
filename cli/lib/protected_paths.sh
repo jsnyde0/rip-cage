@@ -322,9 +322,10 @@ _protected_paths_secrets_dir() {
 #      past it -- rip-cage-ely4.7.17 fix round 4, the over-broad half of
 #      the defect this predicate replaces).
 #   2. HOST_SRC, resolved with the same real-path resolution used
-#      throughout this file, equals the secrets directory or is an
+#      throughout this file, equals the secrets directory, is an
 #      ancestor of it (the secrets directory sits inside the tree
-#      HOST_SRC would mount).
+#      HOST_SRC would mount), or lies inside it (the token file, a
+#      subdirectory, a symlink resolving there; rip-cage-1spv QA fold-in).
 #
 # Called at EVERY mount site that can expose the secrets dir -- the config's
 # own mounts AND every rc-generated mount whose source can resolve to $HOME,
@@ -348,14 +349,19 @@ _mount_src_exposes_secrets_dir() {
   local _secrets_real
   _secrets_real="$(cd "${_secrets_dir}" 2>/dev/null && pwd -P)" || return 1
 
-  # Rule 2: HOST_SRC must itself resolve to an existing directory to be
-  # comparable to the secrets dir at all -- a file mount source can never
-  # equal or be an ancestor of a directory.
+  # Rule 2: HOST_SRC equals the secrets dir, is an ancestor of it (HOST_SRC
+  # must then resolve to an existing directory), or lies INSIDE it -- the token
+  # file itself, or a symlink that resolves there (rip-cage-1spv QA fold-in: a
+  # file or subdirectory of the secrets dir hands the guest the same value).
   [[ -n "${_host_src}" ]] || return 1
-  local _host_real
-  _host_real="$(cd "${_host_src}" 2>/dev/null && pwd -P)" || return 1
-
-  [[ "${_secrets_real}" == "${_host_real}" || "${_secrets_real}" == "${_host_real}"/* ]]
+  local _host_real _walked
+  if _host_real="$(cd "${_host_src}" 2>/dev/null && pwd -P)"; then
+    [[ "${_secrets_real}" == "${_host_real}" || "${_secrets_real}" == "${_host_real}"/* || "${_host_real}" == "${_secrets_real}"/* ]] && return 0
+  fi
+  # A file, or a path that does not exist yet: resolve it component by component
+  # (symlink final component included) and compare as a path under the dir.
+  _walked="$(_protected_paths_walk_path "${_host_src}" 2>/dev/null)" || true
+  [[ -n "${_walked}" && "${_walked}" == "${_secrets_real}"/* ]]
 }
 
 # --------------------------------------------------------------------------
@@ -636,7 +642,7 @@ _protected_paths_conf_outside_mounts() {
 # _protected_paths_conf_secrets_dir_mount CONF_FILE [ROWS]
 #
 # Refuse (non-zero, reason on stderr) when a mount declared in the cage
-# config equals or contains the CCTOK secrets directory
+# config equals, lies inside, or contains the CCTOK secrets directory
 # ($XDG_CONFIG_HOME/rip-cage/secrets) -- the fifth D5(a) composition input
 # (ADR-031 D5(a); see _mount_src_exposes_secrets_dir above for the predicate
 # and the over-broad/too-narrow history it replaces). Own JSON error code
@@ -662,7 +668,7 @@ _protected_paths_conf_secrets_dir_mount() {
   while IFS=$'\t' read -r _host _guest _mode; do
     [[ -z "${_host}" ]] && continue
     if _mount_src_exposes_secrets_dir "${_host}"; then
-      echo "Error: the cage config ${_conf} mounts ${_host}, which is or contains ${_secrets_dir} -- the CCTOK secrets directory msb --secret reads the real token value from. Refusing to launch before any msb call: mounting it into the cage would hand the guest the same value msb --secret exists to keep non-possessed (ADR-031 D5(a)). Remove that mount line from ${_conf}." >&2
+      echo "Error: the cage config ${_conf} mounts ${_host}, which is, is inside, or contains ${_secrets_dir} -- the CCTOK secrets directory msb --secret reads the real token value from. Refusing to launch before any msb call: mounting it into the cage would hand the guest the same value msb --secret exists to keep non-possessed (ADR-031 D5(a)). Remove that mount line from ${_conf}." >&2
       return 1
     fi
   done <<< "${_mounts}"

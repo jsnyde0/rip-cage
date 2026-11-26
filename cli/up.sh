@@ -1615,17 +1615,23 @@ _up_guest_path_reaches() {
   return 1
 }
 
-# _up_check_mount_sources CONF ROWS
+# _up_check_mount_sources CONF ROWS [NAME PATH]
 #
-# rip-cage-1spv: REFUSES (return 1, before any msb call) a config whose bind
-# row names a host source that does not exist. msb fails that boot anyway,
-# naming only a mount hash, so the refusal costs nothing and names the row.
-# Since rc stopped projecting ~/.claude/skills and friends itself, a row for a
-# piece the host no longer has is the common way to hit it. Exempt: the two
-# per-key session dirs rc creates itself (_seed_claude_session_sources) and a
-# source with no leading `/` (an msb named volume).
+# rip-cage-1spv: REFUSES (return 1, before anything is created or started) a
+# config whose bind row names a host source that does not exist. msb fails
+# that boot anyway, naming only a mount hash, so the refusal costs nothing and
+# names the row. Since rc stopped projecting ~/.claude/skills and friends
+# itself, a row for a piece the host no longer has is the common way to hit
+# it. Exempt: the two per-key session dirs rc creates itself
+# (_seed_claude_session_sources) and a source with no leading `/` (an msb
+# named volume).
+#
+# QA fold-in R3: msb validates sources only at boot, so when NAME is a RUNNING
+# cage of this PATH and rc up is not recreating it (--replace), the row only
+# WARNS: attaching starts no VM, and refusing would block a legitimate attach
+# over a source that was deleted after the cage booted.
 _up_check_mount_sources() {
-  local _conf="$1" _rows="$2" _h _g _m _hr _bad="" _n=0
+  local _conf="$1" _rows="$2" _cname="${3:-}" _cpath="${4:-}" _h _g _m _hr _bad="" _n=0
   _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
   while IFS=$'\t' read -r _h _g _m; do
     [[ "$_h" == /* ]] || continue
@@ -1639,10 +1645,20 @@ _up_check_mount_sources() {
     _bad+="  ${_h}  (row \"${_h}:${_g}$([[ "$_m" == ro ]] && echo ":ro")\")"$'\n'
   done <<<"$_rows"
   [[ "$_n" -eq 0 ]] && return 0
+  if [[ -n "$_cname" && "${_UP_MSB_REPLACE:-false}" != "true" ]] \
+     && [[ "$(_msb_sandbox_state "$_cname" 2>/dev/null)" == "running" ]] \
+     && [[ "$(_msb_label "$_cname" rc.source.path 2>/dev/null)" == "$_cpath" ]]; then
+    {
+      echo "Warning: cage config ${_conf} has ${_n} mount row(s) whose host source does not exist (rip-cage-1spv). This cage is running and rc up only attaches, so it carries on, but msb will fail the next boot of it (a stop and start, or --replace) naming only a mount hash:"
+      printf '%s' "$_bad"
+      echo "Delete the row (that piece is then off), or restore the source."
+    } >&2
+    return 0
+  fi
   {
     echo "Error: cage config ${_conf} has ${_n} mount row(s) whose host source does not exist, so msb would fail the boot naming only a mount hash (rip-cage-1spv):"
     printf '%s' "$_bad"
-    echo "Delete the row (that piece is then off), or restore the source. Refusing before any msb call."
+    echo "Delete the row (that piece is then off), or restore the source. Refusing before the cage is created or started."
   } >&2
   _UP_ABSENT_SOURCES_SUMMARY=$(printf '%s' "$_bad" | sed -e 's/^  //' | paste -sd';' -)
   return 1
@@ -1663,8 +1679,14 @@ _up_check_mount_sources() {
 # managed ~/.claude/skills) needs its row written at the RESOLVED path: msb
 # does not follow a host symlink in a mount source. A row that sources the
 # symlink itself is named with the line that replaces it.
+#
+# QA fold-in: a piece whose resolved source rc up would refuse (inside the
+# CCTOK secrets dir, a protected path, ...) is named, never suggested. When
+# every piece the host has is mentioned only as a COMMENTED row (a pristine
+# template, the skill not run) one note says the cage will have none of them.
 _up_warn_missing_projection_rows() {
   local _conf="$1" _rows="${2:-}" _name _kind _host _real _guest _lines="" _names="" _fix="" _h _g _m
+  local _held="" _live=0 _commented=0 _missing=0 _is_live
   [[ -n "$_conf" && -r "$_conf" ]] || return 0
   while IFS=$'\t' read -r _name _kind _host; do
     case "$_kind" in
@@ -1675,12 +1697,22 @@ _up_warn_missing_projection_rows() {
     _guest="/home/agent/.rc-context/${_name}"
     _real=$(realpath "$_host" 2>/dev/null) || continue
     if grep -Eq -- "${_guest//./\\.}([^A-Za-z0-9_.-]|\$)" "$_conf" 2>/dev/null; then
+      _is_live=0
+      while IFS=$'\t' read -r _h _g _m; do
+        [[ "${_g%/}" == "$_guest" ]] && _is_live=1
+      done <<<"$_rows"
+      if [[ "$_is_live" -eq 1 ]]; then _live=$((_live + 1)); else _commented=$((_commented + 1)); fi
       if [[ -L "$_host" ]]; then
         while IFS=$'\t' read -r _h _g _m; do
           [[ "${_g%/}" == "$_guest" && "${_h%/}" == "${_host%/}" ]] \
             && _fix+="  - \"${_real}:${_guest}:ro\"  # replaces the row sourcing the symlink ${_host}"$'\n'
         done <<<"$_rows"
       fi
+      continue
+    fi
+    _missing=$((_missing + 1))
+    if ! _up_row_suggestable "$_real" "$_guest"; then
+      _held+="  ${_name}: ${_real} is not offered: ${_UP_ROW_WHY}"$'\n'
       continue
     fi
     _lines+="  - \"${_real}:${_guest}:ro\""$'\n'
@@ -1692,44 +1724,160 @@ _up_warn_missing_projection_rows() {
       printf '%s' "$_fix"
     } >&2
   fi
+  if [[ -n "$_held" ]]; then
+    { echo "Warning: cage config ${_conf}: host piece(s) with no row, held back:"; printf '%s' "$_held"; } >&2
+  fi
+  if [[ "$_missing" -eq 0 && "$_live" -eq 0 && "$_commented" -gt 0 ]]; then
+    echo "Note: cage config ${_conf} has every agent-setup row commented, so this cage will have no skills, commands, agents, CLAUDE.md or pi text (rip-cage-1spv). Run the steps of the cage-config skill (.claude/skills/cage-config/SKILL.md, \"Your agent setup\") to uncomment the rows your HOME has a source for, or leave it so on purpose." >&2
+  fi
   [[ -n "$_lines" ]] || return 0
   {
-    echo "Warning: cage config ${_conf} declares no row for: ${_names}. rc no longer adds these host pieces itself (rip-cage-1spv); a config row does, so this cage will NOT have them. Add these lines to its mounts: (the shipped template carries them commented, and the cage-config skill fills them), or leave a commented row to record that the piece is off on purpose:"
+    echo "Warning: cage config ${_conf} declares no row for: ${_names}. rc no longer adds these host pieces itself (rip-cage-1spv); a config row does, so this cage will NOT have them. Add these lines to its mounts: (the shipped template carries them commented, and the cage-config skill fills them), or leave a commented row to record that the piece is off on purpose. A running cage keeps its mounts until 'rc up --replace <project>':"
     printf '%s' "$_lines"
   } >&2
   return 0
 }
 
+# _up_in_or_under PATH DIR -- 0 when PATH is DIR or lies inside it.
+_up_in_or_under() { [[ "$1" == "$2" || "$1" == "$2"/* ]]; }
+
+# _up_hidden_repo_src HOST -- print the host dir of the hidden repo (a `hide`
+# row of _UP_REPO_CLASS) that HOST is, or lies inside; non-zero when none.
+# Compared on HOST, not on a guest path: a source inside a hidden repo hands
+# the guest the repo's contents at whatever guest path the row names.
+_up_hidden_repo_src() {
+  local _src="$1" _real _k _h _hg
+  _real=$(realpath "$_src" 2>/dev/null) || _real="$_src"
+  while IFS=$'\t' read -r _k _h _hg; do
+    [[ "$_k" == hide && -n "$_h" ]] || continue
+    if _up_in_or_under "$_real" "${_h%/}" || _up_in_or_under "$_src" "${_h%/}"; then
+      printf '%s\n' "$_h"
+      return 0
+    fi
+  done <<< "${_UP_REPO_CLASS:-}"
+  return 1
+}
+
+# _up_home_forms -- print HOME as written and, when different, resolved.
+_up_home_forms() {
+  local _hr
+  printf '%s\n' "$HOME"
+  _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || return 0
+  [[ "$_hr" == "$HOME" ]] || printf '%s\n' "$_hr"
+}
+
+# _up_agent_state_forbidden HOST -- 0 (reason in _UP_ROW_WHY) when HOST is or
+# lies inside what ADR-027 D5 never projects: pi's cage-config leaves
+# (settings.json, models.json) and credential (auth.json), and the Claude
+# transcript and session stores (~/.claude/projects, ~/.claude/sessions), which
+# hold every project's conversations.
+_up_agent_state_forbidden() {
+  local _src="$1" _real _hf _x
+  _real=$(realpath "$_src" 2>/dev/null) || _real="$_src"
+  while IFS= read -r _hf; do
+    for _x in settings.json models.json auth.json; do
+      if _up_in_or_under "$_real" "${_hf}/.pi/agent/${_x}" || _up_in_or_under "$_src" "${_hf}/.pi/agent/${_x}"; then
+        _UP_ROW_WHY="the target is pi's ${_x} (the cage's own config or pi's credential, never offered; a credential rides secrets:)"
+        return 0
+      fi
+    done
+    for _x in projects sessions; do
+      if _up_in_or_under "$_real" "${_hf}/.claude/${_x}" || _up_in_or_under "$_src" "${_hf}/.claude/${_x}"; then
+        _UP_ROW_WHY="the target is inside ~/.claude/${_x}, which holds every project's transcripts and sessions (ADR-027 D5: never another project's)"
+        return 0
+      fi
+    done
+  done < <(_up_home_forms)
+  return 1
+}
+
 # _up_row_suggestable HOST GUEST -- 0 when a config row mounting HOST at GUEST
-# would pass rc's checks at the next launch: HOST not a protected path
-# (ADR-023), not or containing the CCTOK secrets dir (ADR-031 D5(a)), not an
-# authority dir (ADR-032 D2), and GUEST not at or inside a hidden repo
-# (ADR-002 D11). The printed suggestion must be a line rc up accepts.
+# would pass rc's checks at the next launch: HOST has no ':', backslash, tab,
+# newline or CR (a mount row cannot carry them; the config check fails
+# closed), is not a protected path (ADR-023), is not, inside, or containing the
+# CCTOK secrets dir (ADR-031 D5(a)), not an authority dir (ADR-032 D2), not
+# pi's credential or the Claude transcript stores, not inside a hidden repo,
+# and GUEST not at or inside a hidden repo (ADR-002 D11). The printed
+# suggestion must be a line rc up accepts. On 1 the reason is in _UP_ROW_WHY.
 _up_row_suggestable() {
-  _up_hidden_repo_at "$2" >/dev/null && return 1
-  _protected_paths_path_match "$1" >/dev/null 2>&1 && return 1
-  _mount_src_exposes_secrets_dir "$1" && return 1
-  _mount_src_overlaps_authority_dir "$1" "${_UP_CONF_DIR:-}" && return 1
+  local _hd
+  _UP_ROW_WHY=""
+  case "$1$2" in
+    *:*|*\\*|*$'\t'*|*$'\n'*|*$'\r'*)
+      _UP_ROW_WHY="its path holds a ':', backslash, tab or newline, which a mount row cannot carry, so the target is unmountable: rename or move it"
+      return 1 ;;
+  esac
+  if _hd=$(_up_hidden_repo_at "$2") || _hd=$(_up_hidden_repo_src "$1"); then
+    _UP_ROW_WHY="the target is inside the hidden repo ${_hd}: mount that repo by its own ro line, then rerun"
+    return 1
+  fi
+  if _protected_paths_path_match "$1" >/dev/null 2>&1; then
+    _UP_ROW_WHY="a protected path (the protected-paths list)"; return 1
+  fi
+  if _mount_src_exposes_secrets_dir "$1"; then
+    _UP_ROW_WHY="the CCTOK secrets dir, inside it or containing it (ADR-031 D5a)"; return 1
+  fi
+  if _mount_src_overlaps_authority_dir "$1" "${_UP_CONF_DIR:-}"; then
+    _UP_ROW_WHY="an rc authority directory (ADR-032 D2)"; return 1
+  fi
+  _up_agent_state_forbidden "$1" && return 1
   return 0
+}
+
+# _up_row_narrow_p PARENT_HOST PARENT_GUEST -- 0 when a row mounting the
+# link target's PARENT would expose more than the piece, so the row narrows to
+# the target itself: the parent is HOME or an ancestor of it, a direct child of
+# HOME (~/code), inside or equal an agent-state dir (~/.claude, ~/.pi,
+# ~/.config, $XDG_CONFIG_HOME), or the guest side is .rc-context or an ancestor
+# of it (a row there would hide the staging dir).
+_up_row_narrow_p() {
+  local _tp="$1" _rp="$2" _hf _xdg
+  [[ "/home/agent/.rc-context/" == "${_rp}/"* ]] && return 0
+  _xdg="${XDG_CONFIG_HOME:-}"
+  while IFS= read -r _hf; do
+    [[ "${_hf}/" == "${_tp}/"* ]] && return 0
+    [[ "$(dirname "$_tp")" == "$_hf" ]] && return 0
+    _up_in_or_under "$_tp" "${_hf}/.claude" && return 0
+    _up_in_or_under "$_tp" "${_hf}/.pi" && return 0
+    _up_in_or_under "$_tp" "${_hf}/.config" && return 0
+  done < <(_up_home_forms)
+  [[ -n "$_xdg" ]] && _up_in_or_under "$_tp" "${_xdg%/}" && return 0
+  return 1
+}
+
+# _up_symlink_row TARGET GUEST -- the row (_UP_ROW, "host:guest") that makes a
+# link whose resolved target is TARGET and guest-resolved path GUEST work in
+# the cage: the target's parent at the guest parent, narrowed to the target
+# itself when the parent would expose more than the piece
+# (_up_row_narrow_p) or is not suggestable. Return 1, reason in _UP_ROW_WHY,
+# when no row is offered.
+_up_symlink_row() {
+  local _t="$1" _r="$2" _tp _rp
+  _UP_ROW=""
+  _tp=$(dirname "$_t"); _rp=$(dirname "$_r")
+  if ! _up_row_narrow_p "$_tp" "$_rp" && _up_row_suggestable "$_tp" "$_rp"; then
+    _UP_ROW="${_tp}:${_rp}"; return 0
+  fi
+  if _up_row_suggestable "$_t" "$_r"; then _UP_ROW="${_t}:${_r}"; return 0; fi
+  return 1
 }
 
 # _up_warn_uncovered_symlinks CONF ROWS
 #
-# rip-cage-1spv: init links each staged dir (skills, commands, agents) into
-# ~/.claude, so a symlink INSIDE the host dir resolves in the guest, not on
-# the host: an absolute link needs its target mounted at the same path, a
-# relative one at the path the guest resolves it to (lexically, against
-# /home/agent/.rc-context/<dir>). rc used to compute those parent mounts; it
-# computes none now. This WARNS (never refuses: the cage boots, only that
-# link is broken) for each link no config row reaches, with the exact row to
-# add: the target's parent at the link's resolved parent, or the target itself
-# when that parent would be HOME or an ancestor of it, or .rc-context or an
-# ancestor of it (a row there would mount a whole tree or hide the staging dir).
+# rip-cage-1spv: init links each staged dir (skills, commands, agents, and the
+# pi skills, prompts and roles dirs) into place, so a symlink INSIDE the host
+# dir resolves in the guest, not on the host: an absolute link needs its
+# target mounted at the same path, a relative one at the path the guest
+# resolves it to (lexically, against /home/agent/.rc-context/<dir>). rc used to
+# compute those parent mounts; it computes none now. This WARNS (never
+# refuses: the cage boots, only that link is broken) for each link no config
+# row reaches, with the exact row to add (_up_symlink_row). A link to a link
+# (chain) is named unsupported: the guest cannot follow its second hop.
 _up_warn_uncovered_symlinks() {
-  local _conf="$1" _rows="$2" _d _gdir _h _g _m _e _val _t _r _tp _rp _row _note _hr _hd
+  local _conf="$1" _rows="$2" _d _gdir _h _g _m _e _val _t _r _row _note _hr _first _hd
   local _lines="" _broken="" _seen=$'\n' _n=0
   _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
-  for _d in skills commands agents; do
+  for _d in skills commands agents pi-skills pi-prompts pi-roles; do
     _gdir="/home/agent/.rc-context/${_d}"
     while IFS=$'\t' read -r _h _g _m; do
       [[ "${_g%/}" == "$_gdir" && -d "$_h" ]] || continue
@@ -1740,6 +1888,11 @@ _up_warn_uncovered_symlinks() {
           _broken+="  ${_e} -> ${_val}: the target does not exist, so no row can fix it"$'\n'
           continue
         fi
+        if [[ "$_val" == /* ]]; then _first="$_val"; else _first="${_h%/}/${_val}"; fi
+        if [[ -L "$_first" ]]; then
+          _broken+="  ${_e} -> ${_val}: unsupported, the target is itself a symlink (a chain) and the guest cannot follow its second hop. Point the link at the final target ${_t}, then rerun"$'\n'
+          continue
+        fi
         if [[ "$_val" == /* ]]; then _r=$(_up_lexical_normpath "$_val"); else _r=$(_up_lexical_normpath "${_gdir}/${_val}"); fi
         # A target the config's rows do mount but a hidden repo hides (ADR-002 D11)
         # is unreachable too: the cage sees a README where the repo is.
@@ -1748,15 +1901,11 @@ _up_warn_uncovered_symlinks() {
           continue
         fi
         _up_guest_path_reaches "$_rows" "$_r" "$_t" && continue
-        _tp=$(dirname "$_t"); _rp=$(dirname "$_r")
-        if [[ "${_hr}/" != "${_tp}/"* && "/home/agent/.rc-context/" != "${_rp}/"* ]] && _up_row_suggestable "$_tp" "$_rp"; then
-          _row="  - \"${_tp}:${_rp}:ro\""
-        elif _up_row_suggestable "$_t" "$_r"; then
-          _row="  - \"${_t}:${_r}:ro\""
-        else
-          _broken+="  ${_e} -> ${_val}: no row can mount the target (a protected path, the CCTOK secrets dir, an rc authority dir, or inside a hidden repo: mount that repo by its own ro line, then rerun)"$'\n'
+        if ! _up_symlink_row "$_t" "$_r"; then
+          _broken+="  ${_e} -> ${_val}: no row is offered: ${_UP_ROW_WHY}"$'\n'
           continue
         fi
+        _row="  - \"${_UP_ROW}:ro\""
         [[ "$_seen" == *$'\n'"${_row}"$'\n'* ]] && continue
         _seen+="${_row}"$'\n'
         _note=""
@@ -1769,11 +1918,11 @@ _up_warn_uncovered_symlinks() {
   [[ -n "$_lines$_broken" ]] || return 0
   {
     if [[ -n "$_lines" ]]; then
-      echo "Warning: cage config ${_conf}: ${_n} host link(s) in the skills, commands or agents dir are not reachable in the cage (rip-cage-1spv; rc no longer mounts link targets itself), so there they are broken links. Add these lines to its mounts: (the cage-config skill does this):"
+      echo "Warning: cage config ${_conf}: ${_n} host link(s) in the skills, commands, agents or pi skills/prompts/roles dir are not reachable in the cage (rip-cage-1spv; rc no longer mounts link targets itself), so there they are broken links. Add these lines to its mounts: (the cage-config skill does this). A running cage keeps its mounts until 'rc up --replace <project>':"
       printf '%s' "$_lines"
     fi
     if [[ -n "$_broken" ]]; then
-      echo "Warning: cage config ${_conf}: broken host link(s):"
+      echo "Warning: cage config ${_conf}: host link(s) no row can fix:"
       printf '%s' "$_broken"
     fi
   } >&2
@@ -2963,7 +3112,7 @@ cmd_up() {
   # now. A row whose host source is absent is REFUSED (msb would fail the boot
   # naming only a hash); a host piece or link no row reaches is WARNED, with
   # the exact line to add. All before any msb call, under --dry-run too.
-  if ! _up_check_mount_sources "$_UP_CAGE_CONF" "$_up_mount_rows"; then
+  if ! _up_check_mount_sources "$_UP_CAGE_CONF" "$_up_mount_rows" "$_conf_name" "$path"; then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} has mount row(s) whose host source does not exist: ${_UP_ABSENT_SOURCES_SUMMARY:-see stderr}" "MOUNT_SOURCE_ABSENT"
     exit 1
   fi

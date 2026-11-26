@@ -185,16 +185,22 @@ up` refuses a config that names an absent one, before any msb call.
 1. Uncomment the line of every piece the host has a source for. Set `CONF` to
    the config's real path first. A symlinked source (dotpi's `~/.pi/agent/skills`)
    is written at its **resolved** path, because msb does not follow a host symlink.
-   Needs `realpath`. A piece with no host source stays commented.
+   Needs `realpath`. A piece with no host source stays commented. The step
+   matches a row whether or not the home placeholder is already filled, and
+   reports how many rows it changed.
 
 <!-- skill-step:projections -->
 ```bash
 ( # subshell: a failure stops this step, not your shell
 [ -f "${CONF:-}" ] || { echo "set CONF to your cage config file first"; exit 1; }
-MAP="$(mktemp)"
+MAP="$(mktemp)"; DONE="$(mktemp)"
+SECRETS="${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/secrets"
+[ -d "$SECRETS" ] && SECRETS="$(cd "$SECRETS" && pwd -P)"
 want() { # NAME KIND(d|f|e) HOSTPATH: record the row when the host source exists
   case "$2" in d) [ -d "$3" ] || return 0 ;; f) [ -f "$3" ] || return 0 ;; *) [ -e "$3" ] || return 0 ;; esac
-  printf '%s\t%s\n' "$1" "$(realpath "$3")" >> "$MAP"
+  _real="$(realpath "$3")"
+  case "$_real" in "$SECRETS"|"$SECRETS"/*) echo "skipped $1: $3 resolves to $_real, inside the CCTOK secrets dir (never mounted)"; return 0 ;; esac
+  printf '%s\t%s\n' "$1" "$_real" >> "$MAP"
 }
 want skills d "$HOME/.claude/skills"
 want commands d "$HOME/.claude/commands"
@@ -202,19 +208,19 @@ want agents d "$HOME/.claude/agents"
 want global-claude.md f "$HOME/.claude/CLAUDE.md"
 want home-claude.md f "$HOME/CLAUDE.md"
 for _p in skills prompts roles AGENTS.md SYSTEM.md APPEND_SYSTEM.md; do want "pi-$_p" e "$HOME/.pi/agent/$_p"; done
-awk -F'\t' '
+awk -F'\t' -v done="$DONE" '
   FILENAME == ARGV[1] { m[$1] = $2; next }
-  /^  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>\/.*:\/home\/agent\/\.rc-context\/[^:"]*:ro"$/ {
+  /^  # - ".*:\/home\/agent\/\.rc-context\/[^:"]*:ro"$/ {
     g = $0; sub(/^.*:\/home\/agent\/\.rc-context\//, "", g); sub(/:ro"$/, "", g)
-    if (g in m) { print "  - \"" m[g] ":/home/agent/.rc-context/" g ":ro\""; next }
+    if (g in m) { print "  - \"" m[g] ":/home/agent/.rc-context/" g ":ro\""; print g > done; next }
   }
   { print }' "$MAP" "$CONF" > "$CONF.new" && cat "$CONF.new" > "$CONF" && rm -f "$CONF.new"
-echo "pieces uncommented: $(cut -f1 "$MAP" | paste -sd' ' -)"
-rm -f "$MAP"
+echo "pieces uncommented ($(wc -l < "$DONE" | tr -d ' ')): $(paste -sd' ' "$DONE")"
+rm -f "$MAP" "$DONE"
 )
 ```
 
-2. A skill or agent that is a **symlink** is a broken link in the cage unless a
+2. A skill, command or agent that is a **symlink** is a broken link in the cage unless a
    row mounts its target, and the row depends on how the link is written
    (an absolute link needs its target at the same path; a relative one at the
    path the guest resolves it to, under `.rc-context`). `rc up` computes that
@@ -241,13 +247,24 @@ rm -f "$NEW"
 ```
 
 *Done when:* `rc up --dry-run <project>` exits 0 and prints no `declares no row
-for` warning and no `host link(s)` warning (a piece you want off stays a
-commented line; the warning counts that as your decision). A link whose target
-lies outside `$HOME` is never appended; mount its parent yourself or copy the
-skill in. A link added to `~/.claude/skills` after this config was written is
-named at the next `rc up`; rerun step 2. Its row exposes the target's whole
-parent directory (siblings included) at that path; when the parent would be
-`$HOME` itself, `rc up` prints the target alone.
+for` warning and no `host link(s) in the skills` warning (a piece you want off
+stays a commented line; the warning counts that as your decision). A running
+cage keeps the mounts it was created with: run `rc up --replace <project>` to
+pick up the rows you added. A link added to `~/.claude/skills` after this config
+was written is named at the next `rc up`; rerun step 2.
+
+What `rc up` prints, and step 2 appends, exposes no more than the piece: the
+target's parent directory (siblings included) when that parent is its own
+tree, the **target alone** when the parent is `$HOME`, a direct child of
+`$HOME` (`~/code`), or inside `~/.claude`, `~/.pi` or `~/.config`. A target
+outside `$HOME` is printed flagged and never appended; mount its parent
+yourself or copy the skill in. `rc up` prints **no row** (a `host link(s) no
+row can fix` entry, with the reason, is yours to resolve) for a link to a link
+(point it at the final target), a path holding `:`, a backslash or a tab, a
+target inside the CCTOK secrets dir, pi's `auth.json`, `settings.json` or
+`models.json`, `~/.claude/projects` or `~/.claude/sessions`, or a hidden repo.
+Step 1 skips a piece whose resolved source lands inside the secrets dir, and
+says so. Links inside the pi skills, prompts and roles dirs are scanned too.
 
 ## The floor you do not write: protected paths
 

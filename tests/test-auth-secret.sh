@@ -767,12 +767,13 @@ echo ""
 echo "=== Test (l2): a skill symlink parent (skill-src, outside every authority dir) IS the suggested row when secrets is ABSENT ==="
 HOME_L2=$(_fresh_home)
 PROJ_L2="${HOME_L2}/proj"
-# The target's parent is ${HOME_L2}/skill-src, not ~/.config: ~/.config contains
+# The target's parent is ${HOME_L2}/code/skill-src (two below HOME: a direct child
+# of HOME would narrow to the target), not ~/.config: ~/.config contains
 # the rc projects directory, so that parent is an authority directory whether or
 # not the secrets dir exists (ADR-032 D2, rip-cage-jdl2.3.1).
-mkdir -p "$PROJ_L2" "${HOME_L2}/.claude/skills" "${HOME_L2}/skill-src/skill-target"
+mkdir -p "$PROJ_L2" "${HOME_L2}/.claude/skills" "${HOME_L2}/code/skill-src/skill-target"
 git -C "$PROJ_L2" init -q >/dev/null 2>&1
-ln -s "${HOME_L2}/skill-src/skill-target" "${HOME_L2}/.claude/skills/my-skill"
+ln -s "${HOME_L2}/code/skill-src/skill-target" "${HOME_L2}/.claude/skills/my-skill"
 CONF_L2=$(_plain_conf "$HOME_L2" "$PROJ_L2")
 sed -i.bak "s#^mounts:#mounts:\n  - \"${HOME_L2}/.claude/skills:/home/agent/.rc-context/skills:ro\"#" "$CONF_L2"
 CALL_LOG_L2=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
@@ -785,12 +786,12 @@ if [[ $rc_l2 -eq 0 && -n "$argv_line_l2" ]]; then
 else
   fail "(l2) rc up --dry-run did not reach argv assembly (exit=$rc_l2): $out_l2"
 fi
-if printf '%s\n' "$out_l2" | grep -qxF "  - \"${HOME_L2}/skill-src:${HOME_L2}/skill-src:ro\"  # symlink skills/my-skill -> ${HOME_L2}/skill-src/skill-target"; then
+if printf '%s\n' "$out_l2" | grep -qxF "  - \"${HOME_L2}/code/skill-src:${HOME_L2}/code/skill-src:ro\"  # symlink skills/my-skill -> ${HOME_L2}/code/skill-src/skill-target"; then
   pass "(l2) the suggested row is the target's parent, same path"
 else
   fail "(l2) the parent row was not suggested: $out_l2"
 fi
-if printf '%s\n' "$argv_line_l2" | grep -qF "${HOME_L2}/skill-src"; then
+if printf '%s\n' "$argv_line_l2" | grep -qF "${HOME_L2}/code/skill-src"; then
   fail "(l2) rc itself added the symlink parent to the msb create argv: $argv_line_l2"
 else
   pass "(l2) rc adds no symlink-parent mount to the msb create argv"
