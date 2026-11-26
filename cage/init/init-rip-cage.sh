@@ -672,18 +672,18 @@ fi
 # 3. Link skills and commands from host (staged via .rc-context/)
 for _rc_asset in skills commands agents output-styles; do
   if [ -d "/home/agent/.rc-context/${_rc_asset}" ]; then
-    # A cage config that mounts ~/.claude/<asset> itself (the pre-rip-cage-mxr8
-    # template did, for skills) puts a mountpoint here. rm -rf cannot remove a
-    # mountpoint, and on a writable mount it would delete the HOST's files.
-    # Leave the config's mount in place and skip the symlink; rc up already
-    # warned naming the config line to delete.
+    # A cage config that mounts ~/.claude/<asset> itself, instead of at the
+    # /home/agent/.rc-context/<asset> staging path the template uses, puts a
+    # mountpoint here. rm -rf cannot remove a mountpoint, and on a writable
+    # mount it would delete the HOST's files. Leave the config's mount in place
+    # and skip the symlink.
     # A config that mounts a PARENT (the whole ~/.claude, read-write) makes
     # ~/.claude/<asset> a plain host directory inside that mount: same rule.
     if _rc_mount="$(_rc_mount_holding "/home/agent/.claude/${_rc_asset}")"; then
       if [ "$_rc_mount" = "/home/agent/.claude/${_rc_asset}" ]; then
-        echo "[rip-cage] WARNING: ~/.claude/${_rc_asset} is mounted by the cage config; leaving it in place (delete that mounts: line so rc's projection links it)"
+        echo "[rip-cage] WARNING: ~/.claude/${_rc_asset} is mounted by the cage config; leaving it in place (to have init link it, point that mounts: row at /home/agent/.rc-context/${_rc_asset} instead)"
       else
-        echo "[rip-cage] WARNING: ~/.claude/${_rc_asset} sits inside the cage-config mount ${_rc_mount}; leaving it in place, rc's ${_rc_asset} projection skipped"
+        echo "[rip-cage] WARNING: ~/.claude/${_rc_asset} sits inside the cage-config mount ${_rc_mount}; leaving it in place, init's link of ${_rc_asset} from /home/agent/.rc-context skipped"
       fi
       continue
     fi
@@ -706,10 +706,9 @@ unset _rc_asset _rc_mount
 # they are declared as manifest recipe fragments (mount + launch_args) and assembled
 # by rc build into the pi shim (rip-cage-l72i.3, ADR-027 D3/D4); rc names no tool.
 # ADR-027 D1: mounts are :ro (host→cage); symlinks here are cage-internal only.
-# JUSTIFICATION: the host-side mount projection this loop consumes
-# (.rc-context/pi-*) is staged by `rc up` UNCONDITIONALLY whenever
-# ${HOME}/.pi/agent exists on the HOST (cli/up.sh:'_SFL_SCAN_ROOTS') — completely decoupled from
-# whether the pi-recipe TOOL entry is composed in the cage's manifest.
+# JUSTIFICATION: the mounts this loop consumes (.rc-context/pi-*) are rows in
+# the cage's own config (rip-cage-1spv; rc adds none) — completely decoupled
+# from whether the pi-recipe TOOL entry is composed in the cage's manifest.
 # Relocating this loop into pi-recipe's 'init' hook would silently break
 # substrate projection for any cage that has host pi substrate mounted but
 # does not compose pi-recipe — a genuine cross-recipe/host-CLI coordination
@@ -723,7 +722,7 @@ for _pi_substrate in "pi-skills:skills" "pi-prompts:prompts" "pi-roles:roles" "p
     # Same rule as step 3 (rip-cage-f08b): a dest at or under a mount may be
     # the host's own file; leave it alone rather than delete it.
     if _pi_mount="$(_rc_mount_holding "${_pi_dest}")"; then
-      echo "[rip-cage] WARNING: pi ${_pi_dest} sits inside the cage-config mount ${_pi_mount}; leaving it in place, rc's pi ${_pi_substrate##*:} projection skipped"
+      echo "[rip-cage] WARNING: pi ${_pi_dest} sits inside the cage-config mount ${_pi_mount}; leaving it in place, init's link of pi ${_pi_substrate##*:} from /home/agent/.rc-context skipped"
       continue
     fi
     # Remove any real dir/file that exists — ln -sfn would nest inside a dir otherwise

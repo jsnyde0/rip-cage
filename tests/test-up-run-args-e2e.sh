@@ -224,25 +224,20 @@ fi
 
 # ===========================================================================
 # POPULATED HOME (rip-cage-vgtv.3). The empty-HOME snapshot above holds none of
-# the host-path-conditional arguments `rc up` adds: no projection mount, no
-# symlink-parent or symlink-follow mount, no git identity, no covers. This
-# second snapshot plants one file or directory for every host condition `rc up`
-# tests, so docs/reference/config.md's list of what rc adds can be checked
-# against an argv that really contains them (tests/test-config-list-matcher.sh
-# reads both snapshots). Nothing here reads a real HOME: every path is under a
-# fresh mktemp dir, and the fixture files hold fixed text.
+# the host-path-conditional arguments `rc up` adds: no git identity, no covers.
+# This second snapshot plants one file or directory for every host condition
+# `rc up` tests, so docs/reference/config.md's list of what rc adds can be
+# checked against an argv that really contains them
+# (tests/test-config-list-matcher.sh reads both snapshots). Nothing here reads
+# a real HOME: every path is under a fresh mktemp dir, and the fixture files
+# hold fixed text.
 #
-# One condition the brief named cannot be planted as written: a skill or agent
-# symlink whose target lies OUTSIDE $HOME is skipped with a warning
-# (_collect_symlink_parents), so it adds no mount. The fixture plants the
-# in-HOME case (the mount) and the outside-HOME case (asserted absent).
+# Since rip-cage-1spv the HOME-keyed projections (skills, commands, agents,
+# both CLAUDE.md, the pi text pieces) and the skill/agent symlink parents are
+# rows in the cage config, never in this argv. The fixture still plants a
+# source for every one of them, so P2 can assert their ABSENCE from the argv
+# (test-up-projection-rows.sh asserts the rows' presence in a filled config).
 # ===========================================================================
-#
-# The symlink-follow pass (an absolute symlink in ~/.pi/agent) is NOT in the
-# recorded snapshot: it refuses any target under /tmp, /var, /home and the other
-# FHS-reserved cage paths, and on Linux every writable directory is one of
-# them (tests/test-symlink-follow.sh says the same). It is exercised by P4,
-# which runs only where an unreserved scratch directory exists (macOS).
 populate_sandbox() {
   local h="$TEST_HOME"
   EXT_DIR="${EXT_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/rc-up-args-ext-XXXXXX")}"
@@ -266,12 +261,6 @@ populate_sandbox() {
   echo "p" > "$h/.pi/agent/AGENTS.md"
   echo "p" > "$h/.pi/agent/SYSTEM.md"
   echo "p" > "$h/.pi/agent/APPEND_SYSTEM.md"
-  if [[ "${1:-}" == "sfl" ]]; then
-    echo "p" > "$EXT_DIR/pi-system.md"
-    rm -f "$h/.pi/agent/SYSTEM.md"
-    ln -s "$EXT_DIR/pi-system.md" "$h/.pi/agent/SYSTEM.md"    # substrate mount AND ro symlink-follow
-    ln -s "$EXT_DIR/pi-notes" "$h/.pi/agent/notes"            # symlink-follow, read-write
-  fi
   echo "{}" > "$EXT_DIR/pi-settings.json"
   ln -s "$EXT_DIR/pi-settings.json" "$h/.pi/agent/settings.json"   # filtered leaf: never mounted
   printf '[user]\n\tname = Fixture User\n\temail = fixture@example.invalid\n' > "$h/.gitconfig"
@@ -282,12 +271,10 @@ populate_sandbox() {
   P_PI_SKIP="1" P_PI_CACHE="short"
 }
 
-# scrub_populated -- the TEST_HOME and EXT_DIR roots, plus the symlink-follow
-# fingerprint (a hash over those same paths, so it differs per run).
+# scrub_populated -- the TEST_HOME and EXT_DIR roots.
 scrub_populated() {
   sed -E -e "$(gm_scrub_root_script "$TEST_HOME" "TEST_HOME" true)" \
-         -e "$(gm_scrub_root_script "$EXT_DIR" "EXT_DIR" true)" \
-         -e 's/^(rc\.symlink-follow-fingerprint=)[0-9a-f]{64}$/\1<SHA256>/'
+         -e "$(gm_scrub_root_script "$EXT_DIR" "EXT_DIR" true)"
 }
 
 setup_sandbox
@@ -309,24 +296,13 @@ else
 $(diff <(printf '%s\n' "$POP_ARGV") <(printf '%s\n' "$POP_ARGV2"))"
 fi
 
-# P2: the snapshot holds every projection mount the fixture planted a source for,
-# so an argv that lost them cannot be matched vacuously by the list.
+# P2: the snapshot holds every variable the fixture planted a source for, and
+# none of the projection mounts rc used to add (rip-cage-1spv): a source for
+# each one exists under TEST_HOME, so an argv that still carried a row could not
+# pass by the fixture simply lacking the source.
 _p_missing=""
 _p_expect() { printf '%s\n' "$POP_ARGV" | grep -qxF -- "$1" || _p_missing+=" [$1]"; }
 _p_absent() { ! printf '%s\n' "$POP_ARGV" | grep -qF -- "$1" || _p_missing+=" [unexpected: $1]"; }
-_p_expect "<TEST_HOME>/.claude/skills:/home/agent/.rc-context/skills:ro"
-_p_expect "<TEST_HOME>/.claude/commands:/home/agent/.rc-context/commands:ro"
-_p_expect "<TEST_HOME>/.claude/agents:/home/agent/.rc-context/agents:ro"
-_p_expect "<TEST_HOME>/.claude/CLAUDE.md:/home/agent/.rc-context/global-claude.md:ro"
-_p_expect "<TEST_HOME>/CLAUDE.md:/home/agent/.rc-context/home-claude.md:ro"
-_p_expect "<TEST_HOME>/code/skill-src:<TEST_HOME>/code/skill-src:ro"
-_p_expect "<TEST_HOME>/code/agent-src:<TEST_HOME>/code/agent-src:ro"
-_p_expect "<TEST_HOME>/.pi/agent/skills:/home/agent/.rc-context/pi-skills:ro"
-_p_expect "<TEST_HOME>/.pi/agent/prompts:/home/agent/.rc-context/pi-prompts:ro"
-_p_expect "<TEST_HOME>/.pi/agent/roles:/home/agent/.rc-context/pi-roles:ro"
-_p_expect "<TEST_HOME>/.pi/agent/AGENTS.md:/home/agent/.rc-context/pi-AGENTS.md:ro"
-_p_expect "<TEST_HOME>/.pi/agent/SYSTEM.md:/home/agent/.rc-context/pi-SYSTEM.md:ro"
-_p_expect "<TEST_HOME>/.pi/agent/APPEND_SYSTEM.md:/home/agent/.rc-context/pi-APPEND_SYSTEM.md:ro"
 _p_expect "GIT_AUTHOR_NAME=Fixture User"
 _p_expect "GIT_AUTHOR_EMAIL=fixture@example.invalid"
 _p_expect "PI_SKIP_VERSION_CHECK=1"
@@ -334,13 +310,18 @@ _p_expect "PI_CACHE_RETENTION=short"
 _p_expect "BEADS_DOLT_SERVER_MODE=1"
 _p_expect "BEADS_DOLT_SERVER_HOST=host.microsandbox.internal"
 _p_expect "BEADS_DOLT_SERVER_PORT=3307"
-_p_absent "outside-skill"           # a skill symlink resolving outside HOME adds no mount
+_p_absent ".rc-context"             # no skills/commands/agents/CLAUDE.md/pi projection row
+_p_absent "<TEST_HOME>/.claude"     # nor any path under the host's ~/.claude
+_p_absent "<TEST_HOME>/.pi"         # nor under ~/.pi
+_p_absent "<TEST_HOME>/CLAUDE.md"
+_p_absent "<TEST_HOME>/code/"       # nor a skill or agent symlink parent
+_p_absent "outside-skill"           # nor a symlink target outside HOME
 _p_absent "pi-settings.json"        # pi's cage-config leaves are never mounted from the host
 if printf '%s\n' "$POP_ARGV" | grep -q -- ".git/config:.*:ro"; then :; else _p_missing+=" [a git cover for the repo in the workspace]"; fi
 if [[ -z "$_p_missing" ]]; then
-  pass "P2: the populated snapshot holds every mount and variable the fixture planted a source for"
+  pass "P2: the populated snapshot holds every variable the fixture planted a source for and no projection or symlink-parent mount"
 else
-  fail "P2: planted mounts missing from the populated snapshot" "$_p_missing
+  fail "P2: populated snapshot wrong" "$_p_missing
 argv:
 $POP_ARGV"
 fi
@@ -357,39 +338,6 @@ else
   fail "P3: populated golden snapshot match" "argv differs from the recorded baseline:
 $(diff <(cat "$POP_SNAPSHOT"; echo) <(printf '%s\n' "$POP_ARGV"))"
 fi
-
-# P4: the symlink-follow pass, where an unreserved scratch directory exists. Not
-# recorded as a snapshot (the path differs per platform); asserted by token, and
-# the list matcher must name no miss in it.
-_p4_scratch=$(mktemp -d)
-_p4_real=$(cd "$_p4_scratch" 2>/dev/null && pwd -P)
-case "$_p4_real" in
-  /bin|/bin/*|/boot|/boot/*|/dev|/dev/*|/etc|/etc/*|/home|/home/*|/lib|/lib/*|/opt|/opt/*|/proc|/proc/*|/root|/root/*|/run|/run/*|/sbin|/sbin/*|/sys|/sys/*|/usr|/usr/*|/workspace|/workspace/*|/var|/var/*|/tmp|/tmp/*)
-    echo "SKIP: P4 symlink-follow mounts: no scratch directory outside rc's reserved cage paths on this host (${_p4_real}); the pass is exercised on macOS"
-    rm -rf "$_p4_scratch" ;;
-  *)
-    setup_sandbox
-    EXT_DIR="$_p4_scratch"
-    populate_sandbox sfl
-    run_real_up
-    P4_ARGV=$(scrub_populated < "$RUN_CAPTURE" 2>/dev/null)
-    P4_FILE=$(mktemp)
-    printf '%s\n' "$P4_ARGV" > "$P4_FILE"
-    teardown_sandbox
-    _p4_missing=""
-    for _want in "<EXT_DIR>/pi-notes:<EXT_DIR>/pi-notes" "<EXT_DIR>/pi-system.md:<EXT_DIR>/pi-system.md:ro" "<EXT_DIR>/pi-system.md:/home/agent/.rc-context/pi-SYSTEM.md:ro"; do
-      printf '%s\n' "$P4_ARGV" | grep -qxF -- "$_want" || _p4_missing+=" [$_want]"
-    done
-    printf '%s\n' "$P4_ARGV" | grep -qF "pi-settings.json" && _p4_missing+=" [unexpected: pi-settings.json mounted]"
-    _p4_match=$(uv run --no-project python -I "${SCRIPT_DIR}/lib/config-list-match.py" --list "${REPO_ROOT}/docs/reference/config.md" --argv "$P4_FILE" 2>&1)
-    _p4_ex=$?
-    rm -f "$P4_FILE"
-    if [[ -z "$_p4_missing" && "$_p4_ex" -eq 0 ]]; then
-      pass "P4: symlink-follow mounts (rw leaf, ro instruction leaf) planted and listed; the filtered leaf is not mounted"
-    else
-      fail "P4: symlink-follow pass" "missing:${_p4_missing} matcher(ex=${_p4_ex}): ${_p4_match}"
-    fi ;;
-esac
 
 echo ""
 echo "--- Results: ${FAILURES} failure(s) ---"

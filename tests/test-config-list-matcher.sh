@@ -118,7 +118,7 @@ if [[ -f "$EMPTY" && -f "$POP" ]]; then
   if [[ "$EX" -eq 0 && "$OUT" == *"0 misses"* && "$OUT" != *"MISS"* && "$OUT" != *"LIST-ERROR"* ]]; then pass "M4 zero misses over the empty-HOME and populated-HOME snapshots"; else fail "M4 (ex=${EX})" "$OUT"; fi
   # the populated snapshot must be a real fixture, not a stub the matcher passes vacuously
   _n=$(grep -c '' "$POP")
-  if [[ "$_n" -ge 60 ]]; then pass "M4b populated snapshot has ${_n} argv lines (not vacuous)"; else fail "M4b populated snapshot" "only ${_n} lines"; fi
+  if [[ "$_n" -ge 40 ]]; then pass "M4b populated snapshot has ${_n} argv lines (not vacuous)"; else fail "M4b populated snapshot" "only ${_n} lines"; fi
 else
   fail "M4 snapshots present" "missing: $([[ -f $EMPTY ]] || echo "$EMPTY ")$([[ -f $POP ]] || echo "$POP")"
 fi
@@ -126,9 +126,9 @@ fi
 # ---------------------------------------------------------------------------
 echo "=== M5: removing a row the snapshot needs makes the real list miss ==="
 if [[ -f "$POP" ]]; then
-  grep -v 'rc-context/pi-prompts' "$LIST" > "$T/pruned.md"
+  grep -v 'e GIT_AUTHOR_NAME' "$LIST" > "$T/pruned.md"
   run_match --list "$T/pruned.md" --argv "$POP"
-  if [[ "$EX" -ne 0 && "$OUT" == *"MISS"*"pi-prompts"* ]]; then pass "M5 deleting the pi-prompts row is reported, naming the token"; else fail "M5 (ex=${EX})" "$OUT"; fi
+  if [[ "$EX" -ne 0 && "$OUT" == *"MISS"*"GIT_AUTHOR_NAME"* ]]; then pass "M5 deleting the GIT_AUTHOR_NAME row is reported, naming the token"; else fail "M5 (ex=${EX})" "$OUT"; fi
 fi
 
 echo ""

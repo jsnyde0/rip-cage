@@ -243,87 +243,23 @@ else
 fi
 rm -rf "$FAKE_MSB_DIR"
 
-# --- Test 9: skill symlink resolution in rc up --dry-run ---
-# Drives the shipped _collect_symlink_parents through rc's own dry-run preview
-# (rip-cage-b8kd.20): HOME points at a scratch home whose ~/.claude/skills holds
-# one symlink outside it and two into one shared parent inside it.
-echo ""
-echo "=== Test 9: skill symlink resolution in rc up --dry-run ==="
-# realpath: rc compares the RESOLVED target against $HOME, and on macOS /tmp
-# is itself a symlink. The outside target is pinned to /tmp, not TMPDIR:
-# run-host.sh points TMPDIR at ~/.cache/rc-t, which sits under the real HOME.
-T9_ROOT=$(realpath "$(_host_scratch_mktemp_d rc-t9)")
-T9_HOME="${T9_ROOT}/home"
-T9_PROJ="${T9_ROOT}/proj"
-T9_BIN="${T9_ROOT}/bin"
-T9_OUTSIDE=$(realpath "$(mktemp -d /tmp/rc-t9-outside.XXXXXX)")
-T9_FIXTURE_TAG="rip-cage-test-fixture:t9-skills"
-mkdir -p "${T9_HOME}/.claude/skills/real-skill" "${T9_HOME}/monorepo/a" \
-  "${T9_HOME}/monorepo/b" "${T9_PROJ}/.git" "$T9_BIN"
-ln -s "$T9_OUTSIDE" "${T9_HOME}/.claude/skills/outside"
-ln -s "${T9_HOME}/monorepo/a" "${T9_HOME}/.claude/skills/a"
-ln -s "${T9_HOME}/monorepo/b" "${T9_HOME}/.claude/skills/b"
-# The image reads present (msb image list) and current (docker label), so the
-# dry run reaches the "Would mount" preview instead of provisioning.
-cat > "${T9_BIN}/msb" <<T9_MSB
-#!/usr/bin/env bash
-[[ "\${1:-} \${2:-}" == "image list" ]] && echo '[{"reference":"${T9_FIXTURE_TAG}"}]'
-exit 0
-T9_MSB
-chmod +x "${T9_BIN}/msb"
-_make_fake_docker_dir "$T9_BIN" "$T9_FIXTURE_TAG" "$(tr -d '[:space:]' < "${REPO_ROOT}/VERSION")"
-T9_CFG=$(rc_test_write_cage_conf "$T9_PROJ" "$T9_FIXTURE_TAG")
-t9_out=$(HOME="$T9_HOME" XDG_CONFIG_HOME="${T9_HOME}/.config" PATH="${T9_BIN}:${PATH}" \
-  RC_IMAGE="$T9_FIXTURE_TAG" RC_CAGE_CONF="$T9_CFG" \
-  "$RC" up --dry-run "$T9_PROJ" 2>&1 || true)
-
-if grep -qF "asset symlink 'outside' resolves outside \$HOME (${T9_OUTSIDE}) — skipping mount" <<<"$t9_out" \
-  && ! grep -qF "Would mount ${T9_OUTSIDE}" <<<"$t9_out"; then
-  pass "skill symlink target outside HOME is skipped with rc's warning"
-else
-  fail "skill symlink target outside HOME was not skipped with rc's warning (output: $t9_out)"
-fi
-
-t9_line="Would mount ${T9_HOME}/monorepo -> ${T9_HOME}/monorepo:ro (skill symlink target)"
-t9_count=$(grep -cF "$t9_line" <<<"$t9_out" || true)
-if [[ "$t9_count" -ge 1 ]]; then
-  pass "skill symlink target inside HOME produces parent mount"
-else
-  fail "skill symlink target inside HOME did not produce parent mount (expected: $t9_line; output: $t9_out)"
-fi
-if [[ "$t9_count" -eq 1 ]]; then
-  pass "symlinks sharing a parent produce exactly one mount (deduplication)"
-else
-  fail "deduplication failed — expected 1 parent mount, got $t9_count (output: $t9_out)"
-fi
-rm -rf "$T9_ROOT" "$T9_OUTSIDE" "$(dirname "$T9_CFG")"
+# --- Test 9: RETIRED by rip-cage-1spv ---
+# Drove rc's own skill-symlink-parent mount computation through the dry-run
+# preview (outside-HOME skip, parent mount, deduplication). rc computes no
+# parent mount now: the config's rows carry them, and `rc up` only names a link
+# no row reaches. The same three observables (a link outside HOME, a parent
+# row, one row for two links sharing a parent) are asserted against that
+# check in tests/test-up-projection-rows.sh (C1, C7, C8).
 
 # --- Test 10: RETIRED into Test 1b (rip-cage-ely4.10) ---
 # Asserted that `rc init` (removed in rip-cage-kt25) falls through to usage.
 # Test 1b now sweeps every deleted verb through the same `*)` arm and checks
 # the exit code too, which this case never did.
 
-# --- Test 11: _collect_symlink_parents handles file symlinks ---
-# Sources the shipped function from cli/up.sh (rip-cage-b8kd.20). A file
-# symlink must yield its parent dir, which needs the target check to be
-# [[ -e ]] rather than [[ -d ]].
-echo ""
-echo "=== Test 11: _collect_symlink_parents handles file symlinks ==="
-FILE_SYMLINK_TARGET_DIR=$(mktemp -d "${HOME}/.tmp-rc-file-test-XXXXXX")
-echo "# Test agent" > "${FILE_SYMLINK_TARGET_DIR}/test-agent.md"
-FILE_SYMLINK_AGENTS_DIR=$(mktemp -d)
-ln -s "${FILE_SYMLINK_TARGET_DIR}/test-agent.md" "${FILE_SYMLINK_AGENTS_DIR}/test-agent.md"
-
-file_symlink_output=$(bash -c 'source "$1/cli/up.sh" && _collect_symlink_parents "$2"' \
-  _ "$REPO_ROOT" "$FILE_SYMLINK_AGENTS_DIR")
-
-if echo "$file_symlink_output" | grep -qF "${FILE_SYMLINK_TARGET_DIR}"; then
-  pass "file symlink target parent dir returned"
-else
-  fail "file symlink target parent dir NOT returned (got: $file_symlink_output, expected: $FILE_SYMLINK_TARGET_DIR)"
-fi
-
-rm -rf "$FILE_SYMLINK_TARGET_DIR" "$FILE_SYMLINK_AGENTS_DIR"
+# --- Test 11: RETIRED by rip-cage-1spv ---
+# Sourced _collect_symlink_parents to prove a FILE symlink yields its parent
+# dir. The function is gone; the same observable (an agents/ file link gets a
+# parent row) is test-up-projection-rows.sh C1's agent line.
 
 # --- Shared helper: fake-msb PATH shim for Tests 14/19/20 (rip-cage-d2bo.2) ---
 # rip-cage-neu7.2 originally made this shared helper STAGE the operator's
@@ -378,44 +314,11 @@ FAKE_MSB
   chmod +x "${dir}/msb"
 }
 
-# --- Test 14: rc up --dry-run includes agents mount line ---
-echo ""
-echo "=== Test 14: rc up --dry-run includes agents mount line ==="
-if [[ -d "${HOME}/.claude/agents" ]]; then
-  TEST_DIR_T14=$(_host_scratch_mktemp_d rc-t)
-  mkdir -p "${TEST_DIR_T14}/.git"
-
-  # rc up checks the version label, so the image rc resolves has to read
-  # current for the test to reach the "Would mount" dry-run lines (not the
-  # stale-image early exit). A fake docker answers the label for the fixture
-  # tag; no image is built, tagged, or removed.
-  RC_VER_T14=$("${REPO_ROOT}/rc" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-  T14_FIXTURE_TAG="rip-cage-test-fixture:t14-agents"
-  if [[ -z "$RC_VER_T14" ]]; then
-    fail "Test 14 setup: could not read rc's version — cannot test agents mount"
-  else
-    # rc up launches from a native msb --conf file (ADR-031 D2), so the
-    # scratch project needs one. The stub image goes in the config's own
-    # image: key AND in RC_IMAGE, which now only steers rc's own image probes.
-    T14_CFG=$(rc_test_write_cage_conf "$TEST_DIR_T14" "$T14_FIXTURE_TAG")
-    T14_FAKE_MSB_DIR=$(mktemp -d)
-    _make_fake_msb_dir "$T14_FAKE_MSB_DIR" "$T14_FIXTURE_TAG"
-    _make_fake_docker_dir "$T14_FAKE_MSB_DIR" "$T14_FIXTURE_TAG" "$RC_VER_T14"
-    dry_run_output=$(PATH="${T14_FAKE_MSB_DIR}:${PATH}" RC_IMAGE="$T14_FIXTURE_TAG" \
-      RC_CAGE_CONF="$T14_CFG" \
-      "$RC" up --dry-run "$TEST_DIR_T14" 2>&1 || true)
-    rm -rf "$T14_FAKE_MSB_DIR"
-
-    if echo "$dry_run_output" | grep -q 'Would mount.*rc-context/agents'; then
-      pass "rc up --dry-run shows agents mount"
-    else
-      fail "rc up --dry-run missing agents mount line"
-    fi
-  fi
-  rm -rf "$TEST_DIR_T14"
-else
-  echo "SKIP: Test 14 — rc up --dry-run agents check, ~/.claude/agents not present"
-fi
+# --- Test 14: RETIRED by rip-cage-1spv ---
+# Asserted `rc up --dry-run` printed "Would mount ~/.claude/agents -> ...". rc
+# adds no agents mount now; the config's agents row does, and the row's
+# presence in a filled config and its absence from rc's argv are
+# test-up-projection-rows.sh E2/D1 and test-up-run-args-e2e.sh P2.
 
 # --- Test 15: beads-host-dolt in rc test (Tier 3: requires running rc container) ---
 echo ""

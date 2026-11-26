@@ -191,7 +191,6 @@ NEEDS_CONTAINER=(
   "test-pi-no-extensions.sh"  # rip-cage-sn1h: LOCKED-VARIANT-ONLY probe; requires running cage; self-skips under shipped OPEN default (rip-cage-p35a.1 / ADR-027 D1)
   "test-skills.sh"            # live meta-skill MCP handshake + cage-path/settings assertions inside a container (rip-cage-b6ia)
   "test-multiplexer-composable.sh" # E1 tier builds + runs a cage; G1 host-only grep-guards run always (rip-cage-61al.8)
-  "test-symlink-follow.sh"    # needs a non-reserved writable scratch dir for symlink targets; on Linux every writable top-level (/home,/tmp,/var) is in rc's FHS-reserved set (cli/up.sh:'_SFL_RESERVED_CAGE_PATHS'), so it only runs on macOS (mktemp→/private/var dodges rc's deliberate non-canonicalization). Not "needs a cage" but host-only-Linux-incompatible (rip-cage-woow)
   "test-cc-managed-settings-probe.sh" # rip-cage-wlwc.1: D8 CC managed-settings anchor probe — requires live authed cage + API call; self-skips if no cage or unauthed (NEEDS_CONTAINER+AUTH)
   "test-cc-dcg-managed-settings.sh"  # rip-cage-r9n4: DCG managed-settings regression — proves managed deny survives stripping ALL agent-writable layers; requires live authed cage (NEEDS_CONTAINER+AUTH)
   "test-mount-mode-e2e.sh"           # rip-cage-wlwc.3: real-cage ro/rw behavioral probes (RE1-RE3); self-skips without RC_E2E=1
@@ -801,7 +800,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-up-provider-env-not-forwarded.sh"   # rip-cage-rsh9.4: a host-exported provider key never reaches the msb create argv; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-msb-crashed-state.sh"   # rip-cage-4ev0: msb Crashed reads as stopped (exited), so rc up resumes it and --replace --dry-run plans the recreate, no CONTAINER_STATE_UNSUPPORTED; an unseen status (Paused) is still refused; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-up-resume-conf-secrets.sh"   # rip-cage-l18a: plain-resume of a stopped cage exports the conf secrets: (CCTOK) from the host secrets file before msb start; fake docker+msb, host-only
-  run_test "${SCRIPT_DIR}/test-claude-home-mounts.sh"   # rip-cage-mxr8: config owns ~/.claude/projects+sessions, rc owns the skills projection; template dry-run names each guest path once; fake docker+msb shims, host-only
+  run_test "${SCRIPT_DIR}/test-claude-home-mounts.sh"   # rip-cage-mxr8: config owns ~/.claude/projects+sessions (and, since rip-cage-1spv, the skills row); template dry-run names each guest path once; fake docker+msb shims, host-only
   run_test "${SCRIPT_DIR}/test-init-mountpoint-escapes.sh"   # rip-cage-p4ss.7: init mountpoint test decodes /proc/mounts octal escapes
   run_test "${SCRIPT_DIR}/test-net-strict-default.sh"   # rip-cage-q146: template sets network.strict: false (msb 0.7.3 flipped the default); rc up warns naming the line when a config lacks it; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-msb-exec-stdin.sh"   # rip-cage-q146: non-interactive msb exec closes stdin (msb 0.7.3 waits for stdin EOF on a pipe/socket, which hung rc doctor under an agent shell); fake msb, host-only
@@ -913,6 +912,7 @@ _run_all_tests() {
   # separate helper-level companion needed.
   run_test "${SCRIPT_DIR}/test-up-run-args-e2e.sh"        # §3(i) CRITICAL gate, e2e: real cmd_up through the content-keyed docker+msb shims
   run_test "${SCRIPT_DIR}/test-config-list-matcher.sh"    # rip-cage-vgtv.3: docs/reference/config.md is the one full list of what rc up adds to the msb create argv; tests/lib/config-list-match.py names every token of the empty-HOME and populated-HOME argv snapshots no row matches (host-only; reused by the vgtv.7 ratchet)
+  run_test "${SCRIPT_DIR}/test-up-projection-rows.sh"    # rip-cage-1spv: rc adds no skills/commands/agents/CLAUDE.md/pi/symlink-parent mount; the template carries them as rows the cage-config skill fills; rc up refuses an absent mount source and warns, with the exact line, on a missing piece row or an uncovered symlink (real rc behind the fake runtime; host-only)
   run_test "${SCRIPT_DIR}/test-build-msb-load.sh"         # rip-cage-7dkq (S1, msb migration): _build_msb_load unit tests (fake docker+msb PATH shims, host-only, no live daemon)
   run_test "${SCRIPT_DIR}/test-up-msb-load-wiring.sh"     # rip-cage-0v47: rc up's new-container/image-absent provisioning block calls _build_msb_load then _msb_warn_image_layer_drift IN THE SAME SHELL right after a successful _pull_or_build (fake docker+msb PATH shims + extract-and-eval against scratch-mutated copies, host-only, no live daemon, never a real cage)
   run_test "${SCRIPT_DIR}/test-msb-boot-smoke.sh"         # rip-cage-7dkq (S1, msb migration): effect-based docker-save->msb-load->boot->in-guest-exec smoke root + negative control (NEEDS_CONTAINER+NEEDS_MSB; self-skips without docker/msb/pre-built image)
@@ -933,7 +933,6 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-bd-host-preflight.sh"    # _bd_host_preflight dolt-server preflight helper (host-only)
   run_test "${SCRIPT_DIR}/test-container-name.sh"       # rip-cage-a0h item (c): container_name() collision-hash disambiguation regression — docker PATH-shim + real cmd_up --dry-run, host-only
   run_test "${SCRIPT_DIR}/test-lfs-warning.sh"          # rc --dry-run up LFS pointer-stub scan + silent-exit-1 regression
-  run_test "${SCRIPT_DIR}/test-symlink-follow.sh"       # symlink-follow scanner + fingerprint + denylist gating
   run_test "${SCRIPT_DIR}/test-image-drift-resume.sh"    # rip-cage-jnvb: rc up image-ID drift guard on resume — full-rc-through-fake-docker-shim T1-T6, host-only, no live container needed
   run_test "${SCRIPT_DIR}/test-multiplexer-fixed-at-create.sh"    # rip-cage-1yqa: RC_MULTIPLEXER differing from an existing cage's stored multiplexer is refused with the --replace hint; --replace applies it
   run_test "${SCRIPT_DIR}/test-multiplexer-default-at-create.sh"  # rip-cage-sfo3: unset RC_MULTIPLEXER at create takes the image's sole declared multiplexer; zero/several -> none; converge keeps the stored value; a recreate that keeps a value other than the image's sole declared one logs a note (rip-cage-kaqe)

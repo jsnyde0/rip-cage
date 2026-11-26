@@ -74,8 +74,7 @@ only when you launch, not when you write the file:
   (the CCTOK non-possession bridge's host file, see
   [`docs/reference/auth.md`](../../../docs/reference/auth.md)) is refused
   before any msb call** — remove that mount line rather than narrowing it.
-  One of rc's own skill/agent/pi-substrate symlink-parent mounts that would
-  contain it is skipped instead, with a stderr warning naming the mount.
+  The same refusal covers the agent-setup rows below.
 
 ## The mounts that make a session survive a recreate
 
@@ -169,6 +168,86 @@ logs `Preferences applied:` and `Preferences dropped:` at the next boot; a
 64 KiB file). To widen the allowlist, `COPY` your own list over
 `/etc/rip-cage/preference-keys` in your Dockerfile (see
 [`cage-image`](../cage-image/SKILL.md)); `rc` has no flag for it.
+
+## Your agent setup: skills, commands, agents, CLAUDE.md, pi
+
+A cage has your skills, commands, agents, both `CLAUDE.md` files and pi's
+instruction text only because **this file says so**: `rc` adds none of them
+([ADR-027](../../../docs/decisions/ADR-027-agent-substrate-projection.md) D5;
+rip-cage-1spv). Each is one read-only line at a `/home/agent/.rc-context/<name>`
+path that the template carries commented (the block "your agent setup"), and
+init links or copies it into place. Delete a line and that piece is off.
+
+Never offered: pi's `settings.json`, `models.json` (the cage's own) and
+`auth.json` (pi's credential rides `secrets:`). A row's source must exist: `rc
+up` refuses a config that names an absent one, before any msb call.
+
+1. Uncomment the line of every piece the host has a source for. Set `CONF` to
+   the config's real path first. A symlinked source (dotpi's `~/.pi/agent/skills`)
+   is written at its **resolved** path, because msb does not follow a host symlink.
+   Needs `realpath`. A piece with no host source stays commented.
+
+<!-- skill-step:projections -->
+```bash
+( # subshell: a failure stops this step, not your shell
+[ -f "${CONF:-}" ] || { echo "set CONF to your cage config file first"; exit 1; }
+MAP="$(mktemp)"
+want() { # NAME KIND(d|f|e) HOSTPATH: record the row when the host source exists
+  case "$2" in d) [ -d "$3" ] || return 0 ;; f) [ -f "$3" ] || return 0 ;; *) [ -e "$3" ] || return 0 ;; esac
+  printf '%s\t%s\n' "$1" "$(realpath "$3")" >> "$MAP"
+}
+want skills d "$HOME/.claude/skills"
+want commands d "$HOME/.claude/commands"
+want agents d "$HOME/.claude/agents"
+want global-claude.md f "$HOME/.claude/CLAUDE.md"
+want home-claude.md f "$HOME/CLAUDE.md"
+for _p in skills prompts roles AGENTS.md SYSTEM.md APPEND_SYSTEM.md; do want "pi-$_p" e "$HOME/.pi/agent/$_p"; done
+awk -F'\t' '
+  FILENAME == ARGV[1] { m[$1] = $2; next }
+  /^  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>\/.*:\/home\/agent\/\.rc-context\/[^:"]*:ro"$/ {
+    g = $0; sub(/^.*:\/home\/agent\/\.rc-context\//, "", g); sub(/:ro"$/, "", g)
+    if (g in m) { print "  - \"" m[g] ":/home/agent/.rc-context/" g ":ro\""; next }
+  }
+  { print }' "$MAP" "$CONF" > "$CONF.new" && cat "$CONF.new" > "$CONF" && rm -f "$CONF.new"
+echo "pieces uncommented: $(cut -f1 "$MAP" | paste -sd' ' -)"
+rm -f "$MAP"
+)
+```
+
+2. A skill or agent that is a **symlink** is a broken link in the cage unless a
+   row mounts its target, and the row depends on how the link is written
+   (an absolute link needs its target at the same path; a relative one at the
+   path the guest resolves it to, under `.rc-context`). `rc up` computes that
+   line and prints it; this step appends what it prints. It needs `rc` (set `RC`
+   if it is not on `PATH`) and the project directory.
+
+<!-- skill-step:symlink-parents -->
+```bash
+( # subshell: a failure stops this step, not your shell
+[ -f "${CONF:-}" ] || { echo "set CONF to your cage config file first"; exit 1; }
+[ -d "${PROJECT:-}" ] || { echo "set PROJECT to the project directory first"; exit 1; }
+ERR="$("${RC:-rc}" up --dry-run --conf "$CONF" "$PROJECT" 2>&1 >/dev/null)" \
+  || { echo "rc up --dry-run refused; fix that first:"; echo "$ERR"; exit 1; }
+NEW="$(mktemp)"
+printf '%s\n' "$ERR" | grep -E '^  - ".*"  # symlink ' | grep -vF 'outside $HOME' | while IFS= read -r _l; do
+  grep -qF -- "${_l%%  # symlink *}" "$CONF" || printf '%s\n' "$_l"
+done > "$NEW" || true
+awk 'FILENAME == ARGV[1] { a = a $0 "\n"; next } { print } /^mounts:/ && !d { printf "%s", a; d = 1 }' "$NEW" "$CONF" > "$CONF.new" \
+  && cat "$CONF.new" > "$CONF" && rm -f "$CONF.new"
+echo "symlink rows appended: $(wc -l < "$NEW" | tr -d ' ')"
+printf '%s\n' "$ERR" | grep -F 'outside $HOME' | sed 's/^/  not appended (outside $HOME, your call): /' || true
+rm -f "$NEW"
+)
+```
+
+*Done when:* `rc up --dry-run <project>` exits 0 and prints no `declares no row
+for` warning and no `host link(s)` warning (a piece you want off stays a
+commented line; the warning counts that as your decision). A link whose target
+lies outside `$HOME` is never appended; mount its parent yourself or copy the
+skill in. A link added to `~/.claude/skills` after this config was written is
+named at the next `rc up`; rerun step 2. Its row exposes the target's whole
+parent directory (siblings included) at that path; when the parent would be
+`$HOME` itself, `rc up` prints the target alone.
 
 ## The floor you do not write: protected paths
 
@@ -387,9 +466,6 @@ The one full list, each entry marked floor, mechanic or default, is the section
 [`docs/reference/config.md`](../../../docs/reference/config.md#what-rc-up-adds-to-the-msb-create-argv).
 Read it; this skill keeps no copy. Everything not on it belongs in your file.
 
-**Skills arrive through rc's projection, never a config line.** A config must
-not mount `~/.claude/skills` itself: `rc up` warns and init skips the symlink.
-
 **The device ceiling.** Every mount, named volume, hidden repo and the
 host-tool route is one virtiofs device, and libkrun fails the boot past 104 on
 Linux x86_64 (ADR-002 D11). `rc up` counts on create and converge and refuses
@@ -402,14 +478,10 @@ clone onto a volume for many repos or a repo the agent owns end to end. The
 side-by-side table is
 [`examples/workbench/README.md`](../../../examples/workbench/README.md) section 9.
 
-**Opting out of a hard-wired projection.** The `default` rows in that list have
-no off switch yet (`rip-cage-1spv` moves them into config lines). Two
-workarounds exist. Run `rc` under another `HOME`. Or mount over the
-destination, which makes init leave it alone: this works for skills, commands,
-agents, `~/.claude/CLAUDE.md` and the pi pieces, but **not for `~/CLAUDE.md`**.
-Init copies that one with no mounted-destination check, so a mount at its
-destination aborts init or is overwritten. For `~/CLAUDE.md` use the other
-workaround.
+**Opting out of a projection.** Delete its line (or leave it commented):
+that piece is off, and nothing else changes. The list above has no `default`
+rows left: skills, commands, agents, both `CLAUDE.md` files and the pi pieces
+are lines in your file ([above](#your-agent-setup-skills-commands-agents-claudemd-pi)).
 
 *Done when:* `rc up --dry-run <project>` exits 0, and every `-v`, `-e` and
 `--label` in its printed `Would run:` line has a row in that list (the dry-run

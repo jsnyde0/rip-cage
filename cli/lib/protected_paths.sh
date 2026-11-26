@@ -328,8 +328,8 @@ _protected_paths_secrets_dir() {
 #
 # Called at EVERY mount site that can expose the secrets dir -- the config's
 # own mounts AND every rc-generated mount whose source can resolve to $HOME,
-# $XDG_CONFIG_HOME, or an ancestor of either (skill/agent symlink-parent
-# mounts, the symlink-follow synthesis mount and pi substrate mounts -- see the
+# $XDG_CONFIG_HOME, or an ancestor of either (the worktree mounts, and the row
+# rc SUGGESTS for a skill symlink, _up_row_suggestable in cli/up.sh -- see the
 # cli/up.sh call sites; the beads redirect mount is checked through
 # _beads_redirect_refusal below). One predicate, one existence
 # rule, one ancestor rule: the too-narrow half of the defect this predicate

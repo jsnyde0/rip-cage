@@ -606,31 +606,34 @@ else
   fail "H15 pointer file under tmpfs (rc ${RCODE}): under /pp/.aws: $(_under /pp/.aws self): $(tail -2 <<<"$OUT" | cut -c1-300)"
 fi
 
-# H16: a mount rc generates itself (a skill symlink parent) at or inside a
-# hidden repo is dropped, with one printed line naming the host dir and the
-# fix; the complement (the repo mounted by its own ro line) keeps the mount.
+# H16: rc generates no skill-symlink-parent mount any more (rip-cage-1spv); the
+# row for a link whose target sits inside a hidden repo is one rc up would refuse,
+# so it is never SUGGESTED: the warning names the link and says to mount the repo
+# by its own ro line. The complement (that line present) hides nothing and the row
+# covers the link, so nothing is printed.
 F8="${T}/f8"
 mkdir -p "${F8}/home/code/dot/skills/myskill" "${F8}/home/.claude/skills"
 git -C "${F8}/home/code/dot" init -q
 ln -s "${F8}/home/code/dot/skills/myskill" "${F8}/home/.claude/skills/myskill"
 HIDE8="${F8}/home/.cache/rc/hidden-repo"
 DOT="${F8}/home/code/dot"
-RUN_HOME="${F8}/home" _run h16a "${F8}/home/code:${F8}/home/code"
+SKROW="${F8}/home/.claude/skills:/home/agent/.rc-context/skills:ro"
+RUN_HOME="${F8}/home" _run h16a "${F8}/home/code:${F8}/home/code" "$SKROW"
 _miss=""
 [[ $RCODE -eq 0 ]] || _miss+=" exit-${RCODE}"
 _has "${HIDE8}:${DOT}:ro" || _miss+=" hide-line"
 [[ "$(_under "$DOT")" -eq 1 ]] || _miss+=" lines-under-repo=$(_under "$DOT")"
-grep -qF "${DOT}/skills" <<<"$(grep -v '^Would run: ' <<<"$OUT")" || _miss+=" host-dir-not-named"
-grep -qF "mount ${DOT} by its own line; read-only is enough" <<<"$OUT" || _miss+=" fix-not-named"
-grep -qF "Would mount ${DOT}/skills ->" <<<"$OUT" && _miss+=" preview-still-announces-the-mount"
-if [[ -z "$_miss" ]]; then pass "H16 a skill symlink-parent mount inside a hidden repo is dropped and printed, exit 0"; else fail "H16 generated mount in hide --${_miss}: $(grep -v '^Would run: ' <<<"$OUT" | grep -iE 'dot|drop' | head -3 | cut -c1-300)"; fi
-RUN_HOME="${F8}/home" _run h16b "${F8}/home/code:${F8}/home/code" "${DOT}:${DOT}:ro"
+grep -qF "${DOT}/skills" <<<"$(grep -v '^Would run: ' <<<"$OUT")" || _miss+=" link-not-named"
+grep -qF "mount that repo by its own ro line" <<<"$OUT" || _miss+=" fix-not-named"
+grep -qE '^  - ".*:ro"  # symlink skills/myskill' <<<"$OUT" && _miss+=" a-row-rc-would-refuse-was-suggested"
+if [[ -z "$_miss" ]]; then pass "H16 a skill link into a hidden repo: no row suggested, the warning says to mount the repo by its own line, exit 0"; else fail "H16 link in hide --${_miss}: $(grep -v '^Would run: ' <<<"$OUT" | grep -iE 'dot|hidden' | head -3 | cut -c1-300)"; fi
+RUN_HOME="${F8}/home" _run h16b "${F8}/home/code:${F8}/home/code" "${DOT}:${DOT}:ro" "$SKROW"
 _miss=""
 [[ $RCODE -eq 0 ]] || _miss+=" exit-${RCODE}"
 grep -qF "${HIDE8}" <<<"$ARGV" && _miss+=" hide-present"
-_has "${DOT}/skills:${DOT}/skills:ro" || _miss+=" skill-parent-mount-missing"
+grep -qF "symlink skills/myskill" <<<"$OUT" && _miss+=" link-still-reported"
 grep -qF "by its own line" <<<"$OUT" && _miss+=" printed"
-if [[ -z "$_miss" ]]; then pass "H16 with the repo mounted by its own ro line: no hide, the skill-parent mount stays, nothing printed"; else fail "H16 complement --${_miss}"; fi
+if [[ -z "$_miss" ]]; then pass "H16 with the repo mounted by its own ro line: no hide, the row covers the link, nothing printed"; else fail "H16 complement --${_miss}"; fi
 
 if grep -Eq '^(docker (save|tag|pull|build|image load)|msb (load|create|pull|image load))' "$CALL_LOG"; then
   fail "G9 dry-run reached a mutating runtime call: $(grep -E '^(docker|msb) ' "$CALL_LOG" | head -3 | tr '\n' ';')"

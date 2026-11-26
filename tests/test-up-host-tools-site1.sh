@@ -131,6 +131,7 @@ auth_case "row = parent of the state root"     "$XDG_STATE_HOME"    "$STATE_ROOT
 auth_case "row = child of the state root"      "$STATE_ROOT/x"      "$STATE_ROOT"
 # Ruling 2026-11-09: a mount strictly inside the --conf dir is allowed (the
 # config-beside-project layout); only equals-or-contains is refused. PASS control:
+mkdir -p "$T/conf/sub"   # rip-cage-1spv: a row whose source is absent is refused before this check
 mk_conf "$T/conf/a.yaml" "$T/ws" "$T/conf/sub:/x"
 run_up -- up --conf "$T/conf/a.yaml" "$T/ws"
 if grep -q '^msb create' "$LOG" && [[ "$OUT" != *"Error:"* ]]; then pass "A: row strictly inside the --conf dir is allowed (fake create recorded)"; else fail "A: child of --conf dir: ${OUT}"; fi
@@ -202,24 +203,27 @@ echo "=== E: socket path limit ==="
 LONG="${T}/$(printf 'a%.0s' $(seq 1 130))"
 refuse_both "E: over-limit socket path" "RC_PYTHON3=$T/bin/okpy" "RC_STATE_DIR=$LONG" -- --conf "$T/conf/c.yaml" "$T/ws" :: "Error:" "RC_STATE_DIR"
 
-# --- F. dropped computed mounts ----------------------------------------------
-echo "=== F: a computed mount over an authority directory is dropped ==="
+# --- F. a symlink-parent row over an authority directory is never suggested -----
+# (rip-cage-1spv: rc used to MOUNT the parent and drop it here; it mounts nothing now, and
+# the row it SUGGESTS for an uncovered skill link must be one rc up accepts.)
+echo "=== F: the suggested row for a skill link never names an authority directory ==="
 mkdir -p "$HOME/.claude/skills" "$XDG_CONFIG_HOME/some-skill"
 ln -s "$XDG_CONFIG_HOME/some-skill" "$HOME/.claude/skills/some-skill"
-mk_conf "$T/conf/f.yaml" "$T/ws"
+mk_conf "$T/conf/f.yaml" "$T/ws" "$HOME/.claude/skills:/home/agent/.rc-context/skills:ro"
 run_up -- up --dry-run --conf "$T/conf/f.yaml" "$T/ws"
 ARGV=$(printf '%s\n' "$OUT" | grep '^Would run: msb create' || true)
-if [[ "$OUT" == *"Warning:"*"$PROJECTS"* && -n "$ARGV" && "$ARGV" != *"-v ${XDG_CONFIG_HOME}:"* && "$OUT" != *"Would mount ${XDG_CONFIG_HOME} ->"* ]]; then
-  pass "F: --dry-run warns naming the authority dir and drops the mount from the printed argv"
+if [[ -n "$ARGV" && "$ARGV" != *"-v ${XDG_CONFIG_HOME}:"* && "$OUT" != *"  - \"${XDG_CONFIG_HOME}:"* \
+   && "$OUT" == *"  - \"${XDG_CONFIG_HOME}/some-skill:${XDG_CONFIG_HOME}/some-skill:ro\""* ]]; then
+  pass "F: --dry-run suggests the target alone, never the authority-directory parent, and the argv has no such mount"
 else
-  fail "F: dry-run drop: ${OUT}"
+  fail "F: dry-run: ${OUT}"
 fi
 run_up -- up --conf "$T/conf/f.yaml" "$T/ws"
 CREATE=$(grep '^msb create' "$LOG" || true)
-if [[ "$OUT" == *"Warning:"*"$PROJECTS"* && -n "$CREATE" && "$CREATE" != *"-v ${XDG_CONFIG_HOME}:"* ]]; then
-  pass "F: real run warns naming the authority dir and the create argv has no such mount"
+if [[ -n "$CREATE" && "$CREATE" != *"-v ${XDG_CONFIG_HOME}:"* && "$OUT" != *"  - \"${XDG_CONFIG_HOME}:"* ]]; then
+  pass "F: real run: the create argv has no such mount and no authority-directory row is suggested"
 else
-  fail "F: real drop: ${OUT} / ${CREATE}"
+  fail "F: real run: ${OUT} / ${CREATE}"
 fi
 rm -f "$HOME/.claude/skills/some-skill"
 

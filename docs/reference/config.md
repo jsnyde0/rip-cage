@@ -77,7 +77,7 @@ mounts:
 
 **The lines are narrow, not whole-directory (ADR-027 D5).** The first mounts only `~/.claude/projects/<project key>`, where the key is the project's resolved absolute path with every character outside `A-Za-z0-9` turned into `-` (the name Claude Code gives the project's directory, and what `rc` exports as `RC_HOST_PROJECT_KEY`). The second mounts a per-cage directory, `~/.claude/sessions/<cage name>`, at the guest's `~/.claude/sessions`. A cage therefore reads and writes its own project's transcripts and memory and nothing of any other project's. `rc up` creates both host directories when the config names them, so the bind sources exist before `msb create`. The shipped template carries them as placeholders (`<HOST_PROJECT_KEY>`, `<CAGE-NAME>`) and the `cage-config` skill fills them.
 
-**Host skills need no line.** `rc` projects `~/.claude/skills` itself (read-only at `/home/agent/.rc-context/skills`, symlinked into `~/.claude/skills` by init). Mounting `~/.claude/skills` from the config puts a mountpoint where that symlink goes; `rc up` warns and init leaves the mount in place.
+**Your agent setup is lines too**, covered next.
 
 **The host `~/.claude.json` is never mounted** (ADR-027 D5). It holds user-scope `mcpServers` tokens, account metadata and per-project history, and anything the guest can read can leave over an allowed channel. `rc up` refuses a config that mounts it, and a `.claude.json` inside a mounted tree is covered (the `.claude.json` line in the [protected-paths list](../../share/rip-cage/protected-paths)). An operator who keeps their own copy of that list does not get the line (rc never merges the two); `rc up` prints a notice naming the shipped entries the copy lacks. What claude does instead depends on the shape:
 
@@ -85,6 +85,34 @@ mounts:
 - **With the `examples/claude` recipe.** Its session wrapper treats the image default as unset and uses `~/.claude-sessions/<handle>`, seeded once from init's seed and then owned by that session dir. On every launch the wrapper sets `hasSeenAutoDefaultNudge: true` and `projects["/workspace"].hasTrustDialogAccepted: true` in that session's `.claude.json` (rip-cage-ik49), so the recipe path starts unattended past both. Init's `~/.claude/.claude.json` is unused there.
 
 A cage created before this rule held a seed copied from the host file; its first boot without the mount replaces that seed and `~/.claude/.claude.json` with the synthesised ones. A session dir the recipe wrapper seeded earlier is not rewritten.
+
+### Agent setup: skills, commands, agents, CLAUDE.md, pi
+
+`rc` adds none of these to the create argv. Each is a read-only line at a `/home/agent/.rc-context/<name>` path, the staging path `init-rip-cage.sh` reads; init **links** the directories and the pi pieces into place and **copies** both `CLAUDE.md` files. The shipped template carries every line commented, with `<ABSOLUTE_PATH_TO_YOUR_HOME>` placeholders; the [`cage-config`](../../.claude/skills/cage-config/SKILL.md) skill uncomments the ones your HOME has a source for.
+
+| Line's guest path (under `/home/agent/.rc-context/`) | Host source | Init does |
+|---|---|---|
+| `skills`, `commands`, `agents` | `~/.claude/skills`, `~/.claude/commands`, `~/.claude/agents` | links `~/.claude/<name>` to it |
+| `global-claude.md` | `~/.claude/CLAUDE.md` | copies it to `~/.claude/CLAUDE.md`, then appends the cage section |
+| `home-claude.md` | `~/CLAUDE.md` | copies it to `~/CLAUDE.md` |
+| `pi-skills`, `pi-prompts`, `pi-roles`, `pi-AGENTS.md`, `pi-SYSTEM.md`, `pi-APPEND_SYSTEM.md` | the same name under `~/.pi/agent/` | links it into pi's agent dir |
+
+- **Off switch: delete the line.** That piece is absent in the cage and nothing errors. Leave it as a comment and `rc up` stays quiet; with no mention at all, `rc up` warns that the config declares no row for a piece the host has (the old-config case), naming the exact line.
+- **The source must exist.** A row whose host source is absent fails the msb boot, naming only a mount hash, so `rc up` refuses it before any msb call and names the row (`MOUNT_SOURCE_ABSENT` under `--output json`). Delete the row or restore the source.
+- **A symlinked source is written at its resolved path** (msb does not follow a host symlink in a mount source); dotpi's `~/.pi/agent/skills` is the usual case.
+- **Never lines:** pi's `settings.json` and `models.json` (they stay the cage's own) and `auth.json` (pi's credential rides `secrets:`).
+- **Mount the staging path, not the destination.** A row at `/home/agent/CLAUDE.md` makes init fail (the destination is read-only); a row at `/home/agent/.claude/skills` leaves init's link out and relative links unresolved.
+
+**Symlinks inside skills, commands and agents.** In the guest the links are read where init placed them, so an **absolute** link needs its target mounted at the same absolute path, and a **relative** link needs its target at the path the guest resolves it to: the link's value applied to `/home/agent/.rc-context/<dir>` (`../ext/x` from `skills` is `/home/agent/.rc-context/ext/x`). `rc` computes no such mount. `rc up` names every link no row reaches, with the line to add:
+
+```
+  - "/Users/you/code/skill-src:/Users/you/code/skill-src:ro"  # symlink skills/abs-link -> /Users/you/code/skill-src/abs-skill
+  - "/Users/you/.claude/ext:/home/agent/.rc-context/ext:ro"  # symlink skills/rel-link -> ../ext/rel-skill
+```
+
+It warns and does not refuse (the cage boots; only that link is broken), and the cage-config skill appends the lines. A row mounts the target's **parent**, siblings included, so one row covers every link into a monorepo; when that parent would be `$HOME` itself or an ancestor, the printed line mounts the target alone. A broken host link is named as broken. `rc up` scans the directories your rows stage, so a link added after the config was written is named at the next `rc up`.
+
+**Configs written before rip-cage-1spv have none of these lines** and lose the pieces on their next cage, because `rc` no longer adds them. `rc up` names each missing line (exact text, resolved paths) before the boot; adding them restores the cage. A running cage keeps what it was created with until `rc up --replace`.
 
 ### Named volumes
 
@@ -180,9 +208,9 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 
 - `floor` — safety: what `rc` never does, or refuses, against the caged agent. A config cannot remove it; you can only knowingly edit your own copy of a shipped list or image file ([ADR-005](../decisions/ADR-005-ecosystem-tools.md) D12).
 - `mechanic` — computed per launch from the host or the cage name; a config line cannot hold it.
-- `default <bead>` — an opinion `rc` hard-wires today. The named bead moves it into a visible config line you can delete ([ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D5 direction). Until it lands, the off switch is one of the two workarounds in the [`cage-config`](../../.claude/skills/cage-config/SKILL.md) skill.
+- `default <bead>` — an opinion `rc` hard-wires today. The named bead moves it into a visible config line you can delete ([ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D5 direction). No row carries it today: the last ones (skills, commands, agents, both `CLAUDE.md` files, the pi text pieces, and the symlink-parent mounts) became config rows in rip-cage-1spv, below.
 
-**Token notation.** The first column is what the test extracts from an argv: `FLAG KEY`. KEY is, for `-v` and `--mount-file`, the guest path plus `:ro` when read-only (prefixed `=` when the host path is the same string, a mirror mount, and `hidden:` when the host side is `rc`'s hidden-repo placeholder); for `-e`, the variable name; for `--label`, the label key; for `--tmpfs`, the guest path; for `--vsock`, the port. A flag with no key (`--conf`, `--name`, `--log-level`, `--replace`, `--workdir`, `--cpus`, `--memory`) stands alone, its value elided. `*` matches any characters, so a row with `*` is a pattern for a class `rc` computes from your host. The "D5 row" column names the [ADR-027 D5](../decisions/ADR-027-agent-substrate-projection.md) table row a row implements, `-` where none; a D5 projection row is `default`, never `mechanic`.
+**Token notation.** The first column is what the test extracts from an argv: `FLAG KEY`. KEY is, for `-v` and `--mount-file`, the guest path plus `:ro` when read-only (prefixed `=` when the host path is the same string, a mirror mount, and `hidden:` when the host side is `rc`'s hidden-repo placeholder); for `-e`, the variable name; for `--label`, the label key; for `--tmpfs`, the guest path; for `--vsock`, the port. A flag with no key (`--conf`, `--name`, `--log-level`, `--replace`, `--workdir`, `--cpus`, `--memory`) stands alone, its value elided. `*` matches any characters, so a row with `*` is a pattern for a class `rc` computes from your host. The "D5 row" column names the [ADR-027 D5](../decisions/ADR-027-agent-substrate-projection.md) table row a row implements, `-` where none; a D5 projection row would be `default`, never `mechanic`, and none is on the argv.
 
 | Token | Kind | D5 row | When it appears |
 |---|---|---|---|
@@ -194,19 +222,6 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 | `--cpus` | mechanic | - | only when you pass `rc up --cpus`; it beats the config's `cpus:` |
 | `--memory` | mechanic | - | only when you pass `rc up --memory`; it beats the config's `memory:` |
 | `-p *` | mechanic | - | only when you pass `rc up --port` |
-| `-v /home/agent/.rc-context/skills:ro` | default rip-cage-1spv | skills, commands, agents | `~/.claude/skills` exists on the host |
-| `-v /home/agent/.rc-context/commands:ro` | default rip-cage-1spv | skills, commands, agents | `~/.claude/commands` exists |
-| `-v /home/agent/.rc-context/agents:ro` | default rip-cage-1spv | skills, commands, agents | `~/.claude/agents` exists |
-| `-v /home/agent/.rc-context/global-claude.md:ro` | default rip-cage-1spv | `~/.claude/CLAUDE.md` | `~/.claude/CLAUDE.md` exists |
-| `-v /home/agent/.rc-context/home-claude.md:ro` | default rip-cage-1spv | `~/CLAUDE.md` | `~/CLAUDE.md` exists |
-| `-v /home/agent/.rc-context/pi-skills:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/skills` exists (symlinks resolved first) |
-| `-v /home/agent/.rc-context/pi-prompts:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/prompts` exists |
-| `-v /home/agent/.rc-context/pi-roles:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/roles` exists |
-| `-v /home/agent/.rc-context/pi-AGENTS.md:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/AGENTS.md` exists |
-| `-v /home/agent/.rc-context/pi-SYSTEM.md:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/SYSTEM.md` exists |
-| `-v /home/agent/.rc-context/pi-APPEND_SYSTEM.md:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/APPEND_SYSTEM.md` exists |
-| `-v =*:ro` | mechanic | - | a symlink in `~/.claude/skills` or `~/.claude/agents` resolves to a directory under `$HOME`: that parent is mounted read-only at its host-absolute path (a target outside `$HOME` is skipped with a warning); also a `~/.pi/agent` symlink to instruction text (next row) |
-| `-v =*` | mechanic | - | an absolute symlink in `~/.pi/agent` points outside it, and its target is not under a reserved cage path (`/bin /boot /dev /etc /home /lib /opt /proc /root /run /sbin /sys /usr /var /tmp /workspace`; one that is aborts `rc up` naming the link): its target is mounted at its host-absolute path, read-only for instruction text (`AGENTS.md`, `SYSTEM.md`, `APPEND_SYSTEM.md`, `skills`, `prompts`, `roles`), read-write otherwise. `auth.json`, `settings.json`, `models.json`, `keybindings.json`, `themes`, `extensions` and `bin` are filtered out and never mounted |
 | `-v /workspace/.git-main` | mechanic | - | the project is a git worktree: the main `.git` mounted read-write |
 | `-v /workspace/.git:ro` | mechanic | - | the project is a git worktree: the corrected `.git` pointer file |
 | `-v /workspace/.beads` | mechanic | - | the project's `.beads/` is a redirect, or a worktree with no runtime data: the real `.beads/` mounted over it |
@@ -235,12 +250,11 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 | `--label rc.hidden-repos-sha` | mechanic | - | always: the hash of the repos `rc` hides |
 | `--label rc.host-tools` | mechanic | - | always: `present` or `absent` |
 | `--label rc.state-dir` | mechanic | - | only with a host-tool declaration |
-| `--label rc.symlink-follow-fingerprint` | mechanic | - | always: the hash of the `~/.pi/agent` symlink-follow mount set |
 | `--label rc.session.multiplexer` | mechanic | - | always |
 | `--label rc.egress.config-override` | mechanic | - | always |
 | `--label rc.auth.credential-mounts*` | mechanic | - | always: three constant posture labels (`rc.auth.credential-mounts`, `.claude`, `.pi`) |
 
-**Not on the argv, so not rows.** Reading and exporting the CCTOK setup-token for msb `--secret` happens in `rc`'s own process, not on the command line. A protected file inside a read-only mount is covered in-guest after boot and never reaches msb (`Would cover <path> in-guest`). `--pids-limit` and `--add-host` are dropped by `rc`'s translator. The Claude preferences file, `~/.claude/output-styles` and the `~/.claude/projects` and `~/.claude/sessions` mounts are lines in your config, never `rc` additions ([ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D5). `--env-file` lines you pass to `rc up` become `-e` arguments of your own naming, which the matcher does not know.
+**Not on the argv, so not rows.** Your agent setup: `~/.claude/skills`, `commands`, `agents`, both `CLAUDE.md` files, the pi instruction text (`skills`, `prompts`, `roles`, `AGENTS.md`, `SYSTEM.md`, `APPEND_SYSTEM.md`) and the targets of symlinks inside them are lines in **your config** ([Agent setup](#agent-setup-skills-commands-agents-claudemd-pi)), never `rc` additions. Reading and exporting the CCTOK setup-token for msb `--secret` happens in `rc`'s own process, not on the command line. A protected file inside a read-only mount is covered in-guest after boot and never reaches msb (`Would cover <path> in-guest`). `--pids-limit` and `--add-host` are dropped by `rc`'s translator. The Claude preferences file, `~/.claude/output-styles` and the `~/.claude/projects` and `~/.claude/sessions` mounts are lines in your config, never `rc` additions ([ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D5). `--env-file` lines you pass to `rc up` become `-e` arguments of your own naming, which the matcher does not know.
 
 **The match is scripted.** `uv run tests/lib/config-list-match.py --list docs/reference/config.md --argv <snapshot>` reads this table and an argv snapshot and names every token no row matches. `bash tests/test-config-list-matcher.sh` runs it over the argv of `rc up` under an empty and a populated `$HOME`. A row no snapshot exercises (a worktree, a host-tool route) is still a row: add a fixture line when you add the argument.
 

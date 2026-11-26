@@ -63,7 +63,6 @@ resume_run() {
     _msb_sandbox_state() { echo "exited"; }
     _up_converge_needed() { return 1; }
     _up_resolve_resume_image_drift_stopped() { :; }
-    _up_resolve_resume_symlink_fingerprint() { :; }
     _up_init_container() { _UP_INIT_OK=true; }
     _msb_start() {
       # Read CCTOK from a CHILD process (printenv), the way msb does: an

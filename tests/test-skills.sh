@@ -375,12 +375,10 @@ echo ""
 echo "=== Broken Symlink Warning Check (rip-cage-a0h item (b)) ==="
 echo ""
 
-# _collect_symlink_parents (cli/up.sh:_collect_symlink_parents) used to skip broken symlinks under
-# ~/.claude/skills / ~/.claude/agents SILENTLY (cli/up.sh:'realpath "$entry"' realpath-fails path,
-# cli/up.sh:'[[ ! -e "$target" ]]' [[ -e ]]-false path). Both must now warn to stderr naming the broken
-# link (existing skip behavior is preserved — the link still isn't emitted as
-# a mount parent). Host-only: sources rc directly against a fake HOME/asset
-# dir, mirroring tests/test-symlink-follow.sh's `source "$RC"` convention.
+# rc's pre-launch symlink check (cli/up.sh:_up_warn_uncovered_symlinks, rip-cage-1spv;
+# it replaced _collect_symlink_parents) must name a broken link under the skills dir
+# staged by a config row, and print no row for it: no mount can mend a link whose target
+# does not exist. Host-only: sources rc directly against a fake HOME/asset dir.
 #
 # Host-vs-in-cage detection: reuses _TS_IN_CAGE (top of file), which tests
 # the same /etc/rip-cage/release sentinel this block always used. This script
@@ -401,7 +399,8 @@ else
   _bsw_stdout_file=$(mktemp)
   _bsw_stderr_file=$(mktemp)
   _bsw_exit=0
-  HOME="${_bsw_test_home}" bash -c "source '${_bsw_rc}'; _collect_symlink_parents '${_bsw_test_home}/.claude/skills'" \
+  _bsw_rows=$(printf '%s\t%s\t%s\n' "${_bsw_test_home}/.claude/skills" /home/agent/.rc-context/skills ro)
+  HOME="${_bsw_test_home}" bash -c "source '${_bsw_rc}'; _up_warn_uncovered_symlinks cage.yaml \"\$1\"" _ "${_bsw_rows}" \
     >"${_bsw_stdout_file}" 2>"${_bsw_stderr_file}" || _bsw_exit=$?
   _bsw_out=$(cat "${_bsw_stdout_file}")
   _bsw_err=$(cat "${_bsw_stderr_file}")
@@ -409,7 +408,8 @@ else
 
   if [[ "${_bsw_exit}" -eq 0 ]] \
      && echo "${_bsw_err}" | grep -qF "${_bsw_broken_link}" \
-     && echo "${_bsw_err}" | grep -qiE "broken|unresolvable" \
+     && echo "${_bsw_err}" | grep -qiE "broken" \
+     && ! echo "${_bsw_err}" | grep -qE '^  - "' \
      && [[ -z "${_bsw_out}" ]]; then
     check "broken symlink under skills dir: stderr warning names the link, function still skips it (exit 0)" "pass"
   else

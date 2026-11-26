@@ -14,9 +14,9 @@
 # the session mounts and the allowlist. One file, lists complete.
 #
 # WHAT rc ADDS AT LAUNCH, beyond this file: the one full list, with each
-# entry marked floor, mechanic or default, is the section "What `rc up` adds
-# to the `msb create` argv" in docs/reference/config.md. Everything not on
-# that list belongs here.
+# entry marked floor or mechanic, is the section "What `rc up` adds to the
+# `msb create` argv" in docs/reference/config.md. Everything not on that list
+# belongs here, your skills, agents and CLAUDE.md rows included.
 #
 # Every host path must be ABSOLUTE and must not traverse a symlink: msb does
 # not follow a host-side symlink in a bind source, and the mount fails at boot
@@ -55,8 +55,6 @@ mounts:
   # `-` (the dir name under ~/.claude/projects); <CAGE-NAME> names this cage.
   # rc creates both host directories at `rc up`.
   #
-  # Host skills need NO line here: rc projects ~/.claude/skills itself (see
-  # WHAT rc ADDS above). Do not mount ~/.claude/skills in this file.
   - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/projects/<HOST_PROJECT_KEY>:/home/agent/.claude/projects/<HOST_PROJECT_KEY>"
   - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/sessions/<CAGE-NAME>:/home/agent/.claude/sessions"
 
@@ -80,6 +78,36 @@ mounts:
   # placeholder auth.json examples/pi-providers/codex-secret.sh writes. It
   # holds no real token; read-only, so the guest never rewrites a host file.
   # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.config/rip-cage/pi-codex/auth.json:/home/agent/.pi/agent/auth.json:ro"
+
+  # --- your agent setup: skills, commands, agents, CLAUDE.md, pi (ADR-027 D5) ---
+  # rc adds none of these (rip-cage-1spv): each is a read-only line here, at a
+  # /home/agent/.rc-context/<name> path, and init links it (skills, commands,
+  # agents, the pi pieces) or copies it (both CLAUDE.md) into place. Delete a
+  # line and that piece is off. msb fails the boot on a source that does not
+  # exist and `rc up` refuses a config that names one, so uncomment only what
+  # the host has. The cage-config skill fills them for your HOME: a symlinked
+  # source is written at its resolved path (msb does not follow one), and
+  # pi's settings.json, models.json and auth.json are never offered (they stay
+  # the cage's own; pi's credential rides `secrets:`).
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/skills:/home/agent/.rc-context/skills:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/commands:/home/agent/.rc-context/commands:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/agents:/home/agent/.rc-context/agents:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/CLAUDE.md:/home/agent/.rc-context/global-claude.md:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/CLAUDE.md:/home/agent/.rc-context/home-claude.md:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.pi/agent/skills:/home/agent/.rc-context/pi-skills:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.pi/agent/prompts:/home/agent/.rc-context/pi-prompts:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.pi/agent/roles:/home/agent/.rc-context/pi-roles:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.pi/agent/AGENTS.md:/home/agent/.rc-context/pi-AGENTS.md:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.pi/agent/SYSTEM.md:/home/agent/.rc-context/pi-SYSTEM.md:ro"
+  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.pi/agent/APPEND_SYSTEM.md:/home/agent/.rc-context/pi-APPEND_SYSTEM.md:ro"
+  #
+  # A SKILL OR AGENT THAT IS A SYMLINK needs its target mounted too, or it is
+  # a broken link in the cage. rc computes no such row: `rc up` names each link
+  # no row reaches, with the line to add, and the cage-config skill appends
+  # them. The shapes, for a link in the skills dir:
+  #   absolute link:  "<TARGET_PARENT>:<TARGET_PARENT>:ro"   (the same path)
+  #   relative link:  "<TARGET_PARENT>:/home/agent/.rc-context/<RESOLVED_PARENT>:ro"
+  #                   (the path the guest resolves it to, under .rc-context)
 
   # --- your Claude taste, off by default (ADR-027 D5) --------------------
   # Two read-only lines. The first carries the preferences FILE: init copies

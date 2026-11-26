@@ -1,0 +1,382 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015,SC2016  # A && pass || fail is the file idiom; single quotes hold literal \$HOME text
+set -uo pipefail
+
+# tests/test-up-projection-rows.sh -- rip-cage-1spv: rc stops adding the
+# HOME-keyed projections (skills, commands, agents, both CLAUDE.md, the pi text
+# pieces) and the symlink-parent mounts; the shipped template carries them as
+# config rows; rc up checks the config's rows before any msb call. Real rc
+# behind the fake runtime (tests/_fake-runtime-lib.sh): no cage, no daemon.
+#
+#   A  a mount row whose host source is absent is REFUSED before any msb call
+#      (text and --output json), naming the source and the row; rc's own seeded
+#      session dirs are exempt
+#   B  a host piece with no row in the config is WARNED, with the exact line
+#      (resolved path); a row or a commented row silences it
+#   C  a host skill/agent/commands symlink no row reaches is WARNED, with the
+#      exact parent row (absolute: same path; relative: the .rc-context
+#      resolution path; a HOME-wide parent narrows to the target itself)
+#   D  the real create argv holds no rc-generated .rc-context or symlink-parent
+#      -v row under a populated HOME, whatever the config says
+#   E  the cage-config skill's two steps fill the template for this HOME, and
+#      the filled config passes rc up --dry-run with no warning left
+#   F  the two contradicting guards are gone
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="${SCRIPT_DIR}/.."
+RC="${REPO_ROOT}/rc"
+SKILL="${REPO_ROOT}/.claude/skills/cage-config/SKILL.md"
+TEMPLATE="${REPO_ROOT}/share/rip-cage/cage.yaml.template"
+
+FAILURES=0
+pass() { echo "PASS: $1"; }
+fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
+
+command -v yq >/dev/null 2>&1 || { echo "SKIP: yq not on PATH"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
+
+# shellcheck source=tests/_fake-runtime-lib.sh
+source "${SCRIPT_DIR}/_fake-runtime-lib.sh"
+
+T=$(mktemp -d /tmp/rc-projrows-XXXXXX) || { echo "FAIL: cannot create a temp dir"; exit 1; }
+T=$(cd "$T" && pwd -P)
+LOG="${T}/calls.log"
+: > "$LOG"
+FAKE_BIN=$(fake_runtime_bin "$LOG")
+trap 'rm -rf "$T" "$FAKE_BIN"' EXIT
+
+export HOME="${T}/home"
+export XDG_CONFIG_HOME="${T}/home/.config"
+export XDG_STATE_HOME="${T}/home/.local/state"
+export PATH="${FAKE_BIN}:${PATH}"
+unset RC_STATE_DIR RC_CAGE_CONF RC_IMAGE
+
+mkdir -p "$HOME/.claude" "$T/ws" "$T/conf" "$T/cwd"
+# the shipped template declares the CCTOK secret, so rc up wants a well-shaped token file
+mkdir -p "$XDG_CONFIG_HOME/rip-cage/secrets"
+printf 'sk-ant-oat01-%s' "$(printf 'x%.0s' $(seq 1 100))" > "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK"
+chmod 600 "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK"
+
+# mk_conf FILE [EXTRA_ROW...] -- a minimal native config for $T/ws.
+mk_conf() {
+  local _f="$1"; shift
+  local _k
+  _k=$(printf '%s' "$T/ws" | tr -c 'A-Za-z0-9' '-')
+  {
+    printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\n' "$T/ws"
+    printf '  - "%s/.claude/projects/%s:/home/agent/.claude/projects/%s"\n  - "%s/.claude/sessions/t:/home/agent/.claude/sessions"\n' "$HOME" "$_k" "$_k" "$HOME"
+    local _r
+    for _r in "$@"; do printf '  - "%s"\n' "$_r"; done
+    printf 'network:\n  policy: none\n  strict: false\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
+  } > "$_f"
+}
+
+OUT=''; ERR=''; EX=0
+# run_up ARGS... -> OUT (stdout), ERR (stderr), EX; the call log holds this run only.
+run_up() {
+  : > "$LOG"
+  local _o _e
+  _o=$(mktemp "$T/o.XXXXXX"); _e=$(mktemp "$T/e.XXXXXX")
+  (cd "$T/cwd" && "$RC" "$@" >"$_o" 2>"$_e")
+  EX=$?
+  OUT=$(cat "$_o"); ERR=$(cat "$_e")
+  rm -f "$_o" "$_e"
+}
+msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' || true; }
+
+# ---------------------------------------------------------------------------
+echo "=== A: a mount row whose host source is absent is refused before any msb call ==="
+mk_conf "$T/conf/a.yaml" "$T/nope/skills:/home/agent/.rc-context/skills:ro"
+for _mode in real dry; do
+  if [[ "$_mode" == dry ]]; then run_up up --dry-run --conf "$T/conf/a.yaml" "$T/ws"; else run_up up --conf "$T/conf/a.yaml" "$T/ws"; fi
+  _n=$(printf '%s\n' "$ERR" | grep -c '^Error:' || true)
+  if [[ "$EX" -ne 0 && "$_n" == 1 && "$ERR" == *"$T/nope/skills"* && "$ERR" == *"/home/agent/.rc-context/skills"* && -z "$(msb_calls)" ]]; then
+    pass "A1 ($_mode): refused, one Error: line, names the source and the row, no msb call"
+  else
+    fail "A1 ($_mode): exit=${EX} errors=${_n} msb=$(msb_calls) err=${ERR}"
+  fi
+done
+run_up --output json up --dry-run --conf "$T/conf/a.yaml" "$T/ws"
+if [[ "$EX" -ne 0 && "$(printf '%s' "$OUT" | jq -r '.code' 2>/dev/null)" == "MOUNT_SOURCE_ABSENT" && "$OUT" == *"$T/nope/skills"* ]]; then
+  pass "A2: --output json carries code MOUNT_SOURCE_ABSENT and the source"
+else
+  fail "A2: json refusal: exit=${EX} out=${OUT}"
+fi
+mk_conf "$T/conf/a2.yaml"
+run_up up --dry-run --conf "$T/conf/a2.yaml" "$T/ws"
+if [[ "$EX" -eq 0 && "$ERR" != *"Error:"* ]]; then
+  pass "A3: rc's own seeded projects/sessions rows are exempt (a minimal config passes)"
+else
+  fail "A3: minimal config refused: exit=${EX} err=${ERR}"
+fi
+
+# ---------------------------------------------------------------------------
+# Populated HOME: one source for every piece, one absolute and one relative
+# skill symlink, one agent symlink, one symlink whose parent is HOME itself, and
+# pi pieces including a relative symlink (dotpi's idiom).
+echo "=== populate HOME ==="
+mkdir -p "$HOME/.claude/rel-src/rel-skill" "$HOME/.claude/skills/real-skill" "$HOME/.claude/commands" "$HOME/.claude/agents" \
+  "$HOME/code/skill-src/abs-skill" "$HOME/code/agent-src" "$HOME/loose-skill" \
+  "$HOME/.pi/agent/prompts" "$HOME/.pi/agent/roles" "$HOME/code/dotpi/skills"
+echo s > "$HOME/.claude/skills/real-skill/SKILL.md"
+echo s > "$HOME/code/skill-src/abs-skill/SKILL.md"
+echo s > "$HOME/.claude/rel-src/rel-skill/SKILL.md"
+echo s > "$HOME/loose-skill/SKILL.md"
+echo s > "$HOME/code/dotpi/skills/s.md"
+echo a > "$HOME/code/agent-src/linked.md"
+echo c > "$HOME/.claude/commands/cmd.md"
+echo a > "$HOME/.claude/agents/plain.md"
+echo g > "$HOME/.claude/CLAUDE.md"
+echo h > "$HOME/CLAUDE.md"
+echo p > "$HOME/.pi/agent/prompts/p.md"
+echo p > "$HOME/.pi/agent/roles/r.md"
+echo p > "$HOME/.pi/agent/AGENTS.md"
+echo p > "$HOME/.pi/agent/SYSTEM.md"
+echo p > "$HOME/.pi/agent/APPEND_SYSTEM.md"
+ln -s ../../code/dotpi/skills "$HOME/.pi/agent/skills"          # a relative symlink piece
+echo '{}' > "$T/pi-settings.json"; ln -s "$T/pi-settings.json" "$HOME/.pi/agent/settings.json"   # a leaf rc never projects
+ln -s "$HOME/code/skill-src/abs-skill" "$HOME/.claude/skills/abs-link"
+ln -s ../rel-src/rel-skill "$HOME/.claude/skills/rel-link"   # resolves against the guest's .rc-context/skills/..
+ln -s "$HOME/loose-skill" "$HOME/.claude/skills/loose-link"       # parent is HOME itself
+ln -s "$HOME/code/agent-src/linked.md" "$HOME/.claude/agents/linked.md"
+mkdir -p "$HOME/code/skill-src/abs-skill2" "$T/outside-skill"
+echo s > "$HOME/code/skill-src/abs-skill2/SKILL.md"
+ln -s "$HOME/code/skill-src/abs-skill2" "$HOME/.claude/skills/abs-link2"   # shares abs-link's parent
+ln -s "$T/outside-skill" "$HOME/.claude/skills/outside-link"               # target outside HOME
+H=$(cd "$HOME" && pwd -P)
+
+# ---------------------------------------------------------------------------
+echo "=== B: a host piece with no row is warned, with the exact line ==="
+mk_conf "$T/conf/b.yaml"
+run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
+_b_ok=1
+for _line in \
+  "  - \"$H/.claude/skills:/home/agent/.rc-context/skills:ro\"" \
+  "  - \"$H/.claude/commands:/home/agent/.rc-context/commands:ro\"" \
+  "  - \"$H/.claude/agents:/home/agent/.rc-context/agents:ro\"" \
+  "  - \"$H/.claude/CLAUDE.md:/home/agent/.rc-context/global-claude.md:ro\"" \
+  "  - \"$H/CLAUDE.md:/home/agent/.rc-context/home-claude.md:ro\"" \
+  "  - \"$H/code/dotpi/skills:/home/agent/.rc-context/pi-skills:ro\"" \
+  "  - \"$H/.pi/agent/prompts:/home/agent/.rc-context/pi-prompts:ro\"" \
+  "  - \"$H/.pi/agent/roles:/home/agent/.rc-context/pi-roles:ro\"" \
+  "  - \"$H/.pi/agent/AGENTS.md:/home/agent/.rc-context/pi-AGENTS.md:ro\"" \
+  "  - \"$H/.pi/agent/SYSTEM.md:/home/agent/.rc-context/pi-SYSTEM.md:ro\"" \
+  "  - \"$H/.pi/agent/APPEND_SYSTEM.md:/home/agent/.rc-context/pi-APPEND_SYSTEM.md:ro\""; do
+  printf '%s\n' "$ERR" | grep -qxF -- "$_line" || { _b_ok=0; echo "  missing line: $_line"; }
+done
+if [[ "$EX" -eq 0 && "$_b_ok" == 1 && "$ERR" == *"no longer adds"* && "$ERR" == *"rip-cage-1spv"* ]]; then
+  pass "B1: a config with no rows is warned (exit 0), every piece named with its exact line, the change named"
+else
+  fail "B1: exit=${EX} ok=${_b_ok} err=${ERR}"
+fi
+printf '%s\n' "$ERR" | grep -q "settings.json" && fail "B2: pi's cage-config leaf settings.json is named" || pass "B2: pi's cage-config leaf settings.json is never offered"
+printf '%s\n' "$ERR" | grep -q "auth.json" && fail "B3: auth.json is named" || pass "B3: auth.json is never offered"
+# a row (any source that exists) at a piece's guest path silences exactly that piece
+mk_conf "$T/conf/b2.yaml" "$H/.claude/skills:/home/agent/.rc-context/skills:ro"
+run_up up --dry-run --conf "$T/conf/b2.yaml" "$T/ws"
+if ! printf '%s\n' "$ERR" | grep -qF ".rc-context/skills:ro\"" && printf '%s\n' "$ERR" | grep -qF ".rc-context/commands:ro\""; then
+  pass "B4: a skills row silences skills only; commands is still named"
+else
+  fail "B4: err=${ERR}"
+fi
+# a COMMENTED row is a decision: the piece is off on purpose, no nag
+mk_conf "$T/conf/b3.yaml"
+printf '  # - "%s/.claude/commands:/home/agent/.rc-context/commands:ro"\n' "$H" >> "$T/conf/b3.yaml"
+run_up up --dry-run --conf "$T/conf/b3.yaml" "$T/ws"
+if ! printf '%s\n' "$ERR" | grep -qF ".rc-context/commands:ro\""; then
+  pass "B5: a commented-out row counts as a decision, commands is not named"
+else
+  fail "B5: err=${ERR}"
+fi
+# a row that sources a SYMLINKED piece (pi's skills) is named with the resolved-path line
+mk_conf "$T/conf/b4.yaml" "$H/.pi/agent/skills:/home/agent/.rc-context/pi-skills:ro"
+run_up up --dry-run --conf "$T/conf/b4.yaml" "$T/ws"
+if [[ "$ERR" == *"does not follow a host symlink"* ]] \
+   && printf '%s\n' "$ERR" | grep -qF "  - \"$H/code/dotpi/skills:/home/agent/.rc-context/pi-skills:ro\"  # replaces the row sourcing the symlink $H/.pi/agent/skills"; then
+  pass "B7: a row sourcing a symlinked pi piece is named with the line at its resolved path"
+else
+  fail "B7: err=${ERR}"
+fi
+# the resolved-path row is accepted silently
+mk_conf "$T/conf/b5.yaml" "$H/code/dotpi/skills:/home/agent/.rc-context/pi-skills:ro"
+run_up up --dry-run --conf "$T/conf/b5.yaml" "$T/ws"
+if [[ "$ERR" != *"does not follow a host symlink"* ]]; then pass "B8: the resolved-path row draws no symlink warning"; else fail "B8: err=${ERR}"; fi
+# an empty HOME has nothing to project and nothing to say
+_h0="$T/home0"; mkdir -p "$_h0/.claude"
+HOME="$_h0" XDG_CONFIG_HOME="$_h0/.config" run_up up --dry-run --conf "$T/conf/a2.yaml" "$T/ws" 2>/dev/null
+if [[ "$ERR" != *"no longer adds"* ]]; then pass "B6: no host piece, no warning"; else fail "B6: err=${ERR}"; fi
+
+# ---------------------------------------------------------------------------
+echo "=== C: a host symlink no row reaches is warned, with the exact parent row ==="
+mk_conf "$T/conf/c.yaml" \
+  "$H/.claude/skills:/home/agent/.rc-context/skills:ro" \
+  "$H/.claude/agents:/home/agent/.rc-context/agents:ro"
+run_up up --dry-run --conf "$T/conf/c.yaml" "$T/ws"
+_abs="  - \"$H/code/skill-src:$H/code/skill-src:ro\"  # symlink skills/abs-link -> $H/code/skill-src/abs-skill"
+_rel="  - \"$H/.claude/rel-src:/home/agent/.rc-context/rel-src:ro\"  # symlink skills/rel-link -> ../rel-src/rel-skill"
+_loose="  - \"$H/loose-skill:$H/loose-skill:ro\"  # symlink skills/loose-link -> $H/loose-skill"
+_agent="  - \"$H/code/agent-src:$H/code/agent-src:ro\"  # symlink agents/linked.md -> $H/code/agent-src/linked.md"
+_c_ok=1
+for _line in "$_abs" "$_rel" "$_loose" "$_agent"; do
+  printf '%s\n' "$ERR" | grep -qxF -- "$_line" || { _c_ok=0; echo "  missing line: $_line"; }
+done
+if [[ "$EX" -eq 0 && "$_c_ok" == 1 ]]; then
+  pass "C1: absolute (same-path parent), relative (.rc-context resolution path), HOME-wide (target itself) and agent links each get the exact line; exit 0"
+else
+  fail "C1: exit=${EX} ok=${_c_ok} err=${ERR}"
+fi
+if printf '%s\n' "$ERR" | grep -qE "^  - \"$H:"; then fail "C2: a row mounts HOME wholesale"; else pass "C2: no suggested row mounts HOME itself"; fi
+run_up --output json up --dry-run --conf "$T/conf/c.yaml" "$T/ws"
+if [[ "$EX" -eq 0 && "$ERR" == *"$_rel"* ]] && printf '%s' "$OUT" | jq -e '.dry_run == true' >/dev/null 2>&1; then
+  pass "C3: --output json: stdout stays one valid JSON document, the lines are on stderr, exit 0"
+else
+  fail "C3: json mode: exit=${EX} out=${OUT} err=${ERR}"
+fi
+# two links sharing a parent print ONE row; an outside-HOME target is flagged
+if [[ "$(printf '%s\n' "$ERR" | grep -cF "  - \"$H/code/skill-src:$H/code/skill-src:ro\"")" == 1 ]]; then
+  pass "C7: two links sharing a parent produce exactly one row (dedup)"
+else
+  fail "C7: err=${ERR}"
+fi
+if printf '%s\n' "$ERR" | grep -qF "symlink skills/outside-link -> $T/outside-skill (outside \$HOME: add it only if you mean to)"; then
+  pass "C8: a target outside HOME is named and flagged, never silently dropped"
+else
+  fail "C8: err=${ERR}"
+fi
+# adding the printed rows silences the warning
+mk_conf "$T/conf/c2.yaml" \
+  "$H/.claude/skills:/home/agent/.rc-context/skills:ro" \
+  "$H/.claude/agents:/home/agent/.rc-context/agents:ro" \
+  "$H/code/skill-src:$H/code/skill-src:ro" \
+  "$H/.claude/rel-src:/home/agent/.rc-context/rel-src:ro" \
+  "$H/loose-skill:$H/loose-skill:ro" \
+  "$H/code/agent-src:$H/code/agent-src:ro"
+run_up up --dry-run --conf "$T/conf/c2.yaml" "$T/ws"
+_err_inside=$(printf '%s\n' "$ERR" | grep -vF 'outside $HOME')
+if [[ "$_err_inside" != *"symlink skills/"* && "$_err_inside" != *"symlink agents/"* ]]; then pass "C4: with the printed rows added, no symlink is reported"; else fail "C4: err=${ERR}"; fi
+# a relative link covered by a row at the WRONG guest path is still reported
+mk_conf "$T/conf/c3.yaml" \
+  "$H/.claude/skills:/home/agent/.rc-context/skills:ro" \
+  "$H/.claude/rel-src:$H/.claude/rel-src:ro"
+run_up up --dry-run --conf "$T/conf/c3.yaml" "$T/ws"
+if [[ "$ERR" == *"symlink skills/rel-link"* ]]; then pass "C5: a same-path row does not cover a relative link (the guest resolves it under .rc-context)"; else fail "C5: err=${ERR}"; fi
+# a broken symlink is named, no line suggested for it
+ln -s "$T/does-not-exist" "$HOME/.claude/skills/broken-link"
+run_up up --dry-run --conf "$T/conf/c2.yaml" "$T/ws"
+if [[ "$ERR" == *"broken-link"* && "$ERR" == *"broken"* ]]; then pass "C6: a broken symlink is named as broken"; else fail "C6: err=${ERR}"; fi
+rm -f "$HOME/.claude/skills/broken-link"
+
+# ---------------------------------------------------------------------------
+echo "=== D: the real create argv holds no rc-generated projection or symlink-parent -v row ==="
+mk_conf "$T/conf/d.yaml"
+: > "$LOG"
+(cd "$T/cwd" && GM_MSB_CREATE_CAPTURE="$T/create.argv" "$RC" --output json up --conf "$T/conf/d.yaml" "$T/ws" >/dev/null 2>&1)
+# the fake runtime records calls; the create argv is in the log
+if grep -q '^msb create' "$LOG"; then
+  _create=$(grep '^msb create' "$LOG")
+  if [[ "$_create" != *".rc-context"* && "$_create" != *"$H/code/skill-src"* && "$_create" != *"$H/code/agent-src"* && "$_create" != *"$H/.claude/skills"* && "$_create" != *"$H/.pi/agent"* && "$_create" != *"$H/CLAUDE.md"* ]]; then
+    pass "D1: msb create's argv carries no .rc-context row, no symlink parent, no host skills/pi/CLAUDE.md path"
+  else
+    fail "D1: rc still adds a projection: ${_create}"
+  fi
+else
+  fail "D1: no msb create recorded: $(cat "$LOG")"
+fi
+
+# ---------------------------------------------------------------------------
+echo "=== E: the cage-config skill's steps fill the template for this HOME ==="
+extract_block() {
+  awk -v m="<!-- skill-step:$1 -->" '$0==m{f=1;next} f&&/^```bash/{g=1;next} f&&g&&/^```/{exit} f&&g{print}' "$SKILL"
+}
+STEP1="$(extract_block projections)"
+STEP2="$(extract_block symlink-parents)"
+if [[ -z "$STEP1" || -z "$STEP2" ]]; then
+  fail "E0: skill steps missing (projections: ${#STEP1} bytes, symlink-parents: ${#STEP2} bytes)"
+else
+  cp "$TEMPLATE" "$T/conf/e.yaml"
+  # fill the template's own placeholders the way the skill's earlier sections do
+  _key=$(printf '%s' "$T/ws" | tr -c 'A-Za-z0-9' '-')
+  sed -i.bak -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#$T/ws#" -e "s#<HOST_PROJECT_KEY>#${_key}#g" -e "s#<CAGE-NAME>#t#g" "$T/conf/e.yaml"
+  # the three env-prefixed lines (home placeholder) that are live in the template
+  sed -i.bak -e "/^  - \"<ABSOLUTE_PATH_TO_YOUR_HOME>/s#<ABSOLUTE_PATH_TO_YOUR_HOME>#$H#" "$T/conf/e.yaml"
+  rm -f "$T/conf/e.yaml.bak"
+  mkdir -p "$H/.claude/projects/${_key}" "$H/.claude/sessions/t"
+  CONF="$T/conf/e.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/step1.out" 2>&1; _s1=$?
+  if [[ "$_s1" == 0 ]]; then pass "E1: step 1 (projections) runs clean on the fixture HOME"; else fail "E1: step 1 exit ${_s1}: $(cat "$T/step1.out")"; fi
+  _e_ok=1
+  for _row in \
+    "$H/.claude/skills:/home/agent/.rc-context/skills:ro" \
+    "$H/.claude/commands:/home/agent/.rc-context/commands:ro" \
+    "$H/.claude/agents:/home/agent/.rc-context/agents:ro" \
+    "$H/.claude/CLAUDE.md:/home/agent/.rc-context/global-claude.md:ro" \
+    "$H/CLAUDE.md:/home/agent/.rc-context/home-claude.md:ro" \
+    "$H/code/dotpi/skills:/home/agent/.rc-context/pi-skills:ro" \
+    "$H/.pi/agent/prompts:/home/agent/.rc-context/pi-prompts:ro" \
+    "$H/.pi/agent/roles:/home/agent/.rc-context/pi-roles:ro" \
+    "$H/.pi/agent/AGENTS.md:/home/agent/.rc-context/pi-AGENTS.md:ro" \
+    "$H/.pi/agent/SYSTEM.md:/home/agent/.rc-context/pi-SYSTEM.md:ro" \
+    "$H/.pi/agent/APPEND_SYSTEM.md:/home/agent/.rc-context/pi-APPEND_SYSTEM.md:ro"; do
+    grep -qxF -- "  - \"$_row\"" "$T/conf/e.yaml" || { _e_ok=0; echo "  missing live row: $_row"; }
+  done
+  [[ "$_e_ok" == 1 ]] && pass "E2: every piece with a host source is a live row (the symlinked pi skills piece at its resolved path)" || fail "E2: rows missing"
+  # a piece with no host source stays commented
+  _h1="$T/home-bare"; mkdir -p "$_h1/.claude/skills"
+  cp "$TEMPLATE" "$T/conf/e2.yaml"
+  HOME="$_h1" CONF="$T/conf/e2.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/step1b.out" 2>&1
+  if grep -qE '^  - ".*/\.claude/skills:/home/agent/\.rc-context/skills:ro"' "$T/conf/e2.yaml" \
+     && ! grep -qE '^  - ".*\.rc-context/(commands|agents|global-claude\.md|home-claude\.md|pi-[A-Za-z_.]+):ro"' "$T/conf/e2.yaml" \
+     && grep -qE '^  # - ".*\.rc-context/commands:ro"' "$T/conf/e2.yaml"; then
+    pass "E3: only the piece whose host source exists is uncommented"
+  else
+    fail "E3: bare HOME rows wrong: $(grep -n 'rc-context' "$T/conf/e2.yaml")"
+  fi
+  # step 1 alone leaves the symlink parents; step 2 adds them from rc up's own output
+  run_up up --dry-run --conf "$T/conf/e.yaml" "$T/ws"
+  if [[ "$ERR" == *"symlink skills/rel-link"* && "$ERR" != *"no longer adds"* ]]; then
+    pass "E4: after step 1 no piece is missing, the symlink parents are still named"
+  else
+    fail "E4: exit=${EX} err=${ERR}"
+  fi
+  CONF="$T/conf/e.yaml" RC="$RC" PROJECT="$T/ws" bash -c "set -euo pipefail; $STEP2" >"$T/step2.out" 2>&1; _s2=$?
+  if [[ "$_s2" == 0 ]]; then pass "E5: step 2 (symlink-parents) runs clean"; else fail "E5: step 2 exit ${_s2}: $(cat "$T/step2.out")"; fi
+  grep -qF "  - \"$H/.claude/rel-src:/home/agent/.rc-context/rel-src:ro\"" "$T/conf/e.yaml" \
+    && grep -qF "  - \"$H/code/skill-src:$H/code/skill-src:ro\"" "$T/conf/e.yaml" \
+    && pass "E6: the parent rows were written (absolute: same path; relative: the .rc-context resolution path)" \
+    || fail "E6: parent rows missing: $(grep -n 'rc-src\|skill-src' "$T/conf/e.yaml")"
+  run_up up --dry-run --conf "$T/conf/e.yaml" "$T/ws"
+  _err_inside=$(printf '%s\n' "$ERR" | grep -vF 'outside $HOME')
+  if [[ "$EX" -eq 0 && "$ERR" != *"no longer adds"* && "$_err_inside" != *"symlink skills/"* && "$_err_inside" != *"symlink agents/"* && "$ERR" != *"Error:"* ]]; then
+    pass "E7: the filled config passes rc up --dry-run with no projection or symlink warning"
+  else
+    fail "E7: exit=${EX} err=${ERR}"
+  fi
+  # the outside-HOME link was named, not appended
+  if grep -qF "outside-skill" "$T/conf/e.yaml"; then fail "E7b: step 2 appended an outside-HOME target"; else pass "E7b: step 2 never appends a target outside HOME"; fi
+  # a HOME with no piece at all leaves the config byte-identical (an empty map must not empty the file)
+  _h2="$T/home-none"; mkdir -p "$_h2"; cp "$TEMPLATE" "$T/conf/e3.yaml"; cp "$T/conf/e3.yaml" "$T/conf/e3.before"
+  HOME="$_h2" CONF="$T/conf/e3.yaml" bash -c "set -euo pipefail; $STEP1" >/dev/null 2>&1
+  if cmp -s "$T/conf/e3.yaml" "$T/conf/e3.before"; then pass "E3b: step 1 on a HOME with no piece leaves the config byte-identical"; else fail "E3b: config changed or emptied ($(wc -l < "$T/conf/e3.yaml") lines)"; fi
+  # running step 2 again adds nothing
+  cp "$T/conf/e.yaml" "$T/conf/e.before"; _before=$(wc -l < "$T/conf/e.yaml")
+  CONF="$T/conf/e.yaml" RC="$RC" PROJECT="$T/ws" bash -c "set -euo pipefail; $STEP2" >/dev/null 2>&1
+  [[ "$(wc -l < "$T/conf/e.yaml")" == "$_before" ]] && pass "E8: step 2 is idempotent" || fail "E8: step 2 grew the config on a second run: $(diff "$T/conf/e.before" "$T/conf/e.yaml")"
+fi
+
+# ---------------------------------------------------------------------------
+echo "=== F: the contradicting guards are gone ==="
+if ! grep -n "_up_warn_claude_home_mounts" "${REPO_ROOT}/cli/up.sh" | grep -q "skills" \
+   && ! grep -n "mounts ~/.claude/skills itself" "${REPO_ROOT}/cli/up.sh"; then
+  pass "F1: cli/up.sh carries no skills guard in _up_warn_claude_home_mounts"
+else
+  fail "F1: the skills guard is still in cli/up.sh"
+fi
+if ! grep -n "Do not mount ~/.claude/skills" "$TEMPLATE"; then pass "F2: the template no longer says 'Do not mount ~/.claude/skills'"; else fail "F2: template guard present"; fi
+if ! grep -n "_collect_symlink_parents\|_collect_dangling_symlinks\|_symlink_follow_fingerprint" "${REPO_ROOT}"/cli/*.sh "${REPO_ROOT}"/cli/lib/*.sh; then
+  pass "F3: rc computes no symlink-parent or symlink-follow mount (the functions are gone)"
+else
+  fail "F3: a symlink-parent/follow function remains"
+fi
+
+echo ""
+echo "--- Results: ${FAILURES} failure(s) ---"
+exit "$FAILURES"

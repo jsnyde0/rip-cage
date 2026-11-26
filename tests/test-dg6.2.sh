@@ -288,7 +288,9 @@ else
   fail "rc up did not refuse a missing --env-file (exit=$env_missing_rc). Got: $env_missing_out"
 fi
 env_file_rc=0
-env_file_out=$(RC_CAGE_CONF="$env_conf" "$RC" --dry-run --output json up "$env_ws_dir" --env-file "$env_file_path" 2>&1) || env_file_rc=$?
+# stdout only: the JSON document is the contract; rc's stderr warnings (this runs under the
+# real HOME, so rip-cage-1spv's missing-projection-row warning can appear) are not part of it.
+env_file_out=$(RC_CAGE_CONF="$env_conf" "$RC" --dry-run --output json up "$env_ws_dir" --env-file "$env_file_path" 2>/dev/null) || env_file_rc=$?
 if [[ "$env_file_rc" -eq 0 ]] && ! echo "$env_file_out" | grep -q "env file not found" \
    && echo "$env_file_out" | jq -e '.dry_run == true' >/dev/null 2>&1; then
   pass "rc up --env-file outside workspace passes validation and reaches the dry run"

@@ -300,203 +300,6 @@ _up_detect_worktree() {
 }
 
 
-# _collect_symlink_parents — print unique parent dirs of asset symlink targets.
-#
-# Skills stored as host symlinks (e.g. pointing to a monorepo) become broken
-# symlinks inside containers because the target paths don't exist. To fix this,
-# we mount each symlink target's parent directory at the same absolute path,
-# so symlinks resolve correctly inside the container.
-#
-# Parameters:
-#   $1  asset_dir — the asset directory to scan (e.g. ~/.claude/skills)
-# Output: one resolved parent path per line (deduplicated)
-_collect_symlink_parents() {
-  local asset_dir="$1"
-  local entry target tdir seen_it d
-  local seen_dirs
-  seen_dirs=()
-  for entry in "${asset_dir}/"*; do
-    [[ -L "$entry" ]] || continue
-    if ! target=$(realpath "$entry" 2>/dev/null); then
-      # BSD/macOS realpath fails outright on a broken symlink.
-      echo "[rc] Warning: asset symlink '$entry' is broken (unresolvable target) — skipping mount" >&2
-      continue
-    fi
-    if [[ ! -e "$target" ]]; then
-      # GNU realpath resolves a missing target instead of failing — catch it here.
-      echo "[rc] Warning: asset symlink '$entry' is broken (target does not exist: $target) — skipping mount" >&2
-      continue
-    fi
-    # Security: only mount targets within the user's home directory.
-    # A symlink pointing outside $HOME (e.g. -> /etc) would mount a system
-    # directory into the container — skip it with a warning.
-    if [[ "$target" != "${HOME}/"* ]]; then
-      echo "[rc] Warning: asset symlink '$(basename "$entry")' resolves outside \$HOME ($target) — skipping mount" >&2
-      continue
-    fi
-    tdir=$(dirname "$target")
-    seen_it=0
-    for d in "${seen_dirs[@]+"${seen_dirs[@]}"}"; do
-      [[ "$d" == "$tdir" ]] && seen_it=1 && break
-    done
-    if [[ "$seen_it" == 0 ]]; then
-      seen_dirs+=("$tdir")
-      echo "$tdir"
-    fi
-  done
-}
-
-
-# _collect_dangling_symlinks — find absolute symlinks in a host root that
-# would be dangling inside the cage (i.e. their targets are not under the
-# root path itself).
-#
-# NEW HELPER — distinct from _collect_symlink_parents (cli/up.sh:_collect_symlink_parents) which returns
-# parent dirs of asset symlink targets. This helper enumerates (link, target)
-# tuples for use in the symlink-follow mount synthesis (rip-cage-c1p.2).
-# The existing helper has 6 callers and its semantics MUST NOT be modified.
-#
-# Parameters:
-#   $1  root — the host directory to scan (e.g. ~/.pi/agent)
-#   $2  on_dangling — follow|skip (default: follow). Only "skip" changes
-#       behaviour: a broken/unresolvable chain is skipped (warn + continue)
-#       instead of aborting, so the scan keeps emitting subsequent resolvable
-#       links (rip-cage-hcdn). rc up always passes follow (ADR-031 D2 retired
-#       the config knob); skip survives as a direct-call mode only.
-# Output: lines of "<absolute-link-path>|<readlink-f-resolved-target>"
-#         for each absolute symlink found under root.
-# Errors: returns non-zero (ADR-001 D1) when readlink -f fails, EXCEPT in
-#         skip mode where a broken chain is skipped rather than fatal.
-_collect_dangling_symlinks() {
-  local root="$1" on_dangling="${2:-follow}"
-  [[ -d "$root" ]] || return 0
-  # Resolve root itself (handles macOS /var → /private/var etc.) for the
-  # in-root comparison below. Use realpath if available, fall back to readlink -f.
-  local resolved_root
-  resolved_root=$(readlink -f "$root" 2>/dev/null || printf '%s' "$root")
-  local link target
-  while IFS= read -r link; do
-    [[ -z "$link" ]] && continue
-    # Only process absolute symlinks (i.e., symlinks whose *value* is absolute)
-    local link_val
-    link_val=$(readlink "$link" 2>/dev/null) || {
-      echo "Error: failed to read symlink '$link'" >&2
-      return 1
-    }
-    # Skip relative symlinks — they resolve relative to the link's dir
-    # and typically work inside the cage if the parent dir is mounted.
-    [[ "$link_val" != /* ]] && continue
-    # Resolve the absolute target via readlink -f.
-    # macOS readlink -f returns a NON-EMPTY partial path with EXIT CODE 1 for a
-    # truly-broken chain (e.g. /nonexistent/absolute/path/file.md → "/nonexistent").
-    # Guard on exit-nonzero OR empty output so this fires on both macOS and Linux.
-    if ! target=$(readlink -f "$link" 2>/dev/null) || [[ -z "$target" ]]; then
-      if [[ "$on_dangling" == "skip" ]]; then
-        echo "Warning: symlink at '$link' could not be resolved (broken symlink chain); skipping (skip mode)." >&2
-        continue
-      fi
-      echo "Error: symlink at '$link' could not be resolved (broken symlink chain). Repair or remove the symlink to unblock." >&2
-      return 1
-    fi
-    # Skip if target is under the root itself (not dangling from cage POV).
-    # Compare against resolved_root to handle OS symlink normalization
-    # (e.g., macOS /var/folders → /private/var/folders).
-    if [[ "$target" == "${resolved_root}/"* || "$target" == "$resolved_root" ]]; then
-      continue
-    fi
-    printf '%s|%s\n' "$link" "$target"
-  done < <(find "$root" -maxdepth 1 -type l 2>/dev/null)
-}
-
-
-# _pi_sfl_leaf_mode — classify one symlink-follow link under the pi agent dir.
-# Parameters: $1 link (host path), $2 pi_root, $3 default mode (ro|rw).
-# Prints one of:
-#   skip — never mounted: the credential (auth.json, pi rides msb secrets) and
-#          ADR-019 D1's cage-config leaves (settings.json, models.json,
-#          keybindings.json, themes/, extensions/, bin/), which resolve to the
-#          cage-owned dir and are never sourced from the host (rip-cage-1hbw).
-#   ro   — host instruction text (AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md,
-#          skills/, prompts/, roles/), read-only by default (ADR-027 D5).
-#   the default mode — anything else (e.g. sessions/, ADR-019 D1's rw durable state).
-# The ONE predicate both the mount loop in _up_prepare_docker_mounts and
-# _symlink_follow_fingerprint use, so the fingerprint never drifts from the
-# honest post-filter mount set (label-lock / filter-the-fingerprint-too).
-_pi_sfl_leaf_mode() {
-  local link="$1" pi_root="$2" default_mode="$3"
-  if [[ "$(dirname "$link")" == "$pi_root" ]]; then
-    case "$(basename "$link")" in
-      auth.json|settings.json|models.json|keybindings.json|themes|extensions|bin)
-        printf 'skip'; return 0 ;;
-      AGENTS.md|SYSTEM.md|APPEND_SYSTEM.md|skills|prompts|roles)
-        printf 'ro'; return 0 ;;
-    esac
-  fi
-  printf '%s' "$default_mode"
-}
-
-
-# _symlink_follow_fingerprint — compute sha256 fingerprint over sorted
-# "<link> → <target> (<mode>)" lines plus a policy header, for the
-# symlink-follow mount set. Used for the rc.symlink-follow-fingerprint
-# label-lock (D4).
-# Parameters:
-#   $1  pi_root    — host path of the pi agent dir (or "" if absent)
-#   $2  mode       — ro|rw
-#   $3  on_dangling — follow|skip|warn|error (default: follow)
-#   $4  scope      — file|parent (default: file)
-# Each leaf is classified by _pi_sfl_leaf_mode — the SAME predicate the mount
-# loop in _up_prepare_docker_mounts uses: skipped leaves (auth.json, pi
-# cage-config) are excluded from the hash and every other line carries the
-# leaf's actual mount mode, so the fingerprint never drifts from the honest
-# post-filter mount set (label-lock / filter-the-fingerprint-too). ADR-023 D2 FIRM still holds: the fingerprint
-# reflects the POST-protected-paths mount set, since skipped targets never reach
-# the hash. That check needs no workspace — the protected-paths list is host-global.
-# Output: sha256 hex string on stdout (always; empty set hashes to a fixed value)
-_symlink_follow_fingerprint() {
-  local pi_root="$1" mode="$2" on_dangling="${3:-follow}" scope="${4:-file}"
-  # Prepend a policy header so that policy changes produce a different
-  # fingerprint even when the scanned symlink set is identical.
-  local lines="policy: on_dangling=${on_dangling}, scope=${scope}, mode=${mode}"$'\n'
-  if [[ -d "$pi_root" ]]; then
-    local link target mount_src leaf_mode
-    while IFS='|' read -r link target; do
-      [[ -z "$link" ]] && continue
-      # Identical predicate to the mount-loop leaf-filter (_pi_sfl_leaf_mode).
-      leaf_mode=$(_pi_sfl_leaf_mode "$link" "$pi_root" "$mode")
-      [[ "$leaf_mode" == "skip" ]] && continue
-      # Compute the actual mount source — mirrors the scope branch in the mount loop
-      # so the denylist gate and the fingerprint both reflect what actually mounts.
-      # ADR-023 D7 FIRM: check/fingerprint the realpath-resolved actual mount source.
-      if [[ "$scope" == "parent" ]]; then
-        mount_src=$(dirname "$target")
-      else
-        mount_src="$target"
-      fi
-      # ADR-023 D2 FIRM: exclude protected-path-skipped mount sources from the
-      # hash. Silent skip here — the warning belongs at the mount site.
-      if _protected_paths_path_match "$mount_src" >/dev/null 2>&1; then
-        continue
-      fi
-      # rip-cage-ely4.7.17 fix round 4: identical predicate to the mount
-      # loop's own secrets-dir check (label-lock, same rule as the
-      # protected-path-skip exclusion immediately above) -- the fingerprint
-      # must never diverge from what the loop actually mounts.
-      if _mount_src_exposes_secrets_dir "$mount_src"; then
-        continue
-      fi
-      # ADR-032 D2: identical to the mount loop's authority-directory skip.
-      if _mount_src_overlaps_authority_dir "$mount_src" "${_UP_CONF_DIR:-}"; then
-        continue
-      fi
-      lines+="${link} → ${mount_src} (${leaf_mode})"$'\n'
-    done < <(_collect_dangling_symlinks "$pi_root" "$on_dangling" 2>/dev/null || true)
-  fi
-  # Sort for stability, then hash
-  printf '%s' "$lines" | sort | _up_sha256
-}
-
-
 # _check_lfs_stubs <path>
 # If the project uses git-lfs and has unmaterialized pointer stubs in the
 # working tree, print an advisory warning to stderr. rip-cage cannot fetch
@@ -672,65 +475,6 @@ _up_prepare_docker_mounts() {
   # with the possession path it fed -- non-possession has no host-side
   # extraction step for `rc up` to perform before the mount block below.
 
-  # Skills and commands: mount host's ~/.claude/skills and ~/.claude/commands read-only
-  # Staged via .rc-context/ so init-rip-cage.sh can symlink them into ~/.claude/
-  if [[ -d "${HOME}/.claude/skills" ]]; then
-    _UP_RUN_ARGS+=(-v "${HOME}/.claude/skills:/home/agent/.rc-context/skills:ro")
-    # Resolve skill symlinks: skills stored as host symlinks (e.g. pointing to a
-    # monorepo) become broken symlinks inside the container because target paths
-    # don't exist there. Mount each unique symlink-target parent at the same
-    # absolute path so those symlinks resolve correctly.
-    # ADR-023 D6 warn-and-skip: denied symlink-target parents are skipped with a
-    # stderr warning; rc up continues (best-effort decoration surface).
-    local _asset_tdir _skill_pat
-    while IFS= read -r _asset_tdir; do
-      if _skill_pat=$(_protected_paths_path_match "$_asset_tdir"); then
-        echo "Warning: skipping skill symlink mount ${_asset_tdir} — it is a protected path ('${_skill_pat}', see the protected-paths list)" >&2
-        continue
-      fi
-      # rip-cage-ely4.7.17 fix round 4: a skill symlink's target parent is
-      # computed from the host filesystem, not read from the cage config, so
-      # the config-mount secrets-dir check never saw it -- the "too narrow"
-      # half of that round's defect. Same predicate, warn-and-skip posture
-      # (ADR-023 D6) rather than a hard refusal: this is the same
-      # best-effort decoration surface as the protected-paths check above.
-      if _mount_src_exposes_secrets_dir "$_asset_tdir"; then
-        echo "Warning: skipping skill symlink mount ${_asset_tdir} — it contains $(_protected_paths_secrets_dir), the CCTOK secrets directory msb --secret reads the real token value from; mounting it would hand the guest that value (ADR-031 D5(a))" >&2
-        continue
-      fi
-      # ADR-032 D2: same posture for an rc authority directory (the projects
-      # dir, the config's dir, the state root); _UP_CONF_DIR comes from the
-      # floor block in cmd_up.
-      if _mount_src_authority_warn "skill symlink mount" "$_asset_tdir" "${_UP_CONF_DIR:-}"; then
-        continue
-      fi
-      _UP_RUN_ARGS+=(-v "${_asset_tdir}:${_asset_tdir}:ro")
-    done < <(_collect_symlink_parents "${HOME}/.claude/skills")
-  fi
-  if [[ -d "${HOME}/.claude/commands" ]]; then
-    _UP_RUN_ARGS+=(-v "${HOME}/.claude/commands:/home/agent/.rc-context/commands:ro")
-  fi
-  if [[ -d "${HOME}/.claude/agents" ]]; then
-    _UP_RUN_ARGS+=(-v "${HOME}/.claude/agents:/home/agent/.rc-context/agents:ro")
-    local _agent_tdir _agent_pat
-    while IFS= read -r _agent_tdir; do
-      if _agent_pat=$(_protected_paths_path_match "$_agent_tdir"); then
-        echo "Warning: skipping agent symlink mount ${_agent_tdir} — it is a protected path ('${_agent_pat}', see the protected-paths list)" >&2
-        continue
-      fi
-      # rip-cage-ely4.7.17 fix round 4: same predicate as the skill loop
-      # above -- see that comment.
-      if _mount_src_exposes_secrets_dir "$_agent_tdir"; then
-        echo "Warning: skipping agent symlink mount ${_agent_tdir} — it contains $(_protected_paths_secrets_dir), the CCTOK secrets directory msb --secret reads the real token value from; mounting it would hand the guest that value (ADR-031 D5(a))" >&2
-        continue
-      fi
-      if _mount_src_authority_warn "agent symlink mount" "$_agent_tdir" "${_UP_CONF_DIR:-}"; then
-        continue
-      fi
-      _UP_RUN_ARGS+=(-v "${_agent_tdir}:${_agent_tdir}:ro")
-    done < <(_collect_symlink_parents "${HOME}/.claude/agents")
-  fi
-
   # rip-cage-ely4.7.17: the OAuth credential-file health check and the
   # read-write Claude credentials-file mount that used to live here are
   # DELETED, no fallback (ADR-031 D1/D5(a)). The Claude login now reaches the
@@ -740,160 +484,6 @@ _up_prepare_docker_mounts() {
   # either: it is on share/rip-cage/protected-paths, so rc up refuses any
   # config that mounts it, and init synthesises the in-cage copy
   # (rip-cage-p4ss.8, ADR-027 D5 floor row).
-
-  # Symlink-follow mount synthesis (rip-cage-c1p.2 / D1-D4 FIRM).
-  # Whitelist of rip-cage-managed dotfile mount roots to scan for absolute
-  # symlinks that would be dangling inside the cage. /workspace is NEVER on
-  # this list (D2 FIRM: whitelist not blacklist).
-  # Scanner root ~/.pi/agent: _pi_sfl_leaf_mode classifies each leaf. The
-  # credential (auth.json, rip-cage-3w82) and pi's cage-config leaves (ADR-019
-  # D1, rip-cage-1hbw) are filtered out rather than followed; host instruction
-  # text mounts ro (ADR-027 D5); any other leaf keeps _sfl_mode.
-  # Per D3: second bind mount at host-target path (mirror), not sanitized.
-  # Per ADR-001 D1: mount expansions always log to stderr.
-  local _SFL_SCAN_ROOTS=()
-  if [[ -d "${HOME}/.pi/agent" ]]; then
-    _SFL_SCAN_ROOTS+=("${HOME}/.pi/agent")
-  fi
-
-  # Debian FHS reserved top-level paths + cage-reserved paths that must never
-  # be mounted over. Collision against any of these triggers abort loud.
-  local _SFL_RESERVED_CAGE_PATHS=(
-    /bin /boot /dev /etc /home /lib /opt /proc /root /run /sbin /sys
-    /usr /var /tmp /workspace
-  )
-
-  # Symlink-follow settings are constants now (ADR-031 D2). They used to be
-  # mounts.symlinks.{on_dangling,scope,mode} in the retired rip-cage schema,
-  # and these are that schema's own defaults — so an unconfigured cage behaves
-  # exactly as it did before. ADR-031 D2's alternatives table carries the
-  # ruling that nothing remained to put in an rc-scoped config file.
-  # on_dangling is always follow: every dangling symlink mounts (rip-cage-k070
-  # retired the dead skip/warn/error branches that used to switch on it).
-  local _sfl_scope="file" _sfl_mode="rw"
-
-  local _sfl_root _sfl_link _sfl_target _sfl_collected
-  for _sfl_root in "${_SFL_SCAN_ROOTS[@]+"${_SFL_SCAN_ROOTS[@]}"}"; do
-    # Buffer collector output before the while loop so that a non-zero exit
-    # (broken symlink chain) propagates correctly under set -e.  A process
-    # substitution done < <(failing_cmd) silently swallows the failure; capturing
-    # into a variable first lets the || branch abort the caller (ADR-001 D1).
-    _sfl_collected=$(_collect_dangling_symlinks "$_sfl_root" follow) || {
-      # Error message already printed by _collect_dangling_symlinks.
-      exit 1
-    }
-    while IFS='|' read -r _sfl_link _sfl_target; do
-      [[ -z "$_sfl_link" ]] && continue
-
-      # The pi credential is never mounted (pi rides msb `secrets:`), nor is
-      # pi's cage-config (ADR-019 D1: settings.json, models.json, ... resolve to
-      # the cage-owned dir, never the host); this symlink-follow path is a SECOND
-      # mount route to them when they are absolute dotpi-managed symlinks. Filter
-      # those specific LEAVES (not the whole scan root: ~/.pi/agent may contain
-      # other legitimate absolute dangling symlinks that must keep mounting), and
-      # mount host instruction text ro (ADR-027 D5).
-      # IDENTICAL predicate to the fingerprint filter in _symlink_follow_fingerprint
-      # — the two must never diverge (label-lock / filter-the-fingerprint-too).
-      local _sfl_leaf_mode
-      _sfl_leaf_mode=$(_pi_sfl_leaf_mode "$_sfl_link" "${HOME}/.pi/agent" "$_sfl_mode")
-      if [[ "$_sfl_leaf_mode" == "skip" ]]; then
-        log "symlink-follow ${_sfl_link##*/} leaf intentionally skipped (pi credentials ride msb secrets; pi cage-config is never sourced from the host)"
-        continue
-      fi
-
-      # Collision check: target must not be in the FHS reserved set.
-      # The target comes from readlink -f (canonical). On macOS, /etc → /private/etc,
-      # so we also resolve each reserved path via readlink -f for matching.
-      # HOWEVER: /var → /private/var on macOS, which would falsely match temp paths
-      # under /private/var/folders/. We therefore only resolve /etc, /usr, /bin,
-      # /sbin, /lib, /opt, /proc, /root, /run, /sys, /boot, /dev, /home (not /var or /tmp).
-      local _sfl_reserved=0
-      local _sfl_rp _sfl_rp_canonical
-      for _sfl_rp in "${_SFL_RESERVED_CAGE_PATHS[@]}"; do
-        # Resolve symlinks for stable FHS paths (not /var or /tmp which may point to
-        # user-writable dirs on macOS and cause false positives).
-        case "$_sfl_rp" in
-          /var|/tmp) _sfl_rp_canonical="$_sfl_rp" ;;
-          *) _sfl_rp_canonical=$(readlink -f "$_sfl_rp" 2>/dev/null || printf '%s' "$_sfl_rp") ;;
-        esac
-        if [[ "$_sfl_target" == "$_sfl_rp" || "$_sfl_target" == "${_sfl_rp}/"* \
-           || "$_sfl_target" == "$_sfl_rp_canonical" || "$_sfl_target" == "${_sfl_rp_canonical}/"* ]]; then
-          _sfl_reserved=1
-          break
-        fi
-      done
-      if [[ "$_sfl_reserved" -eq 1 ]]; then
-        echo "[rip-cage] Error: symlink at '${_sfl_link}' resolves to reserved cage path '${_sfl_target}'; refuse to mount. Remove the symlink or repoint it at a copy outside the reserved path, then re-run rc up." >&2
-        exit 1
-      fi
-
-      # Also check against already-planned bind-mount targets.
-      local _sfl_collision=0
-      local _sfl_arg
-      for _sfl_arg in "${_UP_RUN_ARGS[@]+"${_UP_RUN_ARGS[@]}"}"; do
-        # -v args look like: source:dest[:opts]
-        if [[ "$_sfl_arg" == /* ]]; then
-          local _sfl_dest
-          _sfl_dest="${_sfl_arg#*/}"
-          _sfl_dest="/${_sfl_dest%%:*}"
-          if [[ "$_sfl_target" == "$_sfl_dest" || "$_sfl_target" == "${_sfl_dest}/"* ]]; then
-            _sfl_collision=1
-            break
-          fi
-        fi
-      done
-      if [[ "$_sfl_collision" -eq 1 ]]; then
-        echo "[rip-cage] Warning: symlink at '${_sfl_link}' → '${_sfl_target}' collides with existing mount; skipping." >&2
-        continue
-      fi
-
-      # Determine mount source based on scope.
-      local _sfl_mount_src
-      if [[ "$_sfl_scope" == "parent" ]]; then
-        _sfl_mount_src=$(dirname "$_sfl_target")
-      else
-        _sfl_mount_src="$_sfl_target"
-      fi
-
-      # ADR-023 D5/D6 incidental-tier: check the ACTUAL mount source against the denylist.
-      # ADR-023 D7 FIRM: check what actually mounts — _sfl_mount_src (parent dir under
-      # scope=parent, leaf under scope=file), not the leaf $_sfl_target unconditionally.
-      # Warn-and-skip (not fail-loud) — dangling dotfile symlinks are incidental surfaces.
-      local _sfl_denied_pat
-      if _sfl_denied_pat=$(_protected_paths_path_match "$_sfl_mount_src"); then
-        echo "Warning: skipping symlink-follow mount ${_sfl_mount_src} — it is a protected path ('${_sfl_denied_pat}', see the protected-paths list)" >&2
-        continue
-      fi
-      # rip-cage-ely4.7.17 fix round 4: the symlink-follow mount source is
-      # computed from the host filesystem (an arbitrary symlink target under
-      # the scan roots), same risk class as the skill/agent symlink-parent
-      # mounts above -- audited in per the brief's "audit the rest of
-      # _up_prepare_docker_mounts" ask. Mirror this same check into
-      # _symlink_follow_fingerprint below (label-lock: the fingerprint must
-      # reflect exactly what this loop actually mounts).
-      if _mount_src_exposes_secrets_dir "$_sfl_mount_src"; then
-        echo "Warning: skipping symlink-follow mount ${_sfl_mount_src} — it contains $(_protected_paths_secrets_dir), the CCTOK secrets directory msb --secret reads the real token value from; mounting it would hand the guest that value (ADR-031 D5(a))" >&2
-        continue
-      fi
-      # ADR-032 D2: authority directories (mirrored in _symlink_follow_fingerprint).
-      if _mount_src_authority_warn "symlink-follow mount" "$_sfl_mount_src" "${_UP_CONF_DIR:-}"; then
-        continue
-      fi
-
-      # Mount spec (mode).
-      local _sfl_mode_suffix=""
-      [[ "$_sfl_leaf_mode" == "ro" ]] && _sfl_mode_suffix=":ro"
-
-      # Always log per ADR-001 D1 (unconditional mount-expansion log).
-      echo "[rip-cage] follow-symlink: ${_sfl_link} → ${_sfl_target} (${_sfl_leaf_mode})" >&2
-      _UP_RUN_ARGS+=(-v "${_sfl_mount_src}:${_sfl_mount_src}${_sfl_mode_suffix}")
-    done <<< "$_sfl_collected"
-  done
-  unset _SFL_SCAN_ROOTS _SFL_RESERVED_CAGE_PATHS
-  unset _sfl_scope _sfl_mode _sfl_cfg_result
-  unset _sfl_root _sfl_link _sfl_target _sfl_collected
-  unset _sfl_reserved _sfl_rp _sfl_collision _sfl_arg _sfl_dest
-  unset _sfl_mount_src _sfl_mode_suffix _sfl_leaf_mode
 
   # Pi state: container-local cage-owned dir (ADR-019 D1 evolved). The host's
   # auth.json is NEVER mounted: it carries the operator's real logins (including
@@ -906,59 +496,6 @@ _up_prepare_docker_mounts() {
   # returns join(homedir(), ".pi", "agent") when the env var is unset), so a pi-less
   # cage behaves identically — the explicit set just makes the value visible in `env`.
   _UP_RUN_ARGS+=(-e PI_CODING_AGENT_DIR=/home/agent/.pi/agent)
-
-  # Pi substrate projection (rip-cage-kstk): mount pi instruction-content assets
-  # read-only into .rc-context/ for init-rip-cage.sh to symlink.
-  # DATA-DRIVEN table: each entry is "host-path:cage-name" (NO per-agent if/elif branch —
-  # ADR-005 D12). Realpaths are resolved here so Docker mounts the real dir even when the
-  # host path is a relative symlink (dotpi uses relative symlinks into ~/code/personal/dotpi/).
-  # ADR-023 denylist check on each resolved host path: warn-and-skip on match.
-  # ADR-027 D1: all mounts are :ro (no cage→host write-back).
-  #
-  # NOTE (rip-cage-l72i.3): pi extension mounts are NO LONGER hardcoded here.
-  # Extensions are declared as manifest mounts in the relevant recipe fragment
-  # and are declared in the project's own cage config mounts: block (ADR-031 D2/D4).
-  if [[ -d "${HOME}/.pi/agent" ]]; then
-    local _pi_substrate_entry _pi_host_raw _pi_cage_name _pi_host_real _pi_pat
-    local _pi_substrate_table
-    _pi_substrate_table=(
-      "skills:pi-skills"
-      "prompts:pi-prompts"
-      "roles:pi-roles"
-      "AGENTS.md:pi-AGENTS.md"
-      "SYSTEM.md:pi-SYSTEM.md"
-      "APPEND_SYSTEM.md:pi-APPEND_SYSTEM.md"
-    )
-    for _pi_substrate_entry in "${_pi_substrate_table[@]}"; do
-      _pi_host_raw="${HOME}/.pi/agent/${_pi_substrate_entry%%:*}"
-      _pi_cage_name="${_pi_substrate_entry##*:}"
-      # Skip absent host paths (dir or file)
-      if [[ ! -e "${_pi_host_raw}" ]]; then
-        continue
-      fi
-      # Resolve realpath so relative dotpi symlinks mount the actual target
-      _pi_host_real=$(realpath "${_pi_host_raw}" 2>/dev/null || echo "${_pi_host_raw}")
-      # ADR-023 denylist: warn-and-skip on match
-      if _pi_pat=$(_protected_paths_path_match "${_pi_host_real}"); then
-        echo "Warning: skipping pi substrate mount ${_pi_host_real} — it is a protected path ('${_pi_pat}', see the protected-paths list)" >&2
-        continue
-      fi
-      # rip-cage-ely4.7.17 fix round 4: _pi_host_real is realpath-resolved,
-      # so a substrate entry that is itself a symlink (dotpi's own idiom,
-      # per the comment above) can point anywhere -- same risk class as the
-      # skill/agent symlink-parent mounts, audited in per the brief's
-      # "audit the rest of _up_prepare_docker_mounts" ask.
-      if _mount_src_exposes_secrets_dir "${_pi_host_real}"; then
-        echo "Warning: skipping pi substrate mount ${_pi_host_real} — it contains $(_protected_paths_secrets_dir), the CCTOK secrets directory msb --secret reads the real token value from; mounting it would hand the guest that value (ADR-031 D5(a))" >&2
-        continue
-      fi
-      if _mount_src_authority_warn "pi substrate mount" "${_pi_host_real}" "${_UP_CONF_DIR:-}"; then
-        continue
-      fi
-      _UP_RUN_ARGS+=(-v "${_pi_host_real}:/home/agent/.rc-context/${_pi_cage_name}:ro")
-    done
-    unset _pi_substrate_table _pi_substrate_entry _pi_host_raw _pi_cage_name _pi_host_real _pi_pat
-  fi
 
   # CAGE_HOST_ADDR explicit pass-through for non-interactive pi -p runs.
   # Resolve on the host side so the value is never empty inside the container.
@@ -992,14 +529,6 @@ _up_prepare_docker_mounts() {
     fi
   done
   unset _pi_env_vars _pi_var
-
-  # CLAUDE.md mounts (read-only, only if source exists)
-  if [[ -f "${HOME}/.claude/CLAUDE.md" ]]; then
-    _UP_RUN_ARGS+=(-v "${HOME}/.claude/CLAUDE.md:/home/agent/.rc-context/global-claude.md:ro")
-  fi
-  if [[ -f "${HOME}/CLAUDE.md" ]]; then
-    _UP_RUN_ARGS+=(-v "${HOME}/CLAUDE.md:/home/agent/.rc-context/home-claude.md:ro")
-  fi
 
   # Claude session persistence to host (rip-cage-dn2)
   # THE CONFIG OWNS THE TWO MOUNTS (rip-cage-mxr8, ADR-031 D2/D3). The shipped
@@ -1055,9 +584,8 @@ _up_hidden_repo_at() {
 }
 
 # _up_drop_hidden_run_args -- remove from _UP_RUN_ARGS every "-v SRC:DST[:mode]"
-# rc generated itself (skills, commands, agents, skill and agent symlink
-# parents, symlink-follow and pi mounts) whose DST is at or inside a hidden
-# repo, and print one line per dropped mount through log. A mount inside a
+# rc generated itself (the worktree mounts and covers) whose DST is at or
+# inside a hidden repo, and print one line per dropped mount through log. A mount inside a
 # hide would abort boot or defeat it; the cage still boots without it.
 _up_drop_hidden_run_args() {
   [[ -n "${_UP_REPO_CLASS:-}" ]] || return 0
@@ -1937,21 +1465,17 @@ _up_check_cctok_secret() {
 
 # _up_warn_claude_home_mounts CONF
 #
-# rip-cage-mxr8: the Claude-home mounts are split between the config and rc,
-# and a config on the wrong side of that split gets ONE line per miss, before
-# any msb call. Warns, never refuses: both cases still boot.
+# rip-cage-mxr8: the Claude-home mounts belong to the config (ADR-031 D2/D3;
+# rc appends none), and a config missing the session pair gets ONE line per
+# miss, before any msb call. Warns, never refuses: it still boots.
 #
-#   projects / sessions -- the CONFIG owns them (ADR-031 D2/D3); rc appends
-#     neither. A config without them boots, but a cold recreate (every
-#     allowlist edit is one) loses the running Claude session. The warning
-#     names the exact template line to add.
-#   skills -- RC owns it: rc mounts the host skills dir at
-#     /home/agent/.rc-context/skills and init-rip-cage.sh replaces
-#     ~/.claude/skills with a symlink to it (ADR-027 D4). No config line can
-#     express the symlink half. A config that still mounts ~/.claude/skills
-#     itself (the pre-mxr8 template did) sits a mountpoint where init wants the
-#     symlink; init now leaves such a mount in place rather than fail, and this
-#     warning names the line to delete.
+#   projects / sessions -- A config without them boots, but a cold recreate
+#     (every allowlist edit is one) loses the running Claude session. The
+#     warning names the exact template line to add.
+#   skills, commands, agents, CLAUDE.md, pi pieces -- also config rows now
+#     (rip-cage-1spv, ADR-027 D5); _up_warn_missing_projection_rows names
+#     the ones a config lacks. There is no skills guard here any more: a row
+#     at /home/agent/.rc-context/skills is the supported shape.
 #
 # Reads the config with yq, a pure read, so it runs under --dry-run too. No
 # yq or no readable config: silent, same as the checks above.
@@ -2032,9 +1556,227 @@ _up_warn_claude_home_mounts() {
   if [[ ${#_legacy[@]} -gt 0 ]]; then
     echo "Warning: cage config ${_conf} mounts the whole ~/.claude/${_legacy[*]// /, ~/.claude/} dir, so every project's transcripts and memory (and every cage's session files) are readable and writable from inside this cage. Sessions still persist; to narrow, replace the line(s) with: - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\" and - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\" (ADR-027 D5)." >&2
   fi
-  if grep -qxF "/home/agent/.claude/skills" <<<"$_targets"; then
-    echo "Warning: cage config ${_conf} mounts ~/.claude/skills itself. rc already projects host skills (via /home/agent/.rc-context/skills and an init-time symlink); delete that mounts: line. Until then init leaves the config's mount in place and skips the symlink, so relatively-symlinked skills may not resolve." >&2
+  return 0
+}
+
+# _up_lexical_normpath PATH -- collapse `.`, `..` and `//` in an absolute path
+# with no filesystem access (the guest path a link resolves to exists only in
+# the guest, and `realpath -m` is absent on BSD).
+_up_lexical_normpath() {
+  local -a _parts=() _out=()
+  local _seg
+  IFS=/ read -ra _parts <<<"$1"
+  for _seg in "${_parts[@]+"${_parts[@]}"}"; do
+    case "$_seg" in
+      ''|.) ;;
+      ..) [[ ${#_out[@]} -gt 0 ]] && _out=("${_out[@]:0:${#_out[@]}-1}") ;;
+      *) _out+=("$_seg") ;;
+    esac
+  done
+  if [[ ${#_out[@]} -gt 0 ]]; then printf '/%s' "${_out[@]}"; else printf '/'; fi
+}
+
+# _up_projection_pieces -- one TAB-separated line per host piece init links or
+# copies out of /home/agent/.rc-context/: NAME, KIND (d dir, f file, e any),
+# HOST PATH. The list is init-rip-cage.sh's own contract (steps 2, 3 and 3b),
+# not a choice rc makes: since rip-cage-1spv rc adds none of these to the
+# create argv, and only reads this table to tell the operator which config
+# rows a host has a source for (ADR-027 D5).
+_up_projection_pieces() {
+  printf '%s\t%s\t%s\n' \
+    skills d "${HOME}/.claude/skills" \
+    commands d "${HOME}/.claude/commands" \
+    agents d "${HOME}/.claude/agents" \
+    global-claude.md f "${HOME}/.claude/CLAUDE.md" \
+    home-claude.md f "${HOME}/CLAUDE.md" \
+    pi-skills e "${HOME}/.pi/agent/skills" \
+    pi-prompts e "${HOME}/.pi/agent/prompts" \
+    pi-roles e "${HOME}/.pi/agent/roles" \
+    pi-AGENTS.md e "${HOME}/.pi/agent/AGENTS.md" \
+    pi-SYSTEM.md e "${HOME}/.pi/agent/SYSTEM.md" \
+    pi-APPEND_SYSTEM.md e "${HOME}/.pi/agent/APPEND_SYSTEM.md"
+}
+
+# _up_guest_path_reaches ROWS GUEST_PATH TARGET -- 0 when some config bind row
+# (ROWS: _protected_paths_conf_bind_mounts output) mounts, at GUEST_PATH, a
+# host path that resolves to TARGET. A row reaches the paths at or under its
+# guest side, mapped back onto its host side.
+_up_guest_path_reaches() {
+  local _rows="$1" _gpath="$2" _target="$3" _h _g _m _sub _real
+  while IFS=$'\t' read -r _h _g _m; do
+    [[ -n "$_h" ]] || continue
+    _g="${_g%/}"
+    if [[ "$_gpath" == "$_g" ]]; then _sub=""
+    elif [[ "$_gpath" == "$_g"/* ]]; then _sub="${_gpath#"$_g"}"
+    else continue; fi
+    _real=$(realpath "${_h}${_sub}" 2>/dev/null) || continue
+    [[ "$_real" == "$_target" ]] && return 0
+  done <<<"$_rows"
+  return 1
+}
+
+# _up_check_mount_sources CONF ROWS
+#
+# rip-cage-1spv: REFUSES (return 1, before any msb call) a config whose bind
+# row names a host source that does not exist. msb fails that boot anyway,
+# naming only a mount hash, so the refusal costs nothing and names the row.
+# Since rc stopped projecting ~/.claude/skills and friends itself, a row for a
+# piece the host no longer has is the common way to hit it. Exempt: the two
+# per-key session dirs rc creates itself (_seed_claude_session_sources) and a
+# source with no leading `/` (an msb named volume).
+_up_check_mount_sources() {
+  local _conf="$1" _rows="$2" _h _g _m _hr _bad="" _n=0
+  _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
+  while IFS=$'\t' read -r _h _g _m; do
+    [[ "$_h" == /* ]] || continue
+    [[ -e "$_h" ]] && continue
+    if [[ "$_h" != *..* ]]; then
+      case "$_h" in
+        "${HOME}/.claude/projects/"?*|"${HOME}/.claude/sessions/"?*|"${_hr}/.claude/projects/"?*|"${_hr}/.claude/sessions/"?*) continue ;;
+      esac
+    fi
+    _n=$((_n + 1))
+    _bad+="  ${_h}  (row \"${_h}:${_g}$([[ "$_m" == ro ]] && echo ":ro")\")"$'\n'
+  done <<<"$_rows"
+  [[ "$_n" -eq 0 ]] && return 0
+  {
+    echo "Error: cage config ${_conf} has ${_n} mount row(s) whose host source does not exist, so msb would fail the boot naming only a mount hash (rip-cage-1spv):"
+    printf '%s' "$_bad"
+    echo "Delete the row (that piece is then off), or restore the source. Refusing before any msb call."
+  } >&2
+  _UP_ABSENT_SOURCES_SUMMARY=$(printf '%s' "$_bad" | sed -e 's/^  //' | paste -sd';' -)
+  return 1
+}
+
+# _up_warn_missing_projection_rows CONF ROWS
+#
+# rip-cage-1spv: rc no longer projects the host's skills, commands, agents,
+# CLAUDE.md files and pi text pieces; a config row at the piece's
+# /home/agent/.rc-context/<name> path does. A config written before that has
+# no such rows, so its cage silently loses the pieces. WARNS (never refuses:
+# the cage still boots, and a deleted row is the off switch) once, naming
+# every piece the host has a source for and the config does not mention,
+# with the exact line to add. A COMMENTED row counts as mentioned: it is the
+# operator's visible "off on purpose".
+#
+# A piece that is itself a symlink (dotpi's ~/.pi/agent/skills, a dotfiles-
+# managed ~/.claude/skills) needs its row written at the RESOLVED path: msb
+# does not follow a host symlink in a mount source. A row that sources the
+# symlink itself is named with the line that replaces it.
+_up_warn_missing_projection_rows() {
+  local _conf="$1" _rows="${2:-}" _name _kind _host _real _guest _lines="" _names="" _fix="" _h _g _m
+  [[ -n "$_conf" && -r "$_conf" ]] || return 0
+  while IFS=$'\t' read -r _name _kind _host; do
+    case "$_kind" in
+      d) [[ -d "$_host" ]] || continue ;;
+      f) [[ -f "$_host" ]] || continue ;;
+      *) [[ -e "$_host" ]] || continue ;;
+    esac
+    _guest="/home/agent/.rc-context/${_name}"
+    _real=$(realpath "$_host" 2>/dev/null) || continue
+    if grep -Eq -- "${_guest//./\\.}([^A-Za-z0-9_.-]|\$)" "$_conf" 2>/dev/null; then
+      if [[ -L "$_host" ]]; then
+        while IFS=$'\t' read -r _h _g _m; do
+          [[ "${_g%/}" == "$_guest" && "${_h%/}" == "${_host%/}" ]] \
+            && _fix+="  - \"${_real}:${_guest}:ro\"  # replaces the row sourcing the symlink ${_host}"$'\n'
+        done <<<"$_rows"
+      fi
+      continue
+    fi
+    _lines+="  - \"${_real}:${_guest}:ro\""$'\n'
+    _names+="${_names:+, }${_name}"
+  done < <(_up_projection_pieces)
+  if [[ -n "$_fix" ]]; then
+    {
+      echo "Warning: cage config ${_conf} has a projection row whose host source is a symlink, and msb does not follow a host symlink in a mount source (the boot fails). Write the row at the resolved path (rip-cage-1spv):"
+      printf '%s' "$_fix"
+    } >&2
   fi
+  [[ -n "$_lines" ]] || return 0
+  {
+    echo "Warning: cage config ${_conf} declares no row for: ${_names}. rc no longer adds these host pieces itself (rip-cage-1spv); a config row does, so this cage will NOT have them. Add these lines to its mounts: (the shipped template carries them commented, and the cage-config skill fills them), or leave a commented row to record that the piece is off on purpose:"
+    printf '%s' "$_lines"
+  } >&2
+  return 0
+}
+
+# _up_row_suggestable HOST GUEST -- 0 when a config row mounting HOST at GUEST
+# would pass rc's checks at the next launch: HOST not a protected path
+# (ADR-023), not or containing the CCTOK secrets dir (ADR-031 D5(a)), not an
+# authority dir (ADR-032 D2), and GUEST not at or inside a hidden repo
+# (ADR-002 D11). The printed suggestion must be a line rc up accepts.
+_up_row_suggestable() {
+  _up_hidden_repo_at "$2" >/dev/null && return 1
+  _protected_paths_path_match "$1" >/dev/null 2>&1 && return 1
+  _mount_src_exposes_secrets_dir "$1" && return 1
+  _mount_src_overlaps_authority_dir "$1" "${_UP_CONF_DIR:-}" && return 1
+  return 0
+}
+
+# _up_warn_uncovered_symlinks CONF ROWS
+#
+# rip-cage-1spv: init links each staged dir (skills, commands, agents) into
+# ~/.claude, so a symlink INSIDE the host dir resolves in the guest, not on
+# the host: an absolute link needs its target mounted at the same path, a
+# relative one at the path the guest resolves it to (lexically, against
+# /home/agent/.rc-context/<dir>). rc used to compute those parent mounts; it
+# computes none now. This WARNS (never refuses: the cage boots, only that
+# link is broken) for each link no config row reaches, with the exact row to
+# add: the target's parent at the link's resolved parent, or the target itself
+# when that parent would be HOME or an ancestor of it, or .rc-context or an
+# ancestor of it (a row there would mount a whole tree or hide the staging dir).
+_up_warn_uncovered_symlinks() {
+  local _conf="$1" _rows="$2" _d _gdir _h _g _m _e _val _t _r _tp _rp _row _note _hr _hd
+  local _lines="" _broken="" _seen=$'\n' _n=0
+  _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
+  for _d in skills commands agents; do
+    _gdir="/home/agent/.rc-context/${_d}"
+    while IFS=$'\t' read -r _h _g _m; do
+      [[ "${_g%/}" == "$_gdir" && -d "$_h" ]] || continue
+      for _e in "$_h"/*; do
+        [[ -L "$_e" ]] || continue
+        _val=$(readlink "$_e")
+        if ! _t=$(realpath "$_e" 2>/dev/null) || [[ ! -e "$_t" ]]; then
+          _broken+="  ${_e} -> ${_val}: the target does not exist, so no row can fix it"$'\n'
+          continue
+        fi
+        if [[ "$_val" == /* ]]; then _r=$(_up_lexical_normpath "$_val"); else _r=$(_up_lexical_normpath "${_gdir}/${_val}"); fi
+        # A target the config's rows do mount but a hidden repo hides (ADR-002 D11)
+        # is unreachable too: the cage sees a README where the repo is.
+        if _hd=$(_up_hidden_repo_at "$_r"); then
+          _broken+="  ${_e} -> ${_val}: the target is inside the hidden repo ${_hd}; mount that repo by its own ro line, then rerun"$'\n'
+          continue
+        fi
+        _up_guest_path_reaches "$_rows" "$_r" "$_t" && continue
+        _tp=$(dirname "$_t"); _rp=$(dirname "$_r")
+        if [[ "${_hr}/" != "${_tp}/"* && "/home/agent/.rc-context/" != "${_rp}/"* ]] && _up_row_suggestable "$_tp" "$_rp"; then
+          _row="  - \"${_tp}:${_rp}:ro\""
+        elif _up_row_suggestable "$_t" "$_r"; then
+          _row="  - \"${_t}:${_r}:ro\""
+        else
+          _broken+="  ${_e} -> ${_val}: no row can mount the target (a protected path, the CCTOK secrets dir, an rc authority dir, or inside a hidden repo: mount that repo by its own ro line, then rerun)"$'\n'
+          continue
+        fi
+        [[ "$_seen" == *$'\n'"${_row}"$'\n'* ]] && continue
+        _seen+="${_row}"$'\n'
+        _note=""
+        [[ "$_t" == "${_hr}/"* ]] || _note=" (outside \$HOME: add it only if you mean to)"
+        _lines+="${_row}  # symlink ${_d}/${_e##*/} -> ${_val}${_note}"$'\n'
+        _n=$((_n + 1))
+      done
+    done <<<"$_rows"
+  done
+  [[ -n "$_lines$_broken" ]] || return 0
+  {
+    if [[ -n "$_lines" ]]; then
+      echo "Warning: cage config ${_conf}: ${_n} host link(s) in the skills, commands or agents dir are not reachable in the cage (rip-cage-1spv; rc no longer mounts link targets itself), so there they are broken links. Add these lines to its mounts: (the cage-config skill does this):"
+      printf '%s' "$_lines"
+    fi
+    if [[ -n "$_broken" ]]; then
+      echo "Warning: cage config ${_conf}: broken host link(s):"
+      printf '%s' "$_broken"
+    fi
+  } >&2
   return 0
 }
 
@@ -2325,10 +2067,10 @@ _up_dry_run_argv() {
       done < <(grep '^Dropped rc' "$_UP_DRY_PREP_OUT" || true)
       [[ "$OUTPUT_FORMAT" == "json" ]] || echo "Would run: ${_UP_MSB_ARGV[*]}"
     fi
-    # Drops that the human preview above does not mirror (symlink-follow,
-    # pi substrate, worktree auto-redirect) are visible only in the held
-    # stderr; replay those Warning: lines, keep everything else held.
-    [[ "$_quiet" == "quiet" ]] || grep -E '^Warning: (skipping (symlink-follow|pi substrate) mount|worktree auto-redirect)' "$_UP_DRY_PREP_ERR" >&7 || true
+    # Drops that the human preview above does not mirror (worktree
+    # auto-redirect) are visible only in the held stderr; replay those
+    # Warning: lines, keep everything else held.
+    [[ "$_quiet" == "quiet" ]] || grep -E '^Warning: worktree auto-redirect' "$_UP_DRY_PREP_ERR" >&7 || true
   elif [[ "$OUTPUT_FORMAT" != "json" && "$_quiet" != "quiet" ]]; then
     echo "Would run: msb create --conf ${_UP_CAGE_CONF} --name ${name} --log-level trace [mounts]"
   fi
@@ -2654,58 +2396,6 @@ _up_resolve_resume_image_drift_running() {
 }
 
 
-# _up_resolve_resume_symlink_fingerprint -- compare the rc.symlink-follow-fingerprint
-# label on the existing container against the current host state. Abort loud if
-# mismatch (mount-shape change — requires destroy and re-up per D4 FIRM).
-# Missing label (pre-c1p.2 container) is treated as "no dangling symlinks at
-# create time"; if current state also has none, no mismatch.
-# Parameters: $1 name, $2 path
-_up_resolve_resume_symlink_fingerprint() {
-  local _name="$1" _path="$2"
-  local _stored_fp
-  _stored_fp=$(_msb_label "$_name" "rc.symlink-follow-fingerprint" || true)
-
-  # Compute current fingerprint — include mode, on_dangling, and scope so that
-  # policy changes (not just symlink-set changes) produce fingerprint drift.
-  local _sfl_cur_mode="rw" _sfl_cur_on_dangling="follow" _sfl_cur_scope="file"
-  # The policy inputs are constants now (ADR-031 D2), matching create time, so
-  # the recompute below differs from the stored label only when the MOUNT SET
-  # itself changed on the host filesystem — which is the drift this guard was
-  # always really about.
-  local _current_fp
-  _current_fp=$(_symlink_follow_fingerprint "${HOME}/.pi/agent" "$_sfl_cur_mode" "$_sfl_cur_on_dangling" "$_sfl_cur_scope")
-
-  # Missing label: pre-c1p.2 container. Only block if current state has
-  # dangling symlinks (non-trivial fingerprint would mean a new second mount
-  # that was never wired into the container).
-  if [[ -z "$_stored_fp" ]]; then
-    local _empty_fp
-    _empty_fp=$(_symlink_follow_fingerprint "" "rw" "follow" "file")  # empty set fp
-    if [[ "$_current_fp" == "$_empty_fp" ]]; then
-      return 0  # Both empty — no mismatch
-    fi
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      json_error "Container $_name predates symlink-follow mount support (no rc.symlink-follow-fingerprint label) but current host state has dangling symlinks that would require a second bind mount not wired into this container. Run: rc destroy $_name && rc up ${_path} to apply the change." "SYMLINK_FINGERPRINT_MOUNT_SHAPE_CHANGED"
-    fi
-    echo "Error: container $_name predates symlink-follow mount support (no rc.symlink-follow-fingerprint label)." >&2
-    echo "       Current host has dangling symlinks that would require a second bind mount not wired into this container." >&2
-    echo "       Run: rc destroy $_name && rc up ${_path}" >&2
-    exit 1
-  fi
-
-  if [[ "$_stored_fp" != "$_current_fp" ]]; then
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      json_error "Container $_name was created with rc.symlink-follow-fingerprint=${_stored_fp} but current host state has fingerprint=${_current_fp}. Mount shape (symlink-follow second bind mounts) is immutable on resume — run: rc destroy $_name && rc up ${_path} to apply the change." "SYMLINK_FINGERPRINT_MOUNT_SHAPE_CHANGED"
-    fi
-    echo "Error: container $_name was created with rc.symlink-follow-fingerprint=${_stored_fp} but current host state has fingerprint=${_current_fp}." >&2
-    echo "       Mount shape (symlink-follow second bind mounts) is immutable on resume — destroy and re-up to apply mount-shape changes." >&2
-    echo "       Run: rc destroy $_name && rc up ${_path}" >&2
-    exit 1
-  fi
-}
-
-
-
 # _up_resolve_mount_source_path SPEC
 #
 # rip-cage-6v34.7: msb >= 0.6.16 REFUSES any bind mount whose HOST source
@@ -2724,12 +2414,11 @@ _up_resolve_resume_symlink_fingerprint() {
 #
 #   NAMED VOLUMES — a SRC with no leading `/` is an msb volume name
 #     (rc-state-*, rc-history-*, rc-mise-cache-*), not a host path.
-#   SRC == DST — the symlink-follow projection (cli/up.sh's `_sfl_mount_src`)
-#     and the skill-source parent mounts deliberately mount a host-absolute
-#     path AT THAT SAME PATH inside the cage, because in-cage symlinks
-#     resolve against it (CLAUDE.md, projection contract rip-cage-1pgp.1).
-#     Rewriting only the source half would silently break that pairing, so
-#     the spec is passed through unchanged and msb's own error stands.
+#   SRC == DST — a mirror mount (a host-absolute path AT THAT SAME PATH inside
+#     the cage, such as the .git pins, or a skill-symlink parent the operator's
+#     config declares). Rewriting only the source half would silently break
+#     that pairing, so the spec is passed through unchanged and msb's own
+#     error stands.
 #
 # This runs in the TRANSLATOR, after every validation pass (mount denylist,
 # the protected-paths check) has already read the ORIGINAL path —
@@ -2783,7 +2472,7 @@ _up_resolve_mount_source_path() {
 #
 # rip-cage-rj68 (S6): mechanical translator from the docker-run-argv shape
 # _up_prepare_docker_mounts/_up_prepare_environment build (UNCHANGED by this
-# bead — the worktree, symlink-follow, DCG, credential-mount, manifest-mount
+# bead — the worktree, DCG, credential-mount, manifest-mount
 # business logic all stays exactly as it was) into msb-run/msb-create argv.
 # Most flags are byte-identical between the two runtimes (docker's
 # `-v SRC:DST[:OPTIONS]` and msb's `-v SOURCE:DEST[:OPTIONS]` share the same
@@ -3270,6 +2959,15 @@ cmd_up() {
   # rip-cage-mxr8: warn-only, before any msb call; see the function header.
   _up_warn_claude_home_mounts "$_UP_CAGE_CONF" "$_conf_name" "$path"
 
+  # rip-cage-1spv: the host pieces rc used to project itself are config rows
+  # now. A row whose host source is absent is REFUSED (msb would fail the boot
+  # naming only a hash); a host piece or link no row reaches is WARNED, with
+  # the exact line to add. All before any msb call, under --dry-run too.
+  if ! _up_check_mount_sources "$_UP_CAGE_CONF" "$_up_mount_rows"; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} has mount row(s) whose host source does not exist: ${_UP_ABSENT_SOURCES_SUMMARY:-see stderr}" "MOUNT_SOURCE_ABSENT"
+    exit 1
+  fi
+
   # ADR-002 D11: classify every repo nested below a read-write mount once (hide
   # or skip), refuse the mounts that would defeat a hide, and hand the result
   # to both enforcers below as an argument (they run inside $(...)).
@@ -3280,6 +2978,12 @@ cmd_up() {
   fi
   # Held for the mounts rc generates itself (_up_drop_hidden_run_args).
   _UP_REPO_CLASS="$_up_repo_class"
+
+  # rip-cage-1spv: the two warnings of the projection check run here, after the
+  # hide classification, so a row they suggest is never one the classifier
+  # would refuse (a target inside a hidden repo).
+  _up_warn_missing_projection_rows "$_UP_CAGE_CONF" "$_up_mount_rows"
+  _up_warn_uncovered_symlinks "$_UP_CAGE_CONF" "$_up_mount_rows"
 
   # The covers this produces are appended to the create argv; a refusal here
   # exits non-zero with nothing spawned.
@@ -3607,7 +3311,6 @@ cmd_up() {
       # here are read-only (label read + recompute + compare) —
       # safe under --dry-run.
       _up_resolve_resume_image_drift_running "$name" "$path"
-      _up_resolve_resume_symlink_fingerprint "$name" "$path"
       # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-RUNNING END
       # Check site 3 (read-only): a defective declaration refuses rc up here
       # exactly as the real attach would.
@@ -3650,7 +3353,6 @@ cmd_up() {
         # stopped branch below — see RESUME-GUARDS-REAL-STOPPED). All guards
         # here are read-only (label read + recompute + compare).
         _up_resolve_resume_image_drift_stopped "$name" "$path"
-        _up_resolve_resume_symlink_fingerprint "$name" "$path"
         # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-STOPPED END
         if ! _up_host_tools_site3_ok "$name"; then
           [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
@@ -3719,63 +3421,6 @@ cmd_up() {
       for _dry_gc in ${_UP_GUEST_FILE_COVERS[@]+"${_UP_GUEST_FILE_COVERS[@]}"}; do
         echo "Would cover ${_dry_gc} in-guest before init (protected file inside a read-only mount, rip-cage-849o)"
       done
-      if [[ -d "${HOME}/.claude/skills" ]]; then
-        # Site 2 (pass 1) drops this fixed mount from the argv when it
-        # overlaps an authority directory, and prints the warning there; the
-        # preview skips the "Would mount" line so it does not announce a mount
-        # the printed argv then lacks.
-        _mount_src_overlaps_authority_dir "${HOME}/.claude/skills" "${_UP_CONF_DIR:-}" \
-          || echo "Would mount ~/.claude/skills -> /home/agent/.rc-context/skills:ro"
-        local _dry_tdir
-        while IFS= read -r _dry_tdir; do
-          local _dry_skill_pat
-          if _dry_skill_pat=$(_protected_paths_path_match "$_dry_tdir"); then
-            echo "Warning: skipping skill symlink mount ${_dry_tdir} — it is a protected path ('${_dry_skill_pat}', see the protected-paths list)" >&2
-            continue
-          fi
-          # rip-cage-ely4.7.17 fix round 4: mirror the real mount loop's
-          # secrets-dir predicate here too -- this preview block computes its
-          # own copy of the decision (the real loop above runs silently,
-          # >/dev/null 2>&1, when building the actual dry-run argv), so
-          # without this the preview would print "Would mount" for a source
-          # the real launch skips.
-          if _mount_src_exposes_secrets_dir "$_dry_tdir"; then
-            echo "Warning: skipping skill symlink mount ${_dry_tdir} — it contains $(_protected_paths_secrets_dir), the CCTOK secrets directory msb --secret reads the real token value from; mounting it would hand the guest that value (ADR-031 D5(a))" >&2
-            continue
-          fi
-          if _mount_src_authority_warn "skill symlink mount" "$_dry_tdir" "${_UP_CONF_DIR:-}"; then
-            continue
-          fi
-          _up_hidden_repo_at "${_dry_tdir}" >/dev/null && continue  # dropped; the argv replay says so
-          echo "Would mount ${_dry_tdir} -> ${_dry_tdir}:ro (skill symlink target)"
-        done < <(_collect_symlink_parents "${HOME}/.claude/skills")
-      fi
-      if [[ -d "${HOME}/.claude/commands" ]] && ! _mount_src_overlaps_authority_dir "${HOME}/.claude/commands" "${_UP_CONF_DIR:-}"; then
-        echo "Would mount ~/.claude/commands -> /home/agent/.rc-context/commands:ro"
-      fi
-      if [[ -d "${HOME}/.claude/agents" ]]; then
-        _mount_src_overlaps_authority_dir "${HOME}/.claude/agents" "${_UP_CONF_DIR:-}" \
-          || echo "Would mount ~/.claude/agents -> /home/agent/.rc-context/agents:ro"
-        local _dry_agent_tdir
-        while IFS= read -r _dry_agent_tdir; do
-          local _dry_agent_pat
-          if _dry_agent_pat=$(_protected_paths_path_match "$_dry_agent_tdir"); then
-            echo "Warning: skipping agent symlink mount ${_dry_agent_tdir} — it is a protected path ('${_dry_agent_pat}', see the protected-paths list)" >&2
-            continue
-          fi
-          # rip-cage-ely4.7.17 fix round 4: same mirroring as the skill
-          # preview loop above -- see that comment.
-          if _mount_src_exposes_secrets_dir "$_dry_agent_tdir"; then
-            echo "Warning: skipping agent symlink mount ${_dry_agent_tdir} — it contains $(_protected_paths_secrets_dir), the CCTOK secrets directory msb --secret reads the real token value from; mounting it would hand the guest that value (ADR-031 D5(a))" >&2
-            continue
-          fi
-          if _mount_src_authority_warn "agent symlink mount" "$_dry_agent_tdir" "${_UP_CONF_DIR:-}"; then
-            continue
-          fi
-          _up_hidden_repo_at "${_dry_agent_tdir}" >/dev/null && continue  # dropped; the argv replay says so
-          echo "Would mount ${_dry_agent_tdir} -> ${_dry_agent_tdir}:ro (agent symlink target)"
-        done < <(_collect_symlink_parents "${HOME}/.claude/agents")
-      fi
       local _dry_host_key
       _dry_host_key=$(_rc_host_project_key "$path")
       echo "Would set RC_HOST_PROJECT_KEY=${_dry_host_key} (unifies -workspace sessions with host project key)"
@@ -3815,11 +3460,6 @@ cmd_up() {
     # exec runs against the container's OWN filesystem) — refusing attach
     # would interrupt a live agent session for no safety benefit (ADR-002 D5).
     _up_resolve_resume_image_drift_running "$name" "$path"
-    # ADR-021 D7: config-mode mount-shape guard applies to running containers too.
-    # rip-cage-c1p.2 D4: fingerprint label-lock applies to running containers too.
-    # A policy change (on_dangling, scope, mode) must block resume regardless of
-    # whether the container is stopped or running — the mount shape is immutable.
-    _up_resolve_resume_symlink_fingerprint "$name" "$path"
     # rip-cage-seqc.4 / B1: credential-mounts mount-shape guard applies to
     # running containers too — same rationale as the two guards above.
     # rip-cage-yid0: mediator CA env guard applies to running containers too
@@ -3954,10 +3594,6 @@ cmd_up() {
     # Aborts loud on mismatch or a missing current image — never fail-open.
     _up_resolve_resume_image_drift_stopped "$name" "$path"
     # (the config-mode mount-shape guard retired with the file it guarded)
-    # was toggled between ro and rw since the container was created.
-    # rip-cage-c1p.2 D4: symlink-follow fingerprint label-lock — abort loud if
-    # the dangling-symlink set (or mode) changed since create time.
-    _up_resolve_resume_symlink_fingerprint "$name" "$path"
     # rip-cage-seqc.4 / B1: credential-mounts mount-shape guard — abort loud if
     # auth.credential_mounts was toggled between real and none since create.
     # rip-cage-3y9g: RESUME-GUARDS-REAL-STOPPED END
@@ -4118,23 +3754,6 @@ cmd_up() {
   # The host-tool presence (and, when present, state directory) labels: the
   # same producer the --dry-run preview uses.
   _up_add_host_tools_labels "$name"
-
-  # rip-cage-c1p.2 D4: persist symlink-follow fingerprint as a container label
-  # so resume can detect mount-shape drift and abort loud. Computed from sorted
-  # "<link> → <target> (<mode>)" lines plus a policy header (on_dangling, scope)
-  # so that policy changes also produce fingerprint drift.
-  # Emitted unconditionally so the label is always present for resume checks.
-  # Follows the rc.config-mode label-lock precedent above.
-  # Policy inputs are the retired schema's own defaults now, matching
-  # _up_prepare_docker_mounts. The fingerprint still earns its place: the
-  # MOUNT SET it hashes is computed from the live host filesystem at every
-  # launch, so it drifts even with the policy frozen.
-  local _sfl_mode_for_fp="rw" _sfl_on_dangling_for_fp="follow" _sfl_scope_for_fp="file"
-  # This fingerprint's scan root is ~/.pi/agent only.
-  local _sfl_fingerprint
-  _sfl_fingerprint=$(_symlink_follow_fingerprint "${HOME}/.pi/agent" "$_sfl_mode_for_fp" "$_sfl_on_dangling_for_fp" "$_sfl_scope_for_fp")
-  _UP_RUN_ARGS+=(--label "rc.symlink-follow-fingerprint=${_sfl_fingerprint}")
-  unset _sfl_mode_for_fp _sfl_on_dangling_for_fp _sfl_scope_for_fp _sfl_fingerprint
 
   # rip-cage-1f59.1: which multiplexer this cage runs, threaded in as
   # RC_MULTIPLEXER (read by init-rip-cage.sh) and stamped as the

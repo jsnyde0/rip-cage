@@ -22,7 +22,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}" || exit 1
 
 # Measured on the tree at charting (rip-cage-jdl2.5): 55 matching lines.
-BASELINE=55
+# Lowered 55 -> 45 by rip-cage-1spv: deleting the symlink-follow pass (its fingerprint "policy:" header
+# and comments) removed ten matching lines; none were added.
+BASELINE=45
 
 NAMES_RE='host-tool-examples|echo-tool|env-tool|ask-then-run|telegram'
 WORDS_RE='approval|hook|card|policy'

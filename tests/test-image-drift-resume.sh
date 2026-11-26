@@ -316,7 +316,9 @@ run_rc_up() {
   [[ "$_dry" == "true" ]] && _flags+=(--dry-run)
 
   local _conf _conf_sha
-  _conf=$(cage_conf_for "$TEST_WS" "${DRIFT_CONF_IMAGE:-}")
+  # rip-cage-1spv: generated under the sandbox HOME rc runs with, so the two session-mount
+  # sources are the ones rc seeds (a source under another HOME is refused as absent).
+  _conf=$(HOME="$TEST_HOME" cage_conf_for "$TEST_WS" "${DRIFT_CONF_IMAGE:-}")
   # rc's own hash helper (shasum, else sha256sum), not bare shasum (rip-cage-7xqi)
   _conf_sha=$(bash -c 'source "$1" >/dev/null 2>&1; _up_sha256 "$2"' _ "$RC" "$_conf")
   # DRIFT_NO_CONF_SHA=1: model a cage that predates the label (T6 needs it --
@@ -877,7 +879,7 @@ teardown_sandbox
 # T10d — no RC_IMAGE, config names no image: the default is named as such.
 setup_sandbox
 RC_LOG=$(mktemp "${TMPDIR:-/tmp}/rc-drift-log-XXXXXX")
-_t10d_conf=$(cage_conf_for "$TEST_WS")
+_t10d_conf=$(HOME="$TEST_HOME" cage_conf_for "$TEST_WS")
 sed -i.bak '/^image:/d' "$_t10d_conf" && rm -f "${_t10d_conf}.bak"
 set +e
 _t10d_err=$(PATH="${STUB_DIR}:${PATH}" HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" \

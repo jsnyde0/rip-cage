@@ -637,7 +637,7 @@ fi
 rm -rf "$HOME_J" "$FAKE_BIN_J" "$CALL_LOG_J"
 
 echo ""
-echo "=== Test (j2): a mount EQUAL to the secrets dir is NOT refused when the dir is ABSENT (existence rule) ==="
+echo "=== Test (j2): a mount EQUAL to the secrets dir is not refused AS the secrets dir when the dir is ABSENT (existence rule); the absent source is refused as an absent source (rip-cage-1spv) ==="
 HOME_J2=$(_fresh_home)
 PROJ_J2="${HOME_J2}/proj"
 mkdir -p "$PROJ_J2" "${HOME_J2}/.config"
@@ -651,10 +651,14 @@ FAKE_BIN_J2=$(fake_runtime_bin "$CALL_LOG_J2")
 out_j2=$(HOME="$HOME_J2" XDG_CONFIG_HOME="${HOME_J2}/.config" RC_CAGE_CONF="$CONF_J2" PATH="${FAKE_BIN_J2}:${PATH}" bash "$RC" up --dry-run "$PROJ_J2" 2>&1)
 rc_j2=$?
 argv_line_j2=$(printf '%s\n' "$out_j2" | grep '^Would run: msb create' || true)
-if [[ $rc_j2 -eq 0 && -n "$argv_line_j2" ]]; then
-  pass "(j2) rc up --dry-run reaches argv assembly when the secrets dir does not exist"
+# rip-cage-1spv: a row whose host source is absent is refused before any msb
+# call (msb would fail the boot naming only a hash), so rc up no longer reaches
+# argv assembly here; what the existence rule still guarantees is that the
+# refusal is NOT the secrets-dir one.
+if [[ $rc_j2 -ne 0 && -z "$argv_line_j2" ]] && echo "$out_j2" | grep -q "host source does not exist"; then
+  pass "(j2) rc up refuses the absent source as an absent source"
 else
-  fail "(j2) rc up --dry-run did not reach argv assembly (exit=$rc_j2): $out_j2"
+  fail "(j2) expected the absent-source refusal (exit=$rc_j2): $out_j2"
 fi
 if echo "$out_j2" | grep -q "SECRETS_DIR_INSIDE_MOUNT"; then
   fail "(j2) the secrets-dir refusal fired despite the directory not existing: $out_j2"
@@ -714,39 +718,43 @@ fi
 rm -rf "$HOME_K" "$FAKE_BIN_K" "$CALL_LOG_K"
 
 # =============================================================================
-# (l)/(l2) rip-cage-ely4.7.17 fix round 4: the too-narrow half of the defect
-# -- rc's OWN generated mounts (a skill symlink target's parent dir, mounted
-# by _collect_symlink_parents / the skill loop in _up_prepare_docker_mounts)
-# were never checked against the secrets dir at all, config-mount-only check
-# or not. Same predicate, warn-and-skip posture (ADR-023 D6), applied here.
+# (l)/(l2) rip-cage-ely4.7.17 fix round 4, re-aimed by rip-cage-1spv: rc used
+# to MOUNT a skill symlink target's parent itself and checked it against the
+# secrets dir. It mounts none now; the config's rows do (refused by the config
+# checks), and `rc up` only SUGGESTS the row for a link no row reaches. The
+# suggestion must be a line rc up would accept, so a parent that holds the
+# secrets dir is never suggested -- the target alone is.
 # =============================================================================
 echo ""
-echo "=== Test (l): a skill symlink whose target's parent is XDG_CONFIG_HOME is skipped when secrets EXISTS ==="
+echo "=== Test (l): a skill symlink whose target's parent is XDG_CONFIG_HOME is not suggested wholesale when secrets EXISTS ==="
 HOME_L=$(_fresh_home)
 PROJ_L="${HOME_L}/proj"
 mkdir -p "$PROJ_L" "${HOME_L}/.claude/skills" "${HOME_L}/.config/skill-target" "${HOME_L}/.config/rip-cage/secrets"
 git -C "$PROJ_L" init -q >/dev/null 2>&1
 ln -s "${HOME_L}/.config/skill-target" "${HOME_L}/.claude/skills/my-skill"
 CONF_L=$(_plain_conf "$HOME_L" "$PROJ_L")
+sed -i.bak "s#^mounts:#mounts:\n  - \"${HOME_L}/.claude/skills:/home/agent/.rc-context/skills:ro\"#" "$CONF_L"
 CALL_LOG_L=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
 FAKE_BIN_L=$(fake_runtime_bin "$CALL_LOG_L")
 out_l=$(HOME="$HOME_L" XDG_CONFIG_HOME="${HOME_L}/.config" RC_CAGE_CONF="$CONF_L" PATH="${FAKE_BIN_L}:${PATH}" bash "$RC" up --dry-run "$PROJ_L" 2>&1)
 rc_l=$?
 argv_line_l=$(printf '%s\n' "$out_l" | grep '^Would run: msb create' || true)
 if [[ $rc_l -eq 0 && -n "$argv_line_l" ]]; then
-  pass "(l) rc up --dry-run still reaches argv assembly (warn-and-skip, not a refusal)"
+  pass "(l) rc up --dry-run still reaches argv assembly (a warning, not a refusal)"
 else
   fail "(l) rc up --dry-run did not reach argv assembly (exit=$rc_l): $out_l"
 fi
-if printf '%s\n' "$argv_line_l" | grep -qF "${HOME_L}/.config:"; then
-  fail "(l) the msb create argv still carries the skill symlink parent mount: $argv_line_l"
+if printf '%s\n' "$argv_line_l" | grep -qF "${HOME_L}/.config"; then
+  fail "(l) the msb create argv carries a ~/.config path: $argv_line_l"
 else
-  pass "(l) the msb create argv does NOT carry the skill symlink parent mount"
+  pass "(l) the msb create argv carries no ~/.config mount (rc adds no symlink parent)"
 fi
-if echo "$out_l" | grep -q "skipping skill symlink mount ${HOME_L}/.config" && echo "$out_l" | grep -qF "$(printf '%s' "${HOME_L}/.config/rip-cage/secrets")"; then
-  pass "(l) stderr carries the skip warning naming the mount and the secrets dir"
+if printf '%s\n' "$out_l" | grep -qE "^  - \"${HOME_L}/\.config:"; then
+  fail "(l) the suggested row mounts the parent that holds the secrets dir: $out_l"
+elif printf '%s\n' "$out_l" | grep -qxF "  - \"${HOME_L}/.config/skill-target:${HOME_L}/.config/skill-target:ro\"  # symlink skills/my-skill -> ${HOME_L}/.config/skill-target"; then
+  pass "(l) the suggested row narrows to the target alone, never the parent holding the secrets dir"
 else
-  fail "(l) stderr did not carry the expected skip warning: $out_l"
+  fail "(l) no narrowed suggestion in the output: $out_l"
 fi
 if [[ -s "$CALL_LOG_L" ]] && grep -Eq '^(docker (pull|tag|save)|msb (load|create))\b' "$CALL_LOG_L"; then
   fail "(l) the call log shows a provisioning call from --dry-run: $(cat "$CALL_LOG_L")"
@@ -756,16 +764,17 @@ fi
 rm -rf "$HOME_L" "$FAKE_BIN_L" "$CALL_LOG_L"
 
 echo ""
-echo "=== Test (l2): a skill symlink parent mount (skill-src, outside every authority dir) IS present when secrets is ABSENT ==="
+echo "=== Test (l2): a skill symlink parent (skill-src, outside every authority dir) IS the suggested row when secrets is ABSENT ==="
 HOME_L2=$(_fresh_home)
 PROJ_L2="${HOME_L2}/proj"
 # The target's parent is ${HOME_L2}/skill-src, not ~/.config: ~/.config contains
-# the rc projects directory, so that parent is dropped as an authority
-# directory whether or not the secrets dir exists (ADR-032 D2, rip-cage-jdl2.3.1).
+# the rc projects directory, so that parent is an authority directory whether or
+# not the secrets dir exists (ADR-032 D2, rip-cage-jdl2.3.1).
 mkdir -p "$PROJ_L2" "${HOME_L2}/.claude/skills" "${HOME_L2}/skill-src/skill-target"
 git -C "$PROJ_L2" init -q >/dev/null 2>&1
 ln -s "${HOME_L2}/skill-src/skill-target" "${HOME_L2}/.claude/skills/my-skill"
 CONF_L2=$(_plain_conf "$HOME_L2" "$PROJ_L2")
+sed -i.bak "s#^mounts:#mounts:\n  - \"${HOME_L2}/.claude/skills:/home/agent/.rc-context/skills:ro\"#" "$CONF_L2"
 CALL_LOG_L2=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
 FAKE_BIN_L2=$(fake_runtime_bin "$CALL_LOG_L2")
 out_l2=$(HOME="$HOME_L2" XDG_CONFIG_HOME="${HOME_L2}/.config" RC_CAGE_CONF="$CONF_L2" PATH="${FAKE_BIN_L2}:${PATH}" bash "$RC" up --dry-run "$PROJ_L2" 2>&1)
@@ -776,15 +785,15 @@ if [[ $rc_l2 -eq 0 && -n "$argv_line_l2" ]]; then
 else
   fail "(l2) rc up --dry-run did not reach argv assembly (exit=$rc_l2): $out_l2"
 fi
-if printf '%s\n' "$argv_line_l2" | grep -qF "${HOME_L2}/skill-src:"; then
-  pass "(l2) the msb create argv carries the skill symlink parent mount when secrets is absent"
+if printf '%s\n' "$out_l2" | grep -qxF "  - \"${HOME_L2}/skill-src:${HOME_L2}/skill-src:ro\"  # symlink skills/my-skill -> ${HOME_L2}/skill-src/skill-target"; then
+  pass "(l2) the suggested row is the target's parent, same path"
 else
-  fail "(l2) the msb create argv did not carry the skill symlink parent mount: $argv_line_l2"
+  fail "(l2) the parent row was not suggested: $out_l2"
 fi
-if echo "$out_l2" | grep -q "skipping skill symlink mount"; then
-  fail "(l2) an unexpected skip warning fired despite the secrets dir not existing: $out_l2"
+if printf '%s\n' "$argv_line_l2" | grep -qF "${HOME_L2}/skill-src"; then
+  fail "(l2) rc itself added the symlink parent to the msb create argv: $argv_line_l2"
 else
-  pass "(l2) no skip warning when the secrets dir does not exist"
+  pass "(l2) rc adds no symlink-parent mount to the msb create argv"
 fi
 rm -rf "$HOME_L2" "$FAKE_BIN_L2" "$CALL_LOG_L2"
 

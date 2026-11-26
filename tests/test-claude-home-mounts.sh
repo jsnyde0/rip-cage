@@ -2,12 +2,13 @@
 set -uo pipefail
 
 # tests/test-claude-home-mounts.sh -- host-tier proof for rip-cage-mxr8: the
-# Claude-home mounts are split between the cage config and rc, and never
-# declared by both.
+# Claude-home mounts are all the cage config's: rc declares none of them.
 #
 #   projects / sessions -- the CONFIG owns them; rc appends neither.
-#   skills              -- RC owns them (the .rc-context/skills projection
-#                          plus init's symlink); the template carries no line.
+#   skills              -- the CONFIG owns it too since rip-cage-1spv: a row at
+#                          /home/agent/.rc-context/skills (the template carries
+#                          it commented) that init links into ~/.claude; rc adds
+#                          no row and carries no skills guard.
 #
 # msb refuses two mounts on one guest path, so the union of the config's
 # mounts and rc's generated -v flags must name each guest path at most once.
@@ -102,10 +103,15 @@ _no_side_effects() {
 # (a) the shipped template, placeholders filled, verbatim
 # =============================================================================
 echo "=== (a) template verbatim ==="
-if grep -q '/.claude/skills:/home/agent/.claude/skills' "$TEMPLATE"; then
-  fail "(a) template still mounts ~/.claude/skills (rc owns that projection)"
+if grep -q '^[^#]*/.claude/skills:/home/agent/.claude/skills' "$TEMPLATE"; then
+  fail "(a) template mounts ~/.claude/skills at its destination (the staging path is .rc-context/skills)"
 else
-  pass "(a) template carries no ~/.claude/skills mount line"
+  pass "(a) template carries no live ~/.claude/skills destination mount"
+fi
+if grep -qE '^  # - ".*/\.claude/skills:/home/agent/\.rc-context/skills:ro"$' "$TEMPLATE"; then
+  pass "(a) template carries the skills row, commented, at the .rc-context staging path"
+else
+  fail "(a) template lacks the commented skills row at /home/agent/.rc-context/skills"
 fi
 CONF_A="${T}/a.yaml"
 _conf_from_template "$CONF_A"
@@ -138,10 +144,26 @@ if [[ -d "${H}/.claude/sessions/mxr8-test" && -d "${H}/.claude/projects/${KEY}" 
 else
   fail "(a) host mount sources missing: $(find "${H}/.claude/sessions" "${H}/.claude/projects" -maxdepth 1 2>&1 | tr '\n' ' ')"
 fi
-if grep -q '/home/agent/.rc-context/skills:ro' <<<"$OUT"; then
-  pass "(a) rc still projects host skills at /home/agent/.rc-context/skills"
+if grep -q '/home/agent/.rc-context' <<<"$(grep '^Would run: msb create' <<<"$OUT")"; then
+  fail "(a) rc added an .rc-context mount of its own to the argv"
 else
-  fail "(a) rc's skills projection missing from the argv"
+  pass "(a) rc adds no .rc-context mount to the argv (rip-cage-1spv)"
+fi
+# the skills row filled (host skills dir exists in this HOME): boots, and the
+# union of config + argv still names each guest path once
+CONF_A2="${T}/a2.yaml"
+_conf_from_template "$CONF_A2" -e "s#^  \# - \"${H}/.claude/skills:/home/agent/.rc-context/skills:ro\"#  - \"${H}/.claude/skills:/home/agent/.rc-context/skills:ro\"#"
+if grep -qE '^  - ".*/\.claude/skills:/home/agent/\.rc-context/skills:ro"$' "$CONF_A2"; then
+  _dry_run "$CONF_A2"
+  dups=$(_guest_paths "$CONF_A2" | grep -v '^$' | sort | uniq -d)
+  n=$(_guest_paths "$CONF_A2" | grep -cxF "/home/agent/.rc-context/skills")
+  if [[ $RCODE -eq 0 && -z "$dups" && "$n" -eq 1 ]]; then
+    pass "(a) the skills row uncommented: exit 0 and /home/agent/.rc-context/skills named exactly once (no rc duplicate)"
+  else
+    fail "(a) filled skills row: exit ${RCODE}, dups='${dups}', named ${n}x: $(tail -3 <<<"$OUT")"
+  fi
+else
+  fail "(a) fixture: the skills row was not uncommented"
 fi
 if grep -q 'does not mount ~/.claude\|mounts ~/.claude/skills itself' <<<"$OUT"; then
   fail "(a) a Claude-home mount warning fired on the template: $(grep 'Warning: cage config' <<<"$OUT" | head -2)"
@@ -187,7 +209,9 @@ if [[ "$n" -eq 0 ]]; then pass "(b) rc added no projects mount of its own"; else
 _no_side_effects "(b)"
 
 # =============================================================================
-# (c) a PRE-mxr8 config still carrying the old skills line: warned before msb
+# (c) a PRE-mxr8 config still carrying the old skills line (a mount AT the
+#     destination): rc has no skills guard now (rip-cage-1spv); init leaves the
+#     mount in place and says so
 # =============================================================================
 echo ""
 echo "=== (c) config carrying the legacy skills line ==="
@@ -201,9 +225,9 @@ fi
 _dry_run "$CONF_C"
 if [[ $RCODE -eq 0 ]]; then pass "(c) rc up --dry-run exits 0"; else fail "(c) exit ${RCODE}"; fi
 if grep -qF "mounts ~/.claude/skills itself" <<<"$OUT"; then
-  pass "(c) warning names the config's ~/.claude/skills line"
+  fail "(c) rc still carries a guard against a skills mount"
 else
-  fail "(c) no warning about the legacy skills line: $(grep -i warning <<<"$OUT" | head -3)"
+  pass "(c) no rc guard against the config's skills mount (init handles it)"
 fi
 _no_side_effects "(c)"
 

@@ -60,6 +60,10 @@ mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions" "$HOME/.claude/comman
 : > "$T/ws/.env"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/tool";  chmod 0755 "$T/bin/tool"
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$REAL_PY" > "$T/bin/okpy";  chmod 0755 "$T/bin/okpy"
+# rip-cage-1spv: rc computes no ~/.claude/commands mount any more, so the computed mount these
+# cases use is the beads-redirect target (C3): $T/rd/.beads, mounted over ws2's .beads.
+printf '#!/bin/sh\nexit 0\n' > "$T/rd/.beads/py"; chmod 0755 "$T/rd/.beads/py"
+# D3 records ~/.claude/commands as an existing cage's mount, so the stand-in python lives there too.
 printf '#!/bin/sh\nexit 0\n' > "$HOME/.claude/commands/py"; chmod 0755 "$HOME/.claude/commands/py"
 printf '{"dolt_mode":"embedded"}\n' > "$T/rd/.beads/metadata.json"
 
@@ -265,62 +269,31 @@ mk_decl "$T/conf/r.tools.yaml" "$T/rd/.beads/x"
 site2_both "C3: literal under a beads-redirect target" -- --conf "$T/conf/r.yaml" "$T/ws2" :: "Error:" "host-tool declaration" "inside mount source $T/rd/.beads"
 rm -f "$T/conf/r.tools.yaml"
 
-# RC_PYTHON3 under a computed mount source
-mk_conf "$T/conf/a.yaml" "$T/ws"
-mk_decl "$T/conf/a.tools.yaml"
-site2_both "C4: RC_PYTHON3 under a computed mount source" "RC_PYTHON3=$HOME/.claude/commands/py" -- --conf "$T/conf/a.yaml" "$T/ws" :: "Error:" "python3" "inside mount source $HOME/.claude/commands"
+# RC_PYTHON3 under a computed mount source (the beads-redirect target)
+mk_conf "$T/conf/r.yaml" "$T/ws2"
+mk_decl "$T/conf/r.tools.yaml"
+site2_both "C4: RC_PYTHON3 under a computed mount source" "RC_PYTHON3=$T/rd/.beads/py" -- --conf "$T/conf/r.yaml" "$T/ws2" :: "Error:" "python3" "inside mount source $T/rd/.beads"
 
-# a computed mount (~/.claude/commands) containing the state root is dropped
-rm -f "$T/conf/a.tools.yaml"
-run_up "RC_STATE_DIR=$HOME/.claude/commands/st" -- up --dry-run --conf "$T/conf/a.yaml" "$T/ws"
-ARGV=$(dry_argv)
-if [[ "$EX" -eq 0 && "$OUT" == *"Warning: skipping computed mount $HOME/.claude/commands"*"$HOME/.claude/commands/st"* && -n "$ARGV" && "$ARGV" != *"-v $HOME/.claude/commands:"* && "$OUT" != *"Would mount ~/.claude/commands"* ]]; then
-  pass "C5: a computed mount over the state root is dropped with the warning (dry-run: warning present, no Would mount line, no such -v)"
-else
-  fail "C5 dry-run: ${OUT}"
-fi
-run_up "RC_STATE_DIR=$HOME/.claude/commands/st" -- up --conf "$T/conf/a.yaml" "$T/ws"
-CREATE=$(real_argv)
-if [[ "$EX" -eq 0 && "$OUT" == *"Warning: skipping computed mount $HOME/.claude/commands"* && -n "$CREATE" && "$CREATE" != *"-v $HOME/.claude/commands:"* ]]; then
-  pass "C5: the real create drops it too (warning, no such -v in the recorded create)"
-else
-  fail "C5 real: ${OUT} / ${CREATE}"
-fi
-
-# a skill-symlink PARENT resolving inside the state root is dropped (child A's site)
-mkdir -p "$HOME/.claude/skills" "$HOME/stx/sk"
-ln -s "$HOME/stx/sk" "$HOME/.claude/skills/sk"
-run_up "RC_STATE_DIR=$HOME/stx" -- up --dry-run --conf "$T/conf/a.yaml" "$T/ws"
-ARGV=$(dry_argv)
-if [[ "$EX" -eq 0 && "$OUT" == *"Warning: skipping skill symlink mount $HOME/stx"*"authority directory $HOME/stx"* && -n "$ARGV" && "$ARGV" != *"-v $HOME/stx:"* && "$OUT" != *"Would mount $HOME/stx -> "* ]]; then
-  pass "C5b: a skill-symlink parent inside the state root is dropped (dry-run: warning names the state root, no -v, no Would mount)"
-else
-  fail "C5b dry-run: ${OUT}"
-fi
-run_up "RC_STATE_DIR=$HOME/stx" -- up --conf "$T/conf/a.yaml" "$T/ws"
-CREATE=$(real_argv)
-if [[ "$EX" -eq 0 && "$OUT" == *"Warning: skipping skill symlink mount $HOME/stx"*"authority directory $HOME/stx"* && -n "$CREATE" && "$CREATE" != *"-v $HOME/stx:"* ]]; then
-  pass "C5b: the real create drops the skill-symlink parent too"
-else
-  fail "C5b real: ${OUT} / ${CREATE}"
-fi
-rm -f "$HOME/.claude/skills/sk"
+# C5 and C5b RETIRED by rip-cage-1spv: they dropped rc's computed ~/.claude/commands mount and a
+# skill-symlink parent that overlapped the state root. rc computes neither now; the same
+# drop-with-warning mechanism (_up_drop_run_arg_source) still guards the worktree mount (G2), and
+# the row rc SUGGESTS for a skill link is never an authority directory (test-up-host-tools-site1.sh F).
 
 # converge + a site-2-only refusal: the old cage is gone and the text says so
-mk_decl "$T/conf/a.tools.yaml"
+mk_decl "$T/conf/r.tools.yaml"
 mk_inspect Stopped absent
 export FAKE_MSB_INSPECT_FILE="$T/inspect.json" FAKE_MSB_IMAGE_LIST_FILE="$T/images.json"
-run_up "RC_PYTHON3=$HOME/.claude/commands/py" -- up --conf "$T/conf/a.yaml" "$T/ws"
+run_up "RC_PYTHON3=$T/rd/.beads/py" -- up --conf "$T/conf/r.yaml" "$T/ws2"
 assert_refused "C9: converge then site-2 refusal says the previous cage was removed and not recreated" "create" "Error:" "python3" "removed and not recreated" "named volumes are intact"
 if has_call "remove"; then pass "C9: the converge did remove the old cage (fake remove recorded)"; else fail "C9: no remove recorded"; fi
 # ...the same for a LOADER defect found only against a computed mount: the
 # loader's Error: stays the only one, plus the plain state line
-mk_decl "$T/conf/a.tools.yaml" "$HOME/.claude/commands/x"
+mk_decl "$T/conf/r.tools.yaml" "$T/rd/.beads/x"
 mk_inspect Stopped absent
-run_up -- up --conf "$T/conf/a.yaml" "$T/ws"
-assert_refused "C9b: converge then a site-2 LOADER refusal prints the plain state line" "create" "Error:" "host-tool declaration" "inside mount source $HOME/.claude/commands" "rc up: the cage was not created — the previous cage was removed and not recreated" "named volumes are intact"
+run_up -- up --conf "$T/conf/r.yaml" "$T/ws2"
+assert_refused "C9b: converge then a site-2 LOADER refusal prints the plain state line" "create" "Error:" "host-tool declaration" "inside mount source $T/rd/.beads" "rc up: the cage was not created — the previous cage was removed and not recreated" "named volumes are intact"
 unset FAKE_MSB_INSPECT_FILE FAKE_MSB_IMAGE_LIST_FILE
-rm -f "$T/conf/a.tools.yaml"
+rm -f "$T/conf/a.tools.yaml" "$T/conf/r.tools.yaml"
 
 # a hit with nothing droppable behind it (a cover) refuses
 site2_both "C6: the state root contains a cover source: refused" "RC_STATE_DIR=$HOME/.cache" -- --conf "$T/conf/a.yaml" "$T/ws" :: "Error:" "authority directory" "$COVER_SRC"
