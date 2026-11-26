@@ -702,6 +702,148 @@ _protected_paths_conf_authority_dir_mount() {
 }
 
 # --------------------------------------------------------------------------
+# _protected_paths_conf_host_srcs CONF_FILE
+#
+# Echo one "KEY<TAB>ABSOLUTE_PATH" row for every host path the cage config
+# reads through a key OTHER than .mounts bind rows (rip-cage-gt9j). msb 0.7.8's
+# --conf schema, measured (bead rip-cage-gt9j): a protected file reaches the
+# guest through
+#   mounts[].disk                 {disk: HOST_IMG, target}
+#   image                         a string starting / ./ ../ (host rootfs), or
+#                                 {bind: DIR} / {disk: IMG}
+#   patches[].copy_file.src       copied into the rootfs before boot
+#   patches[].copy_dir.src        likewise, a whole tree
+#   patch_files[]                 a file of {patches: [...]} whose own copy srcs
+#                                 count (reported as "patch_files[FILE]
+#                                 patches[]...")
+# `scripts` values are inline bodies and network/secrets/registry carry env
+# names or allow-lists, never a host file: nothing to enforce there. Re-measure when
+# the pinned msb version changes (a new key that reads a host path must be added
+# here AND to tests/test-conf-host-src-floor.sh).
+#
+# A relative path resolves against the config file's directory (a patch_files
+# entry's against that file's directory), as msb does; "~/" expands to $HOME.
+# Fails closed (non-zero, reason on stderr) when the config or a patch_files
+# file cannot be read or parsed: rc cannot rule out what it copies.
+# --------------------------------------------------------------------------
+_protected_paths_conf_host_srcs() {
+  local _conf="$1"
+  local _jq_patches='
+    (.patches // [])[]? | objects
+    | ( (.copy_file | objects | .src // empty | ["patches[].copy_file.src", tostring]),
+        (.copy_dir  | objects | .src // empty | ["patches[].copy_dir.src",  tostring]) )'
+  local _json _rows _key _path _dir
+  if ! _json="$(yq -o=json '.' "${_conf}" 2>&1)"; then
+    echo "Error: could not parse the cage config ${_conf}: ${_json}" >&2
+    return 1
+  fi
+  _rows="$(printf '%s\n' "${_json}" | jq -r '
+    ( .image
+      | if type == "string" then (select(test("^(/|\\./|\\.\\./)")) | ["image", .])
+        elif type == "object" then
+          ( (.bind // empty | ["image.bind", tostring]), (.disk // empty | ["image.disk", tostring]) )
+        else empty end ),
+    ( (.mounts // [])[]? | objects | .disk // empty | ["mounts[].disk", tostring] ),
+    ( '"${_jq_patches}"' ),
+    ( (.patch_files // [])[]? | ["patch_files", tostring] )
+    | @tsv')" || { echo "Error: could not read the host-path keys of the cage config ${_conf}." >&2; return 1; }
+  [[ -z "${_rows}" ]] && return 0
+
+  local _confdir _pf _pfjson _pfrows _pfkey
+  _confdir="$(dirname "${_conf}")"
+  while IFS=$'\t' read -r _key _path; do
+    [[ -z "${_path}" ]] && continue
+    case "${_path}" in [~]/*) _path="${HOME}/${_path:2}" ;; esac
+    [[ "${_path}" == /* ]] || _path="${_confdir}/${_path}"
+    if [[ "${_key}" != patch_files ]]; then
+      printf '%s\t%s\n' "${_key}" "${_path}"
+      continue
+    fi
+    # A patch_files entry is itself read as {patches: [...]}; its copy srcs
+    # are host reads too, relative to that file's directory.
+    _pf="${_path}"
+    if [[ ! -r "${_pf}" ]] || ! _pfjson="$(yq -o=json '.' "${_pf}" 2>&1)"; then
+      echo "Error: the cage config ${_conf} lists patch_files entry ${_pf}, which rc cannot read or parse, so rc cannot rule out that it copies a protected path into the cage. Refusing to launch before any msb call (ADR-031 D2, fail closed). Fix or remove that entry." >&2
+      return 1
+    fi
+    _pfrows="$(printf '%s\n' "${_pfjson}" | jq -r "${_jq_patches} | @tsv")" \
+      || { echo "Error: could not read the patches of patch_files entry ${_pf} (cage config ${_conf})." >&2; return 1; }
+    _dir="$(dirname "${_pf}")"
+    while IFS=$'\t' read -r _pfkey _path; do
+      [[ -z "${_path}" ]] && continue
+      case "${_path}" in [~]/*) _path="${HOME}/${_path:2}" ;; esac
+      [[ "${_path}" == /* ]] || _path="${_dir}/${_path}"
+      printf 'patch_files[%s] %s\t%s\n' "${_pf}" "${_pfkey}" "${_path}"
+    done <<< "${_pfrows}"
+  done <<< "${_rows}"
+}
+
+# --------------------------------------------------------------------------
+# _protected_paths_conf_host_src_refuse CONF_FILE
+#
+# Refuse (non-zero, one Error: line on stderr naming the key and the path) when
+# any host src _protected_paths_conf_host_srcs reports is protected, before any
+# msb call. Same rule as a mount source, minus the cover: a copy or an attached
+# rootfs/disk has no guest path msb can overlay with a tmpfs.
+#   (a) the path itself, resolved (symlinks, final component too) and compared
+#       case-insensitively, matches a list entry -- _protected_paths_path_match;
+#   (b) a directory src that CONTAINS a listed name anywhere below it is refused
+#       (the mount walk's find expression, prune: lines honoured);
+#   (c) the path equals, lies inside, or contains the CCTOK secrets directory.
+# A src that does not exist is not refused here: msb fails on it itself.
+# --------------------------------------------------------------------------
+_protected_paths_conf_host_src_refuse() {
+  local _conf="$1"
+  local _rows _key _path _real _resolved _entry _found _list _e
+  _rows="$(_protected_paths_conf_host_srcs "${_conf}")" || return 1
+  [[ -z "${_rows}" ]] && return 0
+  _protected_paths_check_deps || return 1
+  local _entries
+  _entries="$(_protected_paths_load)" || return 1
+  _list="$(_protected_paths_resolve 2>/dev/null)" || _list=""
+
+  local -a _find_expr=() _prune_expr=()
+  while IFS= read -r _e; do
+    [[ -z "${_e}" ]] && continue
+    case "${_e}" in
+      prune:*)
+        if [[ ${#_prune_expr[@]} -gt 0 ]]; then _prune_expr+=(-o); fi
+        _prune_expr+=(-name "${_e#prune:}")
+        continue ;;
+      file:*) _e="${_e#file:}" ;;
+    esac
+    if [[ ${#_find_expr[@]} -gt 0 ]]; then _find_expr+=(-o); fi
+    _find_expr+=(-iname "${_e}")
+  done <<< "${_entries}"
+  if [[ ${#_prune_expr[@]} -gt 0 ]]; then _prune_expr=(-o \( "${_prune_expr[@]}" \) -prune); fi
+
+  local _secrets_real=""
+  [[ -d "$(_protected_paths_secrets_dir)" ]] && _secrets_real="$(cd "$(_protected_paths_secrets_dir)" 2>/dev/null && pwd -P)"
+
+  while IFS=$'\t' read -r _key _path; do
+    [[ -z "${_path}" ]] && continue
+    while [[ "${_path}" == */ && "${_path}" != "/" ]]; do _path="${_path%/}"; done
+    _real="$(cd "$(dirname "${_path}")" 2>/dev/null && printf '%s/%s\n' "$(pwd -P)" "$(basename "${_path}")")" || _real="${_path}"
+    _resolved="$(_protected_paths_walk_path "${_path}")" || true
+    if _entry="$(_protected_paths_path_match "${_real}")" || _entry="$(_protected_paths_path_match "${_resolved}")"; then
+      echo "Error: the cage config ${_conf} key ${_key} names ${_path}, which is a protected path ('${_entry}'). Refusing to launch before any msb call: rip-cage does not copy or attach a credential store into a cage through any config key (ADR-031 D2a). Remove that entry from ${_conf}, or — if you have decided '${_entry}' is not a secret — remove that line from the protected-paths list this run read: ${_list:-\$RC_PROTECTED_PATHS, \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped beside rc}" >&2
+      return 1
+    fi
+    if [[ -n "${_secrets_real}" && ( "${_resolved}" == "${_secrets_real}" || "${_resolved}" == "${_secrets_real}"/* || "${_secrets_real}" == "${_resolved}"/* ) ]]; then
+      echo "Error: the cage config ${_conf} key ${_key} names ${_path}, which is or contains $(_protected_paths_secrets_dir) -- the CCTOK secrets directory msb --secret reads the real token value from. Refusing to launch before any msb call (ADR-031 D5(a)). Remove that entry from ${_conf}." >&2
+      return 1
+    fi
+    [[ -d "${_resolved}" && ${#_find_expr[@]} -gt 0 ]] || continue
+    _found="$(find "${_resolved}" -mindepth 1 \( "${_find_expr[@]}" \) -print ${_prune_expr[@]+"${_prune_expr[@]}"} 2>/dev/null | LC_ALL=C sort | head -n 1)"
+    if [[ -n "${_found}" ]]; then
+      echo "Error: the cage config ${_conf} key ${_key} names the directory ${_path}, which contains the protected path ${_found}. Refusing to launch before any msb call: a copied or attached tree cannot be covered the way a mount can, so rip-cage does not let one carry a credential store into a cage (ADR-031 D2a). Narrow ${_key} to a tree without it, or remove that entry from ${_conf}. Protected-paths list this run read: ${_list:-\$RC_PROTECTED_PATHS, \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped beside rc}" >&2
+      return 1
+    fi
+  done <<< "${_rows}"
+  return 0
+}
+
+# --------------------------------------------------------------------------
 # _mount_src_authority_warn KIND HOST_SRC CONF_DIR
 #
 # The warn-and-skip posture for an rc-COMPUTED mount (ADR-032 D2; ADR-023 D6):

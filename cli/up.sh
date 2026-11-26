@@ -3162,6 +3162,14 @@ cmd_up() {
     exit 1
   fi
 
+  # rip-cage-gt9j: the other msb --conf keys that read a host path (patches
+  # copy srcs, patch_files, mounts[].disk, a host-path image) get the same
+  # protected-paths refusal as a mount, before any msb call.
+  if ! _protected_paths_conf_host_src_refuse "$_UP_CAGE_CONF"; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} reads a protected host path through a non-mount key (see stderr)" "CONF_HOST_SRC_PROTECTED"
+    exit 1
+  fi
+
   # ADR-032 D2 / rip-cage-jdl2.3.1 -- check site 1 of three (this one runs on
   # every rc up, real and --dry-run, before any msb call). _UP_CONF_DIR is the
   # directory holding the config when --conf / RC_CAGE_CONF chose it, else ""

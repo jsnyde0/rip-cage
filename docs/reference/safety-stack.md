@@ -32,7 +32,7 @@ Rationale: a check that reads a declaration can be lied to by the declaration ([
 
 ## The protected-paths mount rule
 
-A shipped list of known credential locations — ssh, cloud, gpg, kube, env files — as plain data an operator may edit. Before any msb call, `rc up` refuses to launch a config that mounts a listed path, covers any listed path found **inside** a mounted tree, and aborts if the list is unreadable. If msb cannot express a cover, `rc up` refuses rather than proceeding.
+A shipped list of known credential locations — ssh, cloud, gpg, kube, env files — as plain data an operator may edit. Before any msb call, `rc up` refuses to launch a config that mounts a listed path (or reads one through a `patches` copy src, `patch_files`, `mounts[].disk` or a host-path `image`), covers any listed path found **inside** a mounted tree, and aborts if the list is unreadable. If msb cannot express a cover, `rc up` refuses rather than proceeding.
 
 This is what stops a config from showing your ssh keys into a cage. The floor probe guards what is *in* the image; this guards what is *mounted into* the cage ([ADR-031](../decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D2/D5d, [ADR-023](../decisions/ADR-023-secret-path-mount-denylist.md)). Resolution order and the one-shot override are in [cli-reference.md](cli-reference.md#the-protected-paths-refusal).
 

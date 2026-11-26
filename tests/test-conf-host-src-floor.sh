@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# tests/test-conf-host-src-floor.sh -- host-tier proof for rip-cage-gt9j: the
+# protected-paths floor reaches every msb --conf key that reads a host path,
+# not only .mounts. Enumeration (msb 0.7.8, recorded on the bead): mounts[].disk,
+# image (path / {bind} / {disk}), patches[].copy_file.src,
+# patches[].copy_dir.src, and patch_files[] (a file of patches whose own
+# copy srcs count). `scripts` carries inline bodies, never a host read.
+#
+# Runs the REAL rc behind the fake runtime (tests/_fake-runtime-lib.sh): every
+# refusal is asserted for real and --dry-run, with NO msb call. Fixtures hold
+# planted markers only -- never a real credential file.
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="${SCRIPT_DIR}/.."
+RC="${REPO_ROOT}/rc"
+
+FAILURES=0
+pass() { echo "PASS: $1"; }
+fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
+
+command -v yq >/dev/null 2>&1 || { echo "SKIP: yq not on PATH"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
+
+# shellcheck source=tests/_fake-runtime-lib.sh
+source "${SCRIPT_DIR}/_fake-runtime-lib.sh"
+
+T=$(mktemp -d /tmp/rc-gt9j-XXXXXX) || { echo "FAIL: cannot create a temp dir"; exit 1; }
+T=$(cd "$T" && pwd -P) || { echo "FAIL: cannot create a temp dir"; exit 1; }
+LOG="${T}/calls.log"
+: > "$LOG"
+FAKE_BIN=$(fake_runtime_bin "$LOG")
+trap 'rm -rf "$T" "$FAKE_BIN"' EXIT
+
+export HOME="${T}/home"
+export XDG_CONFIG_HOME="${T}/home/.config"
+export XDG_STATE_HOME="${T}/home/.local/state"
+export PATH="${FAKE_BIN}:${PATH}"
+unset RC_STATE_DIR RC_PYTHON3 RC_CAGE_CONF RC_PROTECTED_PATHS
+
+mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions" "$T/ws" "$T/conf/sub" "$T/cwd" "$T/tree" "$T/okdir"
+printf '{"MARKER_gt9j":"x"}\n' > "$HOME/.claude.json"
+printf 'MARKER_gt9j\n' > "$HOME/.netrc"
+printf 'x\n' > "$HOME/.Claude.JSON"
+printf '{"MARKER_gt9j":"x"}\n' > "$T/tree/.claude.json"
+printf 'harmless\n' > "$T/ok.txt"
+printf 'harmless\n' > "$T/okdir/a"
+ln -s "$HOME/.claude.json" "$T/link-cj"
+CJ="$HOME/.claude.json"
+
+# mk_conf FILE [EXTRA_YAML] -- the minimal native config plus extra top-level YAML.
+mk_conf() {
+  local _f="$1" _extra="${2:-}" _k
+  _k=$(printf '%s' "$T/ws" | tr '/.' '-')
+  {
+    printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\n' "$T/ws"
+    printf "  - \"%s/.claude/projects/%s:/home/agent/.claude/projects/%s\"\n  - \"%s/.claude/sessions/t:/home/agent/.claude/sessions\"\n" "$HOME" "$_k" "$_k" "$HOME"
+    printf 'network:\n  policy: none\n  strict: false\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
+    if [[ -n "$_extra" ]]; then printf '%s\n' "$_extra"; fi
+  } > "$_f"
+}
+
+OUT=''; EX=0
+run_up() {
+  : > "$LOG"
+  OUT=$(cd "$T/cwd" && "$RC" "$@" 2>&1)
+  EX=$?
+}
+msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' || true; }
+
+# refused LABEL CONF NEEDLE... -- real and --dry-run: non-zero, one Error:
+# line, needles present, no msb call.
+refused() {
+  local _label="$1" _conf="$2"; shift 2
+  local _mode _n _needle _ok _calls
+  for _mode in real dry; do
+    if [[ "$_mode" == real ]]; then run_up up --conf "$_conf" "$T/ws"; else run_up up --dry-run --conf "$_conf" "$T/ws"; fi
+    _ok=1
+    _n=$(printf '%s\n' "$OUT" | grep -c '^Error:' || true)
+    _calls=$(msb_calls)
+    [[ "$EX" -ne 0 ]] || { _ok=0; echo "  exit was 0"; }
+    [[ "$_n" == 1 ]] || { _ok=0; echo "  Error: lines = ${_n}, want 1"; }
+    for _needle in "$@"; do
+      [[ "$OUT" == *"${_needle}"* ]] || { _ok=0; echo "  missing substring: ${_needle}"; }
+    done
+    [[ -z "$_calls" ]] || { _ok=0; echo "  msb called: ${_calls}"; }
+    if [[ "$_ok" == 1 ]]; then pass "${_label} (${_mode})"; else fail "${_label} (${_mode})"; echo "  output: ${OUT}"; fi
+  done
+}
+
+allowed() { # LABEL CONF
+  run_up up --dry-run --conf "$2" "$T/ws"
+  if [[ "$OUT" != *"Error:"* && $EX -eq 0 ]]; then pass "$1"; else fail "$1"; echo "  exit ${EX}: ${OUT}"; fi
+}
+
+echo "=== patches copy_file / copy_dir ==="
+mk_conf "$T/conf/cf.yaml" "patches:
+  - copy_file:
+      src: ${CJ}
+      dst: /opt/cj.json"
+refused "copy_file src = protected file" "$T/conf/cf.yaml" "patches[].copy_file.src" "$CJ"
+mk_conf "$T/conf/cfl.yaml" "patches:
+  - copy_file:
+      src: ${T}/link-cj
+      dst: /opt/cj.json"
+refused "copy_file src = symlink to protected file" "$T/conf/cfl.yaml" "patches[].copy_file.src" ".claude.json"
+mk_conf "$T/conf/cfc.yaml" "patches:
+  - copy_file:
+      src: ${HOME}/.Claude.JSON
+      dst: /opt/cj.json"
+refused "copy_file src = case variant" "$T/conf/cfc.yaml" "patches[].copy_file.src" ".claude.json"
+mk_conf "$T/conf/cfr.yaml" "patches:
+  - copy_file:
+      src: ../home/.netrc
+      dst: /opt/n"
+refused "copy_file src relative to the conf dir" "$T/conf/cfr.yaml" "patches[].copy_file.src" ".netrc"
+mk_conf "$T/conf/cd.yaml" "patches:
+  - copy_dir:
+      src: ${T}/tree
+      dst: /opt/tree"
+refused "copy_dir src holding a protected file" "$T/conf/cd.yaml" "patches[].copy_dir.src" ".claude.json"
+mk_conf "$T/conf/cdh.yaml" "patches:
+  - copy_dir:
+      src: ${HOME}
+      dst: /opt/home"
+refused "copy_dir src = home (holds protected files)" "$T/conf/cdh.yaml" "patches[].copy_dir.src"
+
+echo "=== patch_files (transitive) ==="
+printf 'patches:\n  - copy_file:\n      src: %s\n      dst: /opt/cj.json\n' "$CJ" > "$T/conf/pf-abs.yaml"
+mk_conf "$T/conf/pf1.yaml" "patch_files:
+  - ${T}/conf/pf-abs.yaml"
+refused "patch_files entry copying a protected file" "$T/conf/pf1.yaml" "patch_files" "$CJ"
+printf 'patches:\n  - copy_file:\n      src: ../../home/.netrc\n      dst: /opt/n\n' > "$T/conf/sub/pf-rel.yaml"
+mk_conf "$T/conf/pf2.yaml" "patch_files:
+  - ./sub/pf-rel.yaml"
+refused "patch_files relative src resolves against the patch file's dir" "$T/conf/pf2.yaml" "patch_files" ".netrc"
+mk_conf "$T/conf/pf3.yaml" "patch_files:
+  - ${T}/conf/does-not-exist.yaml"
+refused "patch_files entry rc cannot read" "$T/conf/pf3.yaml" "patch_files" "does-not-exist.yaml"
+
+echo "=== mounts[].disk and image ==="
+mk_conf "$T/conf/dk.yaml"
+yq -i ".mounts += [{\"disk\": \"${CJ}\", \"target\": \"/d\"}]" "$T/conf/dk.yaml"
+refused "mounts[].disk = protected file" "$T/conf/dk.yaml" "mounts[].disk" "$CJ"
+mk_conf "$T/conf/im1.yaml"
+yq -i ".image = \"${T}/tree\"" "$T/conf/im1.yaml"
+refused "image: host rootfs dir holding a protected file" "$T/conf/im1.yaml" "image" ".claude.json"
+mk_conf "$T/conf/im2.yaml"
+yq -i ".image = {\"bind\": \"${HOME}\"}" "$T/conf/im2.yaml"
+refused "image.bind = home" "$T/conf/im2.yaml" "image.bind"
+mk_conf "$T/conf/im3.yaml"
+yq -i ".image = {\"disk\": \"${CJ}\"}" "$T/conf/im3.yaml"
+refused "image.disk = protected file" "$T/conf/im3.yaml" "image.disk" "$CJ"
+
+echo "=== controls: nothing protected -> allowed ==="
+mk_conf "$T/conf/ok1.yaml" "patches:
+  - copy_file:
+      src: ${T}/ok.txt
+      dst: /opt/ok
+  - copy_dir:
+      src: ${T}/okdir
+      dst: /opt/okdir
+  - text:
+      path: /opt/t
+      content: \"hello\"
+scripts:
+  hi: \"echo ${CJ}\""
+allowed "ok copy_file/copy_dir, text patch, scripts body naming a protected path" "$T/conf/ok1.yaml"
+printf 'patches:\n  - copy_file:\n      src: %s\n      dst: /opt/ok\n' "$T/ok.txt" > "$T/conf/pf-ok.yaml"
+mk_conf "$T/conf/ok2.yaml" "patch_files:
+  - ${T}/conf/pf-ok.yaml"
+allowed "ok patch_files" "$T/conf/ok2.yaml"
+mk_conf "$T/conf/ok3.yaml"
+allowed "plain config (image: OCI ref)" "$T/conf/ok3.yaml"
+
+echo "=== CCTOK secrets dir via copy_file; shipped template ==="
+mkdir -p "$XDG_CONFIG_HOME/rip-cage/secrets"
+printf 'MARKER_gt9j_token\n' > "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK"
+mk_conf "$T/conf/sec.yaml" "patches:
+  - copy_file:
+      src: ${XDG_CONFIG_HOME}/rip-cage/secrets/CCTOK
+      dst: /opt/t"
+refused "copy_file src = CCTOK secrets file" "$T/conf/sec.yaml" "patches[].copy_file.src" "secrets"
+if (
+  SCRIPT_DIR="$REPO_ROOT"
+  # shellcheck source=cli/lib/protected_paths.sh
+  source "${REPO_ROOT}/cli/lib/protected_paths.sh"
+  _protected_paths_conf_host_src_refuse "${REPO_ROOT}/share/rip-cage/cage.yaml.template" 2>"$T/tpl.err"
+); then pass "shipped template passes the host-src check"; else fail "shipped template refused"; cat "$T/tpl.err"; fi
+
+[[ $FAILURES -eq 0 ]] || { echo "$FAILURES failure(s)"; exit 1; }
+echo "all passed"
