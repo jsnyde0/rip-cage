@@ -710,9 +710,10 @@ _up_prepare_docker_mounts() {
   # DELETED, no fallback (ADR-031 D1/D5(a)). The Claude login now reaches the
   # guest only as a placeholder ($MSB_CCTOK) that msb substitutes on the wire
   # toward api.anthropic.com -- there is no file to health-check or mount.
-  # The host Claude config file (~/.claude.json) is unaffected: it is a plain
-  # read-only mount line in the cage config, not a credential, and continues
-  # to ride in via share/rip-cage/cage.yaml.template unchanged.
+  # The host Claude config file (~/.claude.json) never reaches the guest
+  # either: it is on share/rip-cage/protected-paths, so rc up refuses any
+  # config that mounts it, and init synthesises the in-cage copy
+  # (rip-cage-p4ss.8, ADR-027 D5 floor row).
 
   # Symlink-follow mount synthesis (rip-cage-c1p.2 / D1-D4 FIRM).
   # Whitelist of rip-cage-managed dotfile mount roots to scan for absolute
