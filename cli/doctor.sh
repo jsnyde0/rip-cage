@@ -487,7 +487,16 @@ _doctor_format_transcript_persistence_probe() {
   _cage_claude_projects_host_bound "$name" || _tp_rc=$?
   case "$_tp_rc" in
     0)
-      echo "OK — ~/.claude/projects is host-bound (this cage's project key persists across a recreate)"
+      # rip-cage-2slc: a whole-~/.claude mount persists sessions but is the
+      # UNSUPPORTED shape (ADR-027 D5): bound, yet WARN, naming the two lines.
+      if _msb_inspect_json "$name" 2>/dev/null | jq -e '.config.mounts[]? | select(.host != null and .guest == "/home/agent/.claude")' >/dev/null 2>&1; then
+        local _tw_src _tw_key="<project key>"
+        _tw_src=$(_msb_label "$name" "rc.source.path" 2>/dev/null || true)
+        [[ -n "$_tw_src" ]] && _tw_key=$(_rc_host_project_key "$_tw_src")
+        echo "WARN — this cage mounts the whole ~/.claude, an UNSUPPORTED shape (ADR-027 D5): sessions do persist, but the host's own Claude settings apply and every project's transcripts are writable from the cage; replace that mount line with the template's two lines, ~/.claude/projects/${_tw_key} and ~/.claude/sessions/<cage>, then run 'rc up --replace <project>'"
+      else
+        echo "OK — ~/.claude/projects is host-bound (this cage's project key persists across a recreate)"
+      fi
       ;;
     1)
       local _tp_src _tp_key="<project key>"

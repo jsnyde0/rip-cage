@@ -631,7 +631,7 @@ _cage_claude_projects_host_bound() {
   mounts_json=$(jq -c '.config.mounts // []' <<<"$raw" 2>/dev/null) || return 2
   _src=$(jq -r '.config.labels["rc.source.path"] // empty' <<<"$raw" 2>/dev/null) || _src=""
   [[ -n "$_src" ]] && _key=$(_rc_host_project_key "$_src")
-  if jq -e --arg k "$_key" '.[]? | select(.host != null and (.guest == "/home/agent/.claude/projects" or ($k == "" and (.guest | startswith("/home/agent/.claude/projects/"))) or ($k != "" and .guest == ("/home/agent/.claude/projects/" + $k))))' \
+  if jq -e --arg k "$_key" '.[]? | select(.host != null and (.guest == "/home/agent/.claude/projects" or .guest == "/home/agent/.claude" or ($k == "" and (.guest | startswith("/home/agent/.claude/projects/"))) or ($k != "" and .guest == ("/home/agent/.claude/projects/" + $k))))' \
       <<<"$mounts_json" >/dev/null 2>&1; then
     return 0
   fi

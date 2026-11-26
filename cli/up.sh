@@ -1991,7 +1991,17 @@ _up_warn_claude_home_mounts() {
   # "unbound" (false: it persists everything) or "legacy" (a second warning).
   # rc does nothing else -- init and the mounts run as configured.
   if grep -qxF "/home/agent/.claude" <<<"$_targets"; then
-    echo "Warning: cage config ${_conf} mounts the whole ~/.claude, an UNSUPPORTED shape (ADR-027 D5): the cage then runs on the host's own settings.json and CLAUDE.md (no bypassPermissions, no cage deny rules, no CAGE_HOST_ADDR seed), has no .claude.json, and every project's transcripts and memory are writable from inside it. Sessions do persist; rc changes nothing. To move to the supported shape, replace that line with the template's two: - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\" and - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\"." >&2
+    {
+      echo "Warning: cage config ${_conf} mounts the whole ~/.claude, which is UNSUPPORTED."
+      echo "  What you lose: the cage's own permission settings and host-tool wiring are not applied,"
+      echo "  the cage runs on your host Claude settings and CLAUDE.md, Claude has no .claude.json of its own,"
+      echo "  and the cage can write every project's transcripts and memory."
+      echo "  Sessions do persist; rc changes nothing."
+      echo "  To fix: in that config, replace the ~/.claude mount line with these two lines:"
+      echo "    - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\""
+      echo "    - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\""
+      echo "  Then run 'rc up --replace <project>': a running cage keeps its old mounts until it is recreated (ADR-027 D5)."
+    } >&2
     return 0
   fi
   for _sub in projects sessions; do

@@ -175,6 +175,30 @@ else
 fi
 find "$T4_STUB_DIR" -delete
 
+# T5 (rip-cage-2slc QA F1): a whole-~/.claude rw mount IS host-bound (sessions
+# persist) but UNSUPPORTED; doctor must WARN with the posture, never say NOT host-bound.
+T5_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-t5-stub-XXXXXX")
+cat > "${T5_STUB_DIR}/msb" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" inspect "*) echo '{"status":"Running","config":{"labels":{"rc.source.path":"/tmp/ws"},"mounts":[{"type":"bind","host":"/h/.claude","guest":"/home/agent/.claude"}]}}'; exit 0 ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "${T5_STUB_DIR}/msb"
+T5_OUT=$(PATH="${T5_STUB_DIR}:$PATH" bash -c "
+  source '$MSB_LIB'
+  $(extract_probe)
+  _doctor_format_transcript_persistence_probe 't5-cage'
+")
+if [[ "$T5_OUT" == WARN* && "$T5_OUT" == *UNSUPPORTED* && "$T5_OUT" == *"projects/-tmp-ws"* \
+      && "$T5_OUT" == *"sessions/"* && "$T5_OUT" != *"NOT host-bound"* ]]; then
+  pass "T5 whole ~/.claude mount -> WARN naming UNSUPPORTED + both lines, no 'NOT host-bound'"
+else
+  fail "T5 whole ~/.claude mount" "got: $T5_OUT"
+fi
+find "$T5_STUB_DIR" -delete
+
 # ---------------------------------------------------------------------------
 echo ""
 if [[ "$FAILURES" -gt 0 ]]; then

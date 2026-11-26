@@ -276,6 +276,8 @@ for _fx in "$CONF_G" "$CONF_G2"; do
           bash "$RC" up --dry-run "${_extra[@]}" "$WS" 2>&1 </dev/null)
     RCODE=$?
     if [[ $RCODE -eq 0 ]]; then pass "${_tag} ${_fmt}: rc up --dry-run exits 0 (warn, never refuse)"; else fail "${_tag} ${_fmt}: exit ${RCODE}: $(tail -3 <<<"$OUT")"; fi
+    if grep -qF "rc up --replace" <<<"$OUT"; then pass "${_tag} ${_fmt}: warning says to apply with rc up --replace"; else fail "${_tag} ${_fmt}: no rc up --replace in the warning"; fi
+    if grep -qE "bypassPermissions|CAGE_HOST_ADDR" <<<"$(grep -A9 "^Warning: cage config" <<<"$OUT")"; then fail "${_tag} ${_fmt}: warning uses insider terms"; else pass "${_tag} ${_fmt}: warning in plain words"; fi
     nw=$(grep -c '^Warning: cage config' <<<"$OUT")
     if [[ "$nw" -eq 1 ]] && grep -q '^Warning: cage config .*UNSUPPORTED' <<<"$OUT"; then
       pass "${_tag} ${_fmt}: exactly one warning, naming the posture UNSUPPORTED"
