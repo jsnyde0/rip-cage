@@ -655,7 +655,7 @@ fi
 if cexec test -s /home/agent/.claude/.claude.json.seed && cexec test -s /home/agent/.claude/.claude.json; then
   pass "Seed and in-cage ~/.claude/.claude.json present and non-empty"
 else
-  fail "~/.claude/.claude.json.seed or ~/.claude/.claude.json is absent/empty — init's synthesised config is broken"
+  fail "/home/agent/.claude/.claude.json.seed or /home/agent/.claude/.claude.json is absent/empty — init's synthesised config is broken"
 fi
 
 rm -f "$OUT_SINGLE"
