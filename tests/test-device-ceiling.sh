@@ -132,6 +132,10 @@ refused() {
   # folder (not scanned, one device, ADR-002 D11) AND the clone-onto-a-volume recipe.
   [[ "$OUT" == *"read-only"* ]] || { _ok=0; echo "  missing the read-only mount remedy"; }
   [[ "$OUT" == *"examples/workbench"* ]] || { _ok=0; echo "  missing examples/workbench"; }
+  # QA fold-in: the count splits into what the operator controls and what rc adds, and the cage-config skill is named.
+  [[ "$OUT" =~ \(([0-9]+)\ from\ your\ config,\ ([0-9]+)\ added\ by\ rc\) ]] || { _ok=0; echo "  missing the 'N from your config, M added by rc' split"; }
+  [[ "$OUT" == *"cage-config skill"* ]] || { _ok=0; echo "  missing the cage-config skill"; }
+  if [[ -n "${BASH_REMATCH[1]:-}" && $((BASH_REMATCH[1] + BASH_REMATCH[2])) -ne "$_count" ]]; then _ok=0; echo "  split does not sum to ${_count}"; fi
   if grep -Eq '^msb (create|stop|remove)' "$LOG"; then _ok=0; echo "  destructive msb call recorded: $(grep -E '^msb (create|stop|remove)' "$LOG" | head -1)"; fi
   if [[ "$_ok" == 1 ]]; then pass "$_label"; else fail "$_label"; echo "  output: ${OUT}"; fi
 }

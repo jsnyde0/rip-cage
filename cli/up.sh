@@ -2213,7 +2213,7 @@ _up_build_msb_create_argv() {
 # have no measured ceiling; rc prints the count and proceeds there.
 _RC_DEVICE_CEILING_LINUX_X86_64=104
 
-# _up_device_count CONF -- print the cage's device count: the config file's bind
+# _up_device_count CONF -- print "CONF_N ARGV_N", the cage's device count split: the config file's bind
 # mounts and named volumes (its tmpfs lines cost none; the config's own mounts
 # never reach the argv) plus every -v / --mount-file share and every --vsock
 # endpoint on _UP_MSB_ARGV, the final `msb create` argv after every drop. The
@@ -2233,7 +2233,7 @@ _up_device_count() {
       *) _i=$((_i + 1)) ;;
     esac
   done
-  printf '%s\n' "$((_conf_n + _argv_n))"
+  printf '%s %s\n' "$_conf_n" "$_argv_n"
 }
 
 # _up_device_ceiling_check -- on create and converge only (the callers; attach
@@ -2244,13 +2244,15 @@ _up_device_count() {
 # platform with no measured ceiling, print the count with "ceiling unmeasured
 # on <platform>" and return 0.
 _up_device_ceiling_check() {
-  local _count _platform _ceiling=""
+  local _count _platform _ceiling="" _counts _conf_n _argv_n
   _UP_DEVICE_CEILING_MSG=""
-  if ! _count=$(_up_device_count "$_UP_CAGE_CONF"); then
+  if ! _counts=$(_up_device_count "$_UP_CAGE_CONF"); then
     _UP_DEVICE_CEILING_MSG="could not count the devices of ${_UP_CAGE_CONF}: its mounts list is unreadable"
     echo "Error: ${_UP_DEVICE_CEILING_MSG}" >&2
     return 1
   fi
+  read -r _conf_n _argv_n <<<"$_counts"
+  _count=$((_conf_n + _argv_n))
   _platform="$(uname -s) $(uname -m)"
   case "$_platform" in
     "Linux x86_64") _ceiling="$_RC_DEVICE_CEILING_LINUX_X86_64" ;;
@@ -2260,7 +2262,7 @@ _up_device_ceiling_check() {
     return 0
   fi
   [[ "$_count" -le "$_ceiling" ]] && return 0
-  _UP_DEVICE_CEILING_MSG="this cage would have ${_count} devices, past the ceiling of ${_ceiling} on ${_platform}: libkrun fails the boot (IrqsExhausted) past it. Each mount, named volume, hidden repo and the host-tool route is one device. Mount fewer folders. Pick one: mount the folder read-only (a read-only mount is not scanned for repos and costs one device, so add ':ro' to its config line); or mount only the wanted sub-folders, one line each; or mount the folder read-write and let rc hide each repo in it, whichever needs fewer lines (ADR-002 D11). To work on the repos themselves, clone them onto an agent-owned volume instead: see examples/workbench."
+  _UP_DEVICE_CEILING_MSG="this cage would have ${_count} devices (${_conf_n} from your config, ${_argv_n} added by rc), past the ceiling of ${_ceiling} on ${_platform}: libkrun fails the boot (IrqsExhausted) past it. Each mount, named volume, hidden repo and the host-tool route is one device. Mount fewer folders. Pick one: mount the folder read-only (a read-only mount is not scanned for repos and costs one device, so add ':ro' to its config line); or mount only the wanted sub-folders, one line each; or mount the folder read-write and let rc hide each repo in it, whichever needs fewer lines (ADR-002 D11). To work on the repos themselves, clone them onto an agent-owned volume instead: see examples/workbench. The ${_argv_n} added by rc (projections, symlink parents, covers, hides) are listed in docs/reference/config.md; the cage-config skill says how to opt out of the projections."
   echo "Error: ${_UP_DEVICE_CEILING_MSG}" >&2
   return 1
 }

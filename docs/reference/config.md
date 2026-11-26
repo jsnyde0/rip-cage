@@ -174,7 +174,7 @@ The full repair loop when something is denied, and what the denial does and does
 
 ## What `rc up` adds to the `msb create` argv
 
-This section is the one full list of what `rc up` puts on the `msb create` command line beyond the `--conf` file. Scope is the argv, not a set of functions: any code path in `cli/` that adds an argument is a row here, or `bash tests/test-config-list-matcher.sh` fails. `rc up --dry-run` prints the argv it would run (`Would run: msb create ...`), and what the dry-run shows is what runs.
+This section is the one full list of what `rc up` puts on the `msb create` command line beyond the `--conf` file. Scope is the argv, not a set of functions: any code path in `cli/` that adds an argument is a row here, or `bash tests/test-config-list-matcher.sh` fails. `rc up --dry-run` prints the mounts, variables and flags it would run (`Would run: msb create ...`) but not the `--label` rows marked "always" below (the create path adds those inline), nor `-e RC_MULTIPLEXER`; only a real `rc up`, or the argv test fixture, shows every row.
 
 **The one word.** Each row carries exactly one of:
 
@@ -206,7 +206,7 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 | `-v /home/agent/.rc-context/pi-SYSTEM.md:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/SYSTEM.md` exists |
 | `-v /home/agent/.rc-context/pi-APPEND_SYSTEM.md:ro` | default rip-cage-1spv | pi skills, prompts, roles, AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md | `~/.pi/agent/APPEND_SYSTEM.md` exists |
 | `-v =*:ro` | mechanic | - | a symlink in `~/.claude/skills` or `~/.claude/agents` resolves to a directory under `$HOME`: that parent is mounted read-only at its host-absolute path (a target outside `$HOME` is skipped with a warning); also a `~/.pi/agent` symlink to instruction text (next row) |
-| `-v =*` | mechanic | - | an absolute symlink in `~/.pi/agent` points outside it: its target is mounted at its host-absolute path, read-only for instruction text (`AGENTS.md`, `SYSTEM.md`, `APPEND_SYSTEM.md`, `skills`, `prompts`, `roles`), read-write otherwise. `auth.json`, `settings.json`, `models.json`, `keybindings.json`, `themes`, `extensions` and `bin` are filtered out and never mounted |
+| `-v =*` | mechanic | - | an absolute symlink in `~/.pi/agent` points outside it, and its target is not under a reserved cage path (`/bin /boot /dev /etc /home /lib /opt /proc /root /run /sbin /sys /usr /var /tmp /workspace`; one that is aborts `rc up` naming the link): its target is mounted at its host-absolute path, read-only for instruction text (`AGENTS.md`, `SYSTEM.md`, `APPEND_SYSTEM.md`, `skills`, `prompts`, `roles`), read-write otherwise. `auth.json`, `settings.json`, `models.json`, `keybindings.json`, `themes`, `extensions` and `bin` are filtered out and never mounted |
 | `-v /workspace/.git-main` | mechanic | - | the project is a git worktree: the main `.git` mounted read-write |
 | `-v /workspace/.git:ro` | mechanic | - | the project is a git worktree: the corrected `.git` pointer file |
 | `-v /workspace/.beads` | mechanic | - | the project's `.beads/` is a redirect, or a worktree with no runtime data: the real `.beads/` mounted over it |

@@ -412,7 +412,8 @@ destination aborts init or is overwritten. For `~/CLAUDE.md` use the other
 workaround.
 
 *Done when:* `rc up --dry-run <project>` exits 0, and every `-v`, `-e` and
-`--label` in its printed `Would run:` argv has a row in that list.
+`--label` in its printed `Would run:` line has a row in that list (the dry-run
+line omits the `always` labels and `-e RC_MULTIPLEXER`; the list names them).
 
 ## Two things never to do
 
