@@ -903,6 +903,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-agent-readability.sh"     # rip-cage-7wc: host-side fixture tests for agent *.md readability classification
   run_test "${SCRIPT_DIR}/test-golden-master-selfcheck-guard.sh"   # rip-cage-brws: golden-master self-check.sh refuses an empty, non-existent or rc-less REPO_ROOT before any rsync; host-only
   run_test "${SCRIPT_DIR}/test-run-host-failure-tail.sh"   # rip-cage-56gf: run-host.sh summary prints the tail of each failing file's output; drives run-host on the always-self-skip fixture declared expected-to-run; host-only
+  run_test "${SCRIPT_DIR}/test-output-json-rejects-unsupported.sh"   # rip-cage-ymf7: --output json on the retired reload verb and an unknown verb is rejected with the shared message, exit 1; host-only
 
   # rip-cage-9oyh: rc behavior-preservation golden-master harness (baseline
   # captured at HEAD) + §3/§4 seam and gap-fill tests. All container-free
