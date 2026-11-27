@@ -542,6 +542,22 @@ _doctor_format_posture_probe() {
     fi
   fi
 
+  # rip-cage-vuhm: msb 0.7.3+ strict hostname policy. A config that binds no
+  # secret and leaves network.strict unset gets name-allowed HTTPS hosts cut at
+  # the TLS handshake; msb logs it at debug (`TCP egress denied by strict
+  # hostname policy sni="<host>" dst=...`), a different stage from the DNS miner
+  # above. The fix is a config line, NOT a network.allow entry (the host is
+  # already allowed), so it gets its own clause. The JSON log embeds the quotes
+  # as \", hence the optional backslash.
+  local strict_hosts strict_clause=""
+  strict_hosts=$(msb logs "$name" --source system --json 2>/dev/null \
+    | { grep -o 'TCP egress denied by strict hostname policy sni=[^ ]*' || true; } \
+    | sed -E 's/.*sni=\\?"?([^\\" ]*).*/\1/' \
+    | awk 'NF && !seen[$0]++' | paste -sd, - | sed 's/,/, /g')
+  if [[ -n "$strict_hosts" ]]; then
+    strict_clause="; STRICT-HOSTNAME: msb cut TLS to already-allowed host(s) ${strict_hosts} (no secret is bound and network.strict is unset; the host needs no network.allow line) — fix: put \"strict: false\" under network: in the cage config, or bind a secret, then rc up --replace (docs/reference/egress.md#strict-hostname-checking-msb-073)"
+  fi
+
   # rip-cage-jlu4: secret-violation clause — a SEPARATE mined list,
   # presented as a WARNING, never folded into the denied-domain fix-hint
   # above (allowlisting a caught exfil-attempt host would defeat the guard
@@ -549,6 +565,7 @@ _doctor_format_posture_probe() {
   local violations violation_clause=""
   violations=$(_msb_secret_violations_from_trace_log "$name" 2>/dev/null)
   local status_prefix="OK"
+  [[ -n "$strict_hosts" ]] && status_prefix="WARN"
   if [[ -n "$violations" ]]; then
     status_prefix="WARN"
     local _v _vparts=()
@@ -574,7 +591,7 @@ _doctor_format_posture_probe() {
   # two -- this list's absence is the remaining tell.
   local port_note="; NOTE: a port-scoped denial on an already-allowed domain will NOT appear above (msb logs nothing at the TCP-connect stage) — it still surfaces client-side as an immediate connection-refused, but so does a full host denial as of msb 0.6.18, so that alone no longer distinguishes the two; check the host's allowed port in the cage config's network.allow (default tcp:443)"
 
-  echo "${status_prefix} — net-default=${default_egress}, ${rule_count} allow-rule(s); recently denied: ${denied_summary}${violation_clause}${port_note}"
+  echo "${status_prefix} — net-default=${default_egress}, ${rule_count} allow-rule(s); recently denied: ${denied_summary}${violation_clause}${strict_clause}${port_note}"
 }
 
 

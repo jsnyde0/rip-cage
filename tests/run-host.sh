@@ -967,6 +967,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-claude-session-source-guards.sh"   # rip-cage-glef: _seed_claude_session_sources warns on two configs sharing one sessions dir and does not create through a planted symlink; host-only
   run_test "${SCRIPT_DIR}/test-secret-file-checks.sh"   # rip-cage-rsh9.13: every secrets: name gets the 0600/owner/no-symlink/dir-writable checks; host-only
   run_test "${SCRIPT_DIR}/test-secret-not-in-msb-logs-live.sh"   # rip-cage-rsh9.13: no fake secret value in msb system logs or inspect (NEEDS_CONTAINER; SKIPs without a scratch RC_IMAGE)
+  run_test "${SCRIPT_DIR}/test-doctor-strict-denial.sh"   # rip-cage-vuhm: rc doctor's posture probe mines the strict-hostname-policy denial into the strict: false hint; host-only, fake msb
 }
 
 if [[ "$RH_LIST_MODE" == "true" ]]; then
