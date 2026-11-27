@@ -937,6 +937,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-up-msb-load-wiring.sh"     # rip-cage-0v47: rc up's new-container/image-absent provisioning block calls _build_msb_load then _msb_warn_image_layer_drift IN THE SAME SHELL right after a successful _pull_or_build (fake docker+msb PATH shims + extract-and-eval against scratch-mutated copies, host-only, no live daemon, never a real cage)
   run_test "${SCRIPT_DIR}/test-msb-boot-smoke.sh"         # rip-cage-7dkq (S1, msb migration): effect-based docker-save->msb-load->boot->in-guest-exec smoke root + negative control (NEEDS_CONTAINER+NEEDS_MSB; self-skips without docker/msb/pre-built image)
   run_test "${SCRIPT_DIR}/test-msb-lifecycle-graceful-stop.sh" # rip-cage-i5pp: rc never runs msb stop --force (STRUCT/R12 greps) + a guest write survives graceful stop/start (PERSIST; NEEDS_CONTAINER, self-skips without msb/image)
+  run_test "${SCRIPT_DIR}/test-msb-graceful-stop-struct.sh" # rip-cage-qgkc: graceful-stop's hermetic half on the host tier -- rc never runs msb stop --force (STRUCT) and every _msb_remove in cli/up.sh follows an unconditional _msb_stop_graceful (R12); pure greps, host-only
 
   # rip-cage-b6ia: previously-dark test files, audited 2026-06-09 and wired.
   # Host-tier (run on every invocation):

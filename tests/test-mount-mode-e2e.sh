@@ -109,7 +109,7 @@ _e2e_cleanup() {
 trap _e2e_cleanup EXIT
 
 # ---------------------------------------------------------------------------
-# Helper: spin up a minimal cage with a manifest-declared mount and return
+# Helper: spin up a minimal cage with a config-declared mount and return
 # the container name. The workspace is a fresh tmpdir; the cage is daemonized.
 #
 # Usage: _spin_up_cage <cage_suffix> <extra_mounts> <ws_base_tmpdir>
