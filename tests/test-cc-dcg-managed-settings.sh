@@ -361,10 +361,13 @@ echo ""
 # ---------------------------------------------------------------------------
 echo "-- Auth pre-flight --"
 
+# One mechanism: the Claude login rides msb --secret (CCTOK), so the guest
+# holds a CLAUDE_CODE_OAUTH_TOKEN placeholder; ANTHROPIC_API_KEY is the other
+# accepted form. There is no credentials-file possession path (rip-cage-ely4.7.17).
 # shellcheck disable=SC2016
 CRED_FILE_PRESENT=$(cexec bash -c '
-  if [[ -s /home/agent/.claude/.credentials.json ]]; then
-    echo "present"
+  if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+    echo "oauth-token-env"
   elif [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
     echo "apikey"
   else
@@ -372,34 +375,14 @@ CRED_FILE_PRESENT=$(cexec bash -c '
   fi
 ')
 
-# rip-cage-6k2u: non-possession posture recognition. A cage running
-# auth.per_tool.claude: none (agent holds a placeholder token; a composed
-# mediator injects the real secret on egress) has neither a mounted
-# credentials file nor ANTHROPIC_API_KEY by design — the checks above
-# correctly come back "absent" for it. Before declaring FATAL, mirror rc's
-# _doctor_format_auth_probe (cli/doctor.sh:_doctor_format_auth_probe): check the
-# rc.auth.credential-mounts.claude=none container label first (host-side
-# docker inspect, cheap and not forgeable by an in-cage agent), then
-# CLAUDE_CODE_OAUTH_TOKEN in-cage (tests/test-safety-stack.sh:186-190 idiom).
-if [[ "$CRED_FILE_PRESENT" == "absent" ]]; then
-  CRED_MOUNTS_CLAUDE_LABEL=$(msb inspect "$CONTAINER" --format json 2>/dev/null | jq -r '.config.labels["rc.auth.credential-mounts.claude"] // empty')
-  # shellcheck disable=SC2016  # expands inside the guest shell, not here
-  if [[ "$CRED_MOUNTS_CLAUDE_LABEL" == "none" ]]; then
-    CRED_FILE_PRESENT="non-possession-label"
-  elif cexec bash -c 'test -n "${CLAUDE_CODE_OAUTH_TOKEN:-}"' >/dev/null 2>&1; then
-    CRED_FILE_PRESENT="oauth-token-env"
-  fi
-fi
-
 if [[ "$CRED_FILE_PRESENT" == "absent" ]]; then
   echo ""
   echo "FATAL: Auth credentials absent in container $CONTAINER"
-  echo "  Missing artifact: ~/.claude/.credentials.json (non-empty) OR ANTHROPIC_API_KEY"
-  echo "    OR CLAUDE_CODE_OAUTH_TOKEN OR rc.auth.credential-mounts.claude=none label"
+  echo "  Missing artifact: CLAUDE_CODE_OAUTH_TOKEN (msb --secret placeholder) OR ANTHROPIC_API_KEY"
   echo "  This probe requires a live authenticated cage. Start one with: rc up <workspace>"
   exit 1
 fi
-info "Auth file present ($CRED_FILE_PRESENT) — proceeding to validity check"
+info "Auth credential present ($CRED_FILE_PRESENT) — proceeding to validity check"
 
 # Auth validity check with a hook-free session dir.
 # Defeat wrapper re-seeding: write .claude.json first so the wrapper does NOT symlink
@@ -420,13 +403,6 @@ cexec bash -c '
     printf "{}\n" > '"${AUTH_CHECK_DIR}"'/.claude.json
   fi
 '
-
-# Explicitly symlink .credentials.json (bypassing wrapper seeding means we must do this manually)
-cexec bash -c "
-  if [[ -f /home/agent/.claude/.credentials.json ]]; then
-    ln -sfn /home/agent/.claude/.credentials.json ${AUTH_CHECK_DIR}/.credentials.json
-  fi
-"
 
 AUTH_OUT=$(mktemp)
 run_with_timeout 45 "$AUTH_OUT" \
@@ -505,16 +481,6 @@ else
   _cleanup_probe
   exit $FAILURES
 fi
-
-# Explicitly symlink .credentials.json (bypassing seeding means we must do this manually)
-cexec bash -c "
-  if [[ -f /home/agent/.claude/.credentials.json ]]; then
-    ln -sfn /home/agent/.claude/.credentials.json ${PROBE_SESSION_DIR}/.credentials.json
-    echo 'Symlinked .credentials.json into probe session dir'
-  else
-    echo 'WARNING: no .credentials.json at /home/agent/.claude/.credentials.json'
-  fi
-"
 
 echo ""
 

@@ -3,7 +3,7 @@
 #
 # Verifies per-session Claude config isolation (rip-cage-p1p):
 #   1. Concurrent-race proof   — two claude -p runs with distinct CLAUDE_CONFIG_DIR
-#   2. Isolation proof         — distinct .claude.json files; shared .credentials.json symlink
+#   2. Isolation proof         — distinct .claude.json files
 #   3a. Seed carries no host data — the seed holds no oauthAccount/mcpServers; a seeded session mirrors it (rip-cage-p4ss.8)
 #   3b. MCP-sentinel supplement — deterministic: an injected sentinel survives seed-by-copy
 #   3c. R4 regression guard    — the wrapper seeds from the seed file, not from any other path
@@ -157,39 +157,6 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Posture detection: possession vs non-possession (rip-cage-7atw.10)
-#
-# The concurrency test predates the non-possession credential machinery and
-# used to assert possession UNCONDITIONALLY (credential symlink, oauthAccount
-# carryover). The session-wrapper is already posture-aware (creates the
-# .credentials.json symlink only if the source exists,
-# examples/claude/claude-session-wrapper.sh:77-89); this test now mirrors
-# that: gate possession-only assertions on the ambient cage's posture instead
-# of assuming possession.
-#
-# Detection: prefer the host-side rc.auth.credential-mounts.claude label
-# (cheap, not forgeable by an in-cage agent, same signal
-# test-claude-json-seed-synthesis.sh and test-cc-managed-settings-probe.sh
-# use); fall back to an in-cage credentials-file presence check when the
-# label is absent (e.g. a container not created via `rc up`).
-# ---------------------------------------------------------------------------
-CRED_MOUNTS_LABEL=$(msb inspect "$CONTAINER" --format json 2>/dev/null | jq -r '.config.labels["rc.auth.credential-mounts.claude"] // empty')
-if [[ "$CRED_MOUNTS_LABEL" == "none" ]]; then
-  POSSESSION=false
-elif [[ -n "$CRED_MOUNTS_LABEL" ]]; then
-  POSSESSION=true
-elif cexec test -f /home/agent/.claude/.credentials.json; then
-  POSSESSION=true
-else
-  POSSESSION=false
-fi
-if [[ "$POSSESSION" == "true" ]]; then
-  echo "Credential posture: possession (rc.auth.credential-mounts.claude=${CRED_MOUNTS_LABEL:-<absent, .credentials.json found in-cage>})"
-else
-  echo "Credential posture: non-possession (rc.auth.credential-mounts.claude=${CRED_MOUNTS_LABEL:-<absent, no .credentials.json in-cage>})"
-fi
-
-# ---------------------------------------------------------------------------
 # Step 0: Ensure claude starts through the recipe's session wrapper
 # ---------------------------------------------------------------------------
 echo ""
@@ -225,16 +192,16 @@ fi
 # silently drop that genuinely-passing coverage (tests/run-host.sh's SKIP
 # classifier: a file with passing checks must ledger PASS, not SKIP).
 #
-# Usable auth is either possession (credentials reached the cage) or a key in
-# the cage's environment. Neither present means no live agent can run.
+# Usable auth is the msb --secret placeholder or a key in the cage's
+# environment. Neither present means no live agent can run.
 # ---------------------------------------------------------------------------
 # WHAT THE PREREQUISITE ACTUALLY IS. Every step below runs claude with its own
 # CLAUDE_CONFIG_DIR — a FRESH per-session dir. Seeding auth into such a dir is
 # the claude-recipe's session wrapper's job (tools[claude].launch), and that recipe is
 # composed, not baked (ADR-005 D12). Without it the per-session agents come
 # back "Not logged in" however healthy the cage's own credentials are, which is
-# why a credential-posture read is the wrong gate: a minimal cage reads as
-# possession and still cannot run a single one of these steps.
+# why a credential-presence read is the wrong gate: a minimal cage can hold
+# the placeholder and still cannot run a single one of these steps.
 #
 # $COMPOSED is the file's own detection, already made above.
 if [[ "$COMPOSED" != "true" ]]; then
@@ -360,7 +327,7 @@ rm -f "$OUT_A" "$OUT_B"
 
 # ---------------------------------------------------------------------------
 # Step 2: Isolation proof
-# Each session has its own .claude.json; .credentials.json is a symlink to shared
+# Each session has its own .claude.json
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== Step 2: Isolation proof ==="
@@ -384,25 +351,6 @@ if [[ "$INODE_A" != "$INODE_B" && "$INODE_A" != "missing-a" && "$INODE_B" != "mi
   pass "conctest-a and conctest-b .claude.json are distinct files (different inodes: $INODE_A vs $INODE_B)"
 else
   fail "conctest-a and conctest-b .claude.json have the same inode — NOT isolated!" "inode_a=$INODE_A inode_b=$INODE_B"
-fi
-
-# .credentials.json in session A is a symlink pointing to the shared base.
-# Possession-only: under non-possession there is no mounted
-# /home/agent/.claude/.credentials.json for the session-wrapper to symlink to
-# (the wrapper correctly creates the symlink only if the source exists,
-# examples/claude/claude-session-wrapper.sh:77-89) — named-skip rather than
-# asserting a shared credential that was never posture-eligible to exist.
-if [[ "$POSSESSION" != "true" ]]; then
-  echo "SKIP (non-possession posture): credential-isolation symlink assertion — no /home/agent/.claude/.credentials.json mounted"
-elif cexec test -L /home/agent/.claude-sessions/conctest-a/.credentials.json; then
-  CRED_TARGET=$(cexec readlink /home/agent/.claude-sessions/conctest-a/.credentials.json)
-  if [[ "$CRED_TARGET" == "/home/agent/.claude/.credentials.json" ]]; then
-    pass "conctest-a/.credentials.json symlinks to /home/agent/.claude/.credentials.json (shared)"
-  else
-    fail "conctest-a/.credentials.json symlink target unexpected" "got: $CRED_TARGET"
-  fi
-else
-  fail "conctest-a/.credentials.json is NOT a symlink (expected shared credential symlink)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -784,13 +732,8 @@ cexec rm -rf "$GIT_TEST_DIR"
 # init's R4 logic (cage/init/init-rip-cage.sh) synthesises it on every boot.
 # It is valid config-shaped JSON, so the sticky-miss
 # trigger condition (.claude.json absent + backup present) is reproduced
-# identically regardless of posture. The .credentials.json symlink is gated
-# on the file's existing POSSESSION signal (computed once, top of file) --
-# the same signal Step 2's identical symlink assertion already uses --
-# rather than inventing a second posture check: under non-possession there
-# is nothing to link (mirrors the wrapper's own behavior, examples/claude/
-# claude-session-wrapper.sh:77-89), and the race this control proves is
-# about the .claude.json sticky-miss loop, not credentials.
+# identically. The race this control proves is about the .claude.json
+# sticky-miss loop, not credentials.
 #
 # Adversarial-review findings closed here (rip-cage-7atw.22, round 2):
 #   F5 (setup silently tolerated): the seeding step runs inside `cexec bash -c
@@ -847,9 +790,6 @@ else
     # logic), not the live ~/.claude.json (absent under pure-synthesized
     # posture).
     cp /home/agent/.claude/.claude.json.seed '${SHARED_DIR}/backups/.claude.json.backup.1780000000000'
-    if [ '$POSSESSION' = 'true' ]; then
-      ln -sfn /home/agent/.claude/.credentials.json ${SHARED_DIR}/.credentials.json
-    fi
   " 2>&1)
   _neg_setup_rc=$?
 
