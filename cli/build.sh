@@ -190,13 +190,13 @@ cmd_build() {
       # F7; that flag retired with the allowlist, RC_IMAGE is the same signal.)
       [[ -z "${RC_IMAGE:-}" ]] && _build_warn_stale_containers
       # rip-cage-7dkq (S1): one-time docker save -> msb load conversion.
-      # Best-effort (see _build_msb_load); its exit code is deliberately not
-      # propagated into rc build's own.
-      _build_msb_load || true
+      # rip-cage-14j4/ey7b: a load failure with msb installed fails the build.
+      _build_msb_load || _build_msb_load_failed_json
       # rip-cage-7bs3: AFTER _build_msb_load, not before -- pre-load, msb's
       # cache still holds the PREVIOUS build, so a pre-load compare is
       # divergent by construction on every successful build. Advisory only.
       _msb_warn_image_layer_drift
+      _build_print_digests
       jq -nc --arg img "$IMAGE" '{image: $img, action: "built", status: "success"}'
     else
       json_error "Build failed" "BUILD_FAILED"
@@ -206,8 +206,12 @@ cmd_build() {
     if [[ "$_build_ok" -eq 0 ]]; then
       # Same informational warning and same RC_IMAGE skip as the JSON path.
       [[ -z "${RC_IMAGE:-}" ]] && _build_warn_stale_containers
-      _build_msb_load || true
+      if ! _build_msb_load; then
+        echo "rc build: ERROR: docker build succeeded but the msb load FAILED -- msb still holds the STALE previous '${IMAGE}' (see warning above)." >&2
+        return 1
+      fi
       _msb_warn_image_layer_drift
+      _build_print_digests
     fi
   fi
   return "$_build_ok"
@@ -334,6 +338,21 @@ _build_warn_stale_containers() {
 }
 
 
+# rip-cage-14j4/ey7b: JSON-leg failure for a failed msb load (msb installed).
+_build_msb_load_failed_json() {
+  json_error "docker build succeeded but msb load failed; msb still holds the stale previous ${IMAGE}" "MSB_LOAD_FAILED"
+}
+
+# rip-cage-ey7b: after a successful load, print docker's image id and msb's
+# digest on stderr so a reader can compare. Silent when msb never loaded.
+_build_print_digests() {
+  [[ "${_RC_MSB_LOAD_SUCCEEDED:-0}" -eq 1 ]] || return 0
+  local _d _m
+  _d=$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null) || _d=""
+  _m=$(_msb_current_image_digest "$IMAGE" 2>/dev/null) || _m=""
+  echo "rc build: ${IMAGE} docker image id: ${_d:-unavailable}; msb digest: ${_m:-unavailable}" >&2
+}
+
 # _build_msb_load — one-time image-format conversion (docker save -> msb
 # load) so a cage can boot from the just-built image via microsandbox (msb),
 # the isolation-primitive migration's testability root (rip-cage-7dkq / S1,
@@ -343,8 +362,8 @@ _build_warn_stale_containers() {
 # Best-effort by design: a missing `msb` binary is a silent no-op -- NOT a
 # build failure -- so a docker-only host (CI, a build box) can still build. If `msb` IS
 # present but the load step itself fails, that's a real problem and is
-# surfaced loud on stderr; it still does not fail `rc build` overall, since
-# the Docker image remains the primary build artifact.
+# surfaced loud on stderr and returns 1; cmd_build turns that into a non-zero
+# exit (rip-cage-14j4/ey7b), because msb would keep booting the stale image.
 #
 # Saves to a temp file (msb load -i <path>) rather than piping, so the saved
 # archive's size can be sanity-checked BEFORE ever touching msb --
@@ -504,9 +523,18 @@ _build_msb_load() {
     return 0
   fi
 
-  if ! msb load --tag "$IMAGE" -i "$_tar" >/dev/null 2>&1; then
+  local _load_err _root_hint=""
+  if ! _load_err=$(msb load --tag "$IMAGE" -i "$_tar" 2>&1 >/dev/null); then
     rm -f "$_tar"
-    echo "Warning: 'msb load' failed for '${IMAGE}' after a successful docker build — msb-based tooling (msb run/exec) will not see this image until this is fixed. Run 'docker save ${IMAGE} | msb load --tag ${IMAGE}' manually for diagnostics." >&2
+    # rip-cage-14j4: msb 0.7.13 refuses a group/world-writable storage root.
+    local _msb_root="${HOME}/.microsandbox" _msb_mode
+    if [[ -d "$_msb_root" ]]; then
+      _msb_mode=$(stat -c '%a' "$_msb_root" 2>/dev/null || stat -f '%Lp' "$_msb_root" 2>/dev/null)
+      if [[ "${_msb_mode: -2}" =~ [2367] ]]; then
+        _root_hint=" ${_msb_root} is group/world-writable (mode ${_msb_mode}); run 'chmod go-w ${_msb_root}'."
+      fi
+    fi
+    echo "Warning: 'msb load' failed for '${IMAGE}' after a successful docker build (msb: $(tail -n1 <<<"${_load_err:-no output}")).${_root_hint} Run 'docker save ${IMAGE} | msb load --tag ${IMAGE}' manually for diagnostics." >&2
     _RC_MSB_LOAD_WARNED=1
     return 1
   fi

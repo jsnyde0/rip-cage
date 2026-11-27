@@ -25,7 +25,7 @@
 #       `msb load --tag $IMAGE -i <tarfile>` invoked, returns 0
 #   T3  msb present, load fails -> loud stderr warning naming the image, returns 1
 #   T14-T16 docker save or mktemp fails -> loud warning naming the step and
-#       its stderr, returns 1; cmd_build still exits 0 (rip-cage-jblx)
+#       its stderr, returns 1; cmd_build exits non-zero (rip-cage-jblx, flipped by rip-cage-14j4)
 #   T17 docker save exits 0 with a truncated archive of a real-sized image ->
 #       loud warning, msb load never invoked (rip-cage-jblx B2)
 #   T18 a load failure already warned -> no second, layer-drift warning; with
@@ -100,6 +100,8 @@ case "${1:-}" in
         done
         if [[ "$_fmt" == *"RootFS.Layers"* ]]; then
           echo "${RC_TEST_DOCKER_IMAGE_LAYERS:-[]}"
+        elif [[ "$_fmt" == "{{.Id}}" && -n "${RC_TEST_DOCKER_IMAGE_ID:-}" ]]; then
+          echo "$RC_TEST_DOCKER_IMAGE_ID"
         else
           echo '{}'
         fi
@@ -122,6 +124,7 @@ cat > "$FAKE_BIN/msb" <<'FAKEEOF'
 echo "msb $*" >> "$RC_TEST_CALL_LOG"
 case "${1:-}" in
   load)
+    [[ -n "${MSB_LOAD_STDERR:-}" ]] && echo "$MSB_LOAD_STDERR" >&2
     exit "${MSB_LOAD_EXIT:-0}"
     ;;
   image)
@@ -474,7 +477,10 @@ run_cmd_build_e2e() {
   HOME="$E2E_HOME" \
   XDG_CONFIG_HOME="${E2E_HOME}/.config" \
   RC_TEST_CALL_LOG="$CALL_LOG" \
-  MSB_LOAD_EXIT=0 \
+  MSB_LOAD_EXIT="${E2E_MSB_LOAD_EXIT:-0}" \
+  MSB_LOAD_STDERR="${E2E_MSB_LOAD_STDERR:-}" \
+  RC_TEST_DOCKER_IMAGE_ID="${E2E_DOCKER_IMAGE_ID:-}" \
+  RC_TEST_MSB_IMAGE_LIST="${E2E_MSB_IMAGE_LIST:-[]}" \
   RC_TEST_DOCKER_IMAGE_LAYERS='["sha256:aaaaaa","sha256:bbbbbb"]' \
   RC_TEST_OUTPUT_FORMAT="$_e2e_fmt" \
   bash -c '
@@ -751,7 +757,7 @@ else
 fi
 
 echo ""
-echo "=== T15: real cmd_build (human leg), docker save fails -> warning on stderr, cmd_build still exits 0 ==="
+echo "=== T15: real cmd_build (human leg), docker save fails -> warning on stderr, cmd_build exits non-zero ==="
 : > "$CALL_LOG"
 : > "$E2E_STDERR"
 _t15_rc=0
@@ -762,10 +768,10 @@ if grep -qF "docker save rip-cage:latest" <<<"$_t15_stderr" && grep -qF "disk qu
 else
   fail "T15: expected the save-failure warning on cmd_build's stderr" "$_t15_stderr"
 fi
-if [[ "$_t15_rc" -eq 0 ]]; then
-  pass "T15b: cmd_build still returns 0 (advisory, never a gate)"
+if [[ "$_t15_rc" -ne 0 ]] && grep -qF "STALE previous" <<<"$_t15_stderr"; then
+  pass "T15b: cmd_build exits non-zero and names the stale msb image (rip-cage-14j4)"
 else
-  fail "T15b: expected cmd_build exit 0, got $_t15_rc" "$_t15_stderr"
+  fail "T15b: expected non-zero exit and a STALE-image reason, got $_t15_rc" "$_t15_stderr"
 fi
 
 echo ""
@@ -958,6 +964,81 @@ if grep -q '_build_msb_load' <<<"$_t4_code_lines"; then
 else
   fail "T4: _build_msb_load call not found inside cmd_build()" "$(grep -n 'cmd_build' "${REPO_ROOT}/cli/build.sh")"
 fi
+
+# ---------------------------------------------------------------------------
+# T20-T23 (rip-cage-14j4, rip-cage-ey7b): a failed msb load after a good
+# docker build FAILS rc build (human + JSON legs); a good load prints both
+# digests. msb absent stays exit 0 (T1; function-level no-op).
+# ---------------------------------------------------------------------------
+echo ""
+echo "=== T20: real cmd_build (human leg), msb load fails -> non-zero exit, reason names cause + stale image ==="
+: > "$CALL_LOG"; : > "$E2E_STDERR"
+_t20_rc=0
+_t20_stdout=$(E2E_MSB_LOAD_EXIT=1 E2E_MSB_LOAD_STDERR="catalog ancestor permits path substitution" run_cmd_build_e2e "$FAKE_BIN" "") || _t20_rc=$?
+_t20_stderr=$(cat "$E2E_STDERR")
+if [[ "$_t20_rc" -ne 0 ]]; then
+  pass "T20: cmd_build exits non-zero on a failed msb load"
+else
+  fail "T20: expected non-zero exit, got 0" "$_t20_stderr"
+fi
+if grep -qF "msb still holds the STALE previous 'rip-cage:latest'" <<<"$_t20_stderr"; then
+  pass "T20b: one-line reason names the stale msb image"
+else
+  fail "T20b: expected the stale-image reason" "$_t20_stderr"
+fi
+if grep -qF "catalog ancestor permits path substitution" <<<"$_t20_stderr"; then
+  pass "T20c: msb's own stderr (the cause) is surfaced"
+else
+  fail "T20c: expected msb's stderr in the warning" "$_t20_stderr"
+fi
+
+echo ""
+echo "=== T21: real cmd_build (JSON leg), msb load fails -> exit non-zero, distinct MSB_LOAD_FAILED code, not status success ==="
+: > "$CALL_LOG"; : > "$E2E_STDERR"
+_t21_rc=0
+_t21_stdout=$(E2E_MSB_LOAD_EXIT=1 run_cmd_build_e2e "$FAKE_BIN" "json") || _t21_rc=$?
+if [[ "$_t21_rc" -ne 0 ]] && [[ "$(jq -r '.code // empty' <<<"$_t21_stdout" 2>/dev/null)" == "MSB_LOAD_FAILED" ]]; then
+  pass "T21: JSON leg exits non-zero with code MSB_LOAD_FAILED"
+else
+  fail "T21: expected rc!=0 and code MSB_LOAD_FAILED (rc=$_t21_rc)" "$_t21_stdout"
+fi
+if ! grep -q '"status":"success"' <<<"$_t21_stdout"; then
+  pass "T21b: no status success on stdout"
+else
+  fail "T21b: success status leaked on a failed load" "$_t21_stdout"
+fi
+
+echo ""
+echo "=== T22: real cmd_build, load succeeds -> stderr carries docker id and msb digest side by side, exit 0 ==="
+: > "$CALL_LOG"; : > "$E2E_STDERR"
+_t22_rc=0
+_t22_stdout=$(E2E_DOCKER_IMAGE_ID="sha256:dockerid111" \
+  E2E_MSB_IMAGE_LIST='[{"reference":"rip-cage:latest","digest":"sha256:msbdigest222"}]' \
+  run_cmd_build_e2e "$FAKE_BIN" "") || _t22_rc=$?
+_t22_stderr=$(cat "$E2E_STDERR")
+if grep -qF "docker image id: sha256:dockerid111; msb digest: sha256:msbdigest222" <<<"$_t22_stderr"; then
+  pass "T22: both digests printed on stderr"
+else
+  fail "T22: expected both digests on one stderr line" "$_t22_stderr"
+fi
+if [[ "$_t22_rc" -eq 0 ]]; then
+  pass "T22b: successful load still exits 0"
+else
+  fail "T22b: expected exit 0, got $_t22_rc" "$_t22_stderr"
+fi
+
+echo ""
+echo "=== T23: load fails on a group-writable ~/.microsandbox -> message names 'chmod go-w' ==="
+mkdir -p "${E2E_HOME}/.microsandbox"; chmod 775 "${E2E_HOME}/.microsandbox"
+: > "$CALL_LOG"; : > "$E2E_STDERR"
+_t23_rc=0
+_t23_stdout=$(E2E_MSB_LOAD_EXIT=1 run_cmd_build_e2e "$FAKE_BIN" "") || _t23_rc=$?
+if grep -qF "chmod go-w" "$E2E_STDERR"; then
+  pass "T23: failure message names chmod go-w"
+else
+  fail "T23: expected chmod go-w hint" "$(cat "$E2E_STDERR")"
+fi
+chmod 700 "${E2E_HOME}/.microsandbox"
 
 echo ""
 if (( FAILURES > 0 )); then
