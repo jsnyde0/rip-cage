@@ -108,7 +108,7 @@ _probe() { unshare -rm bash -c 'mount --bind "$1" /run && bash "$2"' _ "$T/runro
 if unshare -rm true 2>/dev/null; then
   fixture
   run ok "$T/mnt/p/rc-dummy-secret" "$T/mnt/p/pkg/rc-dummy-secret"
-  if [[ "$(_probe)" == PASS* ]]; then pass "G6 the probe passes an intact record"; else fail "G6 intact: $(_probe)"; fi
+  if [[ "$(_probe)" == PASS*"2 protected file(s) inside read-only mounts read empty"* ]]; then pass "G6 the probe passes an intact record, naming its 2 covers"; else fail "G6 intact: $(_probe)"; fi
   rm -f "$T/mnt/p/pkg/rc-dummy-secret"
   _p=$(_probe)
   if [[ "$_p" == FAIL* && "$_p" == *"$T/mnt/p/pkg/rc-dummy-secret"* ]]; then pass "G6 a listed file gone by probe time fails the probe, named"; else fail "G6 absent: $_p"; fi

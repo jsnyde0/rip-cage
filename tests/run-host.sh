@@ -790,7 +790,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-code-review-fixes.sh"
   run_test "${SCRIPT_DIR}/test-dg6.2.sh"
   run_test "${SCRIPT_DIR}/test-protected-paths-ro-mount.sh"   # rip-cage-849o: a protected FILE inside a read-only mount becomes an in-guest cover target (msb cannot bind a file cover there), applied as root before init, fail closed; dir covers and rw covers unchanged; sources protected_paths.sh + rc with fake docker+msb, host-only
-  run_test "${SCRIPT_DIR}/test-guest-file-covers.sh"   # rip-cage-849o: the in-guest cover script, stub mount: covers + record, fails closed naming the file on a failed, ineffective or absent cover; host-only
+  run_test "${SCRIPT_DIR}/test-guest-file-covers.sh"   # rip-cage-849o: the in-guest cover script, stub mount: covers + record, fails closed naming the file on a failed, ineffective or absent cover; G6 runs the floor probe on that record (rip-cage-mq11, needs unshare -rm); host-only
   run_test "${SCRIPT_DIR}/test-protected-paths-trailing-slash.sh"   # rip-cage-rsh9.3: proj, proj/ and proj// mount sources emit identical protected-path covers, and a cover-target strip failure refuses instead of skipping; sources protected_paths.sh, host-only
   run_test "${SCRIPT_DIR}/test-protected-paths-matcher-holes.sh"   # rip-cage-rsh9.7: glob and path-suffix list entries in both legs, narrowed .env variants (templates uncovered), depth-cap warning, lnk -> ~/.ssh refused, H4 pins case-insensitive matching; host-only
   run_test "${SCRIPT_DIR}/test-claude-json-floor.sh"   # rip-cage-p4ss.8: the host ~/.claude.json floor row -- shipped protected-paths entry, direct mount refused, in-tree file covered, missing-entry notice for operator copies, template carries no mount
