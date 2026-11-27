@@ -114,3 +114,16 @@ EOF
   exit 1
 }
 
+
+
+# _rc_sanitize STRING (rip-cage-p4ss.4) -- print STRING with every C0 control
+# byte (incl. ESC, BEL, CR, newline), DEL and C1 control (U+0080-U+009F, the
+# UTF-8 pair C2 80..9F) removed, no trailing newline. Apply to every
+# guest-derived string rc prints in human mode: a steered agent can plant
+# ESC ]52 (clipboard write), title, hyperlink or cursor-move escapes in files
+# and command output that rc echoes to the human's terminal. Printable text,
+# including multibyte UTF-8, passes through unchanged. Callers sanitize ONE
+# value (single line); join lines first if you need several.
+_rc_sanitize() {
+  printf '%s' "$1" | LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]//g' | LC_ALL=C tr -d '\000-\037\177'
+}

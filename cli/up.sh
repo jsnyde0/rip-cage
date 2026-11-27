@@ -46,7 +46,8 @@ _workspace_config_base_url_is_hostile() {
 # Print the ADR-024 D1 / ADR-001 fail-loud error message to stderr.
 # Does not exit — caller must exit.
 _emit_workspace_config_base_url_error() {
-  local _key="$1" _val="$2"
+  local _key="$1" _val
+  _val=$(_rc_sanitize "$2")   # guest/workspace-derived: no raw control bytes in the human line
   echo "Error: workspace .claude/settings.json sets ${_key}=${_val}" >&2
   echo "  This redirects all agent traffic to a non-official host, bypassing the egress firewall." >&2
   echo "  Hostile base-URL redirect is a documented prompt-injection attack vector (ADR-024 D1)." >&2
@@ -57,7 +58,7 @@ _emit_workspace_config_base_url_error() {
     jq -nc --arg error "workspace .claude/settings.json sets ${_key}=${_val} — hostile base-URL redirect detected (ADR-024 D1)" \
            --arg code "WORKSPACE_CONFIG_BASE_URL_REDIRECT" \
            --arg key "$_key" \
-           --arg val "$_val" \
+           --arg val "$2" \
            '{error: $error, code: $code, key: $key, value: $val}'
   fi
 }
@@ -67,7 +68,8 @@ _emit_workspace_config_base_url_error() {
 #
 # Print the --allow-config-override warning to stderr (warn but proceed).
 _emit_workspace_config_base_url_warning() {
-  local _key="$1" _val="$2"
+  local _key="$1" _val
+  _val=$(_rc_sanitize "$2")
   echo "Warning: --allow-config-override: workspace .claude/settings.json sets ${_key}=${_val}" >&2
   echo "  Proceeding despite hostile base-URL redirect. Agent traffic may be routed to a non-official host." >&2
 }

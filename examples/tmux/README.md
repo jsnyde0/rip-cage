@@ -77,3 +77,16 @@ Nothing here is tmux-specific except the commands. Change the `name` and the
 three command strings and you have a different provider; `rc` needs no edit,
 because it dispatches on whatever the descriptor declares. That is the seam
 ADR-005 D12 protects.
+
+## Terminal escapes from the guest (rip-cage-p4ss.4)
+
+What the agent prints reaches your terminal. This recipe's `tmux.conf` sets
+`set-clipboard external`, `allow-passthrough off`, `set-titles off` and
+`allow-rename off`, so an escape sequence in pane output cannot write your
+clipboard or retitle your window. `rc` itself strips control bytes from the
+guest-derived strings it prints (`_rc_sanitize`).
+
+`multiplexer=none` (the default) attaches a raw `msb exec -t` PTY with **no**
+filter: whatever the guest prints, including OSC 52 clipboard writes, reaches
+your terminal as-is. Use a multiplexer configured as above, or a terminal that
+ignores OSC 52 writes, when that matters.

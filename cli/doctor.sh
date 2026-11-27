@@ -724,10 +724,14 @@ cmd_doctor() {
     posture_probe=$(_doctor_format_posture_probe "$name")
 
     # Beads server probe: look for dolt-server.port + process.
-    local port_file_exists=0 port_val="" dolt_running=0
+    local port_file_exists=0 port_val="" port_disp="" dolt_running=0
     if _msb_exec "$name" -- test -f /workspace/.beads/dolt-server.port >/dev/null 2>&1; then
       port_file_exists=1
       port_val=$(_msb_exec "$name" -- cat /workspace/.beads/dolt-server.port 2>/dev/null | tr -d '[:space:]' || true)
+      # rip-cage-p4ss.4: guest-written. Only a 1-5 digit port is trusted; anything
+      # else is shown sanitized and fails the OK branch below.
+      port_disp=$(_rc_sanitize "$port_val")
+      [[ "$port_val" =~ ^[0-9]{1,5}$ ]] || port_val=""
     fi
     if _msb_exec "$name" -- pgrep -f 'dolt sql-server' >/dev/null 2>&1; then
       dolt_running=1
@@ -737,7 +741,7 @@ cmd_doctor() {
     elif [[ "$port_file_exists" -eq 0 && "$dolt_running" -eq 0 ]]; then
       beads_probe="INFO — no beads/dolt server (workspace may not use beads)"
     else
-      beads_probe="WARN — port_file=${port_file_exists} dolt_running=${dolt_running} port='${port_val}'"
+      beads_probe="WARN — port_file=${port_file_exists} dolt_running=${dolt_running} port='${port_disp}'"
     fi
 
     # Auth probe: CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY present in-cage
@@ -810,7 +814,7 @@ cmd_doctor() {
         _bd_leg="bd status OK"
       else
         _bd_state="fail"
-        _bd_leg="bd status failed: $(echo "$_bd_out" | head -1)"
+        _bd_leg="bd status failed: $(_rc_sanitize "$(echo "$_bd_out" | head -1)")"
       fi
     else
       _bd_leg="no .beads/ in workspace (skipped)"
@@ -824,7 +828,7 @@ cmd_doctor() {
         _git_leg="git status OK"
       else
         _git_state="fail"
-        _git_leg="git status failed: $(echo "$_git_out" | head -1)"
+        _git_leg="git status failed: $(_rc_sanitize "$(echo "$_git_out" | head -1)")"
       fi
     else
       _git_leg="not a git repo (skipped)"
@@ -859,7 +863,7 @@ cmd_doctor() {
             read -r _ _wh _wc <<< "$_cmp"
             bd_version_probe="WARN — host bd ${_wh} vs in-cage bd ${_wc} (version skew alone is not a failure — see workspace-resolution probe for whether the store actually parses)" ;;
           *)
-            bd_version_probe="INFO — could not parse bd version strings (host='${_host_bd_raw}' cage='${_cage_bd_raw}')" ;;
+            bd_version_probe="INFO — could not parse bd version strings (host='$(_rc_sanitize "$_host_bd_raw")' cage='$(_rc_sanitize "$_cage_bd_raw")')" ;;
         esac
       fi
     fi
