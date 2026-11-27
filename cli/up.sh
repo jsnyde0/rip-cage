@@ -2424,7 +2424,7 @@ _up_init_container() {
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh >/dev/null 2>&1 || _UP_INIT_OK=false
   else
-    _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false
+    _rc_exec_sanitized _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false   # guest output, filtered (rip-cage-zpvb)
   fi
 }
 

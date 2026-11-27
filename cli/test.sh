@@ -88,7 +88,7 @@ _test_host_tools_host_half() {
     return 1
   fi
   if [[ "$_rc" -ne 0 ]]; then
-    echo "FAIL  [0] host-tools: list matches the running gatekeeper's declaration — host-tool --list exited ${_rc}: $(printf '%s' "$_out" | head -1)"
+    echo "FAIL  [0] host-tools: list matches the running gatekeeper's declaration — host-tool --list exited ${_rc}: $(_rc_sanitize "$(printf '%s' "$_out" | head -1)")"
     return 1
   fi
   _got=$(jq -c "$_jq_listed" <<<"$_out" 2>/dev/null) || _got=""
@@ -295,7 +295,7 @@ ${output}"
     [[ -n "$ht_lines" ]] && echo "$ht_lines"
     for suite in "${suites[@]}"; do
       suite_rc=0
-      _test_suite_exec "$name" "$suite" "$ht_arm" || suite_rc=$?
+      _rc_exec_sanitized _test_suite_exec "$name" "$suite" "$ht_arm" || suite_rc=$?   # guest output, filtered (rip-cage-zpvb)
       [[ "$suite_rc" -ne 0 ]] && overall_rc=1
     done
     return "$overall_rc"

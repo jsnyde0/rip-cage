@@ -124,6 +124,33 @@ EOF
 # and command output that rc echoes to the human's terminal. Printable text,
 # including multibyte UTF-8, passes through unchanged. Callers sanitize ONE
 # value (single line); join lines first if you need several.
+# rip-cage-zpvb: also drops every byte that is not part of a valid UTF-8
+# sequence (a lone 0x9b / 0x9d is CSI / OSC on an 8-bit-C1 terminal) and the
+# bidi / line-separator controls U+061C, U+200E-F, U+2028-202E, U+2066-2069
+# (display spoofing).
 _rc_sanitize() {
-  printf '%s' "$1" | LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]//g' | LC_ALL=C tr -d '\000-\037\177'
+  printf '%s' "$1" | _rc_sanitize_stream | LC_ALL=C tr -d '\000-\037\177'
 }
+
+# _rc_sanitize_stream -- the line-wise filter behind _rc_sanitize, for guest
+# output rc streams to the terminal (init, rc test suites): the same removals,
+# but newline and tab are kept. One sed process, so a line reaches a terminal
+# as soon as the guest prints it. Bytes are matched in the C locale.
+_rc_sanitize_stream() {
+  LC_ALL=C sed -E \
+    -e $'s/([\xc2-\xdf][\x80-\xbf]|\xe0[\xa0-\xbf][\x80-\xbf]|[\xe1-\xec\xee\xef][\x80-\xbf]{2}|\xed[\x80-\x9f][\x80-\xbf]|\xf0[\x90-\xbf][\x80-\xbf]{2}|[\xf1-\xf3][\x80-\xbf]{3}|\xf4[\x80-\x8f][\x80-\xbf]{2})|[\x80-\xff]/\\1/g' \
+    -e $'s/\xc2[\x80-\x9f]//g' \
+    -e $'s/\xd8\x9c//g' \
+    -e $'s/\xe2\x80[\x8e\x8f\xa8-\xae]//g' \
+    -e $'s/\xe2\x81[\xa6-\xa9]//g' \
+    -e $'s/[\x01-\x08\x0b-\x1f\x7f]//g'
+}
+
+# _rc_exec_sanitized CMD [ARGS...] -- run CMD with its stdout and its stderr
+# each streamed through _rc_sanitize_stream back to rc's own stdout / stderr.
+# Returns CMD's exit status: a subshell with its own pipefail, so the status
+# holds whatever mode the caller runs in. CMD cannot set the caller's globals.
+_rc_exec_sanitized() (
+  set -o pipefail
+  { { "$@" 2>&1 1>&3 3>&- | _rc_sanitize_stream >&2 3>&-; } 3>&1 | _rc_sanitize_stream; }
+)

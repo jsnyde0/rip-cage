@@ -84,7 +84,8 @@ What the agent prints reaches your terminal. This recipe's `tmux.conf` sets
 `set-clipboard external`, `allow-passthrough off`, `set-titles off` and
 `allow-rename off`, so an escape sequence in pane output cannot write your
 clipboard or retitle your window. `rc` itself strips control bytes from the
-guest-derived strings it prints (`_rc_sanitize`).
+guest-derived strings it prints (`_rc_sanitize`), and streams init and
+`rc test` suite output through the same filter (`_rc_sanitize_stream`).
 
 `multiplexer=none` (the default) attaches a raw `msb exec -t` PTY with **no**
 filter: whatever the guest prints, including OSC 52 clipboard writes, reaches

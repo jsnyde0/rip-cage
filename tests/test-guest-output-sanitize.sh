@@ -67,6 +67,7 @@ case "${1:-}" in
       *"cat /workspace/.beads/dolt-server.port"*) printf '%s]52;c;ZXZpbA==%s99999x\n' "$ESC" "$BEL"; exit 0 ;;
       *"bd status"*) printf '%s]52;c;ZXZpbA==%s bd exploded\n' "$ESC" "$BEL"; exit 1 ;;
       *"git status"*) printf '%s]0;pwned%s git exploded\n' "$ESC" "$BEL"; exit 1 ;;
+      *" -- pwd") printf '/tmp%s]0;cwdpwned%s\n' "$ESC" "$BEL"; exit 0 ;;
     esac
     exit 0 ;;
 esac
@@ -79,6 +80,54 @@ doc=$(PATH="$W/bin:$PATH" HOME="$W/home" XDG_CONFIG_HOME="$W/home/.config" SANI_
 if grep -qi "dolt\|beads" <<<"$doc" && ! has_ctrl "$doc" && ! grep -q "port 99999" <<<"$doc"; then
   pass G3 "rc doctor output has no control bytes; hostile port not trusted"
 else fail G3 "doctor path" "$(printf %q "$(head -c 1500 <<<"$doc")")"; fi
+# rip-cage-zpvb: the cwd probe's guest pwd reaches the line sanitized.
+if grep -q "fresh exec cwd is '/tmp\]0;cwdpwned'" <<<"$doc"; then
+  pass G3b "doctor cwd_probe prints the guest cwd sanitized"
+else fail G3b "doctor cwd_probe" "$(printf %q "$(grep -a 'cwd' <<<"$doc" | head -2)")"; fi
+
+# G5 (rip-cage-zpvb): lone 8-bit C1 bytes, stray continuation bytes after a
+# full sequence, and bidi / line-separator controls are stripped; UTF-8 kept.
+lone="x"$'\x9d'"52;c;ZXZpbA=="$'\x9c'"y é"$'\x9b'"z"
+bidi="a"$'\xe2\x80\xae'"b"$'\xe2\x81\xa6'"c"$'\xe2\x80\xa8'"d"$'\xe2\x80\x8f'"e"
+keep="é€ü😀中Āŀ"
+o1=$(bash -c 'source "$1" >/dev/null 2>&1; _rc_sanitize "$2"' _ "$RC" "$lone")
+o2=$(bash -c 'source "$1" >/dev/null 2>&1; _rc_sanitize "$2"' _ "$RC" "$bidi")
+o3=$(bash -c 'source "$1" >/dev/null 2>&1; _rc_sanitize "$2"' _ "$RC" "$keep")
+if [[ "$o1" == "x52;c;ZXZpbA==y éz" && "$o2" == "abcde" && "$o3" == "$keep" ]]; then
+  pass G5 "lone C1 bytes and bidi controls stripped, printable UTF-8 kept"
+else fail G5 "lone C1 / bidi" "o1=$(printf %q "$o1") o2=$(printf %q "$o2") o3=$(printf %q "$o3")"; fi
+
+# G6 (rip-cage-zpvb): streamed guest output (init, rc test suites) keeps lines
+# and tabs, loses controls on both streams, and keeps the command's status.
+# shellcheck disable=SC2016  # expanded later by eval inside the probe shell
+HOSTILE_STREAM='printf "ok\t1%s]52;c;ZXZpbA==%s\nline2\x9d%s[2K\n" "$ESC" "$BEL" "$ESC"; printf "err%s]0;t%s\n" "$ESC" "$BEL" >&2; exit "${RCX:-0}"'
+g6=$(bash -c 'source "$1" >/dev/null 2>&1; ESC=$'"'"'\x1b'"'"' BEL=$'"'"'\x07'"'"'
+  hostile() { eval "$2"; }
+  RCX=3 _rc_exec_sanitized hostile x "$3"; echo "status=$?"' _ "$RC" "$HOSTILE_STREAM" "$HOSTILE_STREAM" 2>&1)
+if grep -qxF "ok	1]52;c;ZXZpbA==" <<<"$g6" && grep -qxF "line2[2K" <<<"$g6" && grep -qxF "err]0;t" <<<"$g6" \
+   && grep -qxF "status=3" <<<"$g6" && ! has_ctrl "$(tr -d '\t' <<<"$g6")" && ! LC_ALL=C grep -q $'\x9d' <<<"$g6"; then
+  pass G6 "stream filter keeps lines and tabs, strips controls on stdout and stderr, keeps exit status"
+else fail G6 "stream filter" "$(printf %q "$g6")"; fi
+
+# G7 (rip-cage-zpvb): rc up's init streaming and rc test's suite streaming go
+# through the filter; the host-tool --list failure line is sanitized.
+g7=$(bash -c 'source "$1" >/dev/null 2>&1; ESC=$'"'"'\x1b'"'"' BEL=$'"'"'\x07'"'"'
+  OUTPUT_FORMAT=human
+  _msb_exec() { printf "init%s]52;c;ZXZpbA==%s\n" "$ESC" "$BEL"; printf "e%s[1A\n" "$ESC" >&2; return 5; }
+  _up_apply_guest_file_covers() { return 0; }
+  log() { :; }
+  _up_init_container cage; echo "init_ok=$_UP_INIT_OK"
+  tjd=$(mktemp -d); echo "{\"tools\":{}}" > "$tjd/tools.json"
+  _up_host_tools_cage_state_dir() { echo "$tjd"; }
+  _test_host_tools_host_half cage; echo "ht=$?"
+  rm -rf "$tjd"' _ "$RC" 2>&1)
+if grep -qxF "init]52;c;ZXZpbA==" <<<"$g7" && grep -qxF "e[1A" <<<"$g7" && grep -qxF "init_ok=false" <<<"$g7" \
+   && grep -q "host-tool --list exited 5: init\]52;c;ZXZpbA==" <<<"$g7" && grep -qxF "ht=1" <<<"$g7" && ! has_ctrl "$g7"; then
+  pass G7 "init stream and host-tool --list failure line carry no control bytes; init failure still recorded"
+else fail G7 "init / host-tool" "$(printf %q "$g7")"; fi
+if grep -q '_rc_exec_sanitized _test_suite_exec' "$REPO/cli/test.sh"; then
+  pass G8 "rc test's human arm streams each suite through the filter"
+else fail G8 "rc test streaming" "cli/test.sh human arm does not call _rc_exec_sanitized _test_suite_exec"; fi
 
 # G4 ----------------------------------------------------------------------
 T="$REPO/examples/tmux/tmux.conf"

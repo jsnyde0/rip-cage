@@ -780,7 +780,7 @@ cmd_doctor() {
     if [[ "$_cwd_actual" == "/workspace" ]]; then
       cwd_probe="OK — fresh exec cwd is /workspace"
     else
-      cwd_probe="FAIL — fresh exec cwd is '${_cwd_actual:-<unknown>}', not /workspace (likely fix: recreate the container — 'rc up --replace', not a plain stop/start reuse; --workdir only applies at container create time)"
+      cwd_probe="FAIL — fresh exec cwd is '$(_rc_sanitize "${_cwd_actual:-<unknown>}")', not /workspace (likely fix: recreate the container — 'rc up --replace', not a plain stop/start reuse; --workdir only applies at container create time)"
     fi
 
     # rip-cage-2cks D2: workspace-resolution probe. Guards rip-cage-aq70: bd
