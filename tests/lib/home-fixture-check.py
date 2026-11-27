@@ -34,6 +34,7 @@ EXEMPT = {
     ".cache/rip-cage": "rc's own per-cage cache dir, created by rc, not a host condition",
     ".claude/projects": "the cage's own project key dir, created by rc itself (_seed_claude_session_sources); a config row's source, never an rc argument",
     ".claude/sessions": "the cage's own sessions dir, created by rc itself; a config row's source, never an rc argument",
+    ".microsandbox": "msb's storage root: rc build reads its mode only to word a failed msb load's chmod hint (rip-cage-14j4); never an rc up argument",
 }
 
 
