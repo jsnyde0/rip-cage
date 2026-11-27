@@ -18,7 +18,9 @@
  *      does NOT bypass them — verified live 2026-06-03 (rip-cage-4r8).
  *
  * On deny → { block: true, reason } (agent receives readable refusal).
- * On guard internal error → fail OPEN (undefined); logs to stderr — never wedge the agent.
+ * On guard internal error (spawn failure, timeout, unexpected exit status, non-JSON output)
+ * → one retry, then fail CLOSED (block); each try is time-capped so the agent never wedges
+ * (rip-cage-rsh9.12).
  *
  * ADR refs: ADR-024 D2 (on-device-harm symmetry), ADR-019 D4 (goal-FIRM),
  *           ADR-025 D3/D4 (dcg-guard wrapper, FIRM), ADR-001 (fail-loud),
@@ -91,9 +93,18 @@ function callDcgGuard(command: string): { decision: "deny"; reason: string } | {
 		return { decision: "error", message: `dcg-guard error: ${result.error.message}` };
 	}
 
-	const stdout = result.stdout ?? "";
+	// dcg-guard exits 0 (allow / deny JSON) or 2 (block). Anything else — including a
+	// signal (status null) — is a guard fault, not a verdict (rip-cage-rsh9.12).
+	if (result.status !== 0 && result.status !== 2) {
+		return { decision: "error", message: `dcg-guard exited ${result.status ?? `by signal ${result.signal}`}` };
+	}
+
+	const stdout = String(result.stdout ?? "");
 	if (!stdout.trim()) {
-		// No output → allow (dcg found no issue or didn't evaluate the command)
+		if (result.status === 2) {
+			return { decision: "deny", reason: "Command blocked by DCG destructive-command guard" };
+		}
+		// Exit 0, no output → dcg found no issue
 		return { decision: "allow" };
 	}
 
@@ -101,14 +112,13 @@ function callDcgGuard(command: string): { decision: "deny"; reason: string } | {
 	try {
 		parsed = JSON.parse(stdout);
 	} catch {
-		// Non-JSON output → treat as allow (unexpected output, but don't wedge agent)
-		return { decision: "allow" };
+		return { decision: "error", message: "dcg-guard printed non-JSON output" };
 	}
 
 	const hookOutput = parsed?.hookSpecificOutput as Record<string, unknown> | undefined;
 	const permissionDecision = hookOutput?.permissionDecision;
 
-	if (permissionDecision === "deny") {
+	if (permissionDecision === "deny" || result.status === 2) {
 		const reason = (hookOutput?.permissionDecisionReason as string | undefined)
 			?? (parsed?.reason as string | undefined)
 			?? "Command blocked by DCG destructive-command guard";
@@ -135,14 +145,18 @@ export default function (pi: ExtensionAPI) {
 		// FAILS OPEN for MCP/custom tool names not in dcg's allowlist.
 		// DCG uses unanchored whole-command regexes — chaining (&&, ;, ||) does NOT bypass
 		// it; a compound-blocker is therefore not needed here (rip-cage-4r8 / ADR-002 D5).
-		const dcgResult = callDcgGuard(command);
+		// Fail closed (rip-cage-rsh9.12): a guard error gets one bounded retry (each try
+		// is capped at 5 s, so the gate never hangs), then the call is blocked.
+		let dcgResult = callDcgGuard(command);
+		if (dcgResult.decision === "error") {
+			dcgResult = callDcgGuard(command);
+		}
 		if (dcgResult.decision === "deny") {
 			return { block: true, reason: dcgResult.reason };
 		}
 		if (dcgResult.decision === "error") {
-			// Fail open: log but don't block the agent
-			console.error(`[rip-cage dcg-gate] dcg-guard internal error (failing open): ${dcgResult.message}`);
-			return undefined;
+			console.error(`[rip-cage dcg-gate] dcg-guard internal error (failing closed): ${dcgResult.message}`);
+			return { block: true, reason: `DCG guard could not evaluate this command (${dcgResult.message}); blocked rather than run unguarded.` };
 		}
 
 		return undefined;
