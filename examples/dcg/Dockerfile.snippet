@@ -35,10 +35,13 @@ RUN chown root:root /usr/local/lib/rip-cage/bin/dcg-guard \
 # is to parse successfully, which is what suppresses the user-layer config hole.
 COPY config.toml /usr/local/lib/rip-cage/dcg/config.toml
 COPY ripcage-testsentinel-rule.yaml /usr/local/lib/rip-cage/dcg/fixtures/ripcage-testsentinel-rule.yaml
+COPY rip-cage-extra-rules.yaml /usr/local/lib/rip-cage/dcg/rip-cage-extra-rules.yaml
 RUN chown root:root /usr/local/lib/rip-cage/dcg/config.toml \
                     /usr/local/lib/rip-cage/dcg/fixtures/ripcage-testsentinel-rule.yaml \
+                    /usr/local/lib/rip-cage/dcg/rip-cage-extra-rules.yaml \
     && chmod 0644 /usr/local/lib/rip-cage/dcg/config.toml \
-                  /usr/local/lib/rip-cage/dcg/fixtures/ripcage-testsentinel-rule.yaml
+                  /usr/local/lib/rip-cage/dcg/fixtures/ripcage-testsentinel-rule.yaml \
+                  /usr/local/lib/rip-cage/dcg/rip-cage-extra-rules.yaml
 
 # The pi-agent guard extension, on its OWN root-owned load path — not inside
 # the agent's own ~/.pi/agent/extensions/, which stays agent-writable by design.

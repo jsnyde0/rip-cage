@@ -136,7 +136,7 @@ replaced went stale.
 | the smallest complete Dockerfile | [`examples/base/`](../../../examples/base/) |
 | a tmux session that survives detach | [`examples/tmux/`](../../../examples/tmux/) |
 | a headless agent supervisor | [`examples/herdr/`](../../../examples/herdr/) |
-| a destructive-command guard | [`examples/dcg/`](../../../examples/dcg/) |
+| a destructive-command guard (a speed bump over Bash text, not a barrier) | [`examples/dcg/`](../../../examples/dcg/) |
 | Postgres + pgvector inside the cage | [`examples/postgres-pgvector/`](../../../examples/postgres-pgvector/) |
 | the Claude Code session wrapper | [`examples/claude/`](../../../examples/claude/) |
 | the pi coding agent | [`examples/pi/`](../../../examples/pi/) |

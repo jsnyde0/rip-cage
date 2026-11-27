@@ -6,6 +6,14 @@ targeting root or home, a raw-disk `dd`, a format op, and more) gets refused
 instead of executed.
 
 DCG is **NOT floor** (ADR-025 D2, ADR-026 D2). It is a composable recipe.
+
+**DCG is a speed bump, not a barrier.** It matches the text of a Bash command.
+A command built from variables (`g=git; $g ...`), computed by an interpreter
+(`node -e`, `python -c` with a concatenated verb), or written to a file with
+the Write tool and then run with `sh file` reaches the same destruction
+without matching. Write and Edit are not guarded at all. It catches the
+obvious accident; the mount layer and the msb microVM boundary are what hold
+(rip-cage-rsh9.10).
 Without it, containment still holds via the other layers (the msb microVM
 boundary, default-deny egress) — there is simply no command-level guard.
 Nothing in `rc` names it; this directory is a recipe you compose.
@@ -20,6 +28,7 @@ Nothing in `rc` names it; this directory is a recipe you compose.
 | `build-dcg-from-source.sh` | the from-source build script, run inside the isolated builder stage |
 | `dcg-guard` | the wrapper engine — pins config, strips override variables, execs the binary |
 | `config.toml` | the cage-owned DCG config |
+| `rip-cage-extra-rules.yaml` | recipe rules for destructive shapes no pinned pack covers (`find -delete`) |
 | `ripcage-testsentinel-rule.yaml` | a sentinel fixture used by the recipe's own smoke test |
 | `dcg-gate.ts` | the pi-agent guard extension — a TypeScript pi extension that shells out to `dcg-guard` |
 | `smoke.sh` | the recipe's behavioral test, run by `rc test` |

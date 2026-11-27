@@ -1,0 +1,17 @@
+schema_version: 1
+id: ripcage.extra
+name: ripcageextra
+version: "1.0.0"
+description: "rip-cage recipe rules for destructive shapes no v0.4.0 pack covers"
+keywords:
+  - find
+  - reflog
+destructive_patterns:
+  - name: find_delete
+    pattern: '(?:^|[;&|(\s])find\s[^;&|]*-delete\b'
+    severity: high
+    description: "find -delete removes every match with no preview"
+    explanation: |
+      find with -delete removes every file the expression matches, with no
+      confirmation. Run the same find without -delete first to see the list,
+      then remove the paths you mean.

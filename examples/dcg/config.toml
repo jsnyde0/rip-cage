@@ -1,6 +1,6 @@
 # Rip Cage baked DCG floor config (ADR-025 D5)
 #
-# This file is the cage-owned pinned DCG_CONFIG. Its sole job is to parse
+# This file is the cage-owned pinned DCG_CONFIG. Its first job is to parse
 # successfully so that DCG_CONFIG is non-None, which suppresses the
 # agent-writable user-layer ~/.config/dcg/config.toml entirely
 # (config.rs:2417 — user layer loads only if explicit_layer.is_none()).
@@ -14,5 +14,17 @@
 # in its cage config. DO NOT DELETE — a missing or malformed DCG_CONFIG
 # silently re-opens the user-layer config hole (ADR-025 D5).
 
+# Packs and rules below (rip-cage-rsh9.10). Measured against dcg v0.4.0, the
+# recipe's pin: core alone lets git branch -D, find -delete, rsync --delete,
+# dd to a device and chmod -R 777 / through. strict_git is deliberately OFF: it
+# denies rebase, commit --amend and cherry-pick, routine agent work. Edit this
+# list in your own copy of the recipe; tests/test-dcg-recipe-packs.sh pins it.
 [packs]
-enabled = ["core"]
+enabled = ["core", "remote.rsync", "system.disk", "system.permissions"]
+# Recipe rules for shapes no v0.4.0 pack covers (find -delete).
+custom_paths = ["/usr/local/lib/rip-cage/dcg/rip-cage-extra-rules.yaml"]
+
+[policy.rules]
+# core.git ships branch -D at medium severity, which dcg only warns on: a hook
+# warning is an allow. Deny it; git branch -d (merged-only) stays allowed.
+"core.git:branch-force-delete" = "deny"
