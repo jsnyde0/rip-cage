@@ -379,20 +379,55 @@ _seed_claude_home_dirs() {
 # mounts whose host side sits under ~/.claude/projects/ or ~/.claude/sessions/
 # are touched, and never a path with a `..` component; nothing else in the
 # config is created for the operator. Idempotent; no yq or no config: silent.
+# rip-cage-glef: a source with a symlink below projects/ or sessions/ is
+# skipped with a warning (mkdir -p would create through a planted link), and a
+# sessions source another cage config also mounts is named in a warning (the
+# two cages' sessions would mix). Neither refuses: the cage still boots.
 _seed_claude_session_sources() {
-  local _conf="$1" _entry _src _h _hr
+  local _conf="$1" _entry _src _h _hr _root _rel _walk _seg _tail _oc _oe _cdir _skip
   [[ -n "$_conf" && -r "$_conf" ]] || return 0
   command -v yq &>/dev/null || return 0
   _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
+  _cdir="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects"
   while IFS= read -r _entry; do
     [[ -n "$_entry" ]] || continue
     _src="${_entry%%:*}"
     [[ "$_src" == *..* ]] && continue
     for _h in "$HOME" "$_hr"; do
+      _root=""
       case "$_src" in
-        "${_h}/.claude/projects/"?*|"${_h}/.claude/sessions/"?*)
-          mkdir -p -- "$_src" ;;
+        "${_h}/.claude/projects/"?*) _root="${_h}/.claude/projects" ;;
+        "${_h}/.claude/sessions/"?*) _root="${_h}/.claude/sessions" ;;
       esac
+      [[ -n "$_root" ]] || continue
+      _skip=""
+      _rel="${_src#"${_root}/"}"
+      _walk="$_root"
+      while [[ -n "$_rel" ]]; do
+        _seg="${_rel%%/*}"
+        [[ "$_rel" == */* ]] && _rel="${_rel#*/}" || _rel=""
+        _walk="${_walk}/${_seg}"
+        if [[ -L "$_walk" ]]; then
+          echo "Warning: cage config ${_conf} names ${_src}, but ${_walk} is a symlink; rc will not create anything through it. Replace the link with a real directory, or point the mount at the link's target directory." >&2
+          _skip=1
+          break
+        fi
+      done
+      [[ -n "$_skip" ]] || mkdir -p -- "$_src"
+      if [[ -z "$_skip" && "$_root" == */sessions && -d "$_cdir" ]]; then
+        _tail="${_src#"${_root}/"}"
+        for _oc in "$_cdir"/*.yaml; do
+          [[ -f "$_oc" && "$_oc" != *.tools.yaml && ! "$_oc" -ef "$_conf" ]] || continue
+          while IFS= read -r _oe; do
+            _oe="${_oe%%:*}"
+            if [[ "$_oe" == */.claude/sessions/"${_tail}" ]]; then
+              echo "Warning: cage config ${_conf} and ${_oc} both mount the sessions dir ${_src}; the two cages' sessions will mix. Give each cage its own ~/.claude/sessions/<name> (ADR-027 D5)." >&2
+              break
+            fi
+          done < <(yq -r '.mounts // [] | .[] | select(tag == "!!str")' "$_oc" 2>/dev/null)
+        done
+      fi
+      break
     done
   done < <(yq -r '.mounts // [] | .[] | select(tag == "!!str")' "$_conf" 2>/dev/null)
 }

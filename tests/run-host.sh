@@ -963,6 +963,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-skills.sh"               # meta-skill MCP handshake + cage-path/settings inside cage
   run_test "${SCRIPT_DIR}/test-rh-expected-skip-fixture.sh" # rip-cage-pow0: deterministic always-self-skip fixture proving the SKIP-vs-PASS ledger classification + --expect-no-skip's SKIP-becomes-FAIL assertion; host-only, no container
   run_test "${SCRIPT_DIR}/test-rh-non-colon-skip-fixture.sh" # rip-cage-pow0 round 2: deterministic always-self-skip fixture using a non-colon "SKIP (...)" sentinel spelling, regression-protecting the widened '^SKIP[[:space:]:(]' match; host-only, no container
+  run_test "${SCRIPT_DIR}/test-claude-session-source-guards.sh"   # rip-cage-glef: _seed_claude_session_sources warns on two configs sharing one sessions dir and does not create through a planted symlink; host-only
 }
 
 if [[ "$RH_LIST_MODE" == "true" ]]; then
