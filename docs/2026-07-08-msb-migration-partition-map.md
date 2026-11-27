@@ -1,5 +1,7 @@
 # msb migration — codebase partition map (RETIRE / KEEP / REFACTOR / UNSURE)
 
+> **Superseded note (rip-cage-q82e):** the `cage-pi.md` reference in the agent-guidance line is stale: the file now lives only at `examples/pi/cage-pi.md`, `COPY`'d by `examples/pi/Dockerfile.snippet`.
+
 **Status: DRAFT / pre-Fable.** Companion to the migration epic **rip-cage-tsf2** and to
 `docs/rip-cage-on-msb-direction.md` (product direction) + `docs/2026-07-07-microvm-spike-findings.md`
 (§8b verb→flag map is the enforcement-side sketch this file partitions the *code* against).
