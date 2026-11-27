@@ -47,7 +47,8 @@ _git() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@" >/
 
 # _dry_run WS -> OUT, RCODE, ARGV
 _dry_run() {
-  local _ws="$1" _conf="${T}/conf-$(basename "$1").yaml"
+  local _ws="$1" _conf
+  _conf="${T}/conf-$(basename "$1").yaml"
   cat > "$_conf" <<CONF
 image: rip-cage:latest
 workdir: /workspace
