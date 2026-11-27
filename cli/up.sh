@@ -2955,6 +2955,12 @@ cmd_up() {
       --allow-config-override) rc_allow_config_override="true"; shift ;;
       --reload) rc_up_reload="true"; shift ;;
       --no-reload) rc_up_no_reload="true"; shift ;;
+      # rip-cage-btgb (ADR-001 fail-loud): an unknown or retired flag used to
+      # fall into the catch-all and be overwritten as the path, silently.
+      -*)
+        [[ "${OUTPUT_FORMAT:-human}" == "json" ]] && json_error "rc up: unknown flag '$1'" "UNKNOWN_FLAG"
+        echo "Error: rc up: unknown flag '$1'. See 'rc --help' or docs/reference/cli-reference.md for the flags rc up takes." >&2
+        exit 2 ;;
       *) path="$1"; shift ;;
     esac
   done
