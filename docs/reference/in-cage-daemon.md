@@ -58,12 +58,15 @@ A daemon entry, in the fragment your Dockerfile merges in:
   `timeout 5`, up to 3 attempts a second apart (at most ~18 s), so a wedged
   daemon cannot hang cage start. This is the **liveness authority**, not the
   pid; see the zombie note below.
-- **`health_timeout`** — optional JSON number, a positive integer of seconds; a
-  string (`"180"`), 0, a negative or a fraction fails the boot. It replaces the
+- **`health_timeout`** — optional JSON number, a positive integer of seconds (at
+  most 6 digits); a string (`"180"`), `true`, `null`, `[]`, 0, a negative, a
+  fraction or a longer number fails the boot. Write `180`, not `180.0` (older jq
+  prints the latter as `180`). It replaces the
   3-attempt loop with a time budget: init sleeps 1 s, runs `health` under
   `timeout 5` clipped to the budget left, and repeats until `health` passes or N
   seconds have passed. The first attempt always runs, so the whole wait is at
-  most N + 1 s. A daemon that is genuinely broken holds init up for about N
+  most N + 1 s, assuming `health` dies on SIGTERM (`timeout` carries no `-k`, as
+  on the default path; a hook that traps TERM is unbounded). A daemon that is genuinely broken holds init up for about N
   seconds before the WARNING. Declare it for a daemon with a slow first boot.
   **Limit:** the bound covers the first start only. A second init run in the
   same boot (a re-run, a second agent) probes a recorded daemon twice under

@@ -256,7 +256,7 @@ else
 fi
 
 # T3: an invalid health_timeout fails the boot loud, naming the field.
-for _bad in '"soon"' '"180"' 0 -5 1.5; do
+for _bad in '"soon"' '"180"' 0 -5 1.5 true null '[]' 99999999999999999999; do
   jq -n --argjson v "$_bad" '{daemons: [{name: "t", health_timeout: $v, start: "true", health: "true"}]}' > "${W}/badt.json"
   # shellcheck disable=SC2016
   t3_out=$(bash -c '
@@ -282,10 +282,11 @@ jq -n --arg w "$W" '{
   daemons: [
     { name: "n1",   health_timeout: 1, start: "exec sleep 60", health: "echo x >> \($w)/n1.attempts; false" },
     { name: "n2",   health_timeout: 2, start: "exec sleep 60", health: "echo x >> \($w)/n2.attempts; false" },
-    { name: "clip", health_timeout: 3, start: "exec sleep 60", health: "sleep 30" }
+    { name: "clip", health_timeout: 3, start: "exec sleep 60", health: "sleep 30" },
+    { name: "hang1", health_timeout: 1, start: "exec sleep 60", health: "sleep 30" }
   ]
 }' > "${W}/small.json"
-for _d in n1 n2 clip; do
+for _d in n1 n2 clip hang1; do
   jq --arg d "$_d" '{daemons: [.daemons[] | select(.name == $d)]}' "${W}/small.json" > "${W}/small-${_d}.json"
   _t0=$(date +%s)
   # shellcheck disable=SC2016
@@ -311,6 +312,16 @@ if [ "$elapsed_clip" -le 4 ]; then
   pass "T6 a hanging hook under health_timeout 3 gives up in ${elapsed_clip}s (attempt clipped to the budget)"
 else
   fail "T6 a hanging hook under health_timeout 3 gives up within N + 1 s" "elapsed=${elapsed_clip}s (unclipped would be ~6s)"
+fi
+
+# T5b (rip-cage-lbqm): the N = 1 worst case with a HANGING hook: sleep 1 + a
+# 1 s timeout, ~2 s. Limit 3 = N + 1 plus one second of whole-second clock
+# granularity; unclipped (timeout 5) it would be ~6 s.
+elapsed_h1=$(cat "${W}/hang1.elapsed")
+if [ "$elapsed_h1" -le 3 ]; then
+  pass "T5b a hanging hook under health_timeout 1 gives up in ${elapsed_h1}s (N + 1 s worst case)"
+else
+  fail "T5b a hanging hook under health_timeout 1 gives up within N + 1 s" "elapsed=${elapsed_h1}s (unclipped would be ~6s)"
 fi
 
 # T4: rc-boot-merge carries health_timeout through.

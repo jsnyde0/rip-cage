@@ -48,8 +48,8 @@ The first boot bootstraps the cluster before the server listens: `initdb`, then 
 socket-only start to create the `test` database and role, then a stop. Under host
 RAM pressure that can take minutes, so the fragment declares `"health_timeout": 180`
 ([docs/reference/in-cage-daemon.md](../../docs/reference/in-cage-daemon.md)): init
-retries the health hook for up to 180 s before it would WARN. The cost: a genuinely
-broken postgres holds init up to 180 s before the
+retries the health hook for up to 181 s (N + 1) before it would WARN. The cost: a genuinely
+broken postgres holds init up to 181 s before the
 `WARNING: daemon 'postgres-pgvector' health check FAILED` line. Later boots skip the
 bootstrap and pass within seconds. To confirm from the host (`< /dev/null` keeps
 `msb exec` from waiting on stdin, see the cage-ops skill):

@@ -182,9 +182,11 @@ _rc_start_daemons() {
     # health_timeout: optional positive integer seconds bounding the whole health
     # phase. Absent keeps the default 3-attempt loop. Anything else — a JSON string
     # like "180" included (tojson keeps its quotes) — is a typo that would otherwise
-    # silently mean "default": fail loud like restart.
+    # silently mean "default": fail loud like restart. At most 6 digits, so an
+    # oversized integer cannot wrap in bash arithmetic; true, null and [] fail the
+    # regex through tojson. (jq < 1.7 prints 180.0 as 180, so it passes there.)
     _rc_daemon_health_timeout=$(jq -r 'if has("health_timeout") then (.health_timeout | tojson) else "" end' <<<"$_rc_daemon_entry" 2>/dev/null)
-    if [[ -n "$_rc_daemon_health_timeout" && ! "$_rc_daemon_health_timeout" =~ ^[1-9][0-9]*$ ]]; then
+    if [[ -n "$_rc_daemon_health_timeout" && ! "$_rc_daemon_health_timeout" =~ ^[1-9][0-9]{0,5}$ ]]; then
       echo "[rip-cage] ERROR: boot descriptor ${_rc_boot_descriptor}: daemons[${_rc_di}] field 'health_timeout' is '${_rc_daemon_health_timeout}'; expected a positive integer number of seconds (ADR-001 fail-loud). Fix the descriptor fragment your Dockerfile merged in, rebuild the image, and recreate the cage." >&2
       exit 1
     fi
@@ -296,7 +298,9 @@ _rc_start_daemons() {
       # repeated until health passes or the budget is spent. Each attempt is clipped
       # to the budget left; the first attempt always runs (floored at 1 s), and no
       # further sleep starts once under 2 s remain. So the wait is at most N + 1 s
-      # (N = 1 is the only case that reaches N + 1).
+      # (whole-second SECONDS reads let any N end just under N + 1; N = 1 with a
+      # hanging hook is the clear worst case, ~2 s). The bound assumes the hook dies
+      # on SIGTERM: `timeout` has no -k here, as on the default path above.
       _rc_health_start=$SECONDS
       _rc_health_attempt=0
       while :; do
