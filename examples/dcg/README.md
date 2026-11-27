@@ -76,7 +76,11 @@ that hole.
    `/workspace/.dcg.toml`.
 2. Pins the config path to `config.toml` above.
 3. Strips `DCG_*` overrides that could weaken policy.
-4. `exec`s the pinned `dcg` binary with stdin passed through.
+4. Denies any hook input over 64 KiB itself. dcg v0.4.0 allows, unchecked,
+   input over its own limits (256 KiB hook input, 64 KiB command), so a
+   padded destructive command would otherwise pass. Long content belongs in a
+   file written with the Write tool, run by a short command.
+5. `exec`s the pinned `dcg` binary with the buffered stdin.
 
 **Never invoke `/usr/local/bin/dcg` directly from a hook** — always go through
 `dcg-guard`. Without this recipe composed, a hook that calls `dcg-guard`

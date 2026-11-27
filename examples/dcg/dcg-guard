@@ -9,12 +9,39 @@
 #      the agent-writable user-layer ~/.config/dcg/config.toml entirely
 #      (config.rs:2417 — user layer loads only if explicit_layer.is_none()).
 #   3. Stripping DCG_* override env vars that could weaken policy.
-#   4. exec-ing the pinned dcg binary with stdin passed through.
+#   4. Denying oversize hook input itself (rip-cage-rsh9.5). dcg ALLOWS any
+#      input over its own limits (fail-open: max_hook_input_bytes 256 KiB and
+#      max_command_bytes 64 KiB, src/main.rs "exceeds limit ...; allowing
+#      command (fail-open)"), so padding a destructive command past 64 KiB
+#      would pass. The command is a substring of the hook JSON, so capping the
+#      whole input at 64 KiB keeps the command under both limits.
+#   5. exec-ing the pinned dcg binary with the buffered stdin.
 #
 # This wrapper is baked at a root-owned path; the agent cannot overwrite it.
 # NEVER invoke /usr/local/bin/dcg directly from PreToolUse — always use this.
 
-cd /usr/local/lib/rip-cage
+MAX_INPUT_BYTES=65536
+
+deny() {
+  # $1 is a fixed string with no JSON-special characters.
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"
+  exit 0
+}
+
+tmp=$(mktemp) || deny "dcg-guard: cannot buffer the hook input (mktemp failed); refusing rather than passing it unchecked."
+if ! cat >"$tmp"; then
+  rm -f "$tmp"
+  deny "dcg-guard: cannot read the hook input; refusing rather than passing it unchecked."
+fi
+size=$(wc -c <"$tmp" | tr -d ' ')
+if [ "$size" -gt "$MAX_INPUT_BYTES" ]; then
+  rm -f "$tmp"
+  deny "dcg-guard: hook input is ${size} bytes, over the ${MAX_INPUT_BYTES}-byte limit dcg can check (dcg allows anything larger unchecked). Write long content to a file with the Write tool, then run a short command over it."
+fi
+exec <"$tmp"
+rm -f "$tmp"
+
+cd /usr/local/lib/rip-cage || deny "dcg-guard: cannot enter /usr/local/lib/rip-cage; refusing."
 
 export DCG_CONFIG=/usr/local/lib/rip-cage/dcg/config.toml
 unset DCG_PACKS
