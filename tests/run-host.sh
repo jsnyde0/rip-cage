@@ -781,6 +781,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-docker-daemon-hang.sh"
   run_test "${SCRIPT_DIR}/test-pull-first.sh"
   run_test "${SCRIPT_DIR}/test-dockerfile-sudoers.sh"
+  run_test "${SCRIPT_DIR}/test-dockerfile-copy-modes.sh"   # rip-cage-z59s + zqjz.2.1: every context COPY in cage/Dockerfile carries --chmod (umask-independent modes, none group/world-writable); line 1 pins the BuildKit frontend by version+digest; static, host-only
   run_test "${SCRIPT_DIR}/test-bd-wrapper.sh"
   run_test "${SCRIPT_DIR}/test-code-review-fixes.sh"
   run_test "${SCRIPT_DIR}/test-dg6.2.sh"

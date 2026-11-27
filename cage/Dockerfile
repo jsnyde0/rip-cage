@@ -1,3 +1,12 @@
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# The line above pins the BuildKit frontend that interprets this file, by
+# version AND digest (rip-cage-zqjz.2.1), instead of whatever BuildKit defaults
+# to. It does NOT beat a `--build-arg BUILDKIT_SYNTAX=<image>`: measured on
+# buildx 0.38.1 / docker 29.9.2, that build-arg wins over this line. rc build
+# refusing --build-arg (rip-cage-zqjz.2) is what closes that vector. The pin
+# also guarantees COPY --chmod (rip-cage-z59s). Bump it
+# like the other pins below: by hand, digest from
+# `docker buildx imagetools inspect docker/dockerfile:<x.y>`.
 # Stage 1: Go builder for beads (bd)
 # BEADS_VERSION tracks the host's bd exactly: rc doctor's workspace-resolution
 # probe FAILs when the baked bd can't read a host-written store (rip-cage-t26l).
@@ -90,7 +99,7 @@ RUN curl -fsSL https://github.com/dolthub/dolt/releases/download/v${DOLT_VERSION
 # bd-real is compiled in the golang:1.26.x-trixie builder, which links against
 # the same ICU76 that trixie's runtime ships — no soname shim needed.
 COPY --from=go-builder /go/bin/bd /usr/local/bin/bd-real
-COPY cage/substrate/bd-wrapper.sh /usr/local/bin/bd
+COPY --chmod=0755 cage/substrate/bd-wrapper.sh /usr/local/bin/bd
 RUN chmod +x /usr/local/bin/bd /usr/local/bin/bd-real
 
 # Claude Code — bounded retry loop survives transient registry flakiness.
@@ -121,7 +130,7 @@ RUN for i in 1 2 3; do \
 # actually put it rather than assuming a directory, and <tool>-real is an
 # ABSOLUTE symlink to the resolved target: npm's own bin entry is a RELATIVE
 # symlink, which would dangle the moment it moved to another directory.
-COPY cage/boot/tool-launch-wrapper /usr/local/lib/rip-cage/tool-launch-wrapper
+COPY --chmod=0755 cage/boot/tool-launch-wrapper /usr/local/lib/rip-cage/tool-launch-wrapper
 RUN mkdir -p /usr/local/lib/rip-cage/bin \
     && for _t in claude pi; do \
          _p="$(command -v "${_t}")" || { echo "base image: ${_t} not on PATH after install" >&2; exit 1; }; \
@@ -177,22 +186,22 @@ RUN git config --system push.default current \
 
 # Copy rip-cage files — stable files first (fewer cache busts), frequently-edited last
 RUN mkdir -p /etc/ssh/ssh_config.d
-COPY cage/guards/ssh/known_hosts.github /etc/ssh/ssh_known_hosts
-COPY cage/guards/ssh/ssh_config /etc/ssh/ssh_config.d/00-rip-cage.conf
+COPY --chmod=0644 cage/guards/ssh/known_hosts.github /etc/ssh/ssh_known_hosts
+COPY --chmod=0644 cage/guards/ssh/ssh_config /etc/ssh/ssh_config.d/00-rip-cage.conf
 RUN chmod 0644 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf
-COPY tests/test-safety-stack.sh /usr/local/lib/rip-cage/test-safety-stack.sh
-COPY tests/run-recipe-smokes.sh /usr/local/lib/rip-cage/run-recipe-smokes.sh
+COPY --chmod=0755 tests/test-safety-stack.sh /usr/local/lib/rip-cage/test-safety-stack.sh
+COPY --chmod=0755 tests/run-recipe-smokes.sh /usr/local/lib/rip-cage/run-recipe-smokes.sh
 # The host-tool line's in-guest checks (ADR-032 D7), run by `rc test`: root-owned and
 # 0555 like the floor probe, so the agent cannot edit the check of its own route.
-COPY tests/test-host-tool.sh /usr/local/lib/rip-cage/test-host-tool.sh
+COPY --chmod=0555 tests/test-host-tool.sh /usr/local/lib/rip-cage/test-host-tool.sh
 RUN chown root:root /usr/local/lib/rip-cage/test-host-tool.sh \
     && chmod 0555 /usr/local/lib/rip-cage/test-host-tool.sh
-COPY cage/agent/settings.json /etc/rip-cage/settings.json
+COPY --chmod=0644 cage/agent/settings.json /etc/rip-cage/settings.json
 # The Claude preferences key allowlist (ADR-027 D5, floor): init copies only these
 # top-level keys from the operator's preferences file into the user-level settings.
 # Root-owned 0444, guarded by the floor probe. An operator widens it with a COPY
 # over this path in their own Dockerfile, never by editing rip-cage.
-COPY cage/agent/preference-keys /etc/rip-cage/preference-keys
+COPY --chmod=0444 cage/agent/preference-keys /etc/rip-cage/preference-keys
 RUN chown root:root /etc/rip-cage/preference-keys \
     && chmod 0444 /etc/rip-cage/preference-keys
 # cage-claude.md, cage-pi.md and the CC managed-settings floor-lock are provisioned
@@ -207,8 +216,8 @@ RUN chown root:root /etc/rip-cage/preference-keys \
 # start whatever it liked. Extensions merge fragments in at BUILD time via
 # rc-boot-merge (root context, before USER agent). Schema: the file's own
 # _readme key, and one line in docs/reference/in-cage-daemon.md.
-COPY cage/boot/boot.json /etc/rip-cage/boot.json
-COPY cage/boot/rc-boot-merge /usr/local/bin/rc-boot-merge
+COPY --chmod=0444 cage/boot/boot.json /etc/rip-cage/boot.json
+COPY --chmod=0755 cage/boot/rc-boot-merge /usr/local/bin/rc-boot-merge
 RUN chmod 0755 /usr/local/bin/rc-boot-merge \
     && chown root:root /etc/rip-cage/boot.json \
     && chmod 0444 /etc/rip-cage/boot.json
@@ -218,24 +227,24 @@ RUN chmod 0755 /usr/local/bin/rc-boot-merge \
 # (read+execute, no write for anyone): an agent that could edit the probe could
 # edit away the property it is about to fail. Its check list is derived from THIS
 # file — add a floor property here, add its check there in the same change.
-COPY cage/floor/floor-probe.sh /usr/local/lib/rip-cage/floor-probe.sh
+COPY --chmod=0555 cage/floor/floor-probe.sh /usr/local/lib/rip-cage/floor-probe.sh
 RUN chown root:root /usr/local/lib/rip-cage/floor-probe.sh \
     && chmod 0555 /usr/local/lib/rip-cage/floor-probe.sh
-COPY cage/init/init-rip-cage.sh /usr/local/bin/init-rip-cage.sh
+COPY --chmod=0755 cage/init/init-rip-cage.sh /usr/local/bin/init-rip-cage.sh
 # The host-tool line's in-cage client (ADR-032 D6): root-owned, 0555, probe-checked
 # (guard-file /usr/local/bin/host-tool) like the floor probe above.
-COPY cage/substrate/host-tool /usr/local/bin/host-tool
+COPY --chmod=0555 cage/substrate/host-tool /usr/local/bin/host-tool
 RUN chown root:root /usr/local/bin/host-tool \
     && chmod 0555 /usr/local/bin/host-tool
 # The agent's only ownership grant (ADR-002 D12): root-owned 0555 so the agent
 # cannot edit what sudo runs; probe-checked (guard-file).
-COPY cage/substrate/own-agent-dir /usr/local/lib/rip-cage/own-agent-dir
+COPY --chmod=0555 cage/substrate/own-agent-dir /usr/local/lib/rip-cage/own-agent-dir
 RUN chown root:root /usr/local/lib/rip-cage/own-agent-dir \
     && chmod 0555 /usr/local/lib/rip-cage/own-agent-dir
-COPY cage/substrate/skill-server.py /usr/local/lib/rip-cage/skill-server.py
-COPY tests/test-skills.sh /usr/local/lib/rip-cage/test-skills.sh
-COPY tests/_agent-readability.sh /usr/local/lib/rip-cage/_agent-readability.sh
-COPY tests/test-bd-roundtrip.sh /usr/local/lib/rip-cage/test-bd-roundtrip.sh
+COPY --chmod=0644 cage/substrate/skill-server.py /usr/local/lib/rip-cage/skill-server.py
+COPY --chmod=0755 tests/test-skills.sh /usr/local/lib/rip-cage/test-skills.sh
+COPY --chmod=0644 tests/_agent-readability.sh /usr/local/lib/rip-cage/_agent-readability.sh
+COPY --chmod=0755 tests/test-bd-roundtrip.sh /usr/local/lib/rip-cage/test-bd-roundtrip.sh
 RUN chmod +x /usr/local/bin/init-rip-cage.sh \
     /usr/local/lib/rip-cage/test-safety-stack.sh \
     /usr/local/lib/rip-cage/test-skills.sh \
@@ -265,7 +274,7 @@ RUN mkdir -p /home/agent/.claude /home/agent/.claude/projects /home/agent/.claud
 RUN mkdir -p /home/agent/.config/mise \
     && printf '[settings]\nidiomatic_version_file_enable_tools = ["node", "yarn"]\n' \
        > /home/agent/.config/mise/config.toml
-COPY --chown=agent:agent cage/agent/zshrc /home/agent/.zshrc
+COPY --chown=agent:agent --chmod=0644 cage/agent/zshrc /home/agent/.zshrc
 # Pi cage-pi.md is provisioned by the examples/pi recipe: examples/pi/Dockerfile.snippet
 # COPYs examples/pi/cage-pi.md under USER root. Pi's launch command comes from the
 # per-tool launch wrapper above: the boot descriptor's tools[].launch when a recipe
