@@ -641,6 +641,13 @@ cmd_doctor() {
   fi
   verify_rc_container "$name"
 
+  # rip-cage-p4ss.13: same warning rc up prints, from the cage's own config file (stderr, so JSON stdout stays clean).
+  local _doc_conf
+  _doc_conf=$(_msb_label "$name" "rc.cage-conf" 2>/dev/null || true)
+  if [[ -n "$_doc_conf" ]] && grep -Eq '^[[:space:]]*-[[:space:]]*named:[[:space:]]*["'"'"']?rc-mise-cache["'"'"']?[[:space:]]*(#.*)?$' "$_doc_conf" 2>/dev/null; then
+    echo "Warning: cage config ${_doc_conf} mounts the retired shared volume 'rc-mise-cache': every cage with that row shares one writable tool cache, a cross-cage channel (rip-cage-p4ss.2, ADR-015 D2). Rename the row to 'rc-mise-cache-<cage-name>' (the shipped template's form), then rc up --replace." >&2
+  fi
+
   # Read state + labels (work on stopped containers too). rip-cage-rj68
   # (S6): REWRITTEN onto msb. rc.forward-ssh / rc.github-identity label
   # reads and the ssh-add live probe are REMOVED here (S5 review

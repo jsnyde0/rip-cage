@@ -904,6 +904,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-golden-master-selfcheck-guard.sh"   # rip-cage-brws: golden-master self-check.sh refuses an empty, non-existent or rc-less REPO_ROOT before any rsync; host-only
   run_test "${SCRIPT_DIR}/test-output-json-rejects-unsupported.sh"   # rip-cage-ymf7: --output json on the retired reload verb and an unknown verb is rejected with the shared message, exit 1; host-only
   run_test "${SCRIPT_DIR}/test-build-file-nearmiss.sh"   # rip-cage-ib4y: rc build near-miss --file spellings (--file=x, -f x) get "use --file PATH" only; other disallowed args keep the Dockerfile advice; host-only
+  run_test "${SCRIPT_DIR}/test-retired-mise-volume-warn.sh"   # rip-cage-p4ss.13: a config mounting the retired shared rc-mise-cache volume makes rc up --dry-run and rc doctor warn naming the rename; per-cage names and commented rows print none; fake docker+msb, host-only
 
   # rip-cage-9oyh: rc behavior-preservation golden-master harness (baseline
   # captured at HEAD) + §3/§4 seam and gap-fill tests. All container-free

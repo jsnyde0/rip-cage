@@ -3163,6 +3163,10 @@ cmd_up() {
   # would refuse (a target inside a hidden repo).
   _up_warn_missing_projection_rows "$_UP_CAGE_CONF" "$_up_mount_rows"
   _up_warn_uncovered_symlinks "$_UP_CAGE_CONF" "$_up_mount_rows"
+  # rip-cage-p4ss.13: the shared pre-p4ss.2 mise volume still boots silently; name the rename.
+  if grep -Eq '^[[:space:]]*-[[:space:]]*named:[[:space:]]*["'"'"']?rc-mise-cache["'"'"']?[[:space:]]*(#.*)?$' "$_UP_CAGE_CONF" 2>/dev/null; then
+    echo "Warning: cage config ${_UP_CAGE_CONF} mounts the retired shared volume 'rc-mise-cache': every cage with that row shares one writable tool cache, a cross-cage channel (rip-cage-p4ss.2, ADR-015 D2). Rename the row to 'rc-mise-cache-<cage-name>' (the shipped template's form), then rc up --replace." >&2
+  fi
 
   # The covers this produces are appended to the create argv; a refusal here
   # exits non-zero with nothing spawned.
