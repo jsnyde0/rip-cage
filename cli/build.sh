@@ -127,6 +127,12 @@ cmd_build() {
         _bf_file_set=1
         shift 2
         ;;
+      --file=*|-f|-f=*|-f?*)
+        # rip-cage-ib4y: a recognised near-miss of --file is a spelling slip, not
+        # an attempt to pass docker a flag: say the one spelling that works.
+        _build_reject_arg "rc build: '$1' is not accepted -- use --file PATH (a space, not '=')." "BUILD_ARG_NOT_ALLOWED"
+        return 1
+        ;;
       *)
         _build_reject_arg "rc build: '$1' is not accepted -- rc build takes exactly one input, --file <path to a host-side Dockerfile>, and passes docker a fixed argv (ADR-031 D5(c)). There is no escape hatch and no flag passthrough: put whatever you were trying to express INTO the Dockerfile, which is yours to write. To build under a different tag, set RC_IMAGE." "BUILD_ARG_NOT_ALLOWED"
         return 1
