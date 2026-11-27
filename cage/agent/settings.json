@@ -47,7 +47,6 @@
       "Bash(echo:*)"
     ],
     "deny": [
-      "Write(.git/hooks/*)",
       "Edit(.git/hooks/*)"
     ],
     "defaultMode": "bypassPermissions"

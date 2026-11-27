@@ -405,11 +405,14 @@ fi
 # git-hooks-deny (cage/Dockerfile: `COPY cage/agent/settings.json /etc/rip-cage/settings.json`)
 # ---------------------------------------------------------------------------
 _rc_floor_settings=/etc/rip-cage/settings.json
-if jq -e '.permissions.deny[]? | select(startswith("Write(.git/hooks"))' "$_rc_floor_settings" >/dev/null 2>&1; then
+# Edit(), not Write(): Claude Code 2.1.x matches file writes only against
+# Edit(path) rules and warns on every start "Write(.git/hooks/*) is not matched
+# by file permission checks — only Edit(path) rules are" (rip-cage-rw00).
+if jq -e '.permissions.deny[]? | select(startswith("Edit(.git/hooks"))' "$_rc_floor_settings" >/dev/null 2>&1; then
   check "git-hooks-deny" "pass" "$_rc_floor_settings"
 else
   check "git-hooks-deny" "fail" \
-    "${_rc_floor_settings} has no .permissions.deny entry for Write(.git/hooks — init copies this template into the agent's home on every boot"
+    "${_rc_floor_settings} has no .permissions.deny entry for Edit(.git/hooks — init copies this template into the agent's home on every boot"
 fi
 
 # ---------------------------------------------------------------------------

@@ -147,7 +147,7 @@ else
 fi
 
 # 9. settings.json denies .git/hooks writes (floor property, name-free)
-if jq -e '.permissions.deny[] | select(startswith("Write(.git/hooks"))' ~/.claude/settings.json >/dev/null 2>&1; then
+if jq -e '.permissions.deny[] | select(startswith("Edit(.git/hooks"))' ~/.claude/settings.json >/dev/null 2>&1; then
   check "settings.json denies .git/hooks writes" "pass"
 else
   check "settings.json denies .git/hooks writes" "fail"

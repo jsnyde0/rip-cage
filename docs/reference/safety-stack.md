@@ -40,7 +40,7 @@ The list lives host-side only — `$RC_PROTECTED_PATHS`, `$XDG_CONFIG_HOME/rip-c
 
 ## bypassPermissions, and the deny rules that survive it
 
-Claude Code runs with `bypassPermissions` in `settings.json`, so the permission allowlist does not gate commands. The `permissions.deny` entries **do** still fire — `Write(.git/hooks/*)` and `Edit(.git/hooks/*)` block matching tool calls even in bypass mode, because deny is enforced by the permissions system independently of the mode.
+Claude Code runs with `bypassPermissions` in `settings.json`, so the permission allowlist does not gate commands. The `permissions.deny` entries **do** still fire — `Edit(.git/hooks/*)` blocks matching Write and Edit tool calls even in bypass mode (Claude Code matches file writes against `Edit(path)` rules only; a `Write(path)` rule is inert and warns at start), because deny is enforced by the permissions system independently of the mode.
 
 The `permissions.allow` array is therefore documentation of intent rather than a control under this mode. Read it in `cage/agent/settings.json`; this page deliberately does not copy the list, because a copy drifts.
 
