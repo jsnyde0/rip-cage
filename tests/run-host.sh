@@ -199,7 +199,7 @@ NEEDS_CONTAINER=(
   "test-mount-mode-e2e.sh"           # rip-cage-wlwc.3: real-cage ro/rw behavioral probes (RE1-RE3); self-skips without RC_E2E=1
   "test-doctor-runnability.sh"       # rip-cage-2cks: spins live cages (rc up + msb create) to exercise rc doctor's cwd/workspace-resolution probes; self-skips when RC_IMAGE is unset/empty or without docker, msb, or host bd; refuses RC_IMAGE=rip-cage:latest (FAIL) — rip-cage-b8kd.8.3
   "test-msb-boot-smoke.sh"           # rip-cage-7dkq (S1, msb migration): needs live docker + live msb + a pre-built rip-cage:latest image to actually boot a cage; self-skips (SKIP:, exit 0) without any of the three
-  "test-msb-lifecycle-graceful-stop.sh" # rip-cage-i5pp: STRUCT+R12 greps are hermetic but the PERSIST half boots a real msb sandbox (create/exec/stop/start); self-skips without msb or a pre-built image
+  "test-msb-lifecycle-graceful-stop.sh" # rip-cage-i5pp: PERSIST boots a real msb sandbox (create/exec/stop/start); the hermetic STRUCT/R12 greps moved to test-msb-graceful-stop-struct.sh (rip-cage-qgkc); self-skips without msb or a pre-built image
   "test-msb-lifecycle-cockpit-reregistration.sh" # rip-cage-k7ms: boots a real msb sandbox from an image carrying the examples/herdr recipe (RC_TEST_IMAGE) to prove the herdr start hook, attach and re-registration on resume; self-skips without msb, python3 or herdr in the image
   "test-floor-probe.sh"              # rip-cage-ely4.12: builds two DELIBERATELY BROKEN extension images and boots a cage on each to prove the floor probe refuses them; needs live docker + msb + a base image carrying the probe; self-skips without any of the three
   "test-boot-descriptor.sh"          # rip-cage-ely4.7.12: its own banner always said NEEDS_CONTAINER but it was never listed here, so --host-only ran it and it did a docker build + msb load + rc up on this host; needs live docker + msb + a base image carrying rc-boot-merge; self-skips without any of the three
@@ -937,7 +937,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-build-msb-load.sh"         # rip-cage-7dkq (S1, msb migration): _build_msb_load unit tests (fake docker+msb PATH shims, host-only, no live daemon)
   run_test "${SCRIPT_DIR}/test-up-msb-load-wiring.sh"     # rip-cage-0v47: rc up's new-container/image-absent provisioning block calls _build_msb_load then _msb_warn_image_layer_drift IN THE SAME SHELL right after a successful _pull_or_build (fake docker+msb PATH shims + extract-and-eval against scratch-mutated copies, host-only, no live daemon, never a real cage)
   run_test "${SCRIPT_DIR}/test-msb-boot-smoke.sh"         # rip-cage-7dkq (S1, msb migration): effect-based docker-save->msb-load->boot->in-guest-exec smoke root + negative control (NEEDS_CONTAINER+NEEDS_MSB; self-skips without docker/msb/pre-built image)
-  run_test "${SCRIPT_DIR}/test-msb-lifecycle-graceful-stop.sh" # rip-cage-i5pp: rc never runs msb stop --force (STRUCT/R12 greps) + a guest write survives graceful stop/start (PERSIST; NEEDS_CONTAINER, self-skips without msb/image)
+  run_test "${SCRIPT_DIR}/test-msb-lifecycle-graceful-stop.sh" # rip-cage-i5pp: a guest write survives graceful stop/start (PERSIST; NEEDS_CONTAINER, self-skips without msb/image); STRUCT/R12 run on the host tier in the next line
   run_test "${SCRIPT_DIR}/test-msb-graceful-stop-struct.sh" # rip-cage-qgkc: graceful-stop's hermetic half on the host tier -- rc never runs msb stop --force (STRUCT) and every _msb_remove in cli/up.sh follows an unconditional _msb_stop_graceful (R12); pure greps, host-only
   run_test "${SCRIPT_DIR}/test-msb-lifecycle-cockpit-reregistration.sh" # rip-cage-k7ms: the examples/herdr recipe's live proof -- start hook via rc's _up_init_container, attach under a PTY, a new server registered after graceful stop/start (NEEDS_CONTAINER; self-skips without an image carrying herdr, set RC_TEST_IMAGE)
 
@@ -992,13 +992,10 @@ if [[ "$RH_LEDGER_SUMMARY_MODE" == "true" ]]; then
   exit "$_rh_summary_rc"
 fi
 
-# rip-cage-w3lq: the config-sandbox setup (XDG_CONFIG_HOME
-# pointed at a mktemp dir with an empty-denylist config.yaml + zero-byte
-# tools.yaml; deliberately NOT exporting RC_MANIFEST_GLOBAL) is extracted into
-# a shared lib so tests/run-one.sh (single-file wrapper) can build the
-# identical sandbox. See tests/_host-sandbox-lib.sh for the full rationale
-# (ADR-023 secret-path denylist / rip-cage-4c5.8 manifest fixture / the
-# RC_MANIFEST_GLOBAL isolation contract) — preserved there verbatim.
+# rip-cage-w3lq: the config-sandbox setup (XDG_CONFIG_HOME pointed at a
+# mktemp dir, unless the caller already set it) is extracted into a shared
+# lib so tests/run-one.sh (single-file wrapper) can build the identical
+# sandbox. See tests/_host-sandbox-lib.sh for the rationale.
 # shellcheck source=tests/_host-sandbox-lib.sh
 source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
 
