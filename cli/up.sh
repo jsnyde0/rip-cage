@@ -634,7 +634,11 @@ _up_prepare_environment() {
 
   # Optional flags
   if [[ -n "$_port" ]]; then
-    _UP_RUN_ARGS+=(-p "${_port}:${_port}")
+    # rip-cage-p4ss.10: bind loopback explicitly. msb 0.7.8 already defaults to
+    # 127.0.0.1 (probed live: ss shows 127.0.0.1:<port>), but its help documents
+    # BIND_ADDR:HOST:GUEST without naming the default, so rc pins it rather than
+    # inherit a future change that would expose a dev server on the LAN.
+    _UP_RUN_ARGS+=(-p "127.0.0.1:${_port}:${_port}")
   fi
   if [[ -n "$_env_file" ]]; then
     _UP_RUN_ARGS+=(--env-file "$_env_file")
