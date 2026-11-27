@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-# tests/test-no-verbatim-placeholder.sh -- no cage-visible doc spells an msb
-# secret placeholder verbatim (rip-cage-ureo).
+# tests/test-no-verbatim-placeholder.sh -- no cage-visible text spells an msb
+# secret placeholder verbatim (rip-cage-ureo, widened by rip-cage-6ixm).
 #
 # msb drops any request whose body carries a bound secret's placeholder (a "$"
 # then MSB_ then the secret's name) as a leak: superradcompany/microsandbox#1354,
 # fix PR #1700 unmerged as of msb 0.7.4. The rip-cage checkout is commonly
-# mounted into cages, so a caged agent that quoted such a doc would send the
+# mounted into cages, so a caged agent that quoted such a text would send the
 # placeholder in every later model call and lose its session. Prose writes
 # `$` + `MSB_<NAME>`; YAML writes "\x24MSB_<NAME>", which decodes to the same
 # value (measured on msb 0.7.4).
 #
-# Scope: docs/reference, README.md, share/, .claude/skills, examples/ -- the
-# text a caged agent is pointed at (examples/ ships in the same mounted
-# checkout; this replaces the per-recipe check test-dotpi-factory-recipe.sh
-# T7 used to carry). The YAML escape "\x24MSB_<NAME>" is the sanctioned form
-# and does not match the needle. History docs, ADRs, cli/ comments and tests/
-# are judged on the bead, not guarded here.
+# Scope: docs/reference, docs/decisions, docs/*.md, README.md, CLAUDE.md,
+# share/, .claude/skills, examples/, cli/ and the host-gate driver -- the text a
+# caged agent is pointed at. tests/ at large is NOT guarded: its files need the
+# literal to test the mechanism. The YAML escape "\x24MSB_<NAME>" is the
+# sanctioned form and does not match the needle.
+#
+# ALLOW: a file that may keep the literal, one reason each. An entry that no
+# longer holds a hit fails (delete it), so the list cannot rot.
 #
 # Remove this test when upstream #1354 ships in rip-cage's msb floor.
 
@@ -27,25 +29,53 @@ REPO_ROOT="${SCRIPT_DIR}/.."
 # Built from parts so this file does not itself carry the string.
 NEEDLE='$'"MSB_"
 
-PATHS=(docs/reference README.md share .claude/skills examples)
+RUNNER="tests/run-host"'.sh'   # built from parts: the driver-path references are ratcheted
+# docs/*.md is expanded by the shell inside REPO_ROOT; the others are literal.
+PATHS=(docs/reference docs/decisions README.md CLAUDE.md share .claude/skills examples cli "$RUNNER")
+ALLOW=(
+  "docs/decisions/ADR-029-msb-migration.md|FIRM ADR: its prose is edited only by the brain (rip-cage-6ixm)"
+  "docs/decisions/ADR-031-opinionated-distribution-of-microsandbox.md|FIRM ADR: its prose is edited only by the brain (rip-cage-6ixm)"
+  "${RUNNER}|a pre-existing run_test comment names the CCTOK placeholder; the file takes only appended run_test lines (rip-cage-6ixm)"
+  "docs/2026-07-07-microvm-spike-findings.md|dated spike record: the literal is the measured evidence"
+  "docs/2026-07-09-msb-spike-claude-nonpossession.md|dated spike record: the literal is the measured evidence"
+  "docs/2026-07-09-msb-spike-egress-observability.md|dated spike record: the literal is the measured evidence"
+  "docs/2026-07-09-msb-spike-https-git-push.md|dated spike record: the literal is the measured evidence"
+)
+
+cd "$REPO_ROOT" || exit 1
+# shellcheck disable=SC2206  # intentional glob expansion of docs/*.md
+PATHS+=(docs/*.md)
 for _p in "${PATHS[@]}"; do
-  if [[ ! -e "${REPO_ROOT}/${_p}" ]]; then
+  if [[ ! -e "$_p" ]]; then
     echo "FAIL: guarded path ${_p} is missing -- update PATHS, or this test checks nothing"
     exit 1
   fi
 done
 
 _rc=0
-hits=$(cd "$REPO_ROOT" && grep -rnF -- "$NEEDLE" "${PATHS[@]}") || _rc=$?
+hits=$(grep -rnF -- "$NEEDLE" "${PATHS[@]}") || _rc=$?
 if [[ "$_rc" -gt 1 ]]; then
   echo "FAIL: grep exited ${_rc} over the guarded paths"
   exit 1
 fi
-if [[ "$_rc" -eq 1 ]]; then
-  echo "PASS: no verbatim msb placeholder in docs/reference, README.md, share/, .claude/skills, examples/"
-  exit 0
+
+fail=0
+for _e in "${ALLOW[@]}"; do
+  _f="${_e%%|*}"
+  if ! grep -qF -- "${_f}:" <<<"$hits"; then
+    echo "FAIL: ALLOW entry ${_f} holds no verbatim placeholder any more -- delete the entry"
+    fail=1
+  fi
+  hits=$(grep -vF -- "${_f}:" <<<"$hits")
+done
+hits=$(grep -v '^$' <<<"$hits")
+
+if [[ -n "$hits" ]]; then
+  # shellcheck disable=SC2016  # literal backticks and dollar, printed as-is
+  printf '%s\n' 'FAIL: verbatim msb placeholder found (write `$` + `MSB_<NAME>` in prose, "\x24MSB_<NAME>" in YAML):'
+  printf '%s\n' "$hits"
+  exit 1
 fi
-# shellcheck disable=SC2016  # literal backticks and dollar, printed as-is
-printf '%s\n' 'FAIL: verbatim msb placeholder found (write `$` + `MSB_<NAME>` in prose, "\x24MSB_<NAME>" in YAML):'
-printf '%s\n' "$hits"
-exit 1
+[[ "$fail" -eq 0 ]] || exit 1
+echo "PASS: no unlisted verbatim msb placeholder in the guarded paths (${#ALLOW[@]} allowlisted files)"
+exit 0

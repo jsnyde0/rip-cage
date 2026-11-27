@@ -478,7 +478,7 @@ _up_prepare_docker_mounts() {
   # rip-cage-ely4.7.17: the OAuth credential-file health check and the
   # read-write Claude credentials-file mount that used to live here are
   # DELETED, no fallback (ADR-031 D1/D5(a)). The Claude login now reaches the
-  # guest only as a placeholder ($MSB_CCTOK) that msb substitutes on the wire
+  # guest only as a placeholder (`$` then `MSB_CCTOK`) that msb substitutes on the wire
   # toward api.anthropic.com -- there is no file to health-check or mount.
   # The host Claude config file (~/.claude.json) never reaches the guest
   # either: it is on share/rip-cage/protected-paths, so rc up refuses any

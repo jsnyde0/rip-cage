@@ -53,7 +53,7 @@ Three skills are the front door, and the only home for their how-to: [`cage-conf
 
 ## Auth flow (for contributors)
 
-One mechanism: msb `--secret`. A `secrets:` entry in the cage config binds a credential to its allowed hosts; msb injects the value on the wire and the guest holds only `$MSB_<NAME>`. The Claude login rides this same path, under the shipped name `CCTOK`, scoped to `api.anthropic.com` — the operator saves a `claude setup-token` value at `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` once, `rc up` reads and exports it, and `rc auth` is a no-prompt check that the file exists, is 0600, and is well-shaped. There is no possession fallback: no credentials-file mount, no keychain read, no hot-swap verb. `init-rip-cage.sh` reads only what the config mounted; it never touches a keychain. Full detail: [docs/reference/auth.md](docs/reference/auth.md).
+One mechanism: msb `--secret`. A `secrets:` entry in the cage config binds a credential to its allowed hosts; msb injects the value on the wire and the guest holds only `$` then `MSB_<NAME>`. The Claude login rides this same path, under the shipped name `CCTOK`, scoped to `api.anthropic.com` — the operator saves a `claude setup-token` value at `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` once, `rc up` reads and exports it, and `rc auth` is a no-prompt check that the file exists, is 0600, and is well-shaped. There is no possession fallback: no credentials-file mount, no keychain read, no hot-swap verb. `init-rip-cage.sh` reads only what the config mounted; it never touches a keychain. Full detail: [docs/reference/auth.md](docs/reference/auth.md).
 
 ## Skills in containers
 

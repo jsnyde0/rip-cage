@@ -6,7 +6,7 @@
 # path (extract, mount read-write) is RETIRED, no fallback. The Claude login
 # reaches the guest only via msb `--secret` non-possession (ADR-031 D1/D5(a)):
 # the shipped template declares `secrets: CCTOK` bound to api.anthropic.com,
-# `env: CLAUDE_CODE_OAUTH_TOKEN: "$MSB_CCTOK"`, and `_up_prepare_conf_secret_env`
+# `env: CLAUDE_CODE_OAUTH_TOKEN: "\x24MSB_CCTOK"`, and `_up_prepare_conf_secret_env`
 # (cli/up.sh) reads the real value from
 # $XDG_CONFIG_HOME/rip-cage/secrets/CCTOK. rip-cage-cmqb (closed, July)
 # measured that the long-lived `claude setup-token` value is the only shape

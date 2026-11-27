@@ -40,7 +40,7 @@
 #   #   FILE instead of a pre-exported host env var named source_env -- source
 #   #   value moves only into the --secret machinery, never the guest.
 #   # target_env (optional list, rip-cage-9dlw): guest env-var names to bridge
-#   #   to this credential's placeholder via `-e <TARGET>=$MSB_<synth>`, so a
+#   #   to this credential's placeholder via `-e <TARGET>=` + `$` + `MSB_<synth>`, so a
 #   #   tool reading a FIXED var name gets the swappable placeholder. REQUIRES
 #   #   the credential be bound to exactly one host (single placeholder).
 #   "possession_mounts": [
@@ -253,16 +253,16 @@ _msb_flags_generate() {
   done
 
   # 2b. Guest-env bridge (rip-cage-9dlw): for each credential that declares a
-  # target_env, emit one `-e <TARGET>=$MSB_<synth>` per target name. This
+  # target_env, emit one `-e <TARGET>=` + `$` + `MSB_<synth>` per target name. This
   # populates the FIXED guest env var a tool reads (e.g. claude's
   # CLAUDE_CODE_OAUTH_TOKEN) with the SAME placeholder string msb watches for
   # on the wire toward the bound host (msb's placeholder for a --secret NAME is
-  # the literal string `$MSB_<NAME>` -- proven end-to-end in rip-cage-cmqb,
+  # the literal string (a `$` then `MSB_<NAME>`) -- proven end-to-end in rip-cage-cmqb,
   # docs/2026-07-09-msb-spike-claude-nonpossession.md, where the guest var held
-  # exactly `$MSB_CCTOK`). Single-host is guaranteed by the validation pass
+  # exactly `$` then `MSB_CCTOK`). Single-host is guaranteed by the validation pass
   # above, so hosts[0]'s synth is the one unambiguous placeholder. NO tool name
   # is hardcoded here -- the operator's config names the target var (ADR-005
-  # D12). The `$MSB_` value is emitted literally (never shell-expanded here):
+  # D12). The placeholder value is emitted literally (never shell-expanded here):
   # it reaches `msb run` as a verbatim argv token via the caller's
   # array-building read loop and `"${FLAGS[@]}"`, and msb sets the guest var
   # to that literal.
@@ -288,7 +288,7 @@ _msb_flags_generate() {
       # printf, NOT echo: a bare `echo "-e"` is swallowed by bash's echo
       # builtin as the -e escape flag (same footgun noted in _up_translate_docker_args_to_msb, cli/up.sh),
       # emitting an empty line instead of the literal token `-e`.
-      printf '%s\n' "-e" "${b_target}=\$MSB_${b_synth}"
+      printf '%s\n' "-e" "${b_target}="'$'"MSB_${b_synth}"
     done
   done
 
@@ -392,7 +392,7 @@ _msb_flags_prepare_secret_env() {
 # under its synthesized name -- including an EMPTY STRING when the host
 # source_env is unset (`${!source_env:-}`), with no error anywhere. That
 # silently boots a cage carrying a placeholder-substituted EMPTY secret: the
-# guest holds a `$MSB_<SYNTH>` placeholder that resolves to nothing, msb's
+# guest holds a `$` + `MSB_<SYNTH>` placeholder that resolves to nothing, msb's
 # violation guard never fires (there's no real value to compare against),
 # and the operator gets no signal until whatever used the credential fails
 # for an unrelated-looking reason deep inside the guest.
