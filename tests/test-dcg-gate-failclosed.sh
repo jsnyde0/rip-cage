@@ -43,11 +43,11 @@ if blocked "$out"; then pass "dcg-guard hangs (5 s timeout) -> block"; else fail
 
 # controls
 out="$(run_gate 'cat >/dev/null; exit 0')"
-[ "$out" = null ] && pass "control: silent exit 0 -> allow" || fail "control allow" "$out"
+if [ "$out" = null ]; then pass "control: silent exit 0 -> allow"; else fail "control allow" "$out"; fi
 out="$(run_gate 'cat >/dev/null; printf "{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"fake-reason\"}}"')"
 if blocked "$out" && grep -q fake-reason <<<"$out"; then pass "control: dcg deny passes through with reason"; else fail "control deny" "$out"; fi
 out="$(run_gate 'exit 3' bash '{"nocommand":1}')"
-[ "$out" = null ] && pass "control: input without a command field is not gated" || fail "control no-command" "$out"
+if [ "$out" = null ]; then pass "control: input without a command field is not gated"; else fail "control no-command" "$out"; fi
 
 echo ""; echo "$((TOTAL - FAILURES))/$TOTAL passed"
 [ "$FAILURES" -eq 0 ]
