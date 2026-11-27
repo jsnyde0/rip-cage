@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# tests/test-composition-inputs-outside-mounts.sh -- host-tier proof for
+# rip-cage-rsh9.8 (ADR-031 D5(a): every composition input lives outside every
+# cage mount, checked by FULL realpath, final symlink component included).
+#
+#   S   the config path is a symlink into a tree the config mounts   -> refused
+#   L   the resolved protected-paths list is inside a mounted dir     -> refused
+#   F   a mount whose source IS the list file                         -> refused
+#   X   the operator list at $XDG_CONFIG_HOME/rip-cage/protected-paths
+#       with $XDG_CONFIG_HOME mounted                                 -> refused
+#   C   control: the list sits outside every mount                    -> exit 0
+#
+# Not covered here (blocked on a design call, see rip-cage-rsh9.8): the SHIPPED
+# list and rc's own install dir ($SCRIPT_DIR) against a config that mounts the
+# rip-cage checkout -- the dogfooding setup.
+#
+# Every `rc up` is --dry-run behind fake docker + msb PATH shims under a temp
+# HOME and XDG_CONFIG_HOME.
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="${SCRIPT_DIR}/.."
+RC="${REPO_ROOT}/rc"
+
+FAILURES=0
+pass() { echo "PASS: $1"; }
+fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
+
+command -v yq >/dev/null 2>&1 || { echo "SKIP: yq not on PATH"; exit 0; }
+
+# shellcheck source=tests/_host-sandbox-lib.sh
+source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+T=$(_host_scratch_mktemp_d rc-comp-inputs) || { echo "FAIL: cannot create a temp dir"; exit 1; }
+T=$(cd "$T" && pwd -P) || { echo "FAIL: cannot create a temp dir"; exit 1; }
+trap 'rm -rf "$T"' EXIT
+
+BIN="${T}/bin"
+mkdir -p "$BIN"
+for _tool in docker msb; do
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${BIN}/${_tool}"
+  chmod +x "${BIN}/${_tool}"
+done
+
+H="${T}/home"
+mkdir -p "$H/.config/rip-cage" "$H/ws" "$T/lists" "$T/proj" "$T/cfg" "$T/other"
+[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
+cp "${REPO_ROOT}/share/rip-cage/protected-paths" "$T/lists/pp"
+
+# _write_conf PATH EXTRA-MOUNT-LINE...  (the workspace mount is always there)
+_write_conf() {
+  local _p="$1"; shift
+  {
+    printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\n' "$H/ws"
+    local _m; for _m in "$@"; do printf '  - "%s"\n' "$_m"; done
+    printf 'network:\n  policy: none\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
+  } > "$_p"
+}
+
+# _dry_run CONF [ENV=VAL...] -> OUT, RCODE
+_dry_run() {
+  local _conf="$1"; shift
+  OUT=$(env HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_conf" PATH="${BIN}:${PATH}" "$@" \
+        bash "$RC" up --dry-run "$H/ws" 2>&1 </dev/null)
+  RCODE=$?
+}
+
+_expect_refuse() {
+  if [[ $RCODE -ne 0 ]] && grep -q '^Error:' <<<"$OUT"; then pass "$1 refused (exit ${RCODE}) with an Error line"; else fail "$1 not refused (exit ${RCODE}): $(tail -2 <<<"$OUT")"; fi
+}
+
+echo "=== S: config path is a symlink into a mounted tree ==="
+printf 'placeholder\n' > "$T/proj/real.yaml"
+_write_conf "$T/proj/real.yaml" "$T/proj:/proj"
+ln -s "$T/proj/real.yaml" "$T/cfg/c.yaml"
+_dry_run "$T/cfg/c.yaml" RC_PROTECTED_PATHS="$T/lists/pp"
+_expect_refuse S
+
+echo "=== S2: the check itself follows a symlinked config (called directly) ==="
+if (SCRIPT_DIR="$REPO_ROOT"; RC_PROTECTED_PATHS="$T/lists/pp"; source "${REPO_ROOT}/cli/lib/protected_paths.sh"; \
+    ! _protected_paths_conf_outside_mounts "$T/cfg/c.yaml" "$(printf '%s\t/proj\trw' "$T/proj")" 2>/dev/null); then
+  pass "S2 _protected_paths_conf_outside_mounts refuses cfg/c.yaml -> proj/real.yaml with proj mounted"
+else
+  fail "S2 the check passed a config that is a symlink into a mounted tree"
+fi
+
+echo "=== L: resolved list inside a mounted dir ==="
+_write_conf "$T/cfg/l.yaml" "$T/lists:/lists:ro"
+_dry_run "$T/cfg/l.yaml" RC_PROTECTED_PATHS="$T/lists/pp"
+_expect_refuse L
+
+echo "=== F: a mount whose source is the list file ==="
+_write_conf "$T/cfg/f.yaml" "$T/lists/pp:/pp:ro"
+_dry_run "$T/cfg/f.yaml" RC_PROTECTED_PATHS="$T/lists/pp"
+_expect_refuse F
+
+echo "=== X: operator list under a mounted \$XDG_CONFIG_HOME ==="
+cp "$T/lists/pp" "$H/.config/rip-cage/protected-paths"
+_write_conf "$T/cfg/x.yaml" "$H/.config:/cfg"
+_dry_run "$T/cfg/x.yaml"
+_expect_refuse X
+rm -f "$H/.config/rip-cage/protected-paths"
+
+echo "=== C: list outside every mount ==="
+_write_conf "$T/cfg/c2.yaml" "$T/other:/other"
+_dry_run "$T/cfg/c2.yaml" RC_PROTECTED_PATHS="$T/lists/pp"
+if [[ $RCODE -eq 0 ]] && ! grep -q '^Error:' <<<"$OUT"; then pass "C exits 0 with no Error line"; else fail "C wrongly refused (exit ${RCODE}): $(grep -m2 '^Error' <<<"$OUT")"; fi
+
+echo
+if [[ $FAILURES -gt 0 ]]; then echo "FAILED: $FAILURES check(s)"; exit 1; fi
+echo "All checks passed."

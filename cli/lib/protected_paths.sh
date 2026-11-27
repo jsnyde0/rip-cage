@@ -666,8 +666,25 @@ _beads_redirect_refusal() {
 # --------------------------------------------------------------------------
 _protected_paths_conf_outside_mounts() {
   local _conf="$1"
+  # FULL realpath, the final symlink component included (rip-cage-rsh9.8): a
+  # config that is itself a link into a mounted tree is a file the cage can
+  # rewrite. The walker also resolves a FILE mount source, which the old
+  # `cd` + `pwd -P` could not (a file source was silently skipped).
   local _conf_real
-  _conf_real="$(cd "$(dirname "${_conf}")" 2>/dev/null && printf '%s/%s\n' "$(pwd -P)" "$(basename "${_conf}")")" || _conf_real="${_conf}"
+  _conf_real="$(_protected_paths_walk_path "${_conf}")" || true
+
+  # The protected-paths list is the fourth composition input: the file this run
+  # resolved must lie outside every mount too, or a cage that mounts its
+  # directory (or the file) edits the line that protects a credential. A list
+  # that resolves under rc's own install directory is the shipped default and
+  # is judged separately (rip-cage-rsh9.8, the $SCRIPT_DIR question); an
+  # unresolvable list is _protected_paths_enforce's refusal, not this one's.
+  local _list _list_real="" _sd_real=""
+  if _list="$(_protected_paths_resolve 2>/dev/null)" && [[ -n "${_list}" ]]; then
+    _list_real="$(_protected_paths_walk_path "${_list}")" || true
+    _sd_real="$(_protected_paths_walk_path "${SCRIPT_DIR:-/nonexistent-rc-install}")" || true
+    if [[ "${_list_real}" == "${_sd_real}"/* ]]; then _list_real=""; fi
+  fi
 
   local _mounts _host _guest _mode _host_real
   _mounts="$(_protected_paths_conf_rows "$@")" || return 1
@@ -675,9 +692,13 @@ _protected_paths_conf_outside_mounts() {
 
   while IFS=$'\t' read -r _host _guest _mode; do
     [[ -z "${_host}" ]] && continue
-    _host_real="$(cd "${_host}" 2>/dev/null && pwd -P)" || continue
+    _host_real="$(_protected_paths_walk_path "${_host}")" || continue
     if [[ "${_conf_real}" == "${_host_real}" || "${_conf_real}" == "${_host_real}"/* ]]; then
       echo "Error: the cage config ${_conf} sits inside ${_host}, which that same config mounts into the cage. Refusing to launch before any msb call: an agent inside the cage could edit the file that decides what the next cage mounts (ADR-031 D5(a)). Move the config to ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects/ and point rc at it there." >&2
+      return 1
+    fi
+    if [[ -n "${_list_real}" && ( "${_list_real}" == "${_host_real}" || "${_list_real}" == "${_host_real}"/* ) ]]; then
+      echo "Error: the cage config ${_conf} mounts ${_host}, which is or contains the protected-paths list this run read (${_list}). Refusing to launch before any msb call: an agent inside the cage could delete the line that protects a credential (ADR-031 D5(a)). Remove that mount line from ${_conf}, or move the list outside every mount (\$RC_PROTECTED_PATHS or ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/protected-paths)." >&2
       return 1
     fi
   done <<< "${_mounts}"

@@ -66,7 +66,7 @@ _build_dockerfile_outside_cage_mounts() {
     [[ -z "$_mounts" ]] && continue
     while IFS=$'\t' read -r _host _guest _mode; do
       [[ -z "$_host" ]] && continue
-      _host_real="$(cd "$_host" 2>/dev/null && pwd -P)" || continue
+      _host_real="$(_protected_paths_walk_path "$_host")" || continue  # full realpath, files included (rip-cage-rsh9.8)
       if [[ "$_df_real" == "$_host_real" || "$_df_real" == "$_host_real"/* ]]; then
         _build_reject_arg "rc build: the Dockerfile '${_df_real}' sits inside ${_host}, which the cage config ${_conf} mounts into a cage. Refusing before any docker call: an agent inside that cage could write the Dockerfile its own next image is built from (ADR-031 D5(a)). There is no opt-out flag -- move the Dockerfile outside every cage mount, for example to ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/images/." "BUILD_FILE_INSIDE_CAGE_MOUNT"
         return 1
