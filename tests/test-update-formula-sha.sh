@@ -54,17 +54,17 @@ tar -czf "$W/bad.tgz" -C "$W/x" rip-cage-1.2.3
 source "$FX/packaging/scripts/update-formula-sha.sh"
 set +e
 
-RC_RELEASE_COMMIT="$REVIEWED" verify_tarball_matches_tag "$W/good.tgz" 1.2.3 "$FX" 2>"$W/e1"
-if [[ $? -eq 0 ]]; then pass F1 "matching content (different gzip layer) verifies"; else fail F1 "matching" "$(cat "$W/e1")"; fi
+RC_RELEASE_COMMIT="$REVIEWED" verify_tarball_matches_tag "$W/good.tgz" 1.2.3 "$FX" 2>"$W/e1"; vrc=$?
+if [[ $vrc -eq 0 ]]; then pass F1 "matching content (different gzip layer) verifies"; else fail F1 "matching" "$(cat "$W/e1")"; fi
 
-RC_RELEASE_COMMIT="$REVIEWED" verify_tarball_matches_tag "$W/bad.tgz" 1.2.3 "$FX" 2>"$W/e2"
-if [[ $? -ne 0 ]] && grep -q "differs from the local tag's git archive" "$W/e2"; then
+RC_RELEASE_COMMIT="$REVIEWED" verify_tarball_matches_tag "$W/bad.tgz" 1.2.3 "$FX" 2>"$W/e2"; vrc=$?
+if [[ $vrc -ne 0 ]] && grep -q "differs from the local tag's git archive" "$W/e2"; then
   pass F2 "tampered tarball refused with a named mismatch"
 else fail F2 "tampered" "$(cat "$W/e2")"; fi
 
 "${G[@]}" commit -q --allow-empty -m two
-RC_RELEASE_COMMIT="$("${G[@]}" rev-parse HEAD)" verify_tarball_matches_tag "$W/good.tgz" 1.2.3 "$FX" 2>"$W/e3"
-if [[ $? -ne 0 ]] && grep -q "not the reviewed commit" "$W/e3"; then
+RC_RELEASE_COMMIT="$("${G[@]}" rev-parse HEAD)" verify_tarball_matches_tag "$W/good.tgz" 1.2.3 "$FX" 2>"$W/e3"; vrc=$?
+if [[ $vrc -ne 0 ]] && grep -q "not the reviewed commit" "$W/e3"; then
   pass F3 "tag not at the reviewed commit refused"
 else fail F3 "moved tag" "$(cat "$W/e3")"; fi
 
@@ -91,8 +91,8 @@ else fail F5 "whole-script bad leg" "rc=$rc err=$(cat "$W/err")"; fi
 real_ver=$(cat "$REPO/VERSION")
 if git -C "$REPO" rev-parse --verify --quiet "v${real_ver}^{commit}" >/dev/null; then
   git -C "$REPO" archive --format=tar --prefix="rip-cage-${real_ver}/" "v${real_ver}" | gzip -1 > "$W/real.tgz"
-  RC_RELEASE_COMMIT="v${real_ver}" verify_tarball_matches_tag "$W/real.tgz" "$real_ver" "$REPO" 2>"$W/e6"
-  if [[ $? -eq 0 ]]; then pass F6 "real local tag v${real_ver} verifies against its own archive"; else fail F6 "real tag" "$(cat "$W/e6")"; fi
+  RC_RELEASE_COMMIT="v${real_ver}" verify_tarball_matches_tag "$W/real.tgz" "$real_ver" "$REPO" 2>"$W/e6"; vrc=$?
+  if [[ $vrc -eq 0 ]]; then pass F6 "real local tag v${real_ver} verifies against its own archive"; else fail F6 "real tag" "$(cat "$W/e6")"; fi
 else
   echo "SKIP F6: no local tag v${real_ver}"
 fi
