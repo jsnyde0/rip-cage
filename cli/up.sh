@@ -2512,6 +2512,46 @@ _up_drift_describe() {
 }
 
 
+# _up_warn_resume_version_skew NAME (rip-cage-h2hl) — WARN-ONLY. An existing
+# cage whose image carries a version label different from this rc script's
+# RC_VERSION is the "rc updated (brew upgrade), image never rebuilt" class:
+# the digests match, so the jnvb comparator (_msb_image_drift_status) cannot
+# see it, yet init re-runs on every msb resume with THIS script's logic
+# against that older filesystem. Routes the label comparison _image_is_current
+# makes (cli/build.sh) onto the resume branch, but reads the label from msb's
+# own image cache (`msb image inspect`) -- the store the cage boots from --
+# not docker's. Never pulls, builds, loads or refuses: a resume must not
+# change the image, and a live agent session is never interrupted over a drift
+# check (the same posture as _up_resolve_resume_image_drift_running).
+#
+# Fail-open choices, made on purpose (not inherited from _image_is_current):
+#   - RC_VERSION == "unknown" (VERSION file absent): the skew cannot be
+#     judged, and a dev checkout is exactly where it is most likely. LOUD: one
+#     line saying the check could not run, so its absence is visible. (The
+#     image-has-no-label case below stays silent; there is nothing to say.)
+#   - no label (custom/composed image built without the base's LABEL, or msb
+#     image inspect unusable): SILENT. Nothing to compare, and the cage is the
+#     operator's own composition (ADR-005 D12).
+# The label is read from the tag rc resumes against (_up_expected_image), with
+# no msb inspect of the sandbox itself (the drift guards' call-count-sensitive
+# stubs count those). When that tag is the cage's own image the label is the
+# cage's; when it was rebuilt since, the digest guards (jnvb) already speak.
+_up_warn_resume_version_skew() {
+  local _name="$1" _ref _label
+  _up_expected_image
+  _ref="$_RC_EXPECTED_IMAGE"
+  _label=$(msb image inspect "$_ref" --format json 2>/dev/null \
+    | jq -r '.config.labels["org.opencontainers.image.version"] // empty' 2>/dev/null) || true
+  [[ -n "$_label" ]] || return 0
+  if [[ "$RC_VERSION" == "unknown" ]]; then
+    echo "Warning: version skew check skipped for ${_name} -- this rc script's version is unknown (no VERSION file), so it cannot be compared with the cage image's version ${_label}. If rc was updated without 'rc build', resume may fail." >&2
+    return 0
+  fi
+  [[ "$_label" == "$RC_VERSION" ]] && return 0
+  echo "Warning: version skew -- cage ${_name}'s image '${_ref}' is version ${_label}, but this rc script is ${RC_VERSION}. Resume runs this rc's init against the older image and may fail; run: rc build, then rc up --replace ${2:-<project>}." >&2
+  return 0
+}
+
 # _up_resolve_resume_image_drift_stopped (rip-cage-jnvb / D-b, D-f) — abort
 # loud BEFORE msb start when the stopped container's pinned image drifted
 # from (or the current image is missing relative to) the expected image.
@@ -3570,6 +3610,12 @@ cmd_up() {
       echo "       Or unset RC_MULTIPLEXER to resume with '${_stored_mux}'." >&2
       exit 1
     fi
+  fi
+
+  # rip-cage-h2hl: existing cage (running or stopped), real and dry-run alike.
+  # Warn-only; see the function header for the unknown/no-label choices.
+  if [[ "$state" == "running" || "$state" == "exited" ]]; then
+    _up_warn_resume_version_skew "$name" "$path"
   fi
 
   if [[ "$DRY_RUN" == "true" ]]; then
