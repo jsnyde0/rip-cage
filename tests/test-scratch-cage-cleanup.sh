@@ -52,7 +52,26 @@ REAL_LIB="${SCRIPT_DIR}/_scratch-cage-lib.sh"
 # then reports a refusal for a cage that never existed, on every single run.
 # Scoping the file keeps the harness from polluting its own evidence.
 export RC_TEST_CAGE_REGISTRY="${TMPDIR:-/tmp}/rc-cleanup-test-registry.$$"
-trap 'rm -f "$RC_TEST_CAGE_REGISTRY"' EXIT
+
+# rip-cage-vag1: a gate killed mid-run (INT/TERM) used to leak the rc-t-*
+# alpine fixture VMs, since teardown_fixture is only reached on the normal
+# path. Every fixture sandbox is recorded in FIXTURE_NAMES; the trap below
+# force-removes each one (idempotent: removing an already-removed sandbox or
+# volume is a no-op) on EXIT, and on INT/TERM it cleans then exits 130/143.
+FIXTURE_NAMES=()
+_cleanup_fixtures() {
+  local _n
+  for _n in "${FIXTURE_NAMES[@]+"${FIXTURE_NAMES[@]}"}"; do
+    msb remove --force "$_n" >/dev/null 2>&1 || true
+    msb volume remove "rc-state-${_n}" >/dev/null 2>&1 || true
+    msb volume remove "rc-history-${_n}" >/dev/null 2>&1 || true
+  done
+  FIXTURE_NAMES=()
+}
+_on_exit() { _cleanup_fixtures; rm -f "$RC_TEST_CAGE_REGISTRY"; }
+trap _on_exit EXIT
+trap '_cleanup_fixtures; exit 130' INT
+trap '_cleanup_fixtures; exit 143' TERM
 
 FAILURES=0
 PASS_COUNT=0
@@ -119,6 +138,7 @@ sandbox_exists() {
 create_fixture_container() {
   local _cname="$1"
   local _label="$2"
+  FIXTURE_NAMES+=("$_cname")
   msb volume create "rc-state-${_cname}" >/dev/null 2>&1 || true
   msb volume create "rc-history-${_cname}" >/dev/null 2>&1 || true
   msb create -n "$_cname" alpine \
@@ -320,6 +340,7 @@ echo "--- Case 3: Positive controls (discriminator safety) ---"
 C3A_OUTSIDE="/usr/local/share/rip-cage-test-positive-control-$$"
 C3A_NAME="rc-t-cleanup-test-3a-$$"
 # Create fixture with label outside temp root.
+FIXTURE_NAMES+=("$C3A_NAME")
 msb create -n "$C3A_NAME" alpine \
   --label "rc.source.path=${C3A_OUTSIDE}" \
   -q >/dev/null 2>&1
@@ -339,6 +360,8 @@ msb remove --force "$C3A_NAME" >/dev/null 2>&1 || true
 
 # Case 3b: a dangling rc-history-* volume (container already removed) survives.
 C3B_VOL="rc-history-rip-cage-cleanup-test-3b-$$"
+trap '_cleanup_fixtures; msb volume remove "$C3B_VOL" >/dev/null 2>&1 || true; exit 130' INT
+trap '_cleanup_fixtures; msb volume remove "$C3B_VOL" >/dev/null 2>&1 || true; exit 143' TERM
 msb volume create "$C3B_VOL" >/dev/null 2>&1
 
 run_warn "$TEST_TEMP_ROOT" >/dev/null 2>&1
