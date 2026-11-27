@@ -542,16 +542,16 @@ _doctor_format_posture_probe() {
     fi
   fi
 
-  # rip-cage-vuhm: msb 0.7.3+ strict hostname policy. A config that binds no
+  # rip-cage-vuhm: msb 0.7.3+ strict hostname checking. A config that binds no
   # secret and leaves network.strict unset gets name-allowed HTTPS hosts cut at
   # the TLS handshake; msb logs it at debug (`TCP egress denied by strict
-  # hostname policy sni="<host>" dst=...`), a different stage from the DNS miner
+  # hostname <rule> sni="<host>" dst=...`, <rule> being msb's own word), a different stage from the DNS miner
   # above. The fix is a config line, NOT a network.allow entry (the host is
   # already allowed), so it gets its own clause. The JSON log embeds the quotes
   # as \", hence the optional backslash.
   local strict_hosts strict_clause=""
   strict_hosts=$(msb logs "$name" --source system --json 2>/dev/null \
-    | { grep -o 'TCP egress denied by strict hostname policy sni=[^ ]*' || true; } \
+    | { grep -oE 'TCP egress denied by strict hostname [a-z]+ sni=[^ ]*' || true; } \
     | sed -E 's/.*sni=\\?"?([^\\" ]*).*/\1/' \
     | awk 'NF && !seen[$0]++' | paste -sd, - | sed 's/,/, /g')
   if [[ -n "$strict_hosts" ]]; then
