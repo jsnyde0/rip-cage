@@ -176,6 +176,13 @@ run_up -- up --dry-run --conf "$C" "$T/ws"
 refused "D2a dry-run refuses" 105
 run_up -- up --conf "$C" "$T/ws"
 refused "D2b real rc up refuses before any msb create" 105
+# rip-cage-bjtm: on a fresh create the image is absent in the fake runtime, so
+# provisioning would run docker pull/build/tag/save; the refusal comes first.
+# Positive control: the same fixture under a non-measured platform provisions
+# (docker image calls are logged), so the empty log above is not vacuous.
+if ! grep -Eq '^docker (pull|build|tag|save|image save|load)' "$LOG" && ! grep -q '^msb load' "$LOG"; then pass "D2b2 over-ceiling fresh create: no docker pull/build/tag/save and no msb load before the refusal"; else fail "D2b2 provisioning ran before the refusal: $(grep -E "^docker (pull|build|tag|save|image save|load)|^msb load" "$LOG" | head -3)"; fi
+run_up "${STUB[@]}" -- up --conf "$C" "$T/ws"
+if grep -Eq '^docker (pull|build|tag|save|image save|load)' "$LOG" || grep -q '^msb load' "$LOG"; then pass "D2b3 control: an allowed fresh create does provision (the log can show it)"; else fail "D2b3 control: no provisioning call logged for an allowed create: $(cat "$LOG" | head -5)"; fi
 run_up -- up --dry-run --output json --conf "$C" "$T/ws"
 refused "D2c --dry-run --output json refuses" 105
 if jq -e '.code == "DEVICE_CEILING_EXCEEDED"' <<<"$(grep '^{' <<<"$OUT" | head -1)" >/dev/null 2>&1; then pass "D2d JSON refusal carries code DEVICE_CEILING_EXCEEDED"; else fail "D2d JSON code: ${OUT}"; fi

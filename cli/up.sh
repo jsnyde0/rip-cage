@@ -3857,6 +3857,11 @@ cmd_up() {
   # All other state paths (running/exited/unknown) never need a fresh image
   # and must NOT trigger a pull/build (ADR-001: fail fast, no wasteful side-effects).
   if [[ "$_image_absent" == "true" ]]; then
+    # rip-cage-bjtm: the device ceiling is knowable from the config alone, so
+    # refuse an over-ceiling fresh create BEFORE the pull/build/tag/save/load
+    # transfer, not after it. The quiet preflight is the same assembly the
+    # --replace and converge paths run; the real create keeps its own check.
+    _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit" quiet
     if ! _pull_or_build; then
       if [[ "$OUTPUT_FORMAT" == "json" ]]; then
         json_error "Image provisioning failed (pull and build both failed)" "BUILD_FAILED"
