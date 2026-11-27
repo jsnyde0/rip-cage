@@ -635,6 +635,19 @@ grep -qF "symlink skills/myskill" <<<"$OUT" && _miss+=" link-still-reported"
 grep -qF "by its own line" <<<"$OUT" && _miss+=" printed"
 if [[ -z "$_miss" ]]; then pass "H16 with the repo mounted by its own ro line: no hide, the row covers the link, nothing printed"; else fail "H16 complement --${_miss}"; fi
 
+# --- rip-cage-knve: non-canonical guest paths and .GIT case --------------------
+_refused_in "target //-spelled under the hidden repo (/tree//pkg/o)" "${FX}/outside:/tree//pkg/o"
+_refused_in "target /./-spelled under the hidden repo (/tree/./pkg/o)" "${FX}/outside:/tree/./pkg/o"
+_refused_in "target with a trailing slash under the hidden repo (/tree/pkg/o/)" "${FX}/outside:/tree/pkg/o/"
+_run k1 "${FX}:/tree" "${ALT}:/tree/./pkg"
+if [[ $RCODE -eq 0 ]] && [[ "$(_git_under /tree/pkg)" -eq 0 ]] && ! grep -qF "${HIDE_SRC}" <<<"$ARGV"; then
+  pass "K1 a mount targeted at /tree/./pkg is equal to the hide target /tree/pkg: owns it, no hide"
+else
+  fail "K1 /tree/./pkg not equal to /tree/pkg (rc ${RCODE}): $(tail -3 <<<"$OUT")"
+fi
+mkdir -p "${T}/capgit/.GIT/hooks"
+_refused_git "rw source under a .GIT directory (case-insensitive FS)" "${T}/capgit/.GIT/hooks:/gh2"
+
 if grep -Eq '^(docker (save|tag|pull|build|image load)|msb (load|create|pull|image load))' "$CALL_LOG"; then
   fail "G9 dry-run reached a mutating runtime call: $(grep -E '^(docker|msb) ' "$CALL_LOG" | head -3 | tr '\n' ';')"
 else

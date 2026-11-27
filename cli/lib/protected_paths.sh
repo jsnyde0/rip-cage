@@ -295,14 +295,17 @@ _protected_paths_conf_bind_mounts() {
 
   # Both forms are normalized in jq rather than in shell. A string form is now
   # HOST:/GUEST[:OPTS] with no ':' inside either path.
+  # The guest path is canonicalized (// collapsed, /./ dropped, no trailing /)
+  # so every hide/refuse string compare sees one spelling (rip-cage-knve).
   printf '%s\n' "${_json}" | jq -r '
+    def canon: gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end;
     .[]?
     | if type == "string" then
         split(":") as $f
-        | [ $f[0], ($f[1] // ""),
+        | [ $f[0], ($f[1] // "" | canon),
             (if (($f[2] // "") | split(",") | index("ro")) != null then "ro" else "rw" end) ]
       elif type == "object" and (.bind // null) != null then
-        [ .bind, (.target // ""), (if (.readonly // false) != false then "ro" else "rw" end) ]
+        [ .bind, ((.target // "") | canon), (if (.readonly // false) != false then "ro" else "rw" end) ]
       else empty end
     | select(.[0] != "" and .[1] != "")
     | @tsv
@@ -1320,12 +1323,13 @@ _protected_paths_conf_targets() {
   local _json
   _json="$(yq -o=json '.mounts // []' "$1" 2>/dev/null)" || return 1
   printf '%s\n' "${_json}" | jq -r '
+    def canon: gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end;
     .[]?
     | if type == "string" then
-        split(":") as $f | [ $f[0], ($f[1] // "") ]
+        split(":") as $f | [ $f[0], ($f[1] // "" | canon) ]
       elif type == "object" then
         [ ((.bind // .named // "tmpfs") | tostring),
-          ((.target // (.tmpfs | strings | select(startswith("/"))) // "") | tostring) ]
+          ((.target // (.tmpfs | strings | select(startswith("/"))) // "") | tostring | canon) ]
       else empty end
     | select(.[1] != "")
     | @tsv
@@ -1390,7 +1394,9 @@ _git_classify_repos() {
   # (b) a read-write source with a .git path component.
   while IFS=$'\t' read -r _host _guest _mode; do
     [[ -n "${_host}" && "${_mode}" != "ro" ]] || continue
-    case "/${_host}/" in
+    # .git matches case-insensitively: a case-insensitive host FS (macOS) opens
+    # .GIT/hooks as the real thing (rip-cage-knve).
+    case "/$(printf '%s' "${_host}" | tr '[:upper:]' '[:lower:]')/" in
       */.git/*)
         echo "Error: the cage config ${_conf} mounts ${_host} read-write at ${_guest}, and that source is, or lies inside, a .git directory. A guest could write the repo's config or hooks through it, which the host's git runs. Refusing to launch before any msb call (ADR-002 D11). Fix: mount it read-only, or drop the line." >&2
         return 1 ;;
