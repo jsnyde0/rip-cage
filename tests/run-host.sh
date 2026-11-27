@@ -140,6 +140,9 @@ done
 # the rest — a thrashing trap for CI where each red cycle costs ~12min). The
 # driver runs every test, collects the failures, and exits non-zero at the end.
 FAILED_TESTS=()
+# rip-cage-56gf: FAILED_TAILS[i] holds the last lines of FAILED_TESTS[i]'s output, printed in the
+# final summary so a failure is diagnosable without re-running the file. Reporting only.
+FAILED_TAILS=()
 
 # rip-cage-pow0: PASS_COUNT/SKIP_COUNT/SKIPPED_TESTS give a normal (non
 # --ledger-summary) run its own TOTALS line -- FAIL's count is
@@ -635,7 +638,7 @@ run_test() {
   t1=$(date +%s)
 
   if [[ "$rc" -ne 0 ]]; then
-    FAILED_TESTS+=("$base")
+    FAILED_TESTS+=("$base"); FAILED_TAILS+=("$(tail -n 20 "$out_file" 2>/dev/null || true)")
     _rh_ledger_row "$base" "FAIL" "" "$((t1 - t0))"
   elif grep -q '^SKIP[[:space:]:(]' "$out_file" 2>/dev/null && ! grep -q '^PASS' "$out_file" 2>/dev/null; then
     # rip-cage-pow0: exit 0 + a "SKIP" stdout sentinel at column 0 -- either
@@ -667,7 +670,7 @@ run_test() {
       # instead -- that is itself a regression (rip-cage-pow0's "the part
       # that actually protects coverage"), not a legitimate SKIP.
       echo "FAIL (expected to run, but self-skipped): $base"
-      FAILED_TESTS+=("$base")
+      FAILED_TESTS+=("$base"); FAILED_TAILS+=("$(tail -n 20 "$out_file" 2>/dev/null || true)")
       _rh_ledger_row "$base" "FAIL" "expected-no-skip" "$((t1 - t0))"
     else
       SKIP_COUNT=$((SKIP_COUNT + 1))
@@ -732,7 +735,7 @@ run_pytest() {
   t1=$(date +%s)
 
   if [[ "$rc" -ne 0 ]]; then
-    FAILED_TESTS+=("$base")
+    FAILED_TESTS+=("$base"); FAILED_TAILS+=("$(tail -n 20 "$out_file" 2>/dev/null || true)")
     _rh_ledger_row "$base" "FAIL" "" "$((t1 - t0))"
   elif grep -q '^SKIP[[:space:]:(]' "$out_file" 2>/dev/null && ! grep -q '^PASS' "$out_file" 2>/dev/null; then
     # rip-cage-pow0: same body-decided-SKIP classification as run_test above
@@ -751,7 +754,7 @@ run_pytest() {
     fi
     if $_expect_no_skip; then
       echo "FAIL (expected to run, but self-skipped): $base"
-      FAILED_TESTS+=("$base")
+      FAILED_TESTS+=("$base"); FAILED_TAILS+=("$(tail -n 20 "$out_file" 2>/dev/null || true)")
       _rh_ledger_row "$base" "FAIL" "expected-no-skip" "$((t1 - t0))"
     else
       SKIP_COUNT=$((SKIP_COUNT + 1))
@@ -899,6 +902,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-destroy-orphaned-volumes.sh" # rip-cage-o5ie: rc destroy reaps rc-state-/rc-history- volumes by exact derived name even when the sandbox is already absent; exact-name-only cleanup + negative-control decoy volume, no sandbox boot needed, self-skips without msb
   run_test "${SCRIPT_DIR}/test-agent-readability.sh"     # rip-cage-7wc: host-side fixture tests for agent *.md readability classification
   run_test "${SCRIPT_DIR}/test-golden-master-selfcheck-guard.sh"   # rip-cage-brws: golden-master self-check.sh refuses an empty, non-existent or rc-less REPO_ROOT before any rsync; host-only
+  run_test "${SCRIPT_DIR}/test-run-host-failure-tail.sh"   # rip-cage-56gf: run-host.sh summary prints the tail of each failing file's output; drives run-host on the always-self-skip fixture declared expected-to-run; host-only
 
   # rip-cage-9oyh: rc behavior-preservation golden-master harness (baseline
   # captured at HEAD) + §3/§4 seam and gap-fill tests. All container-free
@@ -1122,8 +1126,12 @@ echo "=== run-host.sh complete ==="
 if [[ ${#FAILED_TESTS[@]} -gt 0 ]]; then
   echo ""
   echo "=== ${#FAILED_TESTS[@]} TEST FILE(S) FAILED ==="
-  for _ft in "${FAILED_TESTS[@]}"; do
-    echo "  FAILED: ${_ft}"
+  for _fi in "${!FAILED_TESTS[@]}"; do
+    echo "  FAILED: ${FAILED_TESTS[$_fi]}"
+    if [[ -n "${FAILED_TAILS[$_fi]:-}" ]]; then
+      echo "    --- tail of ${FAILED_TESTS[$_fi]} output ---"
+      printf '%s\n' "${FAILED_TAILS[$_fi]}" | sed 's/^/    | /'
+    fi
   done
   exit 1
 fi
