@@ -983,7 +983,7 @@ _protected_paths_plain_hit() {
 _protected_paths_depth_cut() {
   local _h="$1" _d="$2" _ent="$3" _names _re
   while [[ "${_h}" == */ && "${_h}" != "/" ]]; do _h="${_h%/}"; done
-  _names="$(printf '%s\n' "${_ent}" | sed -n 's/^prune://p' | sed 's/[][.*^$\\]/\\&/g' | paste -sd'|' -)"
+  _names="$(printf '%s\n' "${_ent}" | sed -n 's/^prune://p' | sed 's/[][*.^$\\]/\\&/g' | paste -sd'|' -)"
   _re="(^|/)(${_names:-@@none@@})(/|$)"
   find "${_h}" -mindepth "$(( _d + 1 ))" -maxdepth "$(( _d + 1 ))" -print 2>/dev/null \
     | PP_RE="${_re}" PP_N="$(( ${#_h} + 2 ))" awk 'substr($0, ENVIRON["PP_N"]) !~ ENVIRON["PP_RE"] { print; exit }'

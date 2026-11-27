@@ -115,6 +115,17 @@ else
   fail "H2 spurious depth warning (err: $_err)"
 fi
 
+# --- H2: a prune: dir deeper than the cap neither errors nor warns -----------
+mkdir -p "$T/pr/node_modules/a/b"
+printf 'x\n' > "$T/pr/node_modules/a/b/f"
+conf "$T/c4p.yaml" "  - \"$T/pr:/w\""
+RC_PROTECTED_SCAN_DEPTH=1 run "$T/c4p.yaml"
+if [[ $_rc -eq 0 ]] && ! grep -q "RC_PROTECTED_SCAN_DEPTH" <<< "$_err" && ! grep -qi "sed" <<< "$_err"; then
+  pass "H2 a depth cut inside a prune: dir (node_modules) emits no warning and no sed error"
+else
+  fail "H2 prune-dir depth cut warned or errored (rc $_rc, err: $_err)"
+fi
+
 # --- H3: a source that is itself a symlink to a protected dir ---------------
 mkdir -p "$T/home/.ssh" "$T/safe"
 ln -s "$T/home/.ssh" "$T/lnk"
