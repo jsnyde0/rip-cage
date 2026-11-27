@@ -131,17 +131,50 @@ _protected_paths_load() {
   while IFS= read -r _line; do
     case "${_line}" in
       file:|prune:|file:[[:space:]]*|prune:[[:space:]]*) _bad+=$'\n'"  ${_line}" ;;
-      prune:*[*?[]*) _bad+=$'\n'"  ${_line}" ;;
+      prune:*[*?[]*|prune:*/*) _bad+=$'\n'"  ${_line}" ;;
+      file:/*|file:*/|/*|*/) _bad+=$'\n'"  ${_line}" ;;
       file:*|prune:*) ;;
       [A-Za-z]*:*) [[ "${_line%%:*}" =~ ^[A-Za-z]+$ ]] && _bad+=$'\n'"  ${_line}" ;;
     esac
   done <<< "${_entries}"
   if [[ -n "${_bad}" ]]; then
-    echo "Error: the protected-paths list at ${_file} has malformed lines, which would protect nothing:${_bad}"$'\n'"The only prefixes are file:NAME and prune:NAME, with no space after the colon, and a prune: name takes no glob characters (* ? [). Fix those lines (the shipped list's header documents the format). Refusing to launch before any msb call (ADR-031 D2, fail closed)." >&2
+    echo "Error: the protected-paths list at ${_file} has malformed lines, which would protect nothing:${_bad}"$'\n'"The only prefixes are file:NAME and prune:NAME, with no space after the colon, a prune: name takes no glob characters (* ? [) and no '/', and no entry starts or ends with '/'. Fix those lines (the shipped list's header documents the format). Refusing to launch before any msb call (ADR-031 D2, fail closed)." >&2
     return 1
   fi
 
   printf '%s\n' "${_entries}"
+}
+
+# --------------------------------------------------------------------------
+# _protected_paths_entry_hit PATH ENTRY
+#
+# One list entry (its file: prefix already stripped) against one path; return
+# 0 on a hit. The caller lowercases both (names compare case-insensitively).
+# The grammar, shared with the list file's header:
+#   - a NAME (no '/') is a glob matched against whole path COMPONENTS, never a
+#     substring: `.env.*` would hit a component `.env.production`;
+#   - a SUFFIX (holds a '/') is a glob matched against a run of whole
+#     consecutive components: `gh/hosts.yml` hits .../gh/hosts.yml, and
+#     `.config/gcloud` hits .../.config/gcloud and everything beneath it.
+# A plain name is a one-component suffix, so nothing changed for old lists.
+# --------------------------------------------------------------------------
+_protected_paths_entry_hit() {
+  local _p="${1%/}" _e="$2" _c
+  if [[ "${_e}" == */* ]]; then
+    # shellcheck disable=SC2053
+    [[ "${_p}/" == */${_e}/* ]]
+    return
+  fi
+  local _oldifs="$IFS"
+  IFS='/'
+  # shellcheck disable=SC2206
+  local -a _parts=(${_p})
+  IFS="$_oldifs"
+  for _c in "${_parts[@]}"; do
+    # shellcheck disable=SC2053
+    [[ "${_c}" == ${_e} ]] && return 0
+  done
+  return 1
 }
 
 # --------------------------------------------------------------------------
@@ -167,7 +200,7 @@ _protected_paths_load() {
 # --------------------------------------------------------------------------
 _protected_paths_path_match() {
   local _path="$1"
-  local _entries _entry _component _lpath _lentry
+  local _entries _entry _lpath _lentry _last
   _entries="$(_protected_paths_load)" || return 1
   # Names compare case-insensitively (QA F6): on a case-insensitive volume
   # (macOS default) ~/.Claude.json is the same file. tr, never a bash-4 expansion: bash 3.2.
@@ -179,28 +212,27 @@ _protected_paths_path_match() {
     case "${_entry}" in
       # A prune: line names no secret; it only steers the scan.
       prune:*) continue ;;
-      # A file: line protects a FILE so named: the last component, never a
+      # A file: line protects a FILE so named: the last component(s), never a
       # directory.
       file:*)
-        _component="${_lpath%/}"
-        _component="${_component##*/}"
-        if [[ "${_component}" == "${_lentry#file:}" && ! -d "${_path}" ]]; then
-          printf '%s' "${_entry}"
-          return 0
+        [[ -d "${_path}" ]] && continue
+        _lentry="${_lentry#file:}"
+        if [[ "${_lentry}" == */* ]]; then
+          # shellcheck disable=SC2053
+          [[ "${_lpath%/}" == */${_lentry} ]] || continue
+        else
+          _last="${_lpath%/}"
+          _last="${_last##*/}"
+          # shellcheck disable=SC2053
+          [[ "${_last}" == ${_lentry} ]] || continue
         fi
-        continue ;;
-    esac
-    local _oldifs="$IFS"
-    IFS='/'
-    # shellcheck disable=SC2206
-    local -a _parts=(${_lpath})
-    IFS="$_oldifs"
-    for _component in "${_parts[@]}"; do
-      if [[ "${_component}" == "${_lentry}" ]]; then
         printf '%s' "${_entry}"
-        return 0
-      fi
-    done
+        return 0 ;;
+    esac
+    if _protected_paths_entry_hit "${_lpath}" "${_lentry}"; then
+      printf '%s' "${_entry}"
+      return 0
+    fi
   done <<< "${_entries}"
   return 1
 }
@@ -849,7 +881,7 @@ _protected_paths_conf_host_src_scan() {
       file:*) _e="${_e#file:}" ;;
     esac
     if [[ ${#_find_expr[@]} -gt 0 ]]; then _find_expr+=(-o); fi
-    _find_expr+=(-iname "${_e}")
+    if [[ "${_e}" == */* ]]; then _find_expr+=(-ipath "*/${_e}"); else _find_expr+=(-iname "${_e}"); fi
   done <<< "${_entries}"
   if [[ ${#_prune_expr[@]} -gt 0 ]]; then _prune_expr=(-o \( "${_prune_expr[@]}" \) -prune); fi
 
@@ -922,6 +954,40 @@ _protected_paths_breadcrumb() {
     chmod 0444 "${_file}" 2>/dev/null || true
   fi
   printf '%s\n' "${_file}"
+}
+
+# --------------------------------------------------------------------------
+# _protected_paths_plain_hit PATH PLAIN_SET
+#
+# Does PATH hit a plain (non-file:) entry in PLAIN_SET (newline-framed)? The
+# leg (b) directory rule: a DIRECTORY found by a file: entry stays visible
+# unless a plain entry names it too. Case-insensitive, like the scan.
+# --------------------------------------------------------------------------
+_protected_paths_plain_hit() {
+  local _p _e
+  _p="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  while IFS= read -r _e; do
+    [[ -z "${_e}" ]] && continue
+    _e="$(printf '%s' "${_e}" | tr '[:upper:]' '[:lower:]')"
+    _protected_paths_entry_hit "${_p}" "${_e}" && return 0
+  done <<< "$2"
+  return 1
+}
+
+# --------------------------------------------------------------------------
+# _protected_paths_depth_cut HOST DEPTH ENTRIES
+#
+# Echo one entry at depth DEPTH+1 below HOST (so the cap really did truncate
+# the walk), not inside a prune: directory, or nothing. Non-zero never.
+# --------------------------------------------------------------------------
+_protected_paths_depth_cut() {
+  local _h="$1" _d="$2" _ent="$3" _names _re
+  while [[ "${_h}" == */ && "${_h}" != "/" ]]; do _h="${_h%/}"; done
+  _names="$(printf '%s\n' "${_ent}" | sed -n 's/^prune://p' | sed 's/[][.*^$\\]/\\&/g' | paste -sd'|' -)"
+  _re="(^|/)(${_names:-@@none@@})(/|$)"
+  find "${_h}" -mindepth "$(( _d + 1 ))" -maxdepth "$(( _d + 1 ))" -print 2>/dev/null \
+    | PP_RE="${_re}" PP_N="$(( ${#_h} + 2 ))" awk 'substr($0, ENVIRON["PP_N"]) !~ ENVIRON["PP_RE"] { print; exit }'
+  return 0
 }
 
 # --------------------------------------------------------------------------
@@ -1037,7 +1103,8 @@ _protected_paths_enforce() {
       *) _plain+="${_entry}"$'\n' ;;
     esac
     if [[ ${#_find_expr[@]} -gt 0 ]]; then _find_expr+=(-o); fi
-    _find_expr+=(-iname "${_entry}")
+    # A name with a '/' is a path SUFFIX: -ipath "*/ENTRY".
+    if [[ "${_entry}" == */* ]]; then _find_expr+=(-ipath "*/${_entry}"); else _find_expr+=(-iname "${_entry}"); fi
   done <<< "${_entries}"
   # A name match prints and keeps descending; only a non-matching prune:
   # name stops the walk. -mindepth 1 keeps a mount root that carries a
@@ -1081,9 +1148,12 @@ _protected_paths_enforce() {
     local _prefix="${_host%/}/"
 
     # --- (a) refuse a DIRECT mount of a listed path ------------------------
-    # Component-equals against the resolved host path, so a symlink pointing
-    # at ~/.ssh is caught as surely as the literal path. rc refuses before any
-    # msb call, and the message never echoes the mount's contents.
+    # Component-equals against two spellings of the source, each tested: the
+    # dirname-resolved path with the source's own last component as written
+    # (_real: a link NAMED .ssh is refused even if it points somewhere
+    # harmless) and the FULL realpath (_resolved, below: lnk -> ~/.ssh is
+    # refused). rc refuses before any msb call, and the message never echoes
+    # the mount's contents.
     _real="$(cd "$(dirname "${_host}")" 2>/dev/null && printf '%s/%s\n' "$(pwd -P)" "$(basename "${_host}")")" || _real="${_host}"
     # A symlinked FINAL component is followed too (QA F1): msb follows a
     # symlinked file source, so /tmp/x -> ~/.claude.json must match on the
@@ -1105,6 +1175,16 @@ _protected_paths_enforce() {
     local -a _dir_covered=()
     local _ancestor _skip
 
+    # A set depth cap is the one way this walk can leave something unexplored:
+    # say so, once per mount, rather than cutting in silence.
+    if [[ "${_tmpfs_only}" != true && ${#_depth_args[@]} -gt 0 ]]; then
+      local _cut
+      _cut="$(_protected_paths_depth_cut "${_host}" "${RC_PROTECTED_SCAN_DEPTH}" "${_entries}")" || _cut=""
+      if [[ -n "${_cut}" ]]; then
+        echo "Warning: RC_PROTECTED_SCAN_DEPTH=${RC_PROTECTED_SCAN_DEPTH} stopped the protected-paths scan of ${_host} at depth ${RC_PROTECTED_SCAN_DEPTH}: directories below (for example ${_cut}) were not scanned, so a credential file there is NOT covered. Unset RC_PROTECTED_SCAN_DEPTH to scan the whole tree, or raise it (ADR-031 D2)." >&2
+      fi
+    fi
+
     while IFS= read -r _found; do
       [[ -z "${_found}" ]] && continue
       _rel="${_found#"${_prefix}"}"
@@ -1124,8 +1204,7 @@ _protected_paths_enforce() {
 
       # A file: name covers files only (~/.aws/credentials), not a directory
       # such as an SDK's lib/credentials/ -- unless a plain line names it too.
-      if [[ -d "${_found}" && "${_fileonly}" == *$'\n'"${_found##*/}"$'\n'* \
-            && "${_plain}" != *$'\n'"${_found##*/}"$'\n'* ]]; then
+      if [[ -d "${_found}" ]] && ! _protected_paths_plain_hit "${_found}" "${_plain}"; then
         continue
       fi
 

@@ -11,9 +11,20 @@
 # this shipped list changes, re-sync your copy from it by hand, or your copy
 # keeps the old lines.
 #
-# WHAT rc DOES WITH EACH LINE — one name per line, matched against whole path
-# components, never a substring. In the (b) scan a name is a `find -name`
-# pattern, so `*`, `?` and `[` act as glob characters there; write plain names.
+# ENTRY GRAMMAR — one entry per line, matched against whole path COMPONENTS,
+# never a substring:
+#   NAME        a glob over one path component: `.ssh` is exactly `.ssh`;
+#               `.env.*.local` is `.env.a.local`, `.env.b.local`, ... (`*`, `?`
+#               and `[...]` are glob characters; a name is matched in both
+#               legs below, so the leg (a) refusal and the leg (b) scan agree).
+#   DIR/NAME    a path SUFFIX, written with `/` and no leading or trailing `/`:
+#               `gh/hosts.yml` is the file hosts.yml directly inside a
+#               directory named gh; `.config/gcloud` is that directory, and so
+#               everything under it. Each part is a glob; the parts match
+#               whole consecutive components anywhere in the path.
+# Matching is case-insensitive (`.SSH` is `.ssh`), on every host.
+#
+# WHAT rc DOES WITH EACH LINE —
 #
 #   (a) a cage config that mounts a listed path DIRECTLY makes `rc up` refuse
 #       to launch, before any msb call;
@@ -51,7 +62,9 @@
 # mounted read-only on top (a read-only overlay is walked twice).
 # Set RC_PROTECTED_SCAN_DEPTH to a positive integer N to cap both walks on a
 # tree too large to scan every launch; anything deeper than N is then left
-# uncovered. Any other value refuses the launch.
+# uncovered, and `rc up` warns on stderr, naming the mount and one directory
+# the cap kept it out of (a directory inside a prune: tree does not count).
+# Any other value refuses the launch.
 #
 # Blank lines and lines starting with '#' are ignored. Leading/trailing
 # whitespace is stripped.
@@ -66,7 +79,8 @@ private_key
 # --- Cloud providers ---------------------------------------------------
 .aws
 .azure
-.gcloud
+.config/gcloud
+.oci
 .kube
 .docker
 
@@ -76,6 +90,12 @@ private_key
 .netrc
 .npmrc
 .pypirc
+.terraformrc
+.cargo/credentials.toml
+gh/hosts.yml
+.git-credentials
+.vault-token
+.pgpass
 
 # --- Agent config files that carry tokens ------------------------------
 # The host Claude config holds user-scope mcpServers (env/headers tokens),
@@ -96,7 +116,18 @@ file:credentials
 # an empty file where a secret used to be — not a blocked launch.
 .env
 .env.local
+.env.*.local
+.env.production
+.env.development
+.env.staging
+.env.prod
+.env.dev
 .envrc
+# Secret-bearing variants only. Committed templates (.env.example, .env.sample,
+# .env.test) are deliberately NOT listed: a cover on a TRACKED file shows as a
+# git change inside the cage (status dirty, `git add -A` would commit the empty
+# file). The same holds for any tracked file this list covers. Add more names
+# in your own copy of this list as your projects need.
 
 # --- Dependency trees (prune: the scan skips them) ----------------------
 prune:node_modules
