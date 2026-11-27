@@ -124,23 +124,27 @@ fi
 # <unread>", where unread counts environs that still exist but failed to read.
 # Skipped, not counted: a pid with no VmSize (a kernel thread -- no address
 # space, so no environ; open() fails ESRCH) and a pid that exited mid-scan.
-# Both numbers must be 0.
+# Both numbers must be 0, and the scan must have READ at least one environ
+# holding a known guest var (PATH=; the scanning sh itself qualifies), so an
+# empty or unreadable /proc cannot pass vacuously (rip-cage-ue63).
 # shellcheck disable=SC2016  # guest-side script, expands in the guest
 out=$(perl -e 'alarm shift; exec @ARGV' 30 msb exec -u root "$NAME" -- sh -c '
-  hits=0; unread=0
+  hits=0; unread=0; known=0
   for d in /proc/[0-9]*; do
     grep -q "^VmSize:" "$d/status" 2>/dev/null || continue
     if e=$( { tr "\0" "\n" < "$d/environ"; } 2>/dev/null); then
       case "$e" in *fake-x*) hits=$((hits + 1)) ;; esac
+      case "$e" in *PATH=*) known=$((known + 1)) ;; esac
     elif [ -e "$d/environ" ]; then
       unread=$((unread + 1))
     fi
   done
-  echo "$hits $unread"' < /dev/null 2>&1)
-if [[ "$out" == "0 0" ]]; then
-  pass "G3 no guest user-process environ holds a fake provider value (all read, as root)"
+  echo "$hits $unread $known"' < /dev/null 2>&1)
+read -r _g3_hits _g3_unread _g3_known <<<"$out"
+if [[ "$_g3_hits" == "0" && "$_g3_unread" == "0" && "${_g3_known:-0}" =~ ^[1-9][0-9]*$ ]]; then
+  pass "G3 no guest user-process environ holds a fake provider value (all read, as root; ${_g3_known} environ(s) held PATH=)"
 else
-  fail "G3 guest process environ" "hits/unread -> '${out}'"
+  fail "G3 guest process environ" "hits/unread/known-PATH-environs -> '${out}' (known must be >= 1)"
 fi
 
 out=$(g 30 printenv OPENROUTER_API_KEY | tr -d '\r\n')
