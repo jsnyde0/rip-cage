@@ -23,7 +23,16 @@
 set -uo pipefail
 
 GM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${GM_DIR}/../.." && pwd)"
+# GM_REPO_ROOT_OVERRIDE exists so a host test can drive the guard below with an
+# empty or bogus value (`-` not `:-`: set-but-empty stays empty).
+REPO_ROOT="${GM_REPO_ROOT_OVERRIDE-$(cd "${GM_DIR}/../.." && pwd)}"
+
+# rip-cage-brws: fail loud before any rsync. An empty REPO_ROOT made the canary
+# rsync copy "//" (the whole filesystem) and hung the gate ~24 min.
+if [[ -z "$REPO_ROOT" || ! -d "$REPO_ROOT" || ! -f "${REPO_ROOT}/rc" ]]; then
+  echo "FATAL: self-check REPO_ROOT must be a non-empty existing directory containing ./rc; got: '${REPO_ROOT}'" >&2
+  exit 2
+fi
 
 FAILURES=0
 pass() { echo "PASS: $1"; }
