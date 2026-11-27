@@ -2092,6 +2092,30 @@ _up_build_msb_create_argv() {
   if [[ -n "${_UP_PROTECTED_COVERS[*]:-}" ]]; then
     _UP_MSB_ARGV+=("${_UP_PROTECTED_COVERS[@]}")
   fi
+
+  # rip-cage-3w07: the rw mounts rc generates itself -- the .beads redirect
+  # target and a worktree's main .git -- get the same leg (b) auto-cover as a
+  # config mount: _protected_paths_enforce over one synthetic row each, read off
+  # the final argv so a mount a hide dropped is not scanned. A refusal exits rc
+  # (before any msb call; the dry-run EXIT trap replays its stderr).
+  local _gm_i _gm_spec _gm_src _gm_guest _gm_covers
+  for ((_gm_i = 0; _gm_i < ${#_UP_MSB_ARGV[@]} - 1; _gm_i++)); do
+    [[ "${_UP_MSB_ARGV[_gm_i]}" == "-v" ]] || continue
+    _gm_spec="${_UP_MSB_ARGV[_gm_i+1]}"
+    case "$_gm_spec" in
+      *:/workspace/.beads|*:/workspace/.git-main) ;;
+      *) continue ;;
+    esac
+    _gm_guest="/workspace/${_gm_spec##*:/workspace/}"
+    _gm_src="${_gm_spec%:/workspace/*}"
+    if ! _gm_covers=$(_protected_paths_enforce "$_UP_CAGE_CONF" "$(printf '%s\t%s\trw' "$_gm_src" "$_gm_guest")" "${_UP_REPO_CLASS-}"); then
+      [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Protected-paths check refused the rc-generated mount ${_gm_src}" "PROTECTED_PATH_REFUSED"
+      exit 1
+    fi
+    if [[ -n "$_gm_covers" ]]; then
+      while IFS= read -r _gm_spec; do _UP_MSB_ARGV+=("$_gm_spec"); done <<< "$_gm_covers"
+    fi
+  done
   return 0
 }
 
