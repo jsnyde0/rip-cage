@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# MANUAL-ONLY PROBE -- marker: manual-only-probe(run-host.sh). It runs the driver itself, so it is
+# NOT wired into run-host.sh (a nested driver run contaminates the shared msb daemon); run it by hand.
 # rip-cage-56gf: run-host.sh's final summary prints the tail of each failing
 # file's output. Deterministic failure: the always-self-skip fixture declared
 # expected-to-run (--expect-no-skip) FAILs. Host-only, hermetic.
