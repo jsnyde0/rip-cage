@@ -629,7 +629,7 @@ fi
 # cage/agent/zshrc reads HERDR_SESSION straight from the env) and
 # drive the commit through an interactive zsh (`zsh -ic`), which sources
 # ~/.zshrc and so picks up GIT_AUTHOR_NAME/GIT_COMMITTER_NAME=<handle>.
-# Single synchronous docker exec — no send-keys/capture-pane polling needed
+# Single synchronous msb exec (cexec) — no send-keys/capture-pane polling needed
 # since this is not a detached session, just an interactive login-shell exec.
 # ---------------------------------------------------------------------------
 echo ""

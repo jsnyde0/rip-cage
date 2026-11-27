@@ -8,7 +8,7 @@
 # If mcpServers["meta-skill"] is not configured, all MCP tests fail with a
 # clear error — there is no fallback filesystem path.
 #
-# Run directly: docker exec <container> /usr/local/lib/rip-cage/test-skills.sh
+# Run directly: msb exec <cage> -- /usr/local/lib/rip-cage/test-skills.sh
 # Or via:       rc test <container>  (if called by test-safety-stack.sh)
 #
 # Runs on the host too (tests/run-host.sh) — this file is single-sourced:
@@ -25,7 +25,7 @@ set -euo pipefail
 
 # Source agent-readability classification helpers.
 # The helper lives next to this script; resolve relative to BASH_SOURCE so this
-# works whether invoked as a path or via `docker exec ... /path/test-skills.sh`.
+# works whether invoked as a path or via `msb exec <cage> -- /path/test-skills.sh`.
 _TS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 # shellcheck source=./_agent-readability.sh
 # shellcheck disable=SC1091
@@ -140,7 +140,7 @@ if "${mcp_configured}"; then
     # 4-7. skill-server.py and the live MCP protocol handshake only exist
     # inside a cage (/usr/local/lib/rip-cage/skill-server.py is baked into
     # the image, not present on the host) — self-skip rather than false-FAIL.
-    skip_check "skill-server.py exists" "cage-only path ${server_py} — run inside a rip-cage container (rc test <cage> or docker exec ... test-skills.sh)"
+    skip_check "skill-server.py exists" "cage-only path ${server_py} — run inside a rip-cage container (rc test <cage> or msb exec <cage> -- test-skills.sh)"
     skip_check "MCP initialize handshake" "requires the in-cage skill-server.py — run inside a rip-cage container"
     skip_check "MCP tools/list exposes list tool" "requires the in-cage skill-server.py — run inside a rip-cage container"
     skip_check "MCP tools/call list returns skills" "requires the in-cage skill-server.py — run inside a rip-cage container"
@@ -382,8 +382,8 @@ echo ""
 #
 # Host-vs-in-cage detection: reuses _TS_IN_CAGE (top of file), which tests
 # the same /etc/rip-cage/release sentinel this block always used. This script
-# is also invoked in-cage as the canonical path (cli/test.sh:138, docker exec
-# .../test-skills.sh), where ${_TS_DIR}/../rc resolves to /usr/local/lib/rc —
+# is also invoked in-cage as the canonical path (the baked-suite exec in cli/test.sh, running
+# test-skills.sh), where ${_TS_DIR}/../rc resolves to /usr/local/lib/rc —
 # not baked into the image — so sourcing it there is a guaranteed exit=127,
 # not a real check of anything (rip-cage-7atw.8). Skip cleanly in that case
 # rather than false-failing on a missing host artifact.
