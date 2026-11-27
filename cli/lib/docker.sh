@@ -31,6 +31,32 @@ _run_with_timeout() {
 }
 
 
+# _docker_is_rootless — true when the docker endpoint is a per-user socket
+# (rootless docker). Reads DOCKER_HOST, else the current context's endpoint
+# (`docker context inspect` reads local files and never calls the daemon, so
+# it is safe when the daemon is down). Bounded by _run_with_timeout.
+_docker_is_rootless() {
+  local _host="${DOCKER_HOST:-}"
+  if [[ -z "$_host" ]]; then
+    _host=$(_run_with_timeout 2 docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || _host=""
+  fi
+  case "$_host" in
+    unix://*/run/user/*/docker.sock) return 0 ;;
+    unix://"${XDG_RUNTIME_DIR:-/nonexistent-xdg}"/docker.sock) return 0 ;;
+  esac
+  return 1
+}
+
+# _docker_start_hint — the "how to start the daemon" command shared by
+# check_docker and `rc doctor --host` (rip-cage-apgq).
+_docker_start_hint() {
+  if _docker_is_rootless; then
+    echo "systemctl --user start docker"
+  else
+    echo "sudo systemctl start docker"
+  fi
+}
+
 # check_docker — verifies docker is installed and the daemon is responsive.
 #
 # A wedged daemon (e.g. OrbStack VM stuck mid-boot — socket file present but
@@ -61,7 +87,7 @@ check_docker() {
   if [[ "$_info_rc" -eq 124 ]]; then
     _msg="Docker daemon is unresponsive (no reply within ${_preflight_timeout}s). The daemon process may be alive but wedged. Try: 'orb restart' (OrbStack) or restart Docker Desktop, then retry. (Override the wait via RC_DOCKER_PREFLIGHT_TIMEOUT.)"
   else
-    _msg="Docker daemon is not reachable (docker info exited $_info_rc). Start Docker Desktop / OrbStack, or run: sudo systemctl start docker"
+    _msg="Docker daemon is not reachable (docker info exited $_info_rc). Start Docker Desktop / OrbStack, or run: $(_docker_start_hint)"
   fi
   if [[ "${OUTPUT_FORMAT:-human}" == "json" ]]; then
     json_error "$_msg" "DOCKER_DAEMON_UNREACHABLE"

@@ -135,6 +135,7 @@ _doctor_host() {
       printf "\nRemedy: install Docker Desktop or OrbStack — https://docs.docker.com/get-docker/\n"
     elif [[ "$_rc" -ne 0 ]]; then
       printf "\nRemedy: 'orb restart' (OrbStack) or restart Docker Desktop, then retry.\n"
+      [[ "$_rc" -ne 124 ]] && printf "Remedy (Linux): %s\n" "$(_docker_start_hint)"
     fi
     if [[ "$_msb_installed" -eq 0 ]]; then
       printf "\nRemedy: install msb — https://github.com/microsandbox/microsandbox\n"
