@@ -396,6 +396,27 @@ else
   fail "R2f (ex=${EX}): stdout=${JOUT} stderr=$(tr '\n' '|' < "$JERR" | cut -c1-300)"
 fi
 
+# R2g: a --output json RESUME reports too (stderr; stdout stays one JSON object).
+mk_inspect Stopped "$C2" "$SHA2V" /tree/pkg /tree-b/pkg
+: > "$LOG"
+JOUT=$(cd "${T}/cwd" && env RC_PYTHON3="${T}/bin/okpy" "$RC" up --output json --conf "$C2" "$PROJ" 2>"$JERR" < /dev/null); EX=$?
+if [[ "$EX" -eq 0 ]] && [[ "$(jq -c . <<<"$JOUT" 2>/dev/null | wc -l)" -eq 1 ]] \
+    && grep -q 'created with.*/tree/pkg.*/tree-b/pkg' "$JERR" && ! grep -qF 'created with' <<<"$JOUT" \
+    && ! grep -qF "${TREE}" "$JERR"; then
+  pass "R2g --output json resume: stderr has the created-with line, stdout is one JSON object"
+else
+  fail "R2g (ex=${EX}): stdout=${JOUT} stderr=$(tr '\n' '|' < "$JERR" | cut -c1-300)"
+fi
+
+# R2h: a --dry-run converge on a changed hidden set says "would recreate", never "recreating".
+mk_inspect Stopped "$C2" "stale-hash" /tree/pkg /tree-b/pkg
+run_up -- up --dry-run --conf "$C2" "$PROJ"
+if [[ "$EX" -eq 0 ]] && grep -qF 'would recreate it' <<<"$OUT" && ! grep -qF 'recreating it' <<<"$OUT"; then
+  pass "R2h --dry-run converge reason says would recreate"
+else
+  fail "R2h (ex=${EX}): $(tr '\n' '|' <<<"$OUT" | cut -c1-300)"
+fi
+
 # C8: two keys differ at once (host-tool presence and the hidden set): the
 # hidden-set reason is still printed. And with the config hash also differing.
 mk_inspect Stopped "$C" "stale-hash" /tree/pkg

@@ -1110,10 +1110,13 @@ _up_hidden_set_change_kind() {
 
 # _up_hidden_set_reason NAME KIND -- the one reason line a recreate on a hidden-set change prints.
 _up_hidden_set_reason() {
+  # Under --dry-run nothing is recreated: say "would recreate".
+  local _verb="recreating"
+  [[ "${DRY_RUN:-}" == "true" ]] && _verb="would recreate"
   if [[ "$2" == unrecorded ]]; then
-    log "Hidden repos: cage $1 has no record of the set it was created with (it predates rc.hidden-repos-sha) and rc now hides some; recreating it (ADR-002 D11)."
+    log "Hidden repos: cage $1 has no record of the set it was created with (it predates rc.hidden-repos-sha) and rc now hides some; ${_verb} it (ADR-002 D11)."
   else
-    log "Hidden repos changed since cage $1 was created: the set rc hides now differs from the one recorded at create; recreating it (ADR-002 D11)."
+    log "Hidden repos changed since cage $1 was created: the set rc hides now differs from the one recorded at create; ${_verb} it (ADR-002 D11)."
   fi
 }
 
@@ -1154,7 +1157,8 @@ _up_print_hidden_repos() {
   done <<< "${_UP_REPO_CLASS:-}"
 }
 
-# _up_report_hidden_repos NAME -- on resume or attach (human mode), one line
+# _up_report_hidden_repos NAME -- on resume or attach (both output modes; under
+# --output json the lines go to stderr), one line
 # naming the guest paths the cage was created with: the guest of every
 # .config.mounts[] entry of msb inspect whose host is the README dir. No host
 # path, no stored state. When the current scan differs from the cage's label,
