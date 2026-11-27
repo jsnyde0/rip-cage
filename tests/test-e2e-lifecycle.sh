@@ -16,10 +16,9 @@
 # `docker rm -f` + `docker volume rm` pair.
 #
 # FOLDED a5dk global-config isolation (per bead design): the setup block
-# below exports a FRESH temp XDG_CONFIG_HOME (benign empty-denylist
-# config.yaml + zero-byte tools.yaml, mirroring tests/_host-sandbox-lib.sh)
-# and unsets any pre-existing XDG_CONFIG_HOME so neither a real
-# host ~/.config/rip-cage/config.yaml NOR a host-set
+# below exports a FRESH, empty temp XDG_CONFIG_HOME and unsets any
+# pre-existing one, so neither the real host ~/.config/rip-cage (projects
+# configs, secrets) NOR a host-set
 # XDG_CONFIG_HOME env var can leak into the auth-warn matrix cases (which
 # invoke `rc up` many times over the course of this file and would
 # otherwise silently pick up ambient host config).
@@ -126,12 +125,12 @@ fi
 # ---------------------------------------------------------------------------
 # a5dk global-config isolation (folded into this bead per driver ruling).
 #
-# A fresh temp XDG_CONFIG_HOME seeded with a benign empty-denylist
-# config.yaml + zero-byte tools.yaml (mirrors tests/_host-sandbox-lib.sh's
-# fixture exactly), plus an explicit unset of any
+# A fresh, empty temp XDG_CONFIG_HOME (rc reads no global config.yaml or
+# tools.yaml since ADR-031 D2; the per-cage config is written into it below),
+# plus an explicit unset of any
 # ALREADY-EXPORTED XDG_CONFIG_HOME so the auth-warn matrix (cases 1-6 below,
-# each of which invokes rc up) cannot pick up either a real host
-# ~/.config/rip-cage/config.yaml OR a hostile/pre-set
+# each of which invokes rc up) cannot pick up either the real host
+# ~/.config/rip-cage OR a hostile/pre-set
 # XDG_CONFIG_HOME from the calling environment. Removed in CLEANUP.
 # ---------------------------------------------------------------------------
 # REAL_MSB_HOME: captured HERE, before any HOME override below, so a later
@@ -174,13 +173,6 @@ _link_real_docker() {
 unset XDG_CONFIG_HOME
 GLOBAL_CFG_TMP=$(_host_scratch_mktemp_d cfg)
 mkdir -p "${GLOBAL_CFG_TMP}/rip-cage"
-cat > "${GLOBAL_CFG_TMP}/rip-cage/config.yaml" <<'YAML'
-version: 2
-mounts:
-  denylist: []
-  allow_risky: null
-YAML
-touch "${GLOBAL_CFG_TMP}/rip-cage/tools.yaml"
 export XDG_CONFIG_HOME="$GLOBAL_CFG_TMP"
 
 CONTAINER_NAME="rc-e2e-test"
@@ -230,17 +222,18 @@ _find_cage_by_source_path() {
 #     allowed for THIS workspace; can legitimately fail on a workspace
 #     whose .rip-cage.yaml doesn't carry it.
 #   - "At least one skill present" -- zero skills is CORRECT under this
-#     script's own isolated-config fixture, which ships a ZERO-BYTE
-#     tools.yaml (see the XDG_CONFIG_HOME setup above). Attributed by
+#     script's own isolated-config fixture (the cage config written into
+#     the XDG_CONFIG_HOME set up above, with no row for a skill link's
+#     target). Attributed by
 #     direct measurement on a fixture cage (rip-cage-6v34.10): the floor
 #     mount is healthy and delivers all 36 entries, but ~/.claude/skills
 #     entries are RELATIVE symlinks (`../../code/personal/dotpi/agent/
 #     skills/<name>`) that resolve cage-side to /home/agent/code/..., a
-#     path that only exists when the operator's manifest mounts it there.
-#     Under an empty manifest that TOOL entry is absent, the path does not
+#     path that only exists when the operator's config mounts it there.
+#     Without that row the path does not
 #     exist, and all 36 resolve to nothing -- `rc doctor` reports it
 #     exactly: "skills-mount : WARN -- 36 entries, 36 broken symlink(s)"
-#     (the same cage on the real manifest reports 1 broken of 36). This is
+#     (the same cage under the real config reports 1 broken of 36). This is
 #     the documented projection contract (CLAUDE.md, "Skill-source
 #     symlinks", rip-cage-1pgp.1) behaving as designed, not a regression.
 #     Note the arm is HOST-COMPOSITION-DEPENDENT either way: on a host
@@ -509,10 +502,10 @@ else
 fi
 
 # (No recipe-presence check here.) dcg is an opt-in composable recipe; whether
-# a built cage contains it depends entirely on the operator's manifest
-# (~/.config/rip-cage/tools.yaml), NOT on a base-image invariant — this suite builds from
-# that manifest, so it cannot assert recipe presence/absence stably. Recipe wiring is
-# covered where a KNOWN manifest is composed: examples/dcg/smoke.sh. (rip-cage-1ssw)
+# a built cage contains it depends entirely on the operator's image
+# (their own Dockerfile, ADR-031), NOT on a base-image invariant — this suite runs whatever
+# image is built, so it cannot assert recipe presence/absence stably. Recipe wiring is
+# covered where a KNOWN image is composed: examples/dcg/smoke.sh. (rip-cage-1ssw)
 # (ssh-bypass recipe retired at the msb cutover, ADR-029 D3 — rip-cage-f1qo S5.)
 
 # Check 11: Pi verify line appears in init log (ADR-019 B3).
