@@ -295,10 +295,14 @@ _protected_paths_conf_bind_mounts() {
 
   # Both forms are normalized in jq rather than in shell. A string form is now
   # HOST:/GUEST[:OPTS] with no ':' inside either path.
-  # The guest path is canonicalized (// collapsed, /./ dropped, no trailing /)
-  # so every hide/refuse string compare sees one spelling (rip-cage-knve).
+  # The guest path is canonicalized (// collapsed, /./ dropped, .. resolved
+  # lexically, no trailing /) so every hide/refuse string compare sees one
+  # spelling (rip-cage-knve, rip-cage-wz81).
   printf '%s\n' "${_json}" | jq -r '
-    def canon: gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end;
+    def canon: if startswith("/") then
+        split("/") | reduce .[] as $s ([]; if $s == "" or $s == "." then . elif $s == ".." then .[:-1] else . + [$s] end)
+        | "/" + join("/")
+      else gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end end;
     .[]?
     | if type == "string" then
         split(":") as $f
@@ -602,10 +606,12 @@ EOF_DIRS
 #   6. it does not equal or contain an rc authority directory, nor lie inside
 #      the projects dir or the state root (the --conf dir leg is
 #      equals-or-contains only; ADR-032 D2; _UP_CONF_DIR, exported by rc up,
-#      supplies the config dir).
+#      supplies the config dir);
+#   7. it holds no .git entry at any depth, matched case-insensitively
+#      (rip-cage-wz81): the workspace's .git gets covers, this mount none.
 # --------------------------------------------------------------------------
 _beads_redirect_refusal() {
-  local _target="$1" _home_real _pat _list
+  local _target="$1" _home_real _pat _list _bd_git
   _home_real=$(realpath "$HOME" 2>/dev/null) || _home_real="$HOME"
   # rip-cage-p4ss.12: ~/.claude and ~/.pi may be symlinks (a dotfiles repo);
   # compare their realpaths, lowercased on macOS (case-insensitive APFS).
@@ -635,6 +641,9 @@ _beads_redirect_refusal() {
     return 2
   elif _mount_src_overlaps_authority_dir "$_target" "${_UP_CONF_DIR:-}"; then
     echo "${_target} equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory} (rc's authority directories are the projects directory, the config's directory and the state directory root), which no cage mount may reach (ADR-032 D2). Point the redirect at a .beads outside it, or delete it"
+    return 2
+  elif _bd_git=$(find "$_target" -iname .git -print -quit 2>/dev/null) && [[ -n "${_bd_git}" ]]; then
+    echo "${_target} holds a git repo (${_bd_git}); mounted read-write at /workspace/.beads, its hooks and config would be guest-writable and run by the host's git, and rc covers .git only at the workspace. Point the redirect at a .beads with no .git inside, or delete it"
     return 2
   else
     return 0
@@ -1355,7 +1364,10 @@ _protected_paths_conf_targets() {
   local _json
   _json="$(yq -o=json '.mounts // []' "$1" 2>/dev/null)" || return 1
   printf '%s\n' "${_json}" | jq -r '
-    def canon: gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end;
+    def canon: if startswith("/") then
+        split("/") | reduce .[] as $s ([]; if $s == "" or $s == "." then . elif $s == ".." then .[:-1] else . + [$s] end)
+        | "/" + join("/")
+      else gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end end;
     .[]?
     | if type == "string" then
         split(":") as $f | [ $f[0], ($f[1] // "" | canon) ]

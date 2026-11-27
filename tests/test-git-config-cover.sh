@@ -645,6 +645,14 @@ if [[ $RCODE -eq 0 ]] && [[ "$(_git_under /tree/pkg)" -eq 0 ]] && ! grep -qF "${
 else
   fail "K1 /tree/./pkg not equal to /tree/pkg (rc ${RCODE}): $(tail -3 <<<"$OUT")"
 fi
+# --- rip-cage-wz81: '..' segments resolve before matching ----------------------
+_refused_in "target ..-spelled under the hidden repo (/tree/x/../pkg/o)" "${FX}/outside:/tree/x/../pkg/o"
+_run k2 "${FX}:/tree" "${ALT}:/tree/x/../pkg"
+if [[ $RCODE -eq 0 ]] && [[ "$(_git_under /tree/pkg)" -eq 0 ]] && ! grep -qF "${HIDE_SRC}" <<<"$ARGV"; then
+  pass "K2 a mount targeted at /tree/x/../pkg is equal to the hide target /tree/pkg: owns it, no hide"
+else
+  fail "K2 /tree/x/../pkg not equal to /tree/pkg (rc ${RCODE}): $(tail -3 <<<"$OUT")"
+fi
 mkdir -p "${T}/capgit/.GIT/hooks"
 _refused_git "rw source under a .GIT directory (case-insensitive FS)" "${T}/capgit/.GIT/hooks:/gh2"
 

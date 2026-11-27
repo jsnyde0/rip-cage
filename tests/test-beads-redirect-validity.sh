@@ -172,6 +172,15 @@ _dry_run S "../../.claude/.beads"
 _expect_refuse S
 H="$H_SAVE"
 
+echo "=== G: a redirect target holding its own .git/hooks (rip-cage-wz81) ==="
+# The target mounts read-write at /workspace/.beads; a .git inside it would
+# hand the guest a repo's hooks the host's git runs, with no cover.
+mkdir -p "$H/code/gitbeads/.beads/.git/hooks"
+printf '{"dolt_mode":"embedded"}\n' > "$H/code/gitbeads/.beads/metadata.json"
+printf '#!/bin/sh\n' > "$H/code/gitbeads/.beads/.git/hooks/pre-commit"
+_dry_run G "../gitbeads/.beads"
+_expect_refuse G
+
 echo "=== B: bare-repo worktree -- cmd_test and cmd_up resolve the same .beads ==="
 # A worktree of a bare repo (common dir <root>/foo.git): the main repo's .beads
 # sits beside it at <root>/.beads, which is where cmd_up mounts it.
