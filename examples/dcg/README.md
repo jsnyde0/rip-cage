@@ -92,7 +92,9 @@ that hole.
 5. Runs the pinned `dcg` binary with the buffered stdin, and passes on its
    allow (exit 0) or deny (exit 2). If `dcg` is missing, not executable,
    killed by a signal or exits with any other code, the wrapper denies
-   (fail-closed).
+   (fail-closed). It also denies when `dcg` takes over 4 s, and when `dcg`
+   exits 0 printing something that is not a hook decision (a JSON object
+   with `hookSpecificOutput.permissionDecision`), matching `dcg-gate.ts`.
 
 **Never invoke `/usr/local/bin/dcg` directly from a hook** — always go through
 `dcg-guard`. Without this recipe composed, a hook that calls `dcg-guard`

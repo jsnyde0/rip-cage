@@ -21,11 +21,17 @@
 #      126, 3, a signal) would otherwise let every command through. Those
 #      cases emit a deny decision. dcg's own exit 0 (output passed through)
 #      and exit 2 (a block, passed through) are the only accepted outcomes.
+#   6. Bounding dcg with a timeout and checking its exit-0 output
+#      (rip-cage-acl2): a hung dcg is denied after DCG_TIMEOUT_SECS, under the
+#      pi gate's 5 s cap; exit 0 with non-empty stdout that is not a JSON
+#      object carrying hookSpecificOutput.permissionDecision is denied, as the
+#      pi gate (dcg-gate.ts) blocks non-JSON output.
 #
 # This wrapper is baked at a root-owned path; the agent cannot overwrite it.
 # NEVER invoke /usr/local/bin/dcg directly from PreToolUse — always use this.
 
 MAX_INPUT_BYTES=65536
+DCG_TIMEOUT_SECS=4
 
 deny() {
   # $1 is a fixed string with no JSON-special characters.
@@ -58,9 +64,23 @@ DCG_BIN=/usr/local/bin/dcg
 [ -f "$DCG_BIN" ] || deny "dcg-guard: $DCG_BIN is missing; refusing rather than running unguarded."
 [ -x "$DCG_BIN" ] || deny "dcg-guard: $DCG_BIN is not executable; refusing rather than running unguarded."
 
-out=$("$DCG_BIN" "$@")
+TIMEOUT_BIN=/usr/bin/timeout
+JQ_BIN=/usr/bin/jq
+[ -x "$TIMEOUT_BIN" ] || deny "dcg-guard: $TIMEOUT_BIN is missing; refusing rather than running dcg unbounded."
+
+out=$("$TIMEOUT_BIN" -k 1 "$DCG_TIMEOUT_SECS" "$DCG_BIN" "$@")
 rc=$?
 case "$rc" in
-  0|2) [ -n "$out" ] && printf '%s\n' "$out"; exit "$rc" ;;
+  0) ;;
+  2) [ -n "$out" ] && printf '%s\n' "$out"; exit 2 ;;
+  124) deny "dcg-guard: dcg did not answer within ${DCG_TIMEOUT_SECS}s; refusing rather than running unguarded." ;;
   *) deny "dcg-guard: dcg exited with unexpected status ${rc}; refusing rather than running unguarded." ;;
 esac
+# Exit 0: empty stdout is dcg's allow. Anything else must be a hook decision
+# object, or Claude would read the garbage as allow (rip-cage-acl2).
+[ -n "$out" ] || exit 0
+[ -x "$JQ_BIN" ] || deny "dcg-guard: $JQ_BIN is missing, so dcg's output cannot be checked; refusing."
+printf '%s' "$out" | "$JQ_BIN" -e 'type == "object" and (.hookSpecificOutput.permissionDecision | type == "string")' >/dev/null 2>&1 \
+  || deny "dcg-guard: dcg exited 0 with output that is not a hook decision; refusing rather than running unguarded."
+printf '%s\n' "$out"
+exit 0

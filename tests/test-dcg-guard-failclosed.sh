@@ -48,5 +48,26 @@ set_dcg 'cat >/dev/null; printf "{\"hookSpecificOutput\":{\"permissionDecision\"
 out="$("$T/guard" <<<"$IN")"; rc=$?
 if [ "$rc" = 0 ] && is_deny "$out" && grep -q fake <<<"$out"; then pass "control: dcg's own deny passes through"; else fail "control deny" "rc=$rc out=$out"; fi
 
+# rip-cage-acl2: exit 0 with non-empty stdout that is not a hook decision is a
+# fault, not an allow (Claude treats exit 0 + non-JSON stdout as allow); match
+# the pi gate (dcg-gate.ts), which blocks non-JSON output.
+set_dcg 'cat >/dev/null; echo "{not json"; exit 0'
+expect_deny "dcg exit 0 with non-JSON stdout"
+set_dcg 'cat >/dev/null; echo "{\"x\":1}"; exit 0'
+expect_deny "dcg exit 0 with schema-less JSON stdout"
+set_dcg 'cat >/dev/null; echo "[1,2]"; exit 0'
+expect_deny "dcg exit 0 with non-object JSON stdout"
+
+# rip-cage-acl2: a hung dcg is bounded by the wrapper and denied on expiry.
+set_dcg 'cat >/dev/null; sleep 30'
+start=$(date +%s)
+out="$("$T/guard" <<<"$IN")"; rc=$?
+elapsed=$(( $(date +%s) - start ))
+if [ "$rc" = 0 ] && is_deny "$out" && [ "$elapsed" -lt 15 ]; then
+  pass "hung dcg -> deny after ${elapsed}s (rc=$rc)"
+else
+  fail "hung dcg not bounded/denied" "rc=$rc elapsed=${elapsed}s out=$out"
+fi
+
 echo ""; echo "$((TOTAL - FAILURES))/$TOTAL passed"
 [ "$FAILURES" -eq 0 ]
