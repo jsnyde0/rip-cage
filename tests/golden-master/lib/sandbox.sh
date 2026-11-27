@@ -2,8 +2,8 @@
 # tests/golden-master/lib/sandbox.sh — shared fixture-tree + sandbox-env
 # machinery for the rc golden-master harness (rip-cage-9oyh §1).
 #
-# Mirrors tests/run-host.sh's driver-level sandbox idiom (RC_CONFIG_GLOBAL /
-# XDG_CONFIG_HOME pointing at a fixture config+manifest pair) and the
+# Mirrors tests/run-host.sh's driver-level sandbox idiom (XDG_CONFIG_HOME
+# pointing at a fixture config dir) and the
 # per-test HOME/XDG_CONFIG_HOME sandbox used throughout
 # tests/test-credential-mounts.sh and tests/test-image-drift-resume.sh.
 #
@@ -146,14 +146,12 @@ gm_capture() {
   # so it inherits the calling process's FULL environment. That's fine for
   # most vars (e.g. tests/run-host.sh's own driver fixture legitimately
   # wants ambient ordinary vars to pass through), but it means an ambient
-  # RC_CONFIG_GLOBAL/RC_CAGE_CONF/etc (e.g. run-host.sh ~line 193
-  # exports RC_CONFIG_GLOBAL for ITS OWN fixture) silently overrides the
-  # config golden-master cases resolve against -- capture.sh --check was
-  # 55/55 standalone but red inside the full run-host.sh suite. Explicitly
-  # `-u` every currently-exported RC_*/RIP_CAGE_* var before the _env
-  # assignments below: `env` processes args left-to-right, so a later
-  # explicit RC_CONFIG_GLOBAL=... in _env (the GM_CONFIG_GLOBAL opt-in a
-  # few lines down) still wins over an earlier `-u RC_CONFIG_GLOBAL` here.
+  # RC_CAGE_CONF/etc silently overrides the config golden-master cases
+  # resolve against -- capture.sh --check was 55/55 standalone but red
+  # inside the full run-host.sh suite. Explicitly `-u` every
+  # currently-exported RC_*/RIP_CAGE_* var before the _env assignments
+  # below: `env` processes args left-to-right, so a later explicit VAR=...
+  # in _env still wins over an earlier `-u VAR` here.
   # Deliberately NOT a full env -i clean-slate: that would also strip
   # LANG/LC_ALL and other base vars `rc` may read, risking collation drift
   # and colliding with the separate LC_ALL=C pin (rip-cage-qt4k). Scoped to
@@ -166,7 +164,6 @@ gm_capture() {
     _env_unset+=(-u "$_leak_var")
   done
   [[ -n "${GM_SHELL_OVERRIDE+x}" ]] && _env+=("SHELL=${GM_SHELL_OVERRIDE}")
-  [[ -n "${GM_CONFIG_GLOBAL:-}" ]] && _env+=("RC_CONFIG_GLOBAL=${GM_CONFIG_GLOBAL}")
   # Forward every currently-set GM_DOCKER_*/GM_MSB_* configuration var to
   # the child (the fake docker/msb shims read these directly -- rip-cage-
   # 5iti, S10: fake-bin/msb reuses the GM_DOCKER_* vocabulary for inspect

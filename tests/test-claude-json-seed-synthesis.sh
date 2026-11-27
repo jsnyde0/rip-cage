@@ -31,12 +31,9 @@
 #          ~/.claude/.claude.json, and absent from everywhere under /home/agent
 #   V8  -- NP: nothing is mounted at /home/agent/.claude.json
 #
-# CRITICAL: run-host.sh exports RC_CONFIG_GLOBAL pointing to a benign fixture
-# for the whole suite. Standalone runs must not inherit a dev machine's real
-# global config (e.g. a promoted network.egress.mediator that requires
-# egress=on — see rip-cage-u2ro). unset here and sandbox HOME/XDG_CONFIG_HOME
-# per cage, matching the test-auto-seed.sh pattern.
-unset RC_CONFIG_GLOBAL
+# CRITICAL: a standalone run must not read a dev machine's real rip-cage
+# config dir. HOME/XDG_CONFIG_HOME are sandboxed per cage, matching the
+# test-auto-seed.sh pattern.
 
 set -uo pipefail
 

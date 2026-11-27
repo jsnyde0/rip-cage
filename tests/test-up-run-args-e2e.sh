@@ -62,8 +62,6 @@ P_PI_CACHE=""
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1 -- $2"; FAILURES=$((FAILURES + 1)); }
 
-unset RC_CONFIG_GLOBAL
-
 cleanup() {
   [[ -n "${TEST_HOME:-}" && -d "${TEST_HOME:-}" ]] && rm -rf "$TEST_HOME"
   [[ -n "${EXT_DIR:-}" && -d "${EXT_DIR:-}" ]] && rm -rf "$EXT_DIR"

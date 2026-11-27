@@ -81,7 +81,7 @@ fi
 # This test manipulates ~/.pi/agent directly (mv-away, in-place overwrite,
 # rm -rf of an auto-seeded artifact). It must NEVER do that against the
 # operator's REAL ~/.pi/agent. The full-suite driver (tests/run-host.sh)
-# sandboxes XDG_CONFIG_HOME/RC_CONFIG_GLOBAL but deliberately does NOT set
+# sandboxes XDG_CONFIG_HOME but deliberately does NOT set
 # HOME — well-behaved tests are expected to sandbox their own (see
 # test-ssh-preflight.sh / test-ssh-config.sh for the same pattern). Point
 # HOME at a throwaway dir for the lifetime of this script BEFORE deriving

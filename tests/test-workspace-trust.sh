@@ -82,7 +82,6 @@ test_a_no_settings_json_ok() {
     HOME="$TEST_HOME" \
     DOCKER_CONFIG="${RC_TEST_REAL_DOCKER_CONFIG}" \
     XDG_CONFIG_HOME="${TEST_HOME}/.config" \
-    RC_CONFIG_GLOBAL="${TEST_HOME}/.config/rip-cage/config.yaml" \
     RC_CAGE_CONF="$(cage_conf_for "${TEST_WS}")" \
     bash "$RC" up --dry-run "$TEST_WS" 2>&1 >/dev/null
   ) || exit_code=$?
@@ -121,7 +120,6 @@ JSON
     HOME="$TEST_HOME" \
     DOCKER_CONFIG="${RC_TEST_REAL_DOCKER_CONFIG}" \
     XDG_CONFIG_HOME="${TEST_HOME}/.config" \
-    RC_CONFIG_GLOBAL="${TEST_HOME}/.config/rip-cage/config.yaml" \
     RC_CAGE_CONF="$(cage_conf_for "${TEST_WS}")" \
     bash "$RC" up --dry-run "$TEST_WS" 2>&1 >/dev/null
   ) || exit_code=$?
@@ -156,7 +154,6 @@ JSON
     HOME="$TEST_HOME" \
     DOCKER_CONFIG="${RC_TEST_REAL_DOCKER_CONFIG}" \
     XDG_CONFIG_HOME="${TEST_HOME}/.config" \
-    RC_CONFIG_GLOBAL="${TEST_HOME}/.config/rip-cage/config.yaml" \
     RC_CAGE_CONF="$(cage_conf_for "${TEST_WS}")" \
     bash "$RC" up --dry-run "$TEST_WS" 2>&1 >/dev/null
   ) || exit_code=$?
@@ -193,7 +190,6 @@ JSON
     HOME="$TEST_HOME" \
     DOCKER_CONFIG="${RC_TEST_REAL_DOCKER_CONFIG}" \
     XDG_CONFIG_HOME="${TEST_HOME}/.config" \
-    RC_CONFIG_GLOBAL="${TEST_HOME}/.config/rip-cage/config.yaml" \
     RC_CAGE_CONF="$(cage_conf_for "${TEST_WS}")" \
     bash "$RC" up --dry-run "$TEST_WS" 2>&1 >/dev/null
   ) || exit_code=$?
@@ -230,7 +226,6 @@ JSON
     HOME="$TEST_HOME" \
     DOCKER_CONFIG="${RC_TEST_REAL_DOCKER_CONFIG}" \
     XDG_CONFIG_HOME="${TEST_HOME}/.config" \
-    RC_CONFIG_GLOBAL="${TEST_HOME}/.config/rip-cage/config.yaml" \
     RC_CAGE_CONF="$(cage_conf_for "${TEST_WS}")" \
     bash "$RC" up --dry-run --allow-config-override "$TEST_WS" 2>&1 >/dev/null
   ) || exit_code=$?
