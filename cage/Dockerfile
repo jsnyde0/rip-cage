@@ -193,7 +193,7 @@ COPY --chmod=0755 tests/test-safety-stack.sh /usr/local/lib/rip-cage/test-safety
 COPY --chmod=0755 tests/run-recipe-smokes.sh /usr/local/lib/rip-cage/run-recipe-smokes.sh
 # The host-tool line's in-guest checks (ADR-032 D7), run by `rc test`: root-owned and
 # 0555 like the floor probe, so the agent cannot edit the check of its own route.
-COPY --chmod=0555 tests/test-host-tool.sh /usr/local/lib/rip-cage/test-host-tool.sh
+COPY tests/test-host-tool.sh /usr/local/lib/rip-cage/test-host-tool.sh
 RUN chown root:root /usr/local/lib/rip-cage/test-host-tool.sh \
     && chmod 0555 /usr/local/lib/rip-cage/test-host-tool.sh
 COPY --chmod=0644 cage/agent/settings.json /etc/rip-cage/settings.json
@@ -201,7 +201,7 @@ COPY --chmod=0644 cage/agent/settings.json /etc/rip-cage/settings.json
 # top-level keys from the operator's preferences file into the user-level settings.
 # Root-owned 0444, guarded by the floor probe. An operator widens it with a COPY
 # over this path in their own Dockerfile, never by editing rip-cage.
-COPY --chmod=0444 cage/agent/preference-keys /etc/rip-cage/preference-keys
+COPY cage/agent/preference-keys /etc/rip-cage/preference-keys
 RUN chown root:root /etc/rip-cage/preference-keys \
     && chmod 0444 /etc/rip-cage/preference-keys
 # cage-claude.md, cage-pi.md and the CC managed-settings floor-lock are provisioned
@@ -233,12 +233,12 @@ RUN chown root:root /usr/local/lib/rip-cage/floor-probe.sh \
 COPY --chmod=0755 cage/init/init-rip-cage.sh /usr/local/bin/init-rip-cage.sh
 # The host-tool line's in-cage client (ADR-032 D6): root-owned, 0555, probe-checked
 # (guard-file /usr/local/bin/host-tool) like the floor probe above.
-COPY --chmod=0555 cage/substrate/host-tool /usr/local/bin/host-tool
+COPY cage/substrate/host-tool /usr/local/bin/host-tool
 RUN chown root:root /usr/local/bin/host-tool \
     && chmod 0555 /usr/local/bin/host-tool
 # The agent's only ownership grant (ADR-002 D12): root-owned 0555 so the agent
 # cannot edit what sudo runs; probe-checked (guard-file).
-COPY --chmod=0555 cage/substrate/own-agent-dir /usr/local/lib/rip-cage/own-agent-dir
+COPY cage/substrate/own-agent-dir /usr/local/lib/rip-cage/own-agent-dir
 RUN chown root:root /usr/local/lib/rip-cage/own-agent-dir \
     && chmod 0555 /usr/local/lib/rip-cage/own-agent-dir
 COPY --chmod=0644 cage/substrate/skill-server.py /usr/local/lib/rip-cage/skill-server.py

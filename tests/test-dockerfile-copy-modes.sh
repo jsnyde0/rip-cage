@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/test-dockerfile-copy-modes.sh -- static pins on cage/Dockerfile.
 #
-#   M1 (rip-cage-z59s) every COPY from the build context carries --chmod=<mode>,
+#   M1 (rip-cage-z59s) every COPY from the build context sets an explicit mode
+#      (--chmod=<mode>, or an octal `RUN chmod` of its destination within 3 lines),
 #      so the image's file modes do not depend on the checkout's umask (a
 #      umask-002 clone used to ship settings.json 0664 and bd 0775, which the
 #      floor probe refuses). COPY --from=<stage> is exempt: its mode comes
@@ -21,16 +22,26 @@ pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 
 copies="$(grep -nE '^COPY ' "$DF" | grep -v -- '--from=')"
-missing="$(grep -v -- '--chmod=' <<<"$copies" || true)"
+# A COPY without --chmod passes only if one of the next 3 lines sets an octal
+# mode on its destination (`chmod 0555 <dst>`); `chmod +x` does not count, it
+# leaves a umask-002 group-write bit in place.
+missing=""
+while IFS= read -r row; do
+  [[ "$row" == *"--chmod="* ]] && continue
+  n="${row%%:*}"; dst="${row##* }"
+  if ! sed -n "$((n + 1)),$((n + 3))p" "$DF" | grep -qE "chmod 0[0-7]{3} ([^ ]+ )*${dst}( |\$)"; then
+    missing+="${row}"$'\n'
+  fi
+done <<<"$copies"
 if [[ -z "$copies" ]]; then
   fail "M1 found no COPY lines (grep target moved?)"
 elif [[ -n "$missing" ]]; then
   fail "M1 COPY without --chmod (mode follows the checkout's umask): ${missing}"
 else
-  pass "M1 all $(wc -l <<<"$copies" | tr -d ' ') context COPY lines carry --chmod"
+  pass "M1 all $(wc -l <<<"$copies" | tr -d ' ') context COPY lines set an explicit mode (--chmod or an octal RUN chmod)"
 fi
 
-loose="$(grep -oE -- '--chmod=[0-7]+' <<<"$copies" | sed 's/--chmod=//' | awk '{m=$0; g=substr(m,length(m)-1,1); o=substr(m,length(m),1); if (g ~ /[2367]/ || o ~ /[2367]/) print m}')"
+loose="$({ grep -oE -- '--chmod=[0-7]+' <<<"$copies" | sed 's/--chmod=//'; grep -oE 'chmod 0[0-7]{3}' "$DF" | sed 's/chmod //'; } | awk '{m=$0; g=substr(m,length(m)-1,1); o=substr(m,length(m),1); if (g ~ /[2367]/ || o ~ /[2367]/) print m}')"
 if [[ -n "$loose" ]]; then
   fail "M2 a COPY mode grants group/world write: ${loose}"
 else
