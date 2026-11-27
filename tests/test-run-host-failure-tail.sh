@@ -14,9 +14,9 @@ out=$(bash "${HERE}/run-host.sh" --host-only --only 'test-rh-expected-skip-fixtu
   --expect-no-skip 'test-rh-expected-skip-fixture.sh' 2>&1); rc=$?
 summary=${out##*TEST FILE(S) FAILED ===}
 
-[[ "$rc" -eq 1 ]] && pass "run exits 1 on the failing fixture" || fail "exit was $rc, want 1"
-[[ "$summary" == *"FAILED: test-rh-expected-skip-fixture.sh"* ]] && pass "summary names the failing file" || fail "no FAILED line in summary"
-[[ "$summary" == *"| SKIP: this fixture has no precondition"* ]] && pass "summary carries the failing file's output tail" || fail "summary lacks output tail: $summary"
+if [[ "$rc" -eq 1 ]]; then pass "run exits 1 on the failing fixture"; else fail "exit was $rc, want 1"; fi
+if [[ "$summary" == *"FAILED: test-rh-expected-skip-fixture.sh"* ]]; then pass "summary names the failing file"; else fail "no FAILED line in summary"; fi
+if [[ "$summary" == *"| SKIP: this fixture has no precondition"* ]]; then pass "summary carries the failing file's output tail"; else fail "summary lacks output tail: $summary"; fi
 
 echo "failures: $FAILURES"
 [[ "$FAILURES" -eq 0 ]]
