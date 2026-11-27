@@ -84,7 +84,7 @@ Set visibility to **Public**:
 ./packaging/scripts/update-formula-sha.sh
 ```
 
-This waits for the source tarball to be downloadable, then patches **both** the versioned tarball `url` tag **and** the `sha256` in `packaging/Formula/rip-cage.rb`, and syncs the copy to the sibling tap clone (`../homebrew-rip-cage/`, where it lands at `Formula/rip-cage.rb`) if present.
+This waits for the source tarball to be downloadable, **verifies it against the local tag** (the gunzipped tarball must equal `git archive --format=tar --prefix=rip-cage-<ver>/ v<ver>`, and `v<ver>` must point at the reviewed commit: `RC_RELEASE_COMMIT=<sha>`, default `origin/main`; otherwise it refuses and pins nothing, *rip-cage-jnxo.4*), then patches **both** the versioned tarball `url` tag **and** the `sha256` in `packaging/Formula/rip-cage.rb`, and syncs the copy to the sibling tap clone (`../homebrew-rip-cage/`, where it lands at `Formula/rip-cage.rb`) if present.
 
 > **The `url` and `sha256` MUST move together** *(v0.9.0 lesson C / `rip-cage-homebrew-formula-url-sha-coupling`)*: a stale `url` against a fresh `sha256` ships a formula whose tarball fails checksum and breaks `brew install` for **every** user on that release. This shipped broken on v0.5.0/v0.5.1 before the script was fixed to `sed` the `url` from `VERSION` alongside the `sha256`.
 
@@ -93,7 +93,10 @@ This waits for the source tarball to be downloadable, then patches **both** the 
 The actual breakage point is `brew`'s own download+checksum, not the formula text. Verify against the *pushed* formula:
 
 ```bash
-# (a) cross-check the live tarball sha against the pinned sha
+# (a) the pin was already checked against the LOCAL TAG in step 6: update-formula-sha.sh
+#     refuses unless the gunzipped GitHub tarball equals `git archive` of v$(cat VERSION) and the
+#     tag is at the reviewed commit (RC_RELEASE_COMMIT, default origin/main). This re-check is the
+#     pushed formula against the live tarball (the bytes brew will fetch):
 curl -sL "https://github.com/jsnyde0/rip-cage/archive/refs/tags/v$(cat VERSION).tar.gz" | shasum -a 256
 #     ^ must equal the sha256 in packaging/Formula/rip-cage.rb
 
