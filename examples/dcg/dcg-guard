@@ -15,7 +15,12 @@
 #      command (fail-open)"), so padding a destructive command past 64 KiB
 #      would pass. The command is a substring of the hook JSON, so capping the
 #      whole input at 64 KiB keeps the command under both limits.
-#   5. exec-ing the pinned dcg binary with the buffered stdin.
+#   5. Running the pinned dcg binary with the buffered stdin and failing
+#      CLOSED (rip-cage-2csy): a Claude hook exit other than 0/2 is
+#      non-blocking, so a missing, non-executable or crashing dcg (exit 127,
+#      126, 3, a signal) would otherwise let every command through. Those
+#      cases emit a deny decision. dcg's own exit 0 (output passed through)
+#      and exit 2 (a block, passed through) are the only accepted outcomes.
 #
 # This wrapper is baked at a root-owned path; the agent cannot overwrite it.
 # NEVER invoke /usr/local/bin/dcg directly from PreToolUse — always use this.
@@ -49,4 +54,13 @@ unset DCG_DISABLE
 unset DCG_POLICY_DEFAULT_MODE
 unset DCG_CUSTOM_PATHS
 
-exec /usr/local/bin/dcg "$@"
+DCG_BIN=/usr/local/bin/dcg
+[ -f "$DCG_BIN" ] || deny "dcg-guard: $DCG_BIN is missing; refusing rather than running unguarded."
+[ -x "$DCG_BIN" ] || deny "dcg-guard: $DCG_BIN is not executable; refusing rather than running unguarded."
+
+out=$("$DCG_BIN" "$@")
+rc=$?
+case "$rc" in
+  0|2) [ -n "$out" ] && printf '%s\n' "$out"; exit "$rc" ;;
+  *) deny "dcg-guard: dcg exited with unexpected status ${rc}; refusing rather than running unguarded." ;;
+esac
