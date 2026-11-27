@@ -6,7 +6,7 @@
 # associative arrays (declare -A), and the ${VAR^^}/${VAR,,} case-conversion
 # parameter expansions -- any of these silently break `rc up` etc. on a stock
 # Mac with no error until the exact line executes (rip-cage-vyko: mapfile at
-# cli/up.sh:1222/1233 did exactly this). This gate greps rc, cli/, cli/lib/,
+# the `mapfile` calls in cli/up.sh did exactly this). This gate greps rc, cli/, cli/lib/,
 # and cage/init/ for those bash-4-only constructs and fails naming file:line.
 #
 # Self-match note: this file's own body necessarily contains the pattern

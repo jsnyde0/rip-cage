@@ -66,7 +66,7 @@
 # SAME extraction idiom, aimed at the DIFFERENT block that owns the OTHER
 # _image_absent branch -- `if [[ "$_image_absent" == false ]]; then ... fi`
 # (cli/up.sh, the image-PRESENT branch). Before this bead, "present" only
-# ever meant "msb lists $IMAGE by NAME" (cli/up.sh:2474-2478) -- a name
+# ever meant "msb lists $IMAGE by NAME" (the `_image_absent` computation in cli/up.sh) -- a name
 # match with genuinely DIFFERENT layer content (status 1) never resynced,
 # only ever warned, forever. The fix makes that branch msb-load docker's
 # image, in the same shell, the same way the absent branch already does,

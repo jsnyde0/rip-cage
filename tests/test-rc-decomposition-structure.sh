@@ -812,7 +812,7 @@ echo ""
 #     many non-invocation mentions of "rc build" elsewhere in tests/ (see
 #     tests/run-host.sh for the noise this
 #     guards against). A build counts as SAFE if the joined invocation line
-#     carries -t/--tag OR sets RC_IMAGE= (rc:69 -- both set the same $IMAGE
+#     carries -t/--tag OR sets RC_IMAGE= (the `IMAGE` default near the top of `rc` -- both set the same $IMAGE
 #     cmd_build acts on; RC_IMAGE is the env-var spelling of the same escape).
 #
 #     SCOPE: originally the four e2e files named in rip-cage-q4t6's producer

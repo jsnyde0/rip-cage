@@ -15,8 +15,8 @@
 #       and bash would emit "return: can only `return' from a function or sourced
 #       script" to stderr. The ABSENCE of that error on stderr is the load-bearing
 #       proof that piped-exec is correctly classified as INVOKED, not sourced.
-#   (d) Predicate-sync: the guard predicate at rc:5 is textually identical to the
-#       dispatch-skip predicate at rc:']] && return 0'. Drift between the two is the regression
+#   (d) Predicate-sync: the strict-mode guard predicate at the top of rc is textually identical to the
+#       dispatch-skip predicate at the bottom of rc (`]] && return 0`). Drift between the two is the regression
 #       this fix must not introduce (acceptance criterion 4).
 #
 # All assertions are discriminating positive controls — none is vacuous.
@@ -136,7 +136,7 @@ echo ""
 
 # ---------------------------------------------------------------------------
 # (d) Predicate-sync: the guard predicate at rc:'Apply strict mode' (header) must be textually
-#     identical to the dispatch-skip predicate at rc:']] && return 0'. If they drift apart,
+#     identical to the dispatch-skip predicate at the bottom of rc (`]] && return 0`). If they drift apart,
 #     the sourced-vs-invoked classification could diverge between the two sites.
 #
 #     We extract the common substring from each line and assert both are present.

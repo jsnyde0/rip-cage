@@ -111,7 +111,7 @@ trap cleanup EXIT
 #     DRIFT_CONTAINER_INSPECT_FAIL="true". Default 3 -- T7's `rc up` running
 #     branch: the sandbox's own image-digest check, inside
 #     _up_resolve_resume_image_drift_running, is the THIRD call (existing_path
-#     label-read cli/up.sh:2461 is the first, the state check cli/up.sh:2496
+#     label-read in `cli/up.sh` is the first, the state check there
 #     the second). R7 (rip-cage-syzk) sets this to 4 for `rc reload`'s flow:
 #     _msb_exists (1st), verify_rc_container's label read (2nd), the state
 #     check (3rd), then _msb_image_drift_status's own
@@ -207,7 +207,7 @@ chmod +x "${STUB_DIR}/msb"
 # Fake docker (rip-cage-7bs3, T8): this file deliberately left the REAL
 # docker on PATH for T1-T7 (see the file header's END-TO-END REQUIREMENT
 # note) -- check_docker's `docker info` preflight and up.sh's `_image_absent`
-# computation (cli/up.sh:2473) ran against a genuinely reachable daemon and
+# computation (cli/up.sh) ran against a genuinely reachable daemon and
 # a genuinely present, version-current `rip-cage:latest`. T8 needs a
 # CONTROLLABLE docker-side layer list for the new image-layer-drift
 # comparator, so this stub now shadows docker too -- but its DEFAULTS

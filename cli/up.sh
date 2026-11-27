@@ -3316,7 +3316,7 @@ cmd_up() {
     if [[ "$_drift_status" -eq 1 ]]; then
       local _drift_docker_digest _drift_msb_digest_before
       # `|| true` on both: display-only lookups for the notice text below,
-      # guarded against `set -e` (rc:6, applied whenever `rc` is EXECUTED
+      # guarded against `set -e` (the strict-mode guard at the top of `rc`, applied whenever `rc` is EXECUTED
       # rather than sourced) -- a failed digest lookup must never abort
       # `rc up` itself, only fall back to "unknown" in the message.
       _drift_docker_digest=$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null) || true

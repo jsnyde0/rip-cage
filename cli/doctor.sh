@@ -771,7 +771,7 @@ cmd_doctor() {
     # read by this bd (empirically confirmed against a real skewed cage).
     # A workspace with no .beads/ or no git repo skips that leg with a note
     # rather than failing — not every cage workspace is a beads/git project.
-    # NOTE: rc runs under `set -euo pipefail` when executed (rc:5-7), so every
+    # NOTE: rc runs under `set -euo pipefail` when executed (the strict-mode guard at the top of `rc`), so every
     # probe below that captures a possibly-failing msb exec must use the
     # `var=$(cmd) || rc=$?` idiom or an `if cmd; then` conditional — a bare
     # `cmd && var=1` / `var=$(cmd); rc=$?` aborts cmd_doctor silently on the

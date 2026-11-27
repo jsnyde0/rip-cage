@@ -5,7 +5,7 @@
 # cage/init/init-rip-cage.sh's host-bridge preflight probe (ADR-016 D2) used
 # to (a) probe only Docker/OrbStack bridge names, never the msb bridge name,
 # and (b) overwrite a pre-set $CAGE_HOST_ADDR (the correct value rc up
-# already computed at cli/up.sh:963) with whatever it probed. Both functions
+# already computed in cli/up.sh) with whatever it probed. Both functions
 # now live at the top of init-rip-cage.sh, guarded by RC_INIT_LIB_ONLY so a
 # host-side test can source ONLY the function definitions (no bind-mount
 # chowns, mise install, or Claude Code bootstrap) and stub the resolver.

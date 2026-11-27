@@ -104,7 +104,7 @@ info() {
 # ---------------------------------------------------------------------------
 # Guards: docker + msb + image. Self-skip (exit 0) when any is missing --
 # never fake a PASS. (rc up needs BOTH runtimes: docker for image
-# provisioning, msb for the sandbox lifecycle -- rc:195-198.)
+# provisioning, msb for the sandbox lifecycle -- check_docker, then the msb calls in cli/up.sh.)
 # ---------------------------------------------------------------------------
 if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   echo "SKIP: docker not available/responsive -- skipping $(basename "$0")"
