@@ -167,6 +167,36 @@ else
   fail "M3: zero-violation call under set -euo pipefail does not abort the caller" "exit=${M3_EXIT} out='${M3_OUT}'"
 fi
 
+# M4 (rip-cage-wdl6): the guest resolver's search-domain retry
+# (`example.com.<cage>`) is not a real name. Dropped when the bare name is also
+# denied; a lone suffixed name (no bare form) is kept.
+SFX_STUB_DIR="${DV_TMP}/sfx-stub"
+mkdir -p "$SFX_STUB_DIR"
+cat > "${SFX_STUB_DIR}/msb" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --version) echo "msb 0.7.4-stub"; exit 0 ;;
+  logs) cat <<'LOG'
+{"d":"DEBUG microsandbox_network::dns::forwarder: DNS query denied by network policy domain=example.com\n", "s":"system", "t":"2026-07-26T00:00:00.000Z"}
+{"d":"DEBUG microsandbox_network::dns::forwarder: DNS query denied by network policy domain=example.com.dv-cage\n", "s":"system", "t":"2026-07-26T00:00:00.100Z"}
+{"d":"DEBUG microsandbox_network::dns::forwarder: DNS query denied by network policy domain=example.com\n", "s":"system", "t":"2026-07-26T00:00:01.000Z"}
+{"d":"DEBUG microsandbox_network::dns::forwarder: DNS query denied by network policy domain=lone.example.org.dv-cage\n", "s":"system", "t":"2026-07-26T00:00:02.000Z"}
+LOG
+    exit 0 ;;
+esac
+exit 1
+STUB
+chmod +x "${SFX_STUB_DIR}/msb"
+M4_OUT=$(PATH="${SFX_STUB_DIR}:$PATH" bash -c "
+  source '$MSB_LIB'
+  _msb_denied_domains_from_trace_log 'dv-cage'
+")
+if [[ "$M4_OUT" == $'example.com\nlone.example.org.dv-cage' ]]; then
+  pass "M4: search-domain retry dropped when bare name present (example.com once); lone suffixed name kept"
+else
+  fail "M4: search-domain retry dropped when bare name present" "got: '$M4_OUT'"
+fi
+
 echo ""
 
 # ---------------------------------------------------------------------------

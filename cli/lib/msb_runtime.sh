@@ -524,7 +524,8 @@ _msb_stop_graceful() {
 # to work around).
 #
 # Echoes empty (never errors) when the sandbox has no logs yet or no
-# denials occurred.
+# denials occurred. A search-domain retry (`<name>.<cage>`) is dropped when
+# the bare `<name>` is also present (rip-cage-wdl6).
 #
 # rip-cage-5iti (S10 finding): `grep -o` exits 1 on zero matches -- the
 # common/default case for a healthy cage with no denials. Callers'
@@ -542,7 +543,20 @@ _msb_denied_domains_from_trace_log() {
   msb logs "$name" --source system --json 2>/dev/null \
     | { grep -o 'DNS query denied by network policy domain=[^\\"]*' || true; } \
     | sed 's/^DNS query denied by network policy domain=//' \
-    | awk '!seen[$0]++'
+    | awk -v sfx=".$name" '
+        !seen[$0]++ { n++; list[n] = $0 }
+        END {
+          # rip-cage-wdl6: the guest resolver retries a denied name with its
+          # search domain (msb 0.7.x: the cage name), logging
+          # `example.com.<cage>`. Drop it only when the bare name is also
+          # denied in this log; a lone suffixed name is kept (conservative).
+          for (i = 1; i <= n; i++) {
+            d = list[i]
+            if (length(d) > length(sfx) && substr(d, length(d) - length(sfx) + 1) == sfx \
+                && (substr(d, 1, length(d) - length(sfx)) in seen)) continue
+            print d
+          }
+        }'
 }
 
 
