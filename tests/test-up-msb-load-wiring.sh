@@ -592,6 +592,58 @@ else
   fail "P3c: expected exit 0, got '$_p3_ec'" "$_p3_out"
 fi
 
+# ---------------------------------------------------------------------------
+# N1/N2 (rip-cage-2ozn): a FAILED 'msb load' (msb exits non-zero) must stop
+# rc up before any msb create -- msb would otherwise boot its previous image
+# or pull the tag from a registry ('Not authorized'). Both call sites.
+# ---------------------------------------------------------------------------
+FAKE_BIN_NLOAD=$(mktemp -d)
+cp "$FAKE_BIN/docker" "$FAKE_BIN_NLOAD/docker"
+cat > "$FAKE_BIN_NLOAD/msb" <<'FAKEEOF'
+#!/usr/bin/env bash
+echo "msb $*" >> "$RC_TEST_CALL_LOG"
+case "${1:-}" in
+  load) echo "Error: storage root is group-writable" >&2; exit 1 ;;
+  image)
+    case "${2:-}" in
+      inspect) echo '{"layers":[{"diff_id":"sha256:zzzzzz"}]}'; exit 0 ;;
+    esac
+    exit 0
+    ;;
+esac
+exit 0
+FAKEEOF
+chmod +x "$FAKE_BIN_NLOAD/msb"
+
+echo ""
+echo "=== N1: image-absent provisioning, 'msb load' FAILS -> rc up exits non-zero, names the failed load, never continues ==="
+_save_fake_bin="$FAKE_BIN"; FAKE_BIN="$FAKE_BIN_NLOAD"
+: > "$CALL_LOG"
+_n1_out=$(run_absent_block "$UP_SH")
+FAKE_BIN="$_save_fake_bin"
+if grep -q "msb load FAILED" <<<"$_n1_out"; then
+  pass "N1a: the failed load is named on the error path"
+else
+  fail "N1a: expected an error naming the failed msb load" "$_n1_out"
+fi
+if ! grep -q '^RC_TEST_FLAG_AFTER=' <<<"$_n1_out"; then
+  pass "N1b: the block exited before continuing toward msb create"
+else
+  fail "N1b: block fell through after a failed load" "$_n1_out"
+fi
+
+echo ""
+echo "=== N2: image-present resync, 'msb load' FAILS -> exit non-zero, names the failed load, never continues ==="
+: > "$CALL_LOG"
+_n2_out=$(run_present_block "$UP_SH" "$FAKE_BIN_NLOAD")
+_n2_ec=$(grep -o 'RC_TEST_BLOCK_EXIT=[0-9]*' <<<"$_n2_out" | head -1 | cut -d= -f2)
+if [[ "$_n2_ec" != "0" ]] && grep -q "msb load FAILED" <<<"$_n2_out"; then
+  pass "N2: failed resync load exits non-zero ('$_n2_ec') and names the failed load"
+else
+  fail "N2: expected non-zero exit naming the failed load, got '$_n2_ec'" "$_n2_out"
+fi
+rm -rf "$FAKE_BIN_NLOAD"
+
 rm -rf "$FAKE_BIN_RESYNC" "$FAKE_BIN_LOADFAILS"
 rm -f "$LOAD_MARKER" "$LOAD_MARKER_2"
 

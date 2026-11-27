@@ -3321,6 +3321,18 @@ cmd_up() {
       # lose that global to the subshell, making the status-3 fallback
       # below go permanently quiet even on a genuinely failed resync.
       _build_msb_load || true
+      # rip-cage-2ozn: a FAILED load (msb present, load errored -- _build_msb_load
+      # set _RC_MSB_LOAD_WARNED) leaves msb on its previous image or none, so the
+      # cage would boot stale or die on a registry pull. Same contract as
+      # cmd_build (rip-cage-14j4); a never-attempted load (msb absent) is not a failure.
+      if [[ "${_RC_MSB_LOAD_WARNED:-0}" -eq 1 ]]; then
+        if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+          json_error "msb load FAILED; msb still holds the stale or missing ${IMAGE} (see warning above)" "MSB_LOAD_FAILED"
+        else
+          echo "Error: msb load FAILED -- msb still holds the STALE or missing '${IMAGE}' (see warning above); refusing to create a cage from it." >&2
+          exit 1
+        fi
+      fi
       if [[ "${_RC_MSB_LOAD_SUCCEEDED:-0}" -eq 1 ]]; then
         # "ran ... to resync", not "resynced": _RC_MSB_LOAD_SUCCEEDED only
         # says the 'msb load' COMMAND reported success, not that the cache
@@ -3860,10 +3872,21 @@ cmd_up() {
     # all. Placed HERE at the caller (_pull_or_build's one and only caller)
     # rather than inside _pull_or_build_local so it dominates BOTH legs, not
     # just the local-build one -- a GHCR-pulled image is exactly as absent
-    # from msb's cache as a built one. Best-effort, following cmd_build's own
-    # idiom (the `_build_msb_load || true` calls in cmd_build): its exit code is deliberately not
-    # propagated into rc up's own.
+    # from msb's cache as a built one. A failed load stops rc up
+    # just below (rip-cage-2ozn), the same contract cmd_build holds (14j4).
     _build_msb_load || true
+    # rip-cage-2ozn: a FAILED load (msb present, load errored -- _build_msb_load
+    # set _RC_MSB_LOAD_WARNED) leaves msb on its previous image or none, so the
+    # cage would boot stale or die on a registry pull. Same contract as
+    # cmd_build (rip-cage-14j4); a never-attempted load (msb absent) is not a failure.
+    if [[ "${_RC_MSB_LOAD_WARNED:-0}" -eq 1 ]]; then
+      if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+        json_error "msb load FAILED; msb still holds the stale or missing ${IMAGE} (see warning above)" "MSB_LOAD_FAILED"
+      else
+        echo "Error: msb load FAILED -- msb still holds the STALE or missing '${IMAGE}' (see warning above); refusing to create a cage from it." >&2
+        exit 1
+      fi
+    fi
     # rip-cage-0v47: AFTER _build_msb_load, never before -- same ordering
     # rip-cage-7bs3 already enforces in cmd_build (pre-load, msb's
     # cache still holds whatever it held before, so a pre-load compare is
