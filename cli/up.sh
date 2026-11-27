@@ -3987,7 +3987,11 @@ cmd_up() {
     # refuse an over-ceiling fresh create BEFORE the pull/build/tag/save/load
     # transfer, not after it. The quiet preflight is the same assembly the
     # --replace and converge paths run; the real create keeps its own check.
-    _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit" quiet
+    # Only with a resolved config: cmd_up refuses an unresolved one before here,
+    # so an empty _UP_CAGE_CONF means a caller outside that flow (nothing to count).
+    if [[ -n "${_UP_CAGE_CONF:-}" ]]; then
+      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit" quiet
+    fi
     if ! _pull_or_build; then
       if [[ "$OUTPUT_FORMAT" == "json" ]]; then
         json_error "Image provisioning failed (pull and build both failed)" "BUILD_FAILED"
