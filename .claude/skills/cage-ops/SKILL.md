@@ -190,6 +190,14 @@ rip-cage-8jg5.4, used steps 1-4 as written.)
    msb exec <cage> -- <cmd> < /dev/null
    ```
 
+   The rule is for plain `msb exec`, which buffers. For **two-way stdio** (a
+   JSON-lines protocol, a stdio permission-prompt tool, `pi --mode rpc`
+   behind a PATH shim) use `msb exec --stream <cage> -- <cmd>` and leave
+   stdin open: it streams stdin and stdout both ways as the bytes arrive, with
+   no PTY (measured on msb 0.7.8: `echo hi | msb exec --stream <cage> -- cat`
+   prints `hi`, exit 0; rip-cage-ssnr). Done when your first line gets its
+   answer before you close stdin.
+
    Headless `claude -p` through this path returns, but can take minutes; the
    bound to give it is in [`examples/claude/`](../../../examples/claude/README.md#headless-claude--p-from-the-host).
 
