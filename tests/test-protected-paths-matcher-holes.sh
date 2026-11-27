@@ -142,6 +142,17 @@ run "$T/c5b.yaml"
 if [[ $_rc -eq 0 ]]; then pass "H3 a symlink to an unprotected dir is not refused"
 else fail "H3 false positive on a harmless symlink (err: $_err)"; fi
 
+# --- H5 (rip-cage-mkj6): a mount source that is a symlink to a dir holding .env
+mkdir -p "$T/real5"; printf 'S\n' > "$T/real5/.env"
+ln -s "$T/real5" "$T/wsl5"
+conf "$T/c8.yaml" "  - \"$T/wsl5:/w\""
+run "$T/c8.yaml"
+if { [[ $_rc -eq 0 ]] && covers ":/w/.env:ro"; } || [[ $_rc -ne 0 ]]; then
+  pass "H5 a symlinked mount source holding .env is covered (or refused)"
+else
+  fail "H5 symlinked source .env uncovered (rc $_rc, out: $_out, err: $_err)"
+fi
+
 # --- H4: case variants (names compare case-insensitively on every host) -----
 mkdir -p "$T/ci/.SSH"
 conf "$T/c6.yaml" "  - \"$T/ci/.SSH:/x\""

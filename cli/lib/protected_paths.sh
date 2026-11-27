@@ -985,7 +985,7 @@ _protected_paths_depth_cut() {
   while [[ "${_h}" == */ && "${_h}" != "/" ]]; do _h="${_h%/}"; done
   _names="$(printf '%s\n' "${_ent}" | sed -n 's/^prune://p' | sed 's/[][*.^$\\]/\\&/g' | paste -sd'|' -)"
   _re="(^|/)(${_names:-@@none@@})(/|$)"
-  find "${_h}" -mindepth "$(( _d + 1 ))" -maxdepth "$(( _d + 1 ))" -print 2>/dev/null \
+  find -H "${_h}" -mindepth "$(( _d + 1 ))" -maxdepth "$(( _d + 1 ))" -print 2>/dev/null \
     | PP_RE="${_re}" PP_N="$(( ${#_h} + 2 ))" awk 'substr($0, ENVIRON["PP_N"]) !~ ENVIRON["PP_RE"] { print; exit }'
   return 0
 }
@@ -1255,7 +1255,7 @@ _protected_paths_enforce() {
         echo "Error: the cage config ${_conf} mounts ${_host}, which contains the protected path ${_found} — and that is neither a regular file nor a directory, so msb has no mount that can cover it. Refusing to launch rather than leaving it exposed (ADR-031 D2, fail closed). Move it out of the mounted tree, or narrow the mount." >&2
         return 1
       fi
-    done < <(find "${_host}" -mindepth 1 ${_depth_args[@]+"${_depth_args[@]}"} \( "${_find_expr[@]}" \) -print ${_prune_expr[@]+"${_prune_expr[@]}"} 2>/dev/null | LC_ALL=C sort)
+    done < <(find -H "${_host}" -mindepth 1 ${_depth_args[@]+"${_depth_args[@]}"} \( "${_find_expr[@]}" \) -print ${_prune_expr[@]+"${_prune_expr[@]}"} 2>/dev/null | LC_ALL=C sort)
   done <<< "${_mounts}"
 
   if [[ ${#_covers[@]} -gt 0 ]]; then
