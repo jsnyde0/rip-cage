@@ -34,8 +34,11 @@ image:
   the snippet and checks the digests' shape.
 - `RC_TEST_IMAGE=<your image> tests/test-msb-factory-socket-api-drive.sh` —
   asserts the in-cage `herdr --version` equals the snippet's pin.
-- `tests/test-msb-lifecycle-cockpit-reregistration.sh` — boots the start hook
-  on your image: integration install, attach, re-registration on resume.
+- `RC_TEST_IMAGE=<your image> tests/test-msb-lifecycle-cockpit-reregistration.sh`
+  — boots the start hook on your image: integration install, attach,
+  re-registration on resume. It sits in the container tier of
+  `tests/run-host.sh` (a full run, not `--host-only`), and self-skips on an
+  image without herdr.
 
 ## Use it
 
