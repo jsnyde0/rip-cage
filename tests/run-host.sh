@@ -873,6 +873,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-cc-managed-settings-probe.sh"  # rip-cage-wlwc.1: D8 CC managed-settings anchor probe — enforces un-suppressibly + deny-wins? (NEEDS_CONTAINER+AUTH; self-skips if no cage or unauthed)
   run_test "${SCRIPT_DIR}/test-cc-dcg-managed-settings.sh"   # rip-cage-r9n4: DCG managed-settings regression — managed deny survives stripping ALL agent-writable layers (NEEDS_CONTAINER+AUTH; self-skips if no cage or unauthed)
   run_test "${SCRIPT_DIR}/test-dcg-guard-oversize.sh"   # rip-cage-rsh9.5: examples/dcg/dcg-guard denies hook input over 64 KiB (dcg fails open past its limits); padded 300 KB and 70 KB destructive inputs denied, 1 KB benign allowed byte-exact; wrapper copy with rewritten paths + fake dcg, host-only
+  run_test "${SCRIPT_DIR}/test-docker-rootless-hint.sh"   # rip-cage-apgq: docker-unreachable hint names systemctl --user start docker on rootless hosts (rc up preflight + rc doctor --host)
   # test-selftest-classifier.sh / test-selftest-mode-gating.sh /
   # test_selftest_endpoint.py / test-selftest-integration.sh retired: they
   # tested the in-cage firewall startup self-test guard (init-firewall.sh /
