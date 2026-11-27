@@ -69,6 +69,16 @@
 
 set -uo pipefail
 
+# rip-cage-56gf: T17/T20 signal their own child with `kill -INT $$` and expect
+# the lib's INT trap to fire. A shell started with SIGINT ignored (any
+# background launch without job control: `bash this-file &`, i.e. every
+# concurrent gate run) cannot trap it, so those cases fail only when the file
+# runs concurrently. Re-exec once with SIGINT restored to its default.
+if [[ -z "${_RC_56GF_REEXEC:-}" && "$(trap -p INT)" == *"''"* ]] && command -v perl >/dev/null 2>&1; then
+  export _RC_56GF_REEXEC=1
+  exec perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' bash "$0" "$@"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
 FAILURES=0
