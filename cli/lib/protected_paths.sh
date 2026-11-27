@@ -607,14 +607,25 @@ EOF_DIRS
 _beads_redirect_refusal() {
   local _target="$1" _home_real _pat _list
   _home_real=$(realpath "$HOME" 2>/dev/null) || _home_real="$HOME"
+  # rip-cage-p4ss.12: ~/.claude and ~/.pi may be symlinks (a dotfiles repo);
+  # compare their realpaths, lowercased on macOS (case-insensitive APFS).
+  local _bd_t="$_target" _bd_cl _bd_pi
+  _bd_cl=$(realpath "${_home_real}/.claude" 2>/dev/null) || _bd_cl="${_home_real}/.claude"
+  _bd_pi=$(realpath "${_home_real}/.pi" 2>/dev/null) || _bd_pi="${_home_real}/.pi"
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    _bd_t=$(printf '%s' "$_bd_t" | tr '[:upper:]' '[:lower:]')
+    _bd_cl=$(printf '%s' "$_bd_cl" | tr '[:upper:]' '[:lower:]')
+    _bd_pi=$(printf '%s' "$_bd_pi" | tr '[:upper:]' '[:lower:]')
+  fi
   if [[ "$_target" =~ [[:cntrl:]] ]]; then
     echo "its resolved path contains control characters"
   elif [[ "$(basename "$_target")" != ".beads" || ! -f "${_target}/metadata.json" ]]; then
     echo "${_target} is not a .beads dir (needs the name .beads and a metadata.json)"
   elif [[ "$_target" == "${_home_real}"/.* ]]; then
     echo "${_target} is inside a home dotdir"
-  elif [[ "${_home_real}/.claude" == "$_target"/* || "${_home_real}/.pi" == "$_target"/* ]]; then
-    echo "${_target} is an ancestor of ~/.claude or ~/.pi"
+  elif [[ "${_bd_t}" == "${_bd_cl}" || "${_bd_t}" == "${_bd_cl}"/* || "${_bd_t}" == "${_bd_pi}" || "${_bd_t}" == "${_bd_pi}"/* \
+         || "${_bd_cl}" == "${_bd_t}"/* || "${_bd_pi}" == "${_bd_t}"/* ]]; then
+    echo "${_target} is, is inside, or is an ancestor of ~/.claude or ~/.pi (compared by realpath, so a symlinked ~/.claude counts)"
   elif _pat=$(_protected_paths_path_match "$_target"); then
     _list=$(_protected_paths_resolve 2>/dev/null) || _list="your protected-paths list"
     echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there; otherwise point the redirect at a .beads outside every protected path, or delete it"

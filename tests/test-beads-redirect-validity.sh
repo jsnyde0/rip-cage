@@ -159,6 +159,19 @@ echo "=== N: realpath carries a newline ==="
 _dry_run N "../nl-link/.beads"
 _expect_refuse N
 
+echo "=== S: ~/.claude is a symlink into a dotfiles repo holding its own .beads (rip-cage-p4ss.12) ==="
+# The target's realpath (T/dotfiles/cl/.beads) sits outside every literal home
+# dotdir, so only comparing against the REALPATH of ~/.claude refuses it.
+H_SAVE="$H"
+H="${T}/home-s"
+mkdir -p "$H/.config/rip-cage" "$H/code" "${T}/dotfiles/cl/.beads" "$H/.pi/agent"
+printf '{}\n' > "${T}/dotfiles/cl/.beads/metadata.json"
+ln -s "${T}/dotfiles/cl" "$H/.claude"
+[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
+_dry_run S "../../.claude/.beads"
+_expect_refuse S
+H="$H_SAVE"
+
 echo "=== B: bare-repo worktree -- cmd_test and cmd_up resolve the same .beads ==="
 # A worktree of a bare repo (common dir <root>/foo.git): the main repo's .beads
 # sits beside it at <root>/.beads, which is where cmd_up mounts it.
