@@ -237,7 +237,7 @@ while IFS= read -r _entry; do
   [[ "$_entry" == prune:* ]] && continue
   _entry="${_entry#file:}"
   _src="${T}/p-src-${_entry#.}"
-  mkdir -p "$_src"
+  mkdir -p "$_src" "$(dirname "${_src}/${_entry}")"  # rip-cage-l38x: slash entries (.config/gcloud, gh/hosts.yml) need their parent dir
   printf '%s\n' "$MARKER" > "${_src}/${_entry}"
   write_conf "${T}/p.yaml" "$_src"
   _out=$(run_rc "${T}/p.yaml" "$SHIPPED_LIST" --dry-run "$WS" </dev/null 2>&1); _rc=$?
