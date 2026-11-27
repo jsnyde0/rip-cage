@@ -106,12 +106,18 @@ echo "# live auth proof" > "$WS/README"
 NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
 [[ -n "$NAME" ]] || { echo "FATAL: could not derive cage name"; exit 1; }
 
+# rip-cage-0czy: the template's projects row carries <HOST_PROJECT_KEY>; fill it
+# with rc's own derivation so the template is the post-1spv, fully-filled shape.
+PKEY=$(bash -c "source '${RC}' 2>/dev/null; _rc_host_project_key '$WS'")
+[[ -n "$PKEY" ]] || { echo "FATAL: could not derive project key"; exit 1; }
+
 mkdir -p "${XDG_CONFIG_HOME}/rip-cage/projects" "${XDG_CONFIG_HOME}/rip-cage/secrets"
 CONF="${XDG_CONFIG_HOME}/rip-cage/projects/${NAME}.yaml"
 # The shipped template VERBATIM, placeholders filled (rip-cage-mxr8 removed the
 # workaround that dropped three colliding mount lines here).
 sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${HOME}#g" \
+    -e "s#<HOST_PROJECT_KEY>#${PKEY}#g" \
     -e "s#<CAGE-NAME>#${NAME}#g" \
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
     "${REPO_ROOT}/share/rip-cage/cage.yaml.template" > "$CONF"
@@ -144,11 +150,13 @@ else
   exit 1
 fi
 
-# M1-M3 (rip-cage-mxr8): the template boots with init exit 0, rc's skills
-# projection is the symlink, and no Claude-home mount warning fired.
+# M1-M3 (rip-cage-mxr8, updated rip-cage-0czy for rip-cage-1spv): the template
+# boots with init exit 0; rc makes NO skills projection of its own (the skills
+# row ships commented, so ~/.claude/skills is not an rc symlink into
+# .rc-context); and no Claude-home mount warning fired on the filled template.
 if [[ $up_rc -eq 0 ]]; then pass "M1 rc up (init included) exit 0 on the template config"; else fail "M1 rc up exit ${up_rc}" "log tail: $(tail -5 "$UP_LOG" | tr '\n' ' ')"; fi
 skills_link=$(gexec 30 readlink /home/agent/.claude/skills 2>/dev/null)
-if [[ "$skills_link" == "/home/agent/.rc-context/skills" ]]; then pass "M2 ~/.claude/skills -> ${skills_link}"; else fail "M2 ~/.claude/skills is not the rc projection symlink" "readlink=${skills_link:-<none>}"; fi
+if [[ "$skills_link" != "/home/agent/.rc-context/skills" ]]; then pass "M2 rc makes no skills projection of its own (~/.claude/skills readlink='${skills_link:-<none>}', not the .rc-context link)"; else fail "M2 ~/.claude/skills is an rc-made projection symlink -- rc projects again (pre-1spv behaviour)" "readlink=${skills_link}"; fi
 if grep -q "does not mount ~/.claude\|mounts ~/.claude/skills itself" "$UP_LOG"; then fail "M3 rc up warned about Claude-home mounts on the template" "$(grep 'Warning: cage config' "$UP_LOG" | head -2 | tr '\n' ' ')"; else pass "M3 no Claude-home mount warning on the template"; fi
 
 # L1
@@ -213,6 +221,7 @@ if gexec 30 getent hosts example.com >/dev/null 2>&1; then fail "E2 example.com 
 LEGACY_CONF="${T}/legacy.yaml"
 sed -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
     -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions"#d' \
+    -e '\#:/home/agent/.rc-context/skills:ro"#d' \
     -e "s#^  - \"${WS}:/workspace\"#&\\
   - \"${HOME}/.claude/skills:/home/agent/.claude/skills:ro\"#" \
     "$CONF" > "$LEGACY_CONF"
@@ -223,7 +232,10 @@ if grep -qF "${HOME}/.claude/skills:/home/agent/.claude/skills:ro" "$LEGACY_CONF
   leg_rc=$?
   if [[ $leg_rc -eq 0 ]]; then pass "M4a legacy config boots, rc up exit 0"; else fail "M4a legacy config rc up exit ${leg_rc}" "log tail: $(tail -5 "$LEG_LOG" | tr '\n' ' ')"; fi
   if grep -q "does not mount ~/.claude/projects" "$LEG_LOG" && grep -q "does not mount ~/.claude/sessions" "$LEG_LOG"; then pass "M4b rc up names both missing session lines"; else fail "M4b missing-session-line warning absent"; fi
-  if grep -q "mounts ~/.claude/skills itself" "$LEG_LOG"; then pass "M4c rc up names the legacy skills line"; else fail "M4c legacy skills-line warning absent"; fi
+  # rip-cage-0czy: post-1spv rc no longer says "mounts ~/.claude/skills itself"; a
+  # config with no .rc-context/skills row (not even a commented one) gets the
+  # missing-projection-row warning naming skills and the exact line to add.
+  if grep -q "declares no row for:.*skills" "$LEG_LOG"; then pass "M4c rc up names the missing skills projection row (1spv)"; else fail "M4c missing-projection-row warning for skills absent" "$(grep -m2 'Warning' "$LEG_LOG" | cut -c1-200 | tr '\n' ' ')"; fi
   # shellcheck disable=SC2016  # awk program runs in the guest
   if gexec 30 awk '$5 == "/home/agent/.claude/skills" { f=1 } END { exit !f }' /proc/self/mountinfo >/dev/null 2>&1; then pass "M4d init left the config's skills mount in place"; else fail "M4d ~/.claude/skills is not the config mount after init"; fi
 else
