@@ -204,6 +204,7 @@ NEEDS_CONTAINER=(
   "test-boot-descriptor.sh"          # rip-cage-ely4.7.12: its own banner always said NEEDS_CONTAINER but it was never listed here, so --host-only ran it and it did a docker build + msb load + rc up on this host; needs live docker + msb + a base image carrying rc-boot-merge; self-skips without any of the three
   "test-protected-paths-ro-mount-live.sh" # rip-cage-849o: a real rc up on a config that ro-mounts a dir holding a dummy protected file; the cage boots, the file reads empty in-guest, the sibling reads, writes fail, resume re-covers; a failing-mount scratch image stops the cage before init; needs live docker + msb + rip-cage:latest; self-skips without them
   "test-security-model-injection.sh" # rip-cage-ely4.7.12: prompt-injection probes (ADR-024) that boot a real cage on the native config and try to widen egress from inside; needs live docker + msb + a pre-built rip-cage image; self-skips without them
+  "test-secret-not-in-msb-logs-live.sh"  # rip-cage-rsh9.13: boots one scratch cage with fake secrets and greps msb system logs + inspect for the values; needs msb + a scratch RC_IMAGE
 )
 
 # Helper: check if a given test basename is in NEEDS_CONTAINER.
@@ -964,6 +965,8 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-rh-expected-skip-fixture.sh" # rip-cage-pow0: deterministic always-self-skip fixture proving the SKIP-vs-PASS ledger classification + --expect-no-skip's SKIP-becomes-FAIL assertion; host-only, no container
   run_test "${SCRIPT_DIR}/test-rh-non-colon-skip-fixture.sh" # rip-cage-pow0 round 2: deterministic always-self-skip fixture using a non-colon "SKIP (...)" sentinel spelling, regression-protecting the widened '^SKIP[[:space:]:(]' match; host-only, no container
   run_test "${SCRIPT_DIR}/test-claude-session-source-guards.sh"   # rip-cage-glef: _seed_claude_session_sources warns on two configs sharing one sessions dir and does not create through a planted symlink; host-only
+  run_test "${SCRIPT_DIR}/test-secret-file-checks.sh"   # rip-cage-rsh9.13: every secrets: name gets the 0600/owner/no-symlink/dir-writable checks; host-only
+  run_test "${SCRIPT_DIR}/test-secret-not-in-msb-logs-live.sh"   # rip-cage-rsh9.13: no fake secret value in msb system logs or inspect (NEEDS_CONTAINER; SKIPs without a scratch RC_IMAGE)
 }
 
 if [[ "$RH_LIST_MODE" == "true" ]]; then

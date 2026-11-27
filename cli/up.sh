@@ -2076,17 +2076,48 @@ _up_prepare_conf_secret_env() {
   local _conf="$1"
   local _secret_dir
   _secret_dir="$(_protected_paths_secrets_dir)"
-  local _sname _sfile _svalue
+  local _sname _sfile _svalue _smode _suid _sdirmode _dir_bad=""
 
   command -v yq &>/dev/null || return 0
   [[ -r "$_conf" ]] || return 0
+
+  # rip-cage-rsh9.13: the file checks `rc auth` runs for CCTOK hold for every
+  # secret name. A file that fails one is not exported (msb then fails loud
+  # naming the unset variable), never read. A secrets dir another user owns or
+  # can write into lets that user swap a file, so no file under it is read.
+  # The dir's read bits are NOT required closed (0700): a 0755 dir is what
+  # `mkdir -p` makes, the files are 0600, and refusing it would break every
+  # existing operator for a names-only exposure. Deferred, not forgotten.
+  if [[ -d "$_secret_dir" ]]; then
+    _suid=$(stat -c '%u' "$_secret_dir" 2>/dev/null || stat -f '%u' "$_secret_dir" 2>/dev/null || echo "")
+    _sdirmode=$(_auth_file_mode "$_secret_dir" 2>/dev/null || echo "")
+    if [[ "$_suid" != "$(id -u)" ]]; then
+      _dir_bad="is not owned by you"
+    elif [[ -n "$_sdirmode" && "${_sdirmode: -2}" =~ [2367] ]]; then
+      _dir_bad="is writable by group or others (mode ${_sdirmode}); use chmod 700"
+    fi
+  fi
 
   while IFS= read -r _sname; do
     [[ -z "$_sname" ]] && continue
     # Already exported by the operator: leave it alone.
     [[ -n "${!_sname:-}" ]] && continue
     _sfile="${_secret_dir}/${_sname}"
-    [[ -f "$_sfile" ]] || continue
+    [[ -f "$_sfile" || -L "$_sfile" ]] || continue
+    if [[ -n "$_dir_bad" ]]; then
+      echo "Warning: ${_secret_dir} ${_dir_bad}; secret '${_sname}' was not read — msb will fail loud unless ${_sname} is exported." >&2
+      continue
+    fi
+    if [[ -L "$_sfile" ]]; then
+      echo "Warning: ${_sfile} is a symlink; secret '${_sname}' was not read. Save the value in a regular file there (mode 0600) — msb will fail loud unless ${_sname} is exported." >&2
+      continue
+    fi
+    _smode=$(_auth_file_mode "$_sfile" 2>/dev/null || echo "")
+    _suid=$(stat -c '%u' "$_sfile" 2>/dev/null || stat -f '%u' "$_sfile" 2>/dev/null || echo "")
+    if [[ "$_smode" != "600" || "$_suid" != "$(id -u)" ]]; then
+      echo "Warning: ${_sfile} must be a file you own with mode 0600 (is ${_smode:-unknown}, uid ${_suid:-unknown}); secret '${_sname}' was not read — run chmod 600 on it. msb will fail loud unless ${_sname} is exported." >&2
+      continue
+    fi
     if [[ ! -r "$_sfile" ]]; then
       echo "Warning: ${_sfile} holds the value for secret '${_sname}' but is not readable — msb will fail loud unless ${_sname} is exported." >&2
       continue

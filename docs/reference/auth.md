@@ -44,6 +44,8 @@ chmod 600 ~/.config/rip-cage/secrets/CCTOK
 
 `rc up` reads that file and exports it for msb, so an unattended run needs no pre-export.
 
+For every `secrets:` name, `rc up` reads the value only from a regular file you own with mode `0600`, in a secrets directory that is yours and not writable by group or others; a symlink, a looser mode or a writable directory is named in a warning, the value is not read, and msb then fails loud on the unset variable. A `0700` directory is recommended; `0755` is not refused (rip-cage-rsh9.13).
+
 A cage config mount that equals, lies inside, or contains `$XDG_CONFIG_HOME/rip-cage/secrets` is refused before any msb call (`SECRETS_DIR_INSIDE_MOUNT`), and `rc up`'s printed suggestion for a skill-symlink row never names a source that would be, contain or lie inside it (it names the target alone, or none) — either way, the file above never rides into a cage as a mounted directory.
 
 ### `rc auth`
