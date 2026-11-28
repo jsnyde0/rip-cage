@@ -76,7 +76,7 @@ TEST_WS="${TEST_HOME}/workspace"; mkdir -p "$TEST_WS"
 
 RC_ERR="" RC_EXIT=0 RC_LOG=""
 run_up() { # $1 state  $2 image label  [$3 = "unknown" to run a VERSION-less rc tree]
-  RC_LOG=$(mktemp "${TMPDIR:-/tmp}/rc-skew-log-XXXXXX")
+  RC_LOG=$(mktemp "${TEST_HOME}/rc-skew-log-XXXXXX")
   local _conf _sha _errfile _rc="$RC"
   _errfile=$(mktemp)
   _conf=$(HOME="$TEST_HOME" cage_conf_for "$TEST_WS")
@@ -85,7 +85,7 @@ run_up() { # $1 state  $2 image label  [$3 = "unknown" to run a VERSION-less rc 
     # rc derives RC_VERSION from the VERSION file; a copy with none models "unknown".
     if [[ -z "$UNK_TREE" ]]; then
       UNK_TREE=$(mktemp -d "${TMPDIR:-/tmp}/rc-skew-tree-XXXXXX")
-      cp -R "${SCRIPT_DIR}/.." "$UNK_TREE/tree" 2>/dev/null
+      rsync -a --exclude='.beads' "${SCRIPT_DIR}/../" "$UNK_TREE/tree/" 2>/dev/null
       rm -f "$UNK_TREE/tree/VERSION"
     fi
     _rc="$UNK_TREE/tree/rc"
