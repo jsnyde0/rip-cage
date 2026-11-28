@@ -52,12 +52,6 @@ _host_tools_mounts_from_inspect() {
   jq -r '.config.mounts[]?.host // empty' <<<"${_raw}"
 }
 
-# _host_tools_resolve_path ABS_PATH -- the path walker shared with the
-# authority-directory predicate; exit 2 on a dangling symlink or a loop.
-_host_tools_resolve_path() {
-  _protected_paths_walk_path "$@"
-}
-
 # The jq program: schema validation and normalization in one pass. A defect is
 # raised with error({loc, msg}) and caught as {"__err": {loc, msg}}; the first
 # one raised wins. Unknown keys are refused at every level.
@@ -224,7 +218,7 @@ _host_tools_load_mounts() {
   while IFS= read -r _line || [[ -n "${_line}" ]]; do
     [[ -n "${_line}" ]] || continue
     # exit 2 (dangling) still prints the best lexical resolution; use it.
-    _real="$(_host_tools_resolve_path "${_line}")" || true
+    _real="$(_protected_paths_walk_path "${_line}")" || true
     [[ -n "${_real}" ]] || _real="${_line}"
     _real="${_real%/}"
     _HT_MOUNTS="${_HT_MOUNTS}${_real}"$'\t'"${_line}"$'\n'
@@ -278,7 +272,7 @@ _host_tools_scan_literal() {
       if [[ "${_ch}" == "/" && "${_prev}" != "/" ]]; then
         _cand="${_piece:${_i}}"
         _rc=0
-        _res="$(_host_tools_resolve_path "${_cand}")" || _rc=$?
+        _res="$(_protected_paths_walk_path "${_cand}")" || _rc=$?
         if [[ "${_rc}" -ne 0 ]]; then
           _HT_ERR_MSG="element \"${_el}\" has a dangling symlink or a symlink loop (or a chain of more than 40 links) on \"${_cand}\"; the cage could create the target"
           return 1
@@ -351,7 +345,7 @@ _host_tools_load() {
 
   # The declaration file itself must not lie inside any mount.
   local _frc=0 _fres _fsrc
-  _fres="$(_host_tools_resolve_path "${_file}")" || _frc=$?
+  _fres="$(_protected_paths_walk_path "${_file}")" || _frc=$?
   if [[ "${_frc}" -ne 0 ]]; then
     _host_tools_fail "${_file}" "(declaration file)" "cannot be resolved (dangling symlink or loop)"
     return 1
@@ -451,7 +445,7 @@ _rc_socket_path_check() {
 _host_tools_path_outside_mounts() {
   local _p="$1" _mf="$2" _res _src _rc=0
   _host_tools_load_mounts "${_mf}"
-  _res="$(_host_tools_resolve_path "${_p}")" || _rc=$?
+  _res="$(_protected_paths_walk_path "${_p}")" || _rc=$?
   [[ "${_rc}" -eq 0 ]] || return 2
   if _src="$(_host_tools_mount_hit "${_res}")"; then
     printf '%s\n' "${_src}"
@@ -471,7 +465,7 @@ _rc_python3() {
     _p="$(command -v "${_p}" 2>/dev/null)" || _p=''
   fi
   [[ -n "${_p}" ]] || return 1
-  _real="$(_host_tools_resolve_path "${_p}")" || _rc=$?
+  _real="$(_protected_paths_walk_path "${_p}")" || _rc=$?
   [[ "${_rc}" -eq 0 && -f "${_real}" && -x "${_real}" ]] || return 1
   printf '%s\n' "${_real}"
 }
