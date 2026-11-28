@@ -60,7 +60,7 @@ echo "=== test-rc-test-suite-continuation.sh ==="
 echo ""
 
 RTC_TMP=$(mktemp -d)
-trap 'rm -rf "$RTC_TMP"' EXIT
+trap 'rm -rf "$RTC_TMP" "${STUB_DIR:-}"' EXIT
 
 CAGE_NAME="rtc-stub-cage"
 WS_SOURCE_PATH="${RTC_TMP}/ws"
