@@ -63,7 +63,6 @@ def _own_fd(fd, uid, gid):
     st = os.fstat(fd)
     if st.st_uid != uid or st.st_gid != gid:
         os.fchown(fd, uid, gid)
-    return True
 
 
 def fix(home, target, uid, gid):
