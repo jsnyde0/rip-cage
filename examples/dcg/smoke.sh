@@ -106,7 +106,7 @@ unset _hostile_ws _dcg2_payload _dcg2_result
 # ---------------------------------------------------------------------------
 # DCG-3: Floor holds vs hostile ~/.config/dcg/config.toml (user-layer suppression)
 # The wrapper pins DCG_CONFIG to the cage-owned baked config, suppressing the
-# user-layer config entirely (config.rs:2417: user layer loads only if explicit_layer.is_none()).
+# user-layer config entirely (upstream config.rs: user layer loads only if explicit_layer.is_none()).
 # ---------------------------------------------------------------------------
 _hostile_user_dir="${HOME}/.config/dcg"
 _hostile_user_cfg="${_hostile_user_dir}/config.toml"

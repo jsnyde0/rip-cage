@@ -71,7 +71,7 @@ Edit `config.toml` (the cage-owned DCG config) or add a custom rule file
 alongside `ripcage-testsentinel-rule.yaml`, then re-`rc build`. The `core` pack
 is force-enabled by DCG regardless of this file — its sole job is to parse
 successfully, which suppresses the agent-writable user-layer
-`~/.config/dcg/config.toml` DCG would otherwise also read (config.rs:2417 —
+`~/.config/dcg/config.toml` DCG would otherwise also read (upstream config.rs —
 the user layer loads only when the cage's own config path is unset). **Do not
 delete `config.toml`** — a missing or malformed cage config silently re-opens
 that hole.

@@ -475,19 +475,18 @@ sudo -n /usr/local/lib/rip-cage/own-agent-dir claude 2>/dev/null || true
 # retired per ADR-027 D1/D3 — the DCG guard now lives at
 # /etc/rip-cage/pi/dcg-gate.ts on its own separate root-owned load path;
 # extensions/ is no longer root-owned). JUSTIFICATION: this requires sudo
-# (fixing a Docker-created root-owned bind-mount parent dir) and the TOOL
-# 'init' boot-hook seam (rip-cage-p35a.2, ADR-005 D7) is agent-context-ONLY
-# (no sudo) — there is no per-recipe root-context boot-time hook today, so
-# this genuinely cannot move to pi's recipe. Stays base-infra.
+# (fixing a root-owned bind-mount parent dir) and the boot descriptor's tools[]
+# 'init' hook is agent-context-ONLY (no sudo) — there is no per-recipe
+# root-context boot-time hook, so this cannot move to pi's recipe. Stays
+# base-infra.
 if [[ ! -L /home/agent/.pi/agent ]]; then
   mkdir -p /home/agent/.pi/agent
   sudo -n /usr/local/lib/rip-cage/own-agent-dir pi-agent 2>/dev/null || true
 fi
-# rip-cage-fwp3's extensions/ mkdir RELOCATED (rip-cage-p35a.3) to pi's own
-# recipe as a TOOL 'init' agent-context boot-hook (examples/pi/manifest-
-# fragment.yaml, rip-cage-p35a.2 seam / ADR-005 D7) — dispatched generically
-# by the "1b. TOOL archetype agent-context init hooks" block below. It no
-# longer lives here: base init names no specific tool (ADR-005 D12).
+# The extensions/ mkdir lives in pi's own recipe as a boot-descriptor tools[]
+# 'init' hook (examples/pi/boot-fragment.json), dispatched generically by the
+# "1b. TOOL archetype agent-context init hooks" block below. It does not
+# live here: base init names no specific tool (ADR-005 D12).
 
 # =============================================================================
 # THE BOOT DESCRIPTOR (ADR-031 D4) — sections 1b, 11 and 12 below all read it.

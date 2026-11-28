@@ -227,8 +227,7 @@ _doctor_bd_version_compare() {
 # front (host source is a dir, no msb-exec probe issued — no stat storm);
 # everything else (regular file, socket, or a host path that no longer
 # exists at all) gets exactly one msb-exec destination probe
-# (`_msb_exec ... -- test -e`, msb-side counterpart to the old docker-exec
-# probe).
+# (`_msb_exec ... -- test -e`, the probe is msb-side).
 #
 # DESTINATION-FIRST predicate (rip-cage-uben live-negative-control fix,
 # 2026-07-06): the in-cage DESTINATION is probed BEFORE looking at the host
@@ -412,8 +411,7 @@ _doctor_format_dead_mounts() {
 # credentials file left to probe and no "none" posture left to distinguish
 # from a healthy default. In-cage auth is exactly one of two env vars:
 #   1. CLAUDE_CODE_OAUTH_TOKEN — the msb --secret-injected placeholder for the
-#      CCTOK binding (mirrors the check tests/test-safety-stack.sh already
-#      uses via docker exec, ~line 187).
+#      CCTOK binding (the same check tests/test-safety-stack.sh makes).
 #   2. ANTHROPIC_API_KEY — the alternate API-key flow.
 # A cage with neither set FAILs. Kept as its own pure/testable helper (same
 # idiom as _doctor_format_dead_mounts) so it's unit-testable without a live

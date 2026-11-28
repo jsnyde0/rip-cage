@@ -22,7 +22,7 @@ to reach them from *inside* the cage.
 - `localhost` and `127.0.0.1` refer to the **cage**, not the host. A service
   on `localhost:5432` inside the cage is a service running in this container.
 - To reach a service running on the **host**, use `$CAGE_HOST_ADDR`
-  (set by init; falls back to literal `host.docker.internal`). Example:
+  (set by init; falls back to the first of `host.microsandbox.internal`, `host.docker.internal`, `host.orb.internal` that resolves). Example:
   ```bash
   # Probe a specific host port without guessing
   python3 -c "import socket; s=socket.socket(); s.settimeout(2); \
@@ -32,11 +32,11 @@ to reach them from *inside* the cage.
   from the cage if one of these is true:
   (a) that service publishes its port via `ports:` in its compose file, in
       which case it's reachable at `$CAGE_HOST_ADDR:<published-port>`; or
-  (b) the cage is attached to that project's compose network (future
-      `rc up --join-network`; not available today).
+  (b) you ask the operator to publish it (the cage cannot join a host compose
+      network).
   If neither applies, you will see `connection refused` or `no route` no
   matter what hostname or IP you try.
-- The egress firewall (ADR-012) restricts *internet* access, not host access.
+- The egress allowlist (msb default-deny, ADR-031) restricts *internet* access, not host access.
   "I can reach `$CAGE_HOST_ADDR`" and "I can reach github.com" are independent
   questions — do not conflate `connection refused` (no service on that port)
   with `firewall blocked` (destination not in allowlist).
@@ -57,8 +57,7 @@ echo "CAGE_HOST_ADDR=$CAGE_HOST_ADDR"
 
 ### Precedents inside the cage that already use this bridge
 
-- Beads Dolt server (ADR-007): `BEADS_DOLT_SERVER_HOST=host.docker.internal`
-- Firewall CA trust (ADR-012): proxy endpoint lives on the host
+- Beads Dolt server (ADR-007): `BEADS_DOLT_SERVER_HOST=host.microsandbox.internal`
 
 If a tool *inside* the cage works but your new connection doesn't, the problem
 is almost always (a) wrong hostname (`localhost` instead of `$CAGE_HOST_ADDR`),
