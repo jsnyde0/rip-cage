@@ -654,9 +654,8 @@ _up_drop_hidden_run_args() {
 #   $3  env_file      — optional path to env file   (pass "" to skip)
 #   $4  rc_cpus       — CPU override, or "" to leave the config's cpus: alone
 #   $5  rc_memory     — memory override, or "" to leave the config's memory: alone
-#   $6  rc_pids_limit — PID limit, or "" (inert under msb: dropped by the translator)
 _up_prepare_environment() {
-  local _path="$1" _port="$2" _env_file="$3" _rc_cpus="$4" _rc_memory="$5" _rc_pids_limit="$6"
+  local _path="$1" _port="$2" _env_file="$3" _rc_cpus="$4" _rc_memory="$5"
 
   # Forward git identity from host
   local git_name git_email
@@ -687,10 +686,6 @@ _up_prepare_environment() {
   # memory: lines (ADR-031 D2: the config owns everything rc cannot compute).
   [[ -n "$_rc_cpus" ]] && _UP_RUN_ARGS+=(--cpus="$_rc_cpus")
   [[ -n "$_rc_memory" ]] && _UP_RUN_ARGS+=(--memory="$_rc_memory")
-  [[ -n "$_rc_pids_limit" ]] && _UP_RUN_ARGS+=(--pids-limit="$_rc_pids_limit")
-
-  # Enable host.docker.internal on Linux Docker Engine (no-op on macOS where it exists natively)
-  _UP_RUN_ARGS+=(--add-host=host.docker.internal:host-gateway)
 
   # Beads: configure container based on project's storage mode (metadata.json dolt_mode)
   local beads_dir="${_path}/.beads"
@@ -2259,7 +2254,7 @@ _up_device_ceiling_check() {
 }
 
 
-# _up_dry_run_argv NAME PATH PORT ENV_FILE CPUS MEMORY PIDS_LIMIT [quiet]
+# _up_dry_run_argv NAME PATH PORT ENV_FILE CPUS MEMORY [quiet]
 #
 # With a trailing "quiet" (the real --replace / converge preflight) it prints
 # nothing on success: it only refuses, before the old cage is stopped or removed.
@@ -2273,7 +2268,7 @@ _up_device_ceiling_check() {
 # _UP_RUN_ARGS / _UP_MSB_ARGV the callees fill; reads cmd_up's locals
 # (wt_detected and the like) by dynamic scope, as the inline block it replaces did.
 _up_dry_run_argv() {
-  local name="$1" path="$2" port="$3" env_file="$4" rc_cpus="$5" rc_memory="$6" rc_pids_limit="$7" _quiet="${8:-}"
+  local name="$1" path="$2" port="$3" env_file="$4" rc_cpus="$5" rc_memory="$6" _quiet="${7:-}"
   local _UP_RUN_ARGS=()
   local _UP_DRY_RUN_NO_SIDE_EFFECTS=1
   local _UP_MSB_ARGV=()
@@ -2294,7 +2289,7 @@ _up_dry_run_argv() {
   _rc_dry_status=0
   trap '_rc_dry_status=$?; if [[ $_rc_dry_status -ne 0 ]]; then cat "$_UP_DRY_PREP_ERR" >&7 || true; fi; rm -f "$_UP_DRY_PREP_ERR" "$_UP_DRY_PREP_OUT"; exit $_rc_dry_status' EXIT
   if _up_prepare_docker_mounts "$path" "$name" >"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
-      && _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit" >/dev/null 2>>"$_UP_DRY_PREP_ERR" \
+      && _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" >/dev/null 2>>"$_UP_DRY_PREP_ERR" \
       && _up_build_msb_create_argv "$name"; then
     # Check site 2 on the same final argv the real create runs; a
     # refusal exits here (the EXIT trap replays the held stderr).
@@ -3063,7 +3058,7 @@ _up_attach_multiplexer() {
 cmd_up() {
   local path="" port="" env_file=""
   # Empty = not given: the cage config's cpus:/memory: apply (rip-cage-g3ey).
-  local rc_cpus="" rc_memory="" rc_pids_limit=""
+  local rc_cpus="" rc_memory=""
   # Multi-session flags: --new calls the new_session hook for a new auto-named session;
   # --session <name> forwards NAME to the attach hook.  Mutually exclusive.
   local rc_up_new_session="" rc_up_session_name=""
@@ -3089,7 +3084,7 @@ cmd_up() {
       --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
       --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
       --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
-      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; rc_pids_limit="$2"; shift 2 ;;
+      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; shift 2 ;;
       --new) rc_up_new_session="true"; shift ;;
       --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
       --allow-config-override) rc_allow_config_override="true"; shift ;;
@@ -3574,7 +3569,7 @@ cmd_up() {
       # refusal leaves the running cage and its session untouched.
       _up_host_tools_stop_precheck "$name" || exit 1
       # The device ceiling refuses here, before any stop or remove (ADR-002 D11).
-      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit" quiet
+      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" quiet
       log "Recreating ${_replace_state_word} cage ${name} (--replace): graceful stop, remove, create against the current config."
       _msb_stop_graceful "$name"
       _up_host_tools_stop "$name" || exit 1
@@ -3689,7 +3684,7 @@ cmd_up() {
     # A create or converge assembles the same argv the human dry-run does, so
     # the device ceiling refuses here too, before any JSON object is emitted.
     if [[ "$OUTPUT_FORMAT" == "json" ]] && [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
-      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit"
+      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
     fi
 
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
@@ -3762,7 +3757,7 @@ cmd_up() {
       # start running under the dry-run preview.
       if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
         _up_print_hidden_repos would
-        _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit"
+        _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
       fi
     fi
     return 0
@@ -3857,7 +3852,7 @@ cmd_up() {
         log "Converging ${name}: cold-recreating against the current cage config (ADR-031 D3). Host mounts and named volumes survive; only the guest's ephemeral rootfs scratch is lost."
         _up_host_tools_stop_precheck "$name" || exit 1
         # The device ceiling refuses here, before any stop or remove (ADR-002 D11).
-        _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit" quiet
+        _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" quiet
         _msb_stop_graceful "$name" 2>/dev/null || true
         _up_host_tools_stop "$name" || exit 1
         _msb_remove "$name"
@@ -3886,7 +3881,6 @@ cmd_up() {
         [[ -n "$env_file" ]] && _conv_args+=(--env-file "$env_file")
         [[ -n "$rc_cpus" ]] && _conv_args+=(--cpus "$rc_cpus")
         [[ -n "$rc_memory" ]] && _conv_args+=(--memory "$rc_memory")
-        [[ -n "$rc_pids_limit" ]] && _conv_args+=(--pids-limit "$rc_pids_limit")
         [[ -n "$rc_up_new_session" ]] && _conv_args+=(--new)
         [[ -n "$rc_up_session_name" ]] && _conv_args+=(--session "$rc_up_session_name")
         [[ -n "$rc_allow_config_override" ]] && _conv_args+=(--allow-config-override)
@@ -3989,7 +3983,7 @@ cmd_up() {
     # Only with a resolved config: cmd_up refuses an unresolved one before here,
     # so an empty _UP_CAGE_CONF means a caller outside that flow (nothing to count).
     if [[ -n "${_UP_CAGE_CONF:-}" ]]; then
-      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit" quiet
+      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" quiet
     fi
     if ! _pull_or_build; then
       if [[ "$OUTPUT_FORMAT" == "json" ]]; then
@@ -4128,7 +4122,7 @@ cmd_up() {
 
   _up_prepare_docker_mounts "$path" "$name"
 
-  _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" "$rc_pids_limit"
+  _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
 
   # rip-cage-hhh.6 D3 (evolved, ADR-029 D2): rc.egress.config-override label so
   # rc doctor can surface the ADR-024 D1 workspace-base-URL-override posture
