@@ -152,6 +152,10 @@ FAILED_TAILS=()
 PASS_COUNT=0
 SKIP_COUNT=0
 SKIPPED_TESTS=()
+# rip-cage-1as6.14: PASS files that also printed SKIP lines ("basename (N SKIP line(s))").
+# The classification in run_test sees only a file with SKIP and no PASS; a
+# partial self-skip inside a PASS file is otherwise invisible in the summary.
+PARTIAL_SKIP_TESTS=()
 
 # Tests that REQUIRE a running rip-cage container or live API key.
 # Each entry carries a one-line comment explaining why.
@@ -730,6 +734,9 @@ run_test() {
   else
     PASS_COUNT=$((PASS_COUNT + 1))
     _rh_ledger_row "$base" "PASS" "" "$((t1 - t0))"
+    local _psk
+    _psk="$(grep -c '^SKIP[[:space:]:(]' "$out_file" 2>/dev/null || true)"
+    if [[ "${_psk:-0}" -gt 0 ]]; then PARTIAL_SKIP_TESTS+=("${base} (${_psk} SKIP line(s))"); fi
   fi
   rm -f "$out_file"
 }
@@ -1181,6 +1188,12 @@ if [[ ${#SKIPPED_TESTS[@]} -gt 0 ]]; then
   echo "  SKIPPED:"
   for _st in "${SKIPPED_TESTS[@]}"; do
     echo "    - ${_st}"
+  done
+fi
+if [[ ${#PARTIAL_SKIP_TESTS[@]} -gt 0 ]]; then
+  echo "  PASSED WITH SKIPPED BLOCKS (${#PARTIAL_SKIP_TESTS[@]} file(s), rip-cage-1as6.14):"
+  for _pt in "${PARTIAL_SKIP_TESTS[@]}"; do
+    echo "    - ${_pt}"
   done
 fi
 # rip-cage-ely4.7.9: no longer advisory -- a move sets RH_IMAGE_MOVED and the

@@ -115,6 +115,31 @@ jobs:
       - name: Run host-only tests
         # --ledger writes one PASS/FAIL/SKIP row per file with its duration
         # (rip-cage-1as6.15), so the slowest files are visible per run.
+        #
+        # RC_TEST_EXPECT_NO_SKIP (rip-cage-1as6.14) names the files that MUST
+        # run on this runner: each self-skips whole-file when a tool this job
+        # installs or ships is missing (zsh, jq, msb), and the driver turns that
+        # silent SKIP into a FAIL ("expected to run, but self-skipped"). The
+        # flag only catches a whole-file self-skip; a partial skip inside a
+        # PASS file is listed by the driver's end-of-run "PASSED WITH SKIPPED
+        # BLOCKS" summary.
+        #
+        # Accepted CI-permanent skips (rip-cage-1as6.14; deliberately NOT in
+        # the must-run list; each needs a runner capability this job lacks):
+        #   test-dcg-recipe-packs.sh B1-B3  no dcg binary at the recipe pin
+        #     (RC_DCG_BIN / PATH); fetching the pinned binary is a release
+        #     download, not worth a CI network dependency for 3 blocks.
+        #   test-guest-file-covers.sh G6    needs `unshare -rm`; ubuntu-latest
+        #     restricts unprivileged user namespaces (AppArmor).
+        #   test-host-tool-gatekeeper.sh uid-0 case  same `unshare -r` need.
+        #   test-scratch-cage-cleanup.sh (whole file)  needs alpine cached in
+        #     msb; a `msb pull alpine` step would turn the SKIP into real VM
+        #     boots on the runner, which no CI run has exercised, so it is
+        #     left accepted until someone verifies that on a branch.
+        #   test-update-formula-sha.sh F6   no local tag v<release> in a CI
+        #     checkout.
+        env:
+          RC_TEST_EXPECT_NO_SKIP: 'test-zshrc-one-claude-config-dir.sh,test-msb-flags-generator.sh,test-daemon-restart-policy.sh,test-dotpi-factory-reach.sh,test-claude-recipe-bypass-preaccept.sh,test-destroy-orphaned-volumes.sh'
         run: bash tests/run-host.sh --host-only --ledger "$RUNNER_TEMP/host-only-ledger.txt"
 
       - name: Upload per-file timing ledger
