@@ -973,6 +973,7 @@ A3_FMT=$(PATH="${A3_STUB_DIR}:$PATH" bash -c "
   ' '$RC')\"
   _doctor_format_auth_probe 'a3-cage'
 ")
+rm -rf "${A3_STUB_DIR}"
 
 if [[ "$A3_FMT" == FAIL* ]]; then
   pass "A3a auth probe still FAILs with neither credentials nor a recognized posture (regression pin)"
