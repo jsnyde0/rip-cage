@@ -589,10 +589,10 @@ _rh_ledger_summary() {
 
 # rip-cage-1as6.21: per-file bound. One hung test file must not hang the gate.
 # RC_TEST_FILE_TIMEOUT (seconds) bounds each file run_test/run_pytest executes.
-# DEFAULT 1800s. Warrant: the timing ledger of the 2026-11-28 full --host-only
-# run (/tmp/1as6-gate1-ledger.txt, 153 rows) has its slowest file at
-# test-device-ceiling.sh = 681s; 1800s is 2.64x that (>= 2x margin), still far
-# short of a hang. A timeout kills the file's whole process group, prints a
+# DEFAULT 1800s. Warrant: CI's host-only ledger (run 46140263162, main 298dce3,
+# 2026-11-28) has its slowest file at test-device-ceiling.sh = 878s; 1800s is
+# 2.05x that (>= 2x margin; a local run measured 681s). Cutting that file
+# (rip-cage-1as6.33) widens the margin. A timeout kills the file's whole process group, prints a
 # FAIL line, and ledgers FAIL with reason "timeout" -- never SKIP.
 RH_FILE_TIMEOUT="${RC_TEST_FILE_TIMEOUT:-1800}"
 
