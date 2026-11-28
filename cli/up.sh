@@ -3300,79 +3300,10 @@ _up_preflight_workspace() {
   fi
 }
 
-cmd_up() {
-  local path="" port="" env_file=""
-  # Empty = not given: the cage config's cpus:/memory: apply (rip-cage-g3ey).
-  local rc_cpus="" rc_memory=""
-  # Multi-session flags: --new calls the new_session hook for a new auto-named session;
-  # --session <name> forwards NAME to the attach hook.  Mutually exclusive.
-  local rc_up_new_session="" rc_up_session_name=""
-  # ADR-024 D1 / rip-cage-hhh.5: per-invocation bypass for workspace base-URL redirect check.
-  # When set, validator emits a warning instead of refusing.
-  local rc_allow_config_override=""
-  # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
-  # a stopped cage — cold-recreates against the current cage config via
-  # the existing cold-recreate pipeline (loud announcement); a no-op harmless
-  # plain `up` when there is no eligible drift. --no-reload opts out (the old
-  # resume-stale-with-a-hint behavior tsf2.9 shipped as the default). --reload
-  # is kept as an explicit-intent synonym for the default on stopped cages
-  # (it also gates the RUNNING-cage "not auto-recreating" notice below). A
-  # RUNNING cage is NEVER auto-recreated regardless (warn-only). RC_UP_CONVERGE
-  # is RETIRED (2026-07-21 flip decision, human sign-off) — no longer read
-  # anywhere; the env var is now inert.
-  local rc_up_reload="" rc_up_no_reload=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
-      --replace) _UP_MSB_REPLACE="true"; shift ;;
-      --port) [[ $# -ge 2 ]] || { echo "Error: --port requires a value" >&2; exit 1; }; port="$2"; shift 2 ;;
-      --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
-      --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
-      --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
-      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; shift 2 ;;
-      --new) rc_up_new_session="true"; shift ;;
-      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
-      --allow-config-override) rc_allow_config_override="true"; shift ;;
-      --reload) rc_up_reload="true"; shift ;;
-      --no-reload) rc_up_no_reload="true"; shift ;;
-      # rip-cage-btgb (ADR-001 fail-loud): an unknown or retired flag used to
-      # fall into the catch-all and be overwritten as the path, silently.
-      -*)
-        [[ "${OUTPUT_FORMAT:-human}" == "json" ]] && json_error "rc up: unknown flag '$1'" "UNKNOWN_FLAG"
-        echo "Error: rc up: unknown flag '$1'. See 'rc --help' or docs/reference/cli-reference.md for the flags rc up takes." >&2
-        exit 2 ;;
-      *) path="$1"; shift ;;
-    esac
-  done
-  # --new and --session are mutually exclusive
-  if [[ -n "$rc_up_new_session" ]] && [[ -n "$rc_up_session_name" ]]; then
-    echo "Error: --new and --session are mutually exclusive. Use one or the other." >&2
-    exit 2
-  fi
-  # rip-cage-y0u0 point 4: --reload and --no-reload are mutually exclusive
-  # (one asks to converge explicitly, the other opts out of the default).
-  if [[ -n "$rc_up_reload" ]] && [[ -n "$rc_up_no_reload" ]]; then
-    echo "Error: --reload and --no-reload are mutually exclusive. Use one or the other." >&2
-    exit 2
-  fi
-  if [[ -z "$path" ]]; then
-    path="."
-  fi
-
-  validate_path "$path"
-  path="$VALIDATED_PATH"
-
-  # ---------------------------------------------------------------------
-  # THE MOUNT-SIDE FLOOR. Everything in this block runs BEFORE any msb call
-  # — before the image probes, before any label read, before create. That
-  # ordering is the whole point: a config that would show a credential store
-  # into a cage, or a protected-paths list rc cannot read, must stop rc
-  # while the cage still does not exist (ADR-031 D2, D5(a)/D5(d)).
-  # ---------------------------------------------------------------------
-  _up_preflight_config
-
-  _up_preflight_workspace
-
+# _up_image_sync: stage C of cmd_up (image probe, and resync of a present image).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope; cmd_up declares _image_absent for it.
+_up_image_sync() {
   # Check image exists and is current — pull from GHCR (with local-build
   # fallback) if missing or version label mismatches RC_VERSION (stale).
   # Provisioning fires only on the new-container (absent) path; see below.
@@ -3385,7 +3316,7 @@ cmd_up() {
   # never `rc build`- or `rc up`-provisioned into msb (e.g. a stale
   # pre-cutover local image, or one built by a plain `docker build` outside
   # rc entirely) must still trigger provisioning.
-  local _image_absent=false
+  _image_absent=false
   if ! docker image inspect "$IMAGE" > /dev/null 2>&1 || ! _image_is_current \
       || ! _msb_image_present "$IMAGE"; then
     _image_absent=true
@@ -3479,10 +3410,14 @@ cmd_up() {
       echo "Would run 'msb load' to resync msb's cached '${IMAGE}' image from docker's (their layer content differs); --dry-run loads nothing." >&2
     fi
   fi
+}
 
-  local name_disambiguated=false
+# _up_resolve_cage: stage D1 of cmd_up (cage name, disambiguation, worktree detection, cage state).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope; cmd_up declares name_disambiguated, name, wt_detected, wt_name, wt_main_git, wt_error, git_hooks_ro, state, _inspect_exit for it.
+_up_resolve_cage() {
+  name_disambiguated=false
 
-  local name
   name=$(container_name "$path")
   if [[ -z "$name" ]]; then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cannot derive container name from path: $path" "PATH_INVALID"
@@ -3508,7 +3443,6 @@ cmd_up() {
   fi
 
   # Git worktree: fix .git pointer for container (the .git file contains host-absolute paths)
-  local wt_detected wt_name wt_main_git wt_error
   _up_detect_worktree "$path"
   # D11: worktree mode covers the main .git rc mounts itself. Refuse here,
   # where stderr is visible; the dry-run mount preview below silences it.
@@ -3523,7 +3457,7 @@ cmd_up() {
   #   - otherwise only when _git_exec_covers emitted the cover, i.e. the
   #     config really mounts this repo rw at /workspace (rip-cage-rsh9.2: the
   #     field used to say true off the rc up argument alone)
-  local git_hooks_ro=false
+  git_hooks_ro=false
   if [[ "$wt_detected" == "true" && -d "${wt_main_git}/hooks" ]]; then
     git_hooks_ro=true
   else
@@ -3537,14 +3471,18 @@ cmd_up() {
   # _msb_sandbox_state exits non-zero when the sandbox does not exist; it
   # exits 0 when the sandbox exists (running or exited/stopped). Use 'if' to
   # capture exit code without triggering set -e on failure.
-  local state _inspect_exit
   if state=$(_msb_sandbox_state "$name"); then
     _inspect_exit=0
   else
     _inspect_exit=$?
     state=""
   fi
+}
 
+# _up_replace_existing: stage D2 of cmd_up (--replace: stop and remove the existing cage).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_replace_existing() {
   # `rc up --replace` IS THE EXPLICIT graceful-stop-then-recreate (ADR-031 D3),
   # and it is what `rc reload` folded into. A running cage is never recreated
   # implicitly — that kills a live agent session, and agent autonomy is the
@@ -3597,7 +3535,12 @@ cmd_up() {
     state=""
     _inspect_exit=1
   fi
+}
 
+# _up_check_existing_cage: stage D3 of cmd_up (refusals and warnings against an existing cage).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_check_existing_cage() {
   # rip-cage-1yqa: the multiplexer is fixed at create. rc stamps RC_MULTIPLEXER
   # into the cage env and the rc.session.multiplexer label at `msb create`;
   # every later rc up reads the label. An RC_MULTIPLEXER set now that differs
@@ -3627,6 +3570,90 @@ cmd_up() {
   if [[ "$state" == "running" || "$state" == "exited" ]]; then
     _up_warn_resume_version_skew "$name" "$path"
   fi
+}
+
+cmd_up() {
+  local path="" port="" env_file=""
+  # Empty = not given: the cage config's cpus:/memory: apply (rip-cage-g3ey).
+  local rc_cpus="" rc_memory=""
+  # Multi-session flags: --new calls the new_session hook for a new auto-named session;
+  # --session <name> forwards NAME to the attach hook.  Mutually exclusive.
+  local rc_up_new_session="" rc_up_session_name=""
+  # ADR-024 D1 / rip-cage-hhh.5: per-invocation bypass for workspace base-URL redirect check.
+  # When set, validator emits a warning instead of refusing.
+  local rc_allow_config_override=""
+  # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
+  # a stopped cage — cold-recreates against the current cage config via
+  # the existing cold-recreate pipeline (loud announcement); a no-op harmless
+  # plain `up` when there is no eligible drift. --no-reload opts out (the old
+  # resume-stale-with-a-hint behavior tsf2.9 shipped as the default). --reload
+  # is kept as an explicit-intent synonym for the default on stopped cages
+  # (it also gates the RUNNING-cage "not auto-recreating" notice below). A
+  # RUNNING cage is NEVER auto-recreated regardless (warn-only). RC_UP_CONVERGE
+  # is RETIRED (2026-07-21 flip decision, human sign-off) — no longer read
+  # anywhere; the env var is now inert.
+  local rc_up_reload="" rc_up_no_reload=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
+      --replace) _UP_MSB_REPLACE="true"; shift ;;
+      --port) [[ $# -ge 2 ]] || { echo "Error: --port requires a value" >&2; exit 1; }; port="$2"; shift 2 ;;
+      --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
+      --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
+      --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
+      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; shift 2 ;;
+      --new) rc_up_new_session="true"; shift ;;
+      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
+      --allow-config-override) rc_allow_config_override="true"; shift ;;
+      --reload) rc_up_reload="true"; shift ;;
+      --no-reload) rc_up_no_reload="true"; shift ;;
+      # rip-cage-btgb (ADR-001 fail-loud): an unknown or retired flag used to
+      # fall into the catch-all and be overwritten as the path, silently.
+      -*)
+        [[ "${OUTPUT_FORMAT:-human}" == "json" ]] && json_error "rc up: unknown flag '$1'" "UNKNOWN_FLAG"
+        echo "Error: rc up: unknown flag '$1'. See 'rc --help' or docs/reference/cli-reference.md for the flags rc up takes." >&2
+        exit 2 ;;
+      *) path="$1"; shift ;;
+    esac
+  done
+  # --new and --session are mutually exclusive
+  if [[ -n "$rc_up_new_session" ]] && [[ -n "$rc_up_session_name" ]]; then
+    echo "Error: --new and --session are mutually exclusive. Use one or the other." >&2
+    exit 2
+  fi
+  # rip-cage-y0u0 point 4: --reload and --no-reload are mutually exclusive
+  # (one asks to converge explicitly, the other opts out of the default).
+  if [[ -n "$rc_up_reload" ]] && [[ -n "$rc_up_no_reload" ]]; then
+    echo "Error: --reload and --no-reload are mutually exclusive. Use one or the other." >&2
+    exit 2
+  fi
+  if [[ -z "$path" ]]; then
+    path="."
+  fi
+
+  validate_path "$path"
+  path="$VALIDATED_PATH"
+
+  # ---------------------------------------------------------------------
+  # THE MOUNT-SIDE FLOOR. Everything in this block runs BEFORE any msb call
+  # — before the image probes, before any label read, before create. That
+  # ordering is the whole point: a config that would show a credential store
+  # into a cage, or a protected-paths list rc cannot read, must stop rc
+  # while the cage still does not exist (ADR-031 D2, D5(a)/D5(d)).
+  # ---------------------------------------------------------------------
+  _up_preflight_config
+
+  _up_preflight_workspace
+
+  local _image_absent
+  _up_image_sync
+
+  local name_disambiguated name wt_detected wt_name wt_main_git wt_error git_hooks_ro state _inspect_exit
+  _up_resolve_cage
+
+  _up_replace_existing
+
+  _up_check_existing_cage
 
   if [[ "$DRY_RUN" == "true" ]]; then
     local would_action
