@@ -113,4 +113,15 @@ jobs:
         run: ./rc --version
 
       - name: Run host-only tests
-        run: bash tests/run-host.sh --host-only
+        # --ledger writes one PASS/FAIL/SKIP row per file with its duration
+        # (rip-cage-1as6.15), so the slowest files are visible per run.
+        run: bash tests/run-host.sh --host-only --ledger "$RUNNER_TEMP/host-only-ledger.txt"
+
+      - name: Upload per-file timing ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-only-ledger
+          path: ${{ runner.temp }}/host-only-ledger.txt
+          if-no-files-found: warn
+          retention-days: 30
