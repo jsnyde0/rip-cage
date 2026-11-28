@@ -206,15 +206,26 @@ _protected_paths_entry_hit() {
 # --------------------------------------------------------------------------
 _protected_paths_path_match() {
   local _path="$1"
-  local _entries _entry _lpath _lentry _last
-  _entries="$(_protected_paths_load)" || return 1
+  local _entries _lentries _entry _lpath _lentry _last
   # Names compare case-insensitively (QA F6): on a case-insensitive volume
   # (macOS default) ~/.Claude.json is the same file. tr, never a bash-4 expansion: bash 3.2.
+  # The whole list is lowercased in ONE tr and read in lockstep with the
+  # original (fd 3): a tr per entry forked ~40 times per path and made a
+  # 100-mount launch spend ~10 s here (rip-cage-1as6.33). A per-mount scan
+  # that already loaded the list hands it down through the dynamically
+  # scoped locals _pp_scan_entries / _pp_scan_lentries
+  # (set right after each scan's own load), so a scan reads the file once, not per path.
+  if [[ -n "${_pp_scan_entries:-}" ]]; then
+    _entries="${_pp_scan_entries}"
+    _lentries="${_pp_scan_lentries}"
+  else
+    _entries="$(_protected_paths_load)" || return 1
+    _lentries="$(printf '%s' "${_entries}" | tr '[:upper:]' '[:lower:]')"
+  fi
   _lpath="$(printf '%s' "${_path}" | tr '[:upper:]' '[:lower:]')"
 
-  while IFS= read -r _entry; do
+  while IFS= read -r _entry && IFS= read -r _lentry <&3; do
     [[ -z "${_entry}" ]] && continue
-    _lentry="$(printf '%s' "${_entry}" | tr '[:upper:]' '[:lower:]')"
     case "${_entry}" in
       # A prune: line names no secret; it only steers the scan.
       prune:*) continue ;;
@@ -239,7 +250,7 @@ _protected_paths_path_match() {
       printf '%s' "${_entry}"
       return 0
     fi
-  done <<< "${_entries}"
+  done <<< "${_entries}" 3<<< "${_lentries}"
   return 1
 }
 
@@ -918,6 +929,9 @@ _protected_paths_conf_host_src_scan() {
   _protected_paths_check_deps || return 1
   local _entries
   _entries="$(_protected_paths_load)" || return 1
+  # Seen by _protected_paths_path_match below through dynamic scope (rip-cage-1as6.33).
+  local _pp_scan_entries="${_entries}" _pp_scan_lentries
+  _pp_scan_lentries="$(printf '%s' "${_entries}" | tr '[:upper:]' '[:lower:]')"
   _list="$(_protected_paths_resolve 2>/dev/null)" || _list=""
 
   local -a _find_expr=() _prune_expr=()
@@ -1087,6 +1101,9 @@ _protected_paths_enforce() {
 
   local _entries
   _entries="$(_protected_paths_load)" || return 1
+  # Seen by _protected_paths_path_match below through dynamic scope (rip-cage-1as6.33).
+  local _pp_scan_entries="${_entries}" _pp_scan_lentries
+  _pp_scan_lentries="$(printf '%s' "${_entries}" | tr '[:upper:]' '[:lower:]')"
 
   # NAME THE FILE THIS RUN READ in any refusal below (rip-cage-ely4.7.14). The
   # list's location depends on $RC_PROTECTED_PATHS / $XDG_CONFIG_HOME, so
