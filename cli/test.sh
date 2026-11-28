@@ -102,7 +102,6 @@ _test_host_tools_host_half() {
   echo "PASS  [0] host-tools: list matches the running gatekeeper's declaration — ${_ntools} tool(s), ${_nverbs} verb(s)"
 }
 
-
 cmd_test() {
   if [[ "${1:-}" == "--host" ]]; then
     shift
@@ -204,7 +203,13 @@ cmd_test() {
   if [[ -n "$preflight_skip_line" ]]; then
     preflight_line="$preflight_skip_line"
   elif [[ -n "$preflight_beads_dir" ]]; then
-    preflight_line=$(_bd_host_preflight "$preflight_beads_dir" "$preflight_dolt_mode" --test-mode 2>/dev/null) || true
+    local preflight_rc=0
+    preflight_line=$(_bd_host_preflight "$preflight_beads_dir" "$preflight_dolt_mode" --test-mode 2>/dev/null) || preflight_rc=$?
+    if [[ -z "${preflight_line//[[:space:]]/}" ]]; then
+      # It printed nothing (crashed, or its output was lost): an empty line used
+      # to be dropped and read as green (rip-cage-1as6.13).
+      preflight_line="FAIL  [0] beads-host-dolt — the host beads preflight produced no result line (exit ${preflight_rc}); rc test cannot say whether host bd reaches the cage's beads"
+    fi
   else
     preflight_line="PASS [0] beads-host-dolt — workspace mount not found (skipped)"
   fi
@@ -237,6 +242,39 @@ cmd_test() {
     [[ "$ht_fail" -ne 0 ]] && overall_rc=1
   fi
 
+  # rip-cage-1as6.11: rc test runs the copies baked into the image, so an
+  # edited suite, or a cage created before the last rc build, would pass on
+  # the old file. Before any run, one WARN line per baked suite whose sha256
+  # differs from the checkout's copy -- only when rc runs beside tests/ (an
+  # installed rc prints nothing). Advisory: the exit status is untouched, and a
+  # hash that cannot be read is left to the run itself to report. The checkout
+  # paths mirror cage/Dockerfile's COPY lines.
+  if [[ -d "${SCRIPT_DIR}/tests" ]]; then
+    local st_suite st_rel st_host st_baked
+    for st_suite in "${suites[@]}"; do
+      case "$st_suite" in
+        floor-probe.sh) st_rel="cage/floor/floor-probe.sh" ;;
+        *)              st_rel="tests/${st_suite}" ;;
+      esac
+      [[ -f "${SCRIPT_DIR}/${st_rel}" ]] || continue
+      st_host=$(_up_sha256 "${SCRIPT_DIR}/${st_rel}" 2>/dev/null) || continue
+      st_baked=$(_msb_exec "$name" -- sha256sum "/usr/local/lib/rip-cage/${st_suite}" 2>/dev/null) || continue
+      st_baked="${st_baked%% *}"
+      [[ "$st_baked" =~ ^[0-9a-f]{64}$ ]] || continue
+      if [[ "$st_baked" != "$st_host" ]]; then
+        log "WARN  rc test: baked ${st_suite} differs from the checkout's ${st_rel} — this cage runs the copy in its image, not your edit; run 'rc build' and recreate the cage ('rc up --replace') to test the checkout's version"
+      fi
+    done
+  fi
+
+  # rip-cage-1as6.13: a suite that exits 0 having printed no PASS, FAIL or SKIP
+  # line reported nothing, which must not read as green; both arms add a FAIL
+  # line for it. A SKIP line counts as a report (test-bd-roundtrip.sh skips by
+  # design with no /workspace/.beads; whether a skip earns its own status is
+  # rip-cage-ig22's call). run-recipe-smokes.sh is exempt: a minimal cage has no
+  # recipe smokes, and its runner reports in SMOKE-PASS/SMOKE-FAIL lines.
+  local zero_re='^(PASS|FAIL)[[:space:]]+\[|^SKIP[[:space:]:(]'
+
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     local output="$floor_missing_line"
     # Each suite runs on its own so its exit status is captured: a suite that
@@ -249,6 +287,10 @@ cmd_test() {
       suite_output=$(_test_suite_exec "$name" "$suite" "$ht_arm" 2>&1) || suite_rc=$?
       output="${output}
 ${suite_output}"
+      if [[ "$suite_rc" -eq 0 && "$suite" != "run-recipe-smokes.sh" ]] && ! grep -Eq "$zero_re" <<<"$suite_output"; then
+        output="${output}
+FAIL  [0] ${suite%.sh}: suite exited 0 but reported no PASS, FAIL or SKIP line — it checked nothing"
+      fi
       if [[ "$suite_rc" -ne 0 ]]; then
         if [[ "$suite" == "run-recipe-smokes.sh" ]]; then
           output="${output}
@@ -287,17 +329,30 @@ ${output}"
     [[ "$overall" == "pass" ]] || return 1
   else
     echo "$preflight_line"
+    [[ "$preflight_line" == FAIL* ]] && overall_rc=1
     # Run every suite unconditionally and collect each exit status: rc runs
     # `set -euo pipefail`, so a bare call would abort on the first suite that
     # exits non-zero and later suites would never run. Mirrors the json arm.
-    local suite suite_rc
+    # Each suite's stdout is also kept in a scratch file, so a suite that exits
+    # 0 having printed no PASS/FAIL line is caught (rip-cage-1as6.13).
+    local suite suite_rc suite_capture
+    suite_capture=$(mktemp "${TMPDIR:-/tmp}/rc-test-suite.XXXXXX")
     [[ -n "$floor_missing_line" ]] && echo "$floor_missing_line"
     [[ -n "$ht_lines" ]] && echo "$ht_lines"
     for suite in "${suites[@]}"; do
       suite_rc=0
-      _rc_exec_sanitized _test_suite_exec "$name" "$suite" "$ht_arm" || suite_rc=$?   # guest output, filtered (rip-cage-zpvb)
+      if _rc_exec_sanitized _test_suite_exec "$name" "$suite" "$ht_arm" | tee "$suite_capture"; then   # guest output, filtered (rip-cage-zpvb)
+        suite_rc=0
+      else
+        suite_rc=${PIPESTATUS[0]}
+      fi
       [[ "$suite_rc" -ne 0 ]] && overall_rc=1
+      if [[ "$suite_rc" -eq 0 && "$suite" != "run-recipe-smokes.sh" ]] && ! grep -Eq "$zero_re" "$suite_capture"; then
+        echo "FAIL  [0] ${suite%.sh}: suite exited 0 but reported no PASS, FAIL or SKIP line — it checked nothing"
+        overall_rc=1
+      fi
     done
+    rm -f "$suite_capture"
     return "$overall_rc"
   fi
 }
