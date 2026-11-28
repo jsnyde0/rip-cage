@@ -637,6 +637,26 @@ _rh_kill_group() {
   kill -KILL -- "-$1" 2>/dev/null || true
 }
 
+# rip-cage-1as6.17: per-file scratch-leak report. Every test file writes its scratch under
+# ${TMPDIR:-/tmp}; snapshot that root's top-level entries before a file and diff after, so a file
+# that leaves entries behind is named in the run that introduces the leak (reporting only; it never
+# fails a file). Sequential driver, so the diff is attributable to the one file between the calls.
+# A non-empty diff is re-taken once after 2s: tests/_cage-conf-lib.sh removes its registry file up to
+# ~1s after the test shell exits, which is not a leak.
+RH_LEAKERS=()
+_rh_leak_ls() { find "${TMPDIR:-/tmp}" -mindepth 1 -maxdepth 1 2>/dev/null | LC_ALL=C sort; }
+_rh_leak_snapshot() { _RH_LEAK_BEFORE="$(_rh_leak_ls)"; }
+_rh_leak_diff() { LC_ALL=C comm -13 <(printf '%s\n' "$_RH_LEAK_BEFORE") <(_rh_leak_ls) || true; }
+_rh_leak_report() {
+  local base="$1" new n=0
+  new="$(_rh_leak_diff)"
+  if [[ -n "$new" ]]; then sleep 2; new="$(_rh_leak_diff)"; fi
+  [[ -n "$new" ]] && n="$(printf '%s\n' "$new" | wc -l | tr -d ' ')"
+  if [[ "$n" -gt 0 ]]; then
+    echo "LEAKED: ${base} left ${n} new entries in ${TMPDIR:-/tmp}"
+    RH_LEAKERS+=("${base}: ${n}")
+  fi
+}
 # Run a test file, respecting --host-only mode, --batch/--only selection,
 # --dry-run, and --ledger recording.
 run_test() {
@@ -676,6 +696,7 @@ run_test() {
   local t0 t1 rc out_file
   t0=$(date +%s)
   out_file="$(mktemp "${TMPDIR:-/tmp}/rh-test-out.XXXXXX")"
+  _rh_leak_snapshot
   rc=0
   # `|| rc=$?` (not `if !`) keeps set -e from aborting the suite while still
   # capturing the pipefail-adjusted exit status of the test body itself --
@@ -689,6 +710,7 @@ run_test() {
     _rh_run_bounded "$out_file" env -u RC_IMAGE bash "$test_file" || rc=$?
   fi
   t1=$(date +%s)
+  _rh_leak_report "$base"
 
   if [[ "$rc" -ne 0 ]]; then
     [[ "$rc" -eq 124 ]] && echo "FAIL (timeout, bound ${RH_FILE_TIMEOUT}s): $base"
@@ -782,6 +804,7 @@ run_pytest() {
   local t0 t1 rc out_file
   t0=$(date +%s)
   out_file="$(mktemp "${TMPDIR:-/tmp}/rh-test-out.XXXXXX")"
+  _rh_leak_snapshot
   rc=0
   # Same RC_IMAGE forwarding rule as run_test (rip-cage-1r5u).
   if _is_needs_container "$test_file"; then
@@ -790,6 +813,7 @@ run_pytest() {
     _rh_run_bounded "$out_file" env -u RC_IMAGE uv run "$@" || rc=$?
   fi
   t1=$(date +%s)
+  _rh_leak_report "$base"
 
   if [[ "$rc" -ne 0 ]]; then
     [[ "$rc" -eq 124 ]] && echo "FAIL (timeout, bound ${RH_FILE_TIMEOUT}s): $base"
@@ -1184,6 +1208,12 @@ _run_all_tests
 
 echo ""
 echo "TOTALS: PASS=${PASS_COUNT} FAIL=${#FAILED_TESTS[@]} SKIP=${SKIP_COUNT}"
+if [[ ${#RH_LEAKERS[@]} -gt 0 ]]; then
+  echo "  LEAKED SCRATCH (new entries left in ${TMPDIR:-/tmp}, per file):"
+  for _lk in "${RH_LEAKERS[@]}"; do
+    echo "    - ${_lk}"
+  done
+fi
 if [[ ${#SKIPPED_TESTS[@]} -gt 0 ]]; then
   echo "  SKIPPED:"
   for _st in "${SKIPPED_TESTS[@]}"; do
