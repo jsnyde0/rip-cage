@@ -12,16 +12,20 @@ _run_with_timeout() {
   local secs=$1; shift
   "$@" &
   local pid=$!
-  local elapsed=0
-  local limit=$(( secs * 10 ))
+  # Elapsed and limit in centiseconds. The poll starts at 10 ms and backs off
+  # to 100 ms: a flat 100 ms first sleep made every quick call (most of them)
+  # cost 0.1 s (rip-cage-1as6.34). The limit is unchanged.
+  local elapsed=0 step=1
+  local limit=$(( secs * 100 ))
   while (( elapsed < limit )); do
     if ! kill -0 "$pid" 2>/dev/null; then
       local rc=0
       wait "$pid" 2>/dev/null || rc=$?
       return "$rc"
     fi
-    sleep 0.1
-    elapsed=$(( elapsed + 1 ))
+    sleep "0.$(printf '%02d' "$step")"
+    elapsed=$(( elapsed + step ))
+    (( step < 10 )) && step=$(( step * 2 > 10 ? 10 : step * 2 ))
   done
   kill -TERM "$pid" 2>/dev/null || true
   sleep 0.2

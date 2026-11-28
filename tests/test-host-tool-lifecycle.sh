@@ -44,13 +44,23 @@ LOG="${T}/calls.log"
 : > "$LOG"
 FAKE_BIN=$(fake_runtime_bin "$LOG")
 
+# cmdline_of PROCDIR -> _CMDLINE: the process's argv joined by spaces (each
+# NUL becomes a space, as tr '\0' ' ' would), read without a fork: a tr per
+# /proc entry cost ~30k forks and ~35 s per run (rip-cage-1as6.34). Fails
+# when the process is gone.
+_CMDLINE=''
+cmdline_of() {
+  local _a
+  _CMDLINE=''
+  { while IFS= read -r -d '' _a; do _CMDLINE+="${_a} "; done; _CMDLINE+="${_a}"; } < "$1/cmdline"
+} 2>/dev/null
 # gk_pids [DIR] -- pids of every gatekeeper whose command line carries DIR
 # (default: this test's whole temp tree), read from /proc in-shell.
 gk_pids() {
-  local _p _c _dir="${1:-$T}"
+  local _p _dir="${1:-$T}"
   for _p in /proc/[0-9]*; do
-    _c=$({ tr '\0' ' ' < "${_p}/cmdline"; } 2>/dev/null) || continue
-    [[ "$_c" == *host-tool-gatekeeper.py* && "$_c" == *"${_dir}"* ]] && echo "${_p#/proc/}"
+    cmdline_of "$_p" || continue
+    [[ "$_CMDLINE" == *host-tool-gatekeeper.py* && "$_CMDLINE" == *"${_dir}"* ]] && echo "${_p#/proc/}"
   done
   return 0
 }
@@ -66,10 +76,10 @@ cleanup() {
   rm -rf "$T" "$FAKE_BIN"
 }
 sleepers_pids() { # the planted TERM-ignoring stand-ins carry T in their cmdline
-  local _p _c
+  local _p
   for _p in /proc/[0-9]*; do
-    _c=$({ tr '\0' ' ' < "${_p}/cmdline"; } 2>/dev/null) || continue
-    [[ "$_c" == *"${T}/standin"* ]] && echo "${_p#/proc/}"
+    cmdline_of "$_p" || continue
+    [[ "$_CMDLINE" == *"${T}/standin"* ]] && echo "${_p#/proc/}"
   done
   return 0
 }
@@ -161,9 +171,12 @@ listed() {
 }
 stop_all() { # leave the test with no gatekeeper and a clean state root
   local _p
+  local _i=0 _left
   for _p in $(gk_pids "$T"); do kill -TERM "$_p" 2>/dev/null; done
-  sleep 0.5
-  for _p in $(gk_pids "$T"); do kill -KILL "$_p" 2>/dev/null; done
+  # Up to the same 0.5 s grace, ended early once none is left (rip-cage-1as6.34).
+  _left=$(gk_pids "$T")
+  while [[ -n "$_left" && $_i -lt 10 ]]; do sleep 0.05; _i=$((_i + 1)); _left=$(gk_pids "$T"); done
+  for _p in $_left; do kill -KILL "$_p" 2>/dev/null; done
   rm -rf "$STATE_ROOT" "$T/alt"/*
 }
 wait_dead() { local _i=0; while alive "$1" && [[ $_i -lt 60 ]]; do sleep 0.1; _i=$((_i + 1)); done; ! alive "$1"; }
