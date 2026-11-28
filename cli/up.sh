@@ -3055,75 +3055,10 @@ _up_attach_multiplexer() {
 
 
 
-cmd_up() {
-  local path="" port="" env_file=""
-  # Empty = not given: the cage config's cpus:/memory: apply (rip-cage-g3ey).
-  local rc_cpus="" rc_memory=""
-  # Multi-session flags: --new calls the new_session hook for a new auto-named session;
-  # --session <name> forwards NAME to the attach hook.  Mutually exclusive.
-  local rc_up_new_session="" rc_up_session_name=""
-  # ADR-024 D1 / rip-cage-hhh.5: per-invocation bypass for workspace base-URL redirect check.
-  # When set, validator emits a warning instead of refusing.
-  local rc_allow_config_override=""
-  # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
-  # a stopped cage — cold-recreates against the current cage config via
-  # the existing cold-recreate pipeline (loud announcement); a no-op harmless
-  # plain `up` when there is no eligible drift. --no-reload opts out (the old
-  # resume-stale-with-a-hint behavior tsf2.9 shipped as the default). --reload
-  # is kept as an explicit-intent synonym for the default on stopped cages
-  # (it also gates the RUNNING-cage "not auto-recreating" notice below). A
-  # RUNNING cage is NEVER auto-recreated regardless (warn-only). RC_UP_CONVERGE
-  # is RETIRED (2026-07-21 flip decision, human sign-off) — no longer read
-  # anywhere; the env var is now inert.
-  local rc_up_reload="" rc_up_no_reload=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
-      --replace) _UP_MSB_REPLACE="true"; shift ;;
-      --port) [[ $# -ge 2 ]] || { echo "Error: --port requires a value" >&2; exit 1; }; port="$2"; shift 2 ;;
-      --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
-      --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
-      --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
-      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; shift 2 ;;
-      --new) rc_up_new_session="true"; shift ;;
-      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
-      --allow-config-override) rc_allow_config_override="true"; shift ;;
-      --reload) rc_up_reload="true"; shift ;;
-      --no-reload) rc_up_no_reload="true"; shift ;;
-      # rip-cage-btgb (ADR-001 fail-loud): an unknown or retired flag used to
-      # fall into the catch-all and be overwritten as the path, silently.
-      -*)
-        [[ "${OUTPUT_FORMAT:-human}" == "json" ]] && json_error "rc up: unknown flag '$1'" "UNKNOWN_FLAG"
-        echo "Error: rc up: unknown flag '$1'. See 'rc --help' or docs/reference/cli-reference.md for the flags rc up takes." >&2
-        exit 2 ;;
-      *) path="$1"; shift ;;
-    esac
-  done
-  # --new and --session are mutually exclusive
-  if [[ -n "$rc_up_new_session" ]] && [[ -n "$rc_up_session_name" ]]; then
-    echo "Error: --new and --session are mutually exclusive. Use one or the other." >&2
-    exit 2
-  fi
-  # rip-cage-y0u0 point 4: --reload and --no-reload are mutually exclusive
-  # (one asks to converge explicitly, the other opts out of the default).
-  if [[ -n "$rc_up_reload" ]] && [[ -n "$rc_up_no_reload" ]]; then
-    echo "Error: --reload and --no-reload are mutually exclusive. Use one or the other." >&2
-    exit 2
-  fi
-  if [[ -z "$path" ]]; then
-    path="."
-  fi
-
-  validate_path "$path"
-  path="$VALIDATED_PATH"
-
-  # ---------------------------------------------------------------------
-  # THE MOUNT-SIDE FLOOR. Everything in this block runs BEFORE any msb call
-  # — before the image probes, before any label read, before create. That
-  # ordering is the whole point: a config that would show a credential store
-  # into a cage, or a protected-paths list rc cannot read, must stop rc
-  # while the cage still does not exist (ADR-031 D2, D5(a)/D5(d)).
-  # ---------------------------------------------------------------------
+# _up_preflight_config: stage B1 of cmd_up (mount-side floor: config, protected paths, host-tool and projection checks).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_preflight_config() {
   local _conf_name
   _conf_name=$(container_name "$path")
   if [[ -z "$_conf_name" ]]; then
@@ -3318,7 +3253,12 @@ cmd_up() {
       _UP_PROTECTED_COVERS+=("$_cover_line")
     done <<< "$_git_covers_out"
   fi
+}
 
+# _up_preflight_workspace: stage B2 of cmd_up (workspace checks before any image or cage work).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_preflight_workspace() {
   # LFS advisory: warn if the project uses git-lfs and has unmaterialized
   # pointer stubs. rip-cage cannot fetch blobs (ADR-014); user must run
   # `git lfs pull` on the host. Observation-only — does not mutate.
@@ -3358,6 +3298,80 @@ cmd_up() {
       exit 1
     fi
   fi
+}
+
+cmd_up() {
+  local path="" port="" env_file=""
+  # Empty = not given: the cage config's cpus:/memory: apply (rip-cage-g3ey).
+  local rc_cpus="" rc_memory=""
+  # Multi-session flags: --new calls the new_session hook for a new auto-named session;
+  # --session <name> forwards NAME to the attach hook.  Mutually exclusive.
+  local rc_up_new_session="" rc_up_session_name=""
+  # ADR-024 D1 / rip-cage-hhh.5: per-invocation bypass for workspace base-URL redirect check.
+  # When set, validator emits a warning instead of refusing.
+  local rc_allow_config_override=""
+  # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
+  # a stopped cage — cold-recreates against the current cage config via
+  # the existing cold-recreate pipeline (loud announcement); a no-op harmless
+  # plain `up` when there is no eligible drift. --no-reload opts out (the old
+  # resume-stale-with-a-hint behavior tsf2.9 shipped as the default). --reload
+  # is kept as an explicit-intent synonym for the default on stopped cages
+  # (it also gates the RUNNING-cage "not auto-recreating" notice below). A
+  # RUNNING cage is NEVER auto-recreated regardless (warn-only). RC_UP_CONVERGE
+  # is RETIRED (2026-07-21 flip decision, human sign-off) — no longer read
+  # anywhere; the env var is now inert.
+  local rc_up_reload="" rc_up_no_reload=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
+      --replace) _UP_MSB_REPLACE="true"; shift ;;
+      --port) [[ $# -ge 2 ]] || { echo "Error: --port requires a value" >&2; exit 1; }; port="$2"; shift 2 ;;
+      --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
+      --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
+      --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
+      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; shift 2 ;;
+      --new) rc_up_new_session="true"; shift ;;
+      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
+      --allow-config-override) rc_allow_config_override="true"; shift ;;
+      --reload) rc_up_reload="true"; shift ;;
+      --no-reload) rc_up_no_reload="true"; shift ;;
+      # rip-cage-btgb (ADR-001 fail-loud): an unknown or retired flag used to
+      # fall into the catch-all and be overwritten as the path, silently.
+      -*)
+        [[ "${OUTPUT_FORMAT:-human}" == "json" ]] && json_error "rc up: unknown flag '$1'" "UNKNOWN_FLAG"
+        echo "Error: rc up: unknown flag '$1'. See 'rc --help' or docs/reference/cli-reference.md for the flags rc up takes." >&2
+        exit 2 ;;
+      *) path="$1"; shift ;;
+    esac
+  done
+  # --new and --session are mutually exclusive
+  if [[ -n "$rc_up_new_session" ]] && [[ -n "$rc_up_session_name" ]]; then
+    echo "Error: --new and --session are mutually exclusive. Use one or the other." >&2
+    exit 2
+  fi
+  # rip-cage-y0u0 point 4: --reload and --no-reload are mutually exclusive
+  # (one asks to converge explicitly, the other opts out of the default).
+  if [[ -n "$rc_up_reload" ]] && [[ -n "$rc_up_no_reload" ]]; then
+    echo "Error: --reload and --no-reload are mutually exclusive. Use one or the other." >&2
+    exit 2
+  fi
+  if [[ -z "$path" ]]; then
+    path="."
+  fi
+
+  validate_path "$path"
+  path="$VALIDATED_PATH"
+
+  # ---------------------------------------------------------------------
+  # THE MOUNT-SIDE FLOOR. Everything in this block runs BEFORE any msb call
+  # — before the image probes, before any label read, before create. That
+  # ordering is the whole point: a config that would show a credential store
+  # into a cage, or a protected-paths list rc cannot read, must stop rc
+  # while the cage still does not exist (ADR-031 D2, D5(a)/D5(d)).
+  # ---------------------------------------------------------------------
+  _up_preflight_config
+
+  _up_preflight_workspace
 
   # Check image exists and is current — pull from GHCR (with local-build
   # fallback) if missing or version label mismatches RC_VERSION (stale).
