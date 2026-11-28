@@ -117,6 +117,13 @@ def check_slot(name, spec, value, rx):
         raise Refuse("bad-argument", name)
 
 
+def _close(conn):
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
 class Gatekeeper(object):
     def __init__(self, decl, regexes, state, bound, env_lang):
         self.tools = decl["tools"]
@@ -374,10 +381,7 @@ class Gatekeeper(object):
                 reply, nbytes, outcome = self.run(argv, timeout)
                 self.send_and_close(conn, reply, drain=False)
             finally:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+                _close(conn)
         except Exception:
             outcome = "internal"
             log("handler-exception")
@@ -399,20 +403,14 @@ class Gatekeeper(object):
             conn.sendall(encode(err_reply("busy")))
             conn.shutdown(socket.SHUT_WR)
         except Exception:
-            try:
-                conn.close()
-            except Exception:
-                pass
+            _close(conn)
             return
         try:
             threading.Thread(target=self.drain_close, args=(conn,), daemon=True).start()
         except RuntimeError:
             # Thread exhaustion must never take the line down: the busy
             # reply is already written; drop the connection instead.
-            try:
-                conn.close()
-            except Exception:
-                pass
+            _close(conn)
 
     def drain_close(self, conn):
         try:
@@ -430,10 +428,7 @@ class Gatekeeper(object):
         except Exception:
             pass
         finally:
-            try:
-                conn.close()
-            except Exception:
-                pass
+            _close(conn)
 
     def serve(self, srv):
         srv.settimeout(0.2)
@@ -623,11 +618,10 @@ def main():
             srv.close()
         except Exception:
             pass
-        for p in (sock_path,):
-            try:
-                os.unlink(p)
-            except OSError:
-                pass
+        try:
+            os.unlink(sock_path)
+        except OSError:
+            pass
         gk.teardown()
         for entry in os.listdir(gk.calls_dir):
             rmtree(os.path.join(gk.calls_dir, entry))
