@@ -71,7 +71,7 @@ def build_index():
     try:
         paths = list(skills_dir.glob('*/SKILL.md'))
     except OSError as e:
-        print(f'[skill-server] WARN: skills dir not found, starting with 0 skills', file=sys.stderr)
+        print(f'[skill-server] WARN: skills dir unreadable ({e}), starting with 0 skills', file=sys.stderr)
         return index
 
     for path in paths:
@@ -152,12 +152,16 @@ INITIALIZE_RESULT = {
 }
 
 
-def handle_initialize(req_id, params):
+def handle_initialize(req_id):
     return ok(req_id, INITIALIZE_RESULT)
 
 
-def handle_tools_list(req_id, params):
+def handle_tools_list(req_id):
     return ok(req_id, TOOLS_LIST_RESULT)
+
+
+def _skill_row(s):
+    return {'id': s['id'], 'name': s['name'], 'description': s['description'], 'layer': 'project'}
 
 
 def handle_tools_call(req_id, params, index):
@@ -166,12 +170,7 @@ def handle_tools_call(req_id, params, index):
 
     if tool_name == 'list':
         skills_list = [
-            {
-                'id': s['id'],
-                'name': s['name'],
-                'description': s['description'],
-                'layer': 'project',
-            }
+            _skill_row(s)
             for s in index.values()
         ]
         payload = json.dumps({'count': len(skills_list), 'skills': skills_list})
@@ -193,12 +192,7 @@ def handle_tools_call(req_id, params, index):
     elif tool_name == 'search':
         query = (arguments.get('query') or '').lower()
         matched = [
-            {
-                'id': s['id'],
-                'name': s['name'],
-                'description': s['description'],
-                'layer': 'project',
-            }
+            _skill_row(s)
             for s in index.values()
             if query in s['name'].lower() or query in s['description'].lower()
         ]
@@ -221,9 +215,9 @@ def dispatch(msg, index):
     params = msg.get('params') or {}
 
     if method == 'initialize':
-        return handle_initialize(req_id, params)
+        return handle_initialize(req_id)
     elif method == 'tools/list':
-        return handle_tools_list(req_id, params)
+        return handle_tools_list(req_id)
     elif method == 'tools/call':
         return handle_tools_call(req_id, params, index)
     else:
