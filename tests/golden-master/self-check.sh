@@ -134,7 +134,7 @@ rm -f "$UNDERSCRUB_DIFF"
 # equivalent to checking against the real tree.
 # ---------------------------------------------------------------------------
 CANARY_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/rc-gm-selfcheck-canary-XXXXXX")
-rsync -a --exclude='.git' "${REPO_ROOT}/" "${CANARY_ROOT}/"
+rsync -a --exclude='.git' --exclude='.beads' "${REPO_ROOT}/" "${CANARY_ROOT}/"
 CANARY_FILE="${CANARY_ROOT}/cli/lib/output.sh"
 
 if grep -q 'Start or resume a cage' "$CANARY_FILE"; then
