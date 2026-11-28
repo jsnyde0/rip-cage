@@ -174,6 +174,7 @@ docker build --tag=${PROD_TAG} .
 docker build -t${PROD_TAG} .
 PLANTEOF
 PLANT_HITS=$(_scan_writes "$PLANT" "$SELF" 1)
+rm -rf "$PLANT"
 
 if echo "$PLANT_HITS" | grep -qE "docker[[:space:]]+tag"; then
   pass "T3a: the docker-tag shape is detected (T1 is load-bearing)"
@@ -220,6 +221,7 @@ docker tag ${PROD_TAG} rip-cage-test-fixture:smoke
 docker image inspect ${PROD_TAG} --format '{{.Id}}'
 READEOF
 READ_HITS=$(_scan_writes "$READOK" "$SELF" 1)
+rm -rf "$READOK"
 if [[ -z "$READ_HITS" ]]; then
   pass "T4: ${PROD_TAG} as a tag SOURCE / inspect target is not flagged"
 else
