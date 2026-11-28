@@ -37,6 +37,13 @@ jobs:
         # build confirms the multi-stage toolchain still assembles.
         run: docker build -t rip-cage:ci-test -f cage/Dockerfile .
 
+      - name: Floor probe on the built image
+        # The fail-closed floor probe (cage/floor/floor-probe.sh, ADR-031 D5(b))
+        # baked into the image just built, run under plain docker. It reads only
+        # image content, so no msb or cage is needed. Any FAIL line exits
+        # non-zero and fails the job (rip-cage-1as6.7).
+        run: docker run --rm --entrypoint /usr/local/lib/rip-cage/floor-probe.sh rip-cage:ci-test
+
   # ---------------------------------------------------------------------------
   # Job 3: Test (host-only) — single driver: tests/run-host.sh with --host-only
   #

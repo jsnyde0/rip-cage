@@ -117,6 +117,16 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
 
+      - name: Floor probe on the pushed digest
+        # The fail-closed floor probe (cage/floor/floor-probe.sh, ADR-031 D5(b))
+        # on the exact per-arch image just pushed by digest, on its native
+        # runner. The digest carries no tag yet: only the merge job tags, so a
+        # FAIL here stops :VERSION and :latest from ever pointing at it
+        # (rip-cage-1as6.7).
+        run: |
+          docker run --rm --entrypoint /usr/local/lib/rip-cage/floor-probe.sh \
+            "${REGISTRY}/${IMAGE_NAME}@${{ steps.build.outputs.digest }}"
+
       - name: Export digest
         run: |
           mkdir -p "${RUNNER_TEMP}/digests"
