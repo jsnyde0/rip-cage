@@ -96,6 +96,16 @@ that hole.
    exits 0 printing something that is not a hook decision (a JSON object
    with `hookSpecificOutput.permissionDecision`), matching `dcg-gate.ts`.
 
+**dcg aborts when its reader quits early.** If you run dcg by hand with its
+output piped into something that exits before reading it all
+(`dcg --version 2>&1 | true`, `| head -1`), dcg panics on the failed write
+(`failed printing to stderr: Broken pipe`), then aborts with a core dump
+(`fatal runtime error: Failed to grow TLS destructor list`, exit 134). This
+is dcg v0.4.0's own behavior, the same on the host, under `docker run` and
+in a cage. Read its whole output instead (`dcg --version 2>&1 | grep ...`,
+or capture it with `$(...)`). `dcg-guard` already does, and it denies on any
+abnormal exit, so the guard is not affected (rip-cage-i8ft).
+
 **Never invoke `/usr/local/bin/dcg` directly from a hook** — always go through
 `dcg-guard`. Without this recipe composed, a hook that calls `dcg-guard`
 directly finds no binary and fails open (non-blocking), printing a hook error
