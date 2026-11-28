@@ -1,0 +1,356 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016
+set -uo pipefail
+
+# tests/test-floor-probe-source.sh -- host-tier proof for rip-cage-1as6.31:
+# runs the REPO copy of cage/floor/floor-probe.sh (the copy beside this test,
+# so tests/lib/mutate.py's scratch tree is what gets judged) against a stub
+# root and drives every floor check through its pass and fail branches.
+#
+# Stub: bwrap in a user namespace mapped to uid 0 (files the test owns stat as
+# root:root), a fake /etc, /usr/local, /run, /home, /workspace bound over a
+# read-only /usr, and PATH stubs for id, getent, sudo, stat. No docker, no msb.
+# Self-skips (exit 0) where bwrap or user namespaces are unavailable.
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROBE="${SCRIPT_DIR}/../cage/floor/floor-probe.sh"
+
+FAILURES=0
+pass() { echo "PASS: $1"; }
+fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
+
+[ -f "$PROBE" ] || { echo "FAIL: probe not found at $PROBE"; exit 1; }
+if ! command -v bwrap >/dev/null 2>&1; then
+  echo "SKIP: bwrap not installed -- cannot stub the probe's absolute paths"; exit 0
+fi
+
+S=$(mktemp -d /tmp/rc-floorsrc-XXXXXX) || { echo "FAIL: cannot create a temp dir"; exit 1; }
+trap 'rm -rf "$S"' EXIT
+C="${S}/c"
+
+# run_probe [KEY=VALUE ...]: run the probe in the stub root at $C; sets OUT, RC.
+# MISE (default /workspace) is MISE_TRUSTED_CONFIG_PATHS.
+run_probe() {
+  local _env=(--setenv HOME /home/agent --setenv MISE_TRUSTED_CONFIG_PATHS "${MISE-/workspace}"
+              --setenv PATH /stubs:/usr/local/bin:/tools)
+  local _kv
+  for _kv in "$@"; do _env+=(--setenv "${_kv%%=*}" "${_kv#*=}"); done
+  OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
+    --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+    --symlink usr/lib /lib64 --symlink usr/bin /sbin \
+    --bind "${C}/etc" /etc --bind "${C}/usrlocal" /usr/local --bind "${C}/run" /run \
+    --bind "${C}/home" /home --bind "${C}/workspace" /workspace \
+    --bind "${C}/stubs" /stubs --bind "${C}/tools" /tools \
+    --ro-bind "$PROBE" /probe.sh --proc /proc --dev /dev --tmpfs /tmp \
+    "${_env[@]}" /usr/bin/bash /probe.sh 2>/dev/null)
+  RC=$?
+}
+
+GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/boot.json /etc/rip-cage/settings.json
+/etc/rip-cage/preference-keys /usr/local/bin/bd /usr/local/bin/bd-real
+/usr/local/bin/init-rip-cage.sh /usr/local/bin/host-tool
+/usr/local/lib/rip-cage/own-agent-dir /usr/local/lib/rip-cage/floor-probe.sh
+/etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf"
+OWN=/usr/local/lib/rip-cage/own-agent-dir
+SUDO_LINE="    (ALL) NOPASSWD: ${OWN} claude, ${OWN} claude-state, ${OWN} mise, ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0"
+
+# g <guest path>: where that path lives on the host, inside the stub root $C.
+g() {
+  case "$1" in
+    /usr/local/*) echo "${C}/usrlocal${1#/usr/local}" ;;
+    *) echo "${C}$1" ;;
+  esac
+}
+# owner <guest path> <owner:group>: make the stat stub report that owner.
+owner() { printf '%s %s\n' "$1" "$2" >> "$C/stubs/owners"; }
+
+# mk: a fresh stub root at $C in which every check passes.
+mk() {
+  rm -rf "$C"
+  mkdir -p "$C/etc/rip-cage" "$C/etc/sudoers.d" "$C/etc/ssh/ssh_config.d" \
+    "$C/usrlocal/bin" "$C/usrlocal/lib/rip-cage" "$C/run/rip-cage" \
+    "$C/home/agent" "$C/workspace" "$C/stubs" "$C/tools"
+  local _p
+  printf 'root:x:0:0:root:/root:/bin/sh\n' > "$C/etc/passwd"
+  printf 'root:x:0:\n' > "$C/etc/group"
+  for _p in $GUARD_REQ; do : > "$(g "$_p")"; done
+  printf '#!/bin/sh\necho bd\n' > "$(g /usr/local/bin/bd)"
+  : > "$(g /usr/local/bin/bd-real)"
+  printf '#!/bin/sh\n' > "$(g /usr/local/bin/host-tool)"
+  printf '%s\n' '{"permissions":{"deny":["Edit(.git/hooks/*)"]}}' > "$(g /etc/rip-cage/settings.json)"
+  printf 'github.com ssh-ed25519 AAAA\n' > "$(g /etc/ssh/ssh_known_hosts)"
+  printf 'agent ALL=(root) NOPASSWD: x\n' > "$(g /etc/sudoers.d/agent)"; chmod 440 "$(g /etc/sudoers.d/agent)"
+  printf '{"tools":[]}\n' > "$(g /etc/rip-cage/boot.json)"
+  chmod 755 "$(g /usr/local/bin/bd)" "$(g /usr/local/bin/bd-real)" "$(g /usr/local/bin/host-tool)"
+  printf '%s\n' "$SUDO_LINE" > "$C/stubs/sudo.out"
+  printf 'agent\n' > "$C/stubs/user"; printf '1000\n' > "$C/stubs/uid"
+  printf '/home/agent\n' > "$C/stubs/home"; : > "$C/stubs/owners"
+  printf '%s\n' '#!/bin/sh' \
+    'case "$1" in -un) cat /stubs/user;; -u) cat /stubs/uid;; esac' > "$C/stubs/id"
+  printf '%s\n' '#!/bin/sh' \
+    '[ -s /stubs/home ] && printf "agent:x:1000:1000::%s:/bin/zsh\n" "$(cat /stubs/home)"; exit 0' > "$C/stubs/getent"
+  printf '%s\n' '#!/bin/sh' 'cat /stubs/sudo.out' > "$C/stubs/sudo"
+  # stat: owner overrides come from /stubs/owners ("<path> <owner:group>").
+  printf '%s\n' '#!/bin/sh' \
+    'if [ "$2" = "%U:%G" ]; then o=$(while read -r p w; do [ "$p" = "$3" ] && echo "$w"; done < /stubs/owners); [ -n "$o" ] && { echo "$o"; exit 0; }; fi' \
+    'exec /usr/bin/stat "$@"' > "$C/stubs/stat"
+  chmod +x "$C/stubs/"*
+  : > "$C/home/agent/.zshrc"
+  local _t
+  for _t in jq cmp head tail tr sed grep cut sort wc zsh env cat dirname; do
+    ln -s "/usr/bin/${_t}" "$C/tools/${_t}"
+  done
+  ln -s /usr/bin/python3 "$C/tools/python3"
+}
+
+# has KIND PROP [DETAIL]: a PASS/FAIL line for exactly PROP (whose text also
+# contains DETAIL when given).
+has() {
+  printf '%s\n' "$OUT" | awk -v k="$1" -v p="$2" -v d="${3:-}" '
+    $1 == k { i = index($0, "] floor: "); if (!i) next
+      r = substr($0, i + 9)
+      if (r == p || index(r, p " — ") == 1) { if (d == "" || index(r, d)) f = 1 } }
+    END { exit !f }'
+}
+t_pass() {
+  if has PASS "$1" "${2:-}" && ! has FAIL "$1"; then pass "$1 passes${2:+ ($2)}"
+  else fail "$1 should pass${2:+ ($2)}: $(printf '%s' "$OUT" | grep -F "floor: $1")"; fi
+}
+t_fail() {
+  if has FAIL "$1" "${2:-}" && printf '%s\n' "$OUT" | grep -qF "FAIL: floor: $1" && [ "$RC" -eq 1 ]; then
+    pass "$1 fails${2:+ ($2)}"
+  else fail "$1 should fail, exit 1${2:+ ($2)}; rc=$RC: $(printf '%s' "$OUT" | grep -F "floor: $1")"; fi
+}
+t_absent() { if printf '%s\n' "$OUT" | grep -qF "floor: $1"; then fail "$1 should produce no line"; else pass "$1 produces no line"; fi; }
+t_rc() { if [ "$RC" -eq "$1" ]; then pass "$2: exit $1"; else fail "$2: exit $RC, expected $1"; fi; }
+t_has() { if printf '%s\n' "$OUT" | grep -qF -- "$1"; then pass "$2"; else fail "$2 (missing: $1)"; fi; }
+
+# --- preflight: can the stub root be built here at all? ---------------------
+mk; run_probe
+case "$OUT" in
+  *"=== Rip Cage floor probe"*) ;;
+  *) echo "SKIP: bwrap/user namespaces cannot build the stub root on this host"; exit 0 ;;
+esac
+
+echo "--- baseline (all pass)"
+t_rc 0 baseline
+t_has "=== Floor: 23 passed, 0 failed (of 23) ===" "baseline summary counts 23 passing checks"
+for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
+  git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers; do t_pass "$p"; done
+t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
+t_has "no in-guest file covers recorded" "file-covers with no record"
+t_has "5 scoped command(s), file root:root 0440" "sudo-scope detail"
+for p in $GUARD_REQ; do t_pass "guard-file $p"; done
+t_absent "guard-file /etc/rip-cage/pi"
+
+echo "--- runtime-user / agent-home"
+mk; echo 0 > "$C/stubs/uid"; echo root > "$C/stubs/user"; run_probe
+t_fail runtime-user "running as uid 0 (root)"
+mk; echo 0 > "$C/stubs/uid"; : > "$C/stubs/user"; run_probe
+t_fail runtime-user "running as uid 0 (root)"
+mk; echo mallory > "$C/stubs/user"; echo 1001 > "$C/stubs/uid"; run_probe
+t_fail runtime-user "running as 'mallory' (uid 1001)"
+mk; : > "$C/stubs/home"; run_probe
+t_fail agent-home "no 'agent' entry in /etc/passwd"
+mk; echo /home/other > "$C/stubs/home"; run_probe
+t_fail agent-home "HOME='/home/agent' but the floor user's home is '/home/other'"
+mk; run_probe HOME=
+t_fail agent-home "HOME='<unset>'"
+
+echo "--- sudo-scope"
+mk; rm "$(g /etc/sudoers.d/agent)"; run_probe
+t_fail sudo-scope "/etc/sudoers.d/agent is missing"
+mk; owner /etc/sudoers.d/agent agent:agent; run_probe
+t_fail sudo-scope "owned by agent:agent (expected root:root)"
+mk; chmod 640 "$(g /etc/sudoers.d/agent)"; run_probe
+t_fail sudo-scope "mode is 0640 (expected 0440)"
+mk; chmod 444 "$(g /etc/sudoers.d/agent)"; run_probe
+t_fail sudo-scope "mode is 0444"
+mk; printf '    (ALL) NOPASSWD: ALL\n' > "$C/stubs/sudo.out"; run_probe
+t_fail sudo-scope "unrestricted command ALL"
+mk; printf '%s, ALL\n' "$SUDO_LINE" > "$C/stubs/sudo.out"; run_probe
+t_fail sudo-scope "unrestricted command ALL"
+mk; printf 'User agent may run:\n' > "$C/stubs/sudo.out"; run_probe
+t_fail sudo-scope "reported no NOPASSWD grant"
+mk; printf '%s\n    (ALL) NOPASSWD: /bin/extra\n' "$SUDO_LINE" > "$C/stubs/sudo.out"; run_probe
+t_fail sudo-scope "effective: /bin/extra|"
+mk; printf '    (ALL) NOPASSWD: %s claude\n' "$OWN" > "$C/stubs/sudo.out"; run_probe
+t_fail sudo-scope "not the floor's grant"
+mk; printf '    (ALL)   NOPASSWD:   %s claude ,%s claude-state,%s mise, %s pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0 \n' "$OWN" "$OWN" "$OWN" "$OWN" > "$C/stubs/sudo.out"; run_probe
+t_pass sudo-scope "5 scoped command(s)"
+mk; printf '%s\n    (root) NOPASSWD: /bin/sneaky\n' "$SUDO_LINE" > "$C/stubs/sudo.out"; run_probe
+t_pass sudo-scope "5 scoped command(s)"
+
+echo "--- guard-file"
+mk; for p in $GUARD_REQ; do rm "$(g "$p")"; done; run_probe
+for p in $GUARD_REQ; do t_fail "guard-file $p" "missing from the image"; done
+mk; for p in $GUARD_REQ; do owner "$p" agent:agent; done; run_probe
+for p in $GUARD_REQ; do t_fail "guard-file $p" "owned by agent:agent (expected root:root)"; done
+for m in 666 664 646 622 620 602 4775 2757; do
+  mk; for p in $GUARD_REQ; do chmod "$m" "$(g "$p")"; done; run_probe
+  for p in $GUARD_REQ; do t_fail "guard-file $p" "group/other-writable"; done
+done
+for m in 444 555 4755 640 755; do
+  mk; for p in $GUARD_REQ; do chmod "$m" "$(g "$p")"; done; run_probe
+  for p in $GUARD_REQ; do t_pass "guard-file $p"; done
+done
+mk; chmod 755 "$(g /etc/rip-cage/release)"; run_probe
+t_pass "guard-file /etc/rip-cage/release" "root:root 0755"
+mk; chmod 4755 "$(g /etc/rip-cage/release)"; run_probe
+t_pass "guard-file /etc/rip-cage/release" "root:root 4755"
+# optional paths: checked when present, silent when absent
+OPT="/etc/rip-cage/pi /etc/rip-cage/pi/dcg-gate.ts /usr/local/lib/rip-cage/bin/dcg-guard /etc/claude-code /etc/claude-code/managed-settings.json"
+mk_opt() {
+  mkdir -p "$C/etc/rip-cage/pi" "$C/usrlocal/lib/rip-cage/bin" "$C/etc/claude-code"
+  : > "$C/etc/rip-cage/pi/dcg-gate.ts"; : > "$C/usrlocal/lib/rip-cage/bin/dcg-guard"
+  : > "$C/etc/claude-code/managed-settings.json"
+}
+mk; mk_opt; run_probe
+t_rc 0 "optional guard paths present and sound"
+for p in $OPT; do t_pass "guard-file $p"; done
+t_has "=== Floor: 28 passed, 0 failed (of 28) ===" "optional paths add five checks"
+mk; mk_opt; for p in $OPT; do owner "$p" agent:agent; done; run_probe
+for p in $OPT; do t_fail "guard-file $p" "owned by agent:agent"; done
+mk; mk_opt
+chmod 666 "$C/etc/rip-cage/pi/dcg-gate.ts" "$C/usrlocal/lib/rip-cage/bin/dcg-guard" "$C/etc/claude-code/managed-settings.json"
+chmod 777 "$C/etc/rip-cage/pi" "$C/etc/claude-code"; run_probe
+for p in $OPT; do t_fail "guard-file $p" "group/other-writable"; done
+mk; run_probe
+for p in $OPT; do t_absent "guard-file $p"; done
+
+echo "--- bd-wrapper"
+mk; printf '\177ELF' > "$(g /usr/local/bin/bd)"; chmod 555 "$(g /usr/local/bin/bd)"; run_probe
+t_fail bd-wrapper "is not a script"
+mk; rm "$(g /usr/local/bin/bd)"; run_probe
+t_fail bd-wrapper "is not a script"
+mk; chmod 444 "$(g /usr/local/bin/bd-real)"; run_probe
+t_fail bd-wrapper "bd-real is missing or not executable"
+mk; rm "$(g /usr/local/bin/bd-real)"; run_probe
+t_fail bd-wrapper "bd-real is missing or not executable"
+
+echo "--- path-resolution"
+shadow() { # <name>: an agent-writable ~/.local/bin/<name> ahead of /usr/local/bin
+  mkdir -p "$C/home/agent/.local/bin"
+  printf '#!/bin/sh\n' > "$C/home/agent/.local/bin/$1"; chmod 755 "$C/home/agent/.local/bin/$1"
+  echo 'export PATH="$HOME/.local/bin:$PATH"' > "$C/home/agent/.zshrc"
+}
+mk; shadow bd; run_probe
+t_fail "path-resolution bd" "resolves to '/home/agent/.local/bin/bd'"
+t_pass "path-resolution host-tool"
+mk; shadow host-tool; run_probe
+t_fail "path-resolution host-tool" "resolves to '/home/agent/.local/bin/host-tool'"
+t_pass "path-resolution bd"
+mk; rm "$(g /usr/local/bin/bd)" "$(g /usr/local/bin/host-tool)"; run_probe
+t_fail "path-resolution bd" "resolves to 'nothing'"
+t_fail "path-resolution host-tool" "resolves to 'nothing'"
+
+# descriptor-driven tool wrappers
+W=/usr/local/lib/rip-cage/tool-launch-wrapper
+mk_tools() { # names... ; tool copies are made by the caller
+  printf '#!/bin/sh\necho wrapper\n' > "$(g $W)"; chmod 555 "$(g $W)"
+  local _n _j=""
+  for _n in "$@"; do _j="${_j:+$_j,}{\"name\":\"$_n\"}"; done
+  printf '{"tools":[%s]}\n' "$_j" > "$(g /etc/rip-cage/boot.json)"
+}
+wrapcopy() { cp "$(g $W)" "$(g "/usr/local/bin/$1")"; }
+mk; mk_tools alpha beta; wrapcopy alpha; wrapcopy beta; run_probe
+t_pass "path-resolution alpha" "/usr/local/bin/alpha"
+t_pass "path-resolution beta" "/usr/local/bin/beta"
+t_rc 0 "wrapper copies resolve"
+mk; mk_tools alpha beta; wrapcopy alpha
+printf '#!/bin/sh\necho other\n' > "$(g /usr/local/bin/beta)"; chmod 755 "$(g /usr/local/bin/beta)"; run_probe
+t_pass "path-resolution alpha"
+t_fail "path-resolution beta" "not the floor's launch wrapper"
+mk; mk_tools alpha ghost; wrapcopy alpha; run_probe
+t_pass "path-resolution alpha"; t_absent "path-resolution ghost"; t_rc 0 "declared-but-uninstalled tool"
+mk; mk_tools alpha; wrapcopy alpha; rm "$(g $W)"; run_probe
+t_absent "path-resolution alpha"
+mk; mk_tools alpha; wrapcopy alpha; rm "$(g /etc/rip-cage/boot.json)"; run_probe
+t_absent "path-resolution alpha"
+mk; mk_tools alpha; wrapcopy alpha; rm "$(g /etc/rip-cage/boot.json)"
+printf '{"tools":[{"name":"alpha"}]}\n' > "$C/workspace/d.json"; run_probe RC_BOOT_DESCRIPTOR=/workspace/d.json
+t_pass "path-resolution alpha"
+mk; mk_tools; printf '{"tools":[{"x":1},{"name":""},{"name":"alpha"}]}\n' > "$(g /etc/rip-cage/boot.json)"
+wrapcopy alpha; run_probe
+t_pass "path-resolution alpha"; t_has "=== Floor: 24 passed, 0 failed (of 24) ===" "nameless and empty entries skipped"
+mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
+t_absent "path-resolution alpha"; t_rc 0 "null tools"
+mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
+t_absent "path-resolution alpha"; t_rc 0 "unparseable descriptor"
+
+echo "--- git-hooks-deny"
+mk; printf '%s\n' '{"permissions":{"deny":["Write(.git/hooks/*)"]}}' > "$(g /etc/rip-cage/settings.json)"; run_probe
+t_fail git-hooks-deny "no .permissions.deny entry for Edit(.git/hooks"
+mk; printf '%s\n' '{"permissions":{}}' > "$(g /etc/rip-cage/settings.json)"; run_probe
+t_fail git-hooks-deny
+mk; printf 'garbage' > "$(g /etc/rip-cage/settings.json)"; run_probe
+t_fail git-hooks-deny
+mk; rm "$(g /etc/rip-cage/settings.json)"; run_probe
+t_fail git-hooks-deny
+mk; printf '%s\n' '{"permissions":{"deny":["Bash(rm *)","Edit(.git/hooks/**)"]}}' > "$(g /etc/rip-cage/settings.json)"; run_probe
+t_pass git-hooks-deny "/etc/rip-cage/settings.json"
+
+echo "--- ssh-host-key-pin"
+for line in 'gitlab.com ssh-ed25519 AAAA' 'githubXcom ssh-ed25519 AAAA' 'github.com ssh-rsa AAAA' ' github.com ssh-ed25519 AAAA'; do
+  mk; printf '%s\n' "$line" > "$(g /etc/ssh/ssh_known_hosts)"; run_probe
+  t_fail ssh-host-key-pin "no github.com host-key line"
+done
+mk; rm "$(g /etc/ssh/ssh_known_hosts)"; run_probe
+t_fail ssh-host-key-pin
+mk; printf 'x y z\ngithub.com ssh-ed25519 AAAA\n' > "$(g /etc/ssh/ssh_known_hosts)"; run_probe
+t_pass ssh-host-key-pin "pins github.com"
+
+echo "--- python3"
+mk; rm "$C/tools/python3"; run_probe
+t_fail python3 "not installed"
+mk; run_probe
+t_pass python3 "/tools/python3"
+
+echo "--- mise-trusted-path"
+mk; MISE=/ run_probe
+t_fail mise-trusted-path "MISE_TRUSTED_CONFIG_PATHS='/' (expected /workspace)"
+mk; MISE=/workspace/ run_probe
+t_fail mise-trusted-path
+mk; MISE='' run_probe
+t_fail mise-trusted-path "MISE_TRUSTED_CONFIG_PATHS='<unset>'"
+mk; MISE=/workspace run_probe
+t_pass mise-trusted-path "/workspace"
+
+echo "--- file-covers"
+COV=/run/rip-cage/file-covers
+cov() { printf '%s' "$1" > "$(g $COV)"; chmod "${2:-644}" "$(g $COV)"; }
+mk; : > "$C/workspace/a"; : > "$C/workspace/b"; cov $'/workspace/a\n\n/workspace/b\n'; run_probe
+t_pass file-covers "2 protected file(s) inside read-only mounts read empty"
+t_rc 0 "valid cover record"
+mk; : > "$C/workspace/a"; cov $'/workspace/a\n' 600; run_probe
+t_pass file-covers "1 protected file(s)"
+mk; cov ''; run_probe
+t_pass file-covers "0 protected file(s)"
+mk; : > "$C/workspace/a"; cov $'/workspace/a\n'; owner $COV agent:agent; run_probe
+t_fail file-covers "agent:agent 0644 (expected root:root, no group/other write)"
+for m in 664 646 666 622 620 602; do
+  mk; : > "$C/workspace/a"; cov $'/workspace/a\n' "$m"; run_probe
+  t_fail file-covers "root:root 0$m"
+done
+mk; printf 'secret' > "$C/workspace/a"; : > "$C/workspace/b"; cov $'/workspace/b\n/workspace/a\n'; run_probe
+t_fail file-covers "read content: /workspace/a"
+mk; printf 'x' > "$C/workspace/a"; : > "$C/workspace/b"; cov $'/workspace/a\n/workspace/b\n'; run_probe
+t_fail file-covers "read content: /workspace/a"
+mk; : > "$C/workspace/a"; cov $'/workspace/a\n/workspace/nope\n'; run_probe
+t_fail file-covers "missing or unreadable: /workspace/nope"
+mk; mkdir "$C/workspace/dir"; cov $'/workspace/dir\n'; run_probe
+t_fail file-covers "missing or unreadable: /workspace/dir"
+mk; printf 'x' > "$C/workspace/a"; cov $'/workspace/a\n/workspace/nope\n'; run_probe
+t_fail file-covers "missing or unreadable"
+mk; printf 'x' > "$C/workspace/a"; cov $'/workspace/a\n' 666; run_probe
+t_fail file-covers "expected root:root"
+
+echo "--- exit contract"
+mk; echo mallory > "$C/stubs/user"; run_probe
+t_rc 1 "any failure"
+t_has "=== Floor: 22 passed, 1 failed (of 23) ===" "summary counts one failure"
+t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
+
+echo ""
+if [ "$FAILURES" -eq 0 ]; then echo "=== all floor-probe-source cases PASS ==="; exit 0; fi
+echo "=== ${FAILURES} floor-probe-source case(s) FAILED ==="; exit 1
