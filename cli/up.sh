@@ -2274,8 +2274,8 @@ _up_dry_run_argv() {
   local _UP_MSB_ARGV=()
   _up_add_hidden_repos_label
   _up_add_host_tools_labels "$name"
-  # The preparation's stderr is held back (the "Would mount" lines above
-  # already preview it), but a refusal inside it `exit 1`s rc itself, so
+  # The preparation's stderr is held back (the "Would mount" lines that
+  # _up_dry_run_report prints already preview it), but a refusal inside it `exit 1`s rc itself, so
   # the EXIT trap replays the held stderr: the operator sees the refusal's
   # Error line, not a bare exit 1 (rip-cage-otj1). A clean run prints
   # nothing extra. The trap fires while the call's 2>> is still in
@@ -2311,7 +2311,7 @@ _up_dry_run_argv() {
       done < <(grep '^Dropped rc' "$_UP_DRY_PREP_OUT" || true)
       [[ "$OUTPUT_FORMAT" == "json" ]] || echo "Would run: ${_UP_MSB_ARGV[*]}"
     fi
-    # Drops that the human preview above does not mirror (worktree
+    # Drops that the human preview (_up_dry_run_report) does not mirror (worktree
     # auto-redirect) are visible only in the held stderr; replay those
     # Warning: lines, keep everything else held.
     [[ "$_quiet" == "quiet" ]] || grep -E '^Warning: worktree auto-redirect' "$_UP_DRY_PREP_ERR" >&7 || true
