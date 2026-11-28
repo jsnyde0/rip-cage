@@ -81,6 +81,7 @@ fail() { echo "FAIL $1: $2 -- $3"; FAILURES=$((FAILURES + 1)); }
 cleanup() {
   [[ -n "${TEST_HOME:-}" && -d "${TEST_HOME:-}" ]] && rm -rf "$TEST_HOME"
   [[ -n "${STUB_DIR:-}" && -d "${STUB_DIR:-}" ]] && rm -rf "$STUB_DIR"
+  [[ -n "${LOG_DIR:-}" && -d "${LOG_DIR:-}" ]] && rm -rf "$LOG_DIR"
   return 0
 }
 trap cleanup EXIT
@@ -126,6 +127,7 @@ trap cleanup EXIT
 # keeping _image_is_current's "current" verdict unchanged for T1-T7.
 _drift_real_version=$(cat "${REPO_ROOT}/VERSION" 2>/dev/null || echo "unknown")
 STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-drift-stub-XXXXXX")
+LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-drift-logs-XXXXXX")   # rip-cage-1as6.17: every RC_LOG lives here; cleanup removes the dir
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 set -u
@@ -304,7 +306,7 @@ _expected_container_name() {
 RC_OUT="" RC_ERR="" RC_EXIT=0 RC_LOG=""
 run_rc_up() {
   local _state="$1" _stored="$2" _current="$3" _fmt="$4" _dry="$5" _inspect_fail="${6:-false}"
-  RC_LOG=$(mktemp "${TMPDIR:-/tmp}/rc-drift-log-XXXXXX")
+  RC_LOG=$(mktemp "$LOG_DIR/rc-drift-log-XXXXXX")
   : > "$RC_LOG"
   local _count_file
   _count_file=$(mktemp "${TMPDIR:-/tmp}/rc-drift-count-XXXXXX")
@@ -878,7 +880,7 @@ teardown_sandbox
 
 # T10d — no RC_IMAGE, config names no image: the default is named as such.
 setup_sandbox
-RC_LOG=$(mktemp "${TMPDIR:-/tmp}/rc-drift-log-XXXXXX")
+RC_LOG=$(mktemp "$LOG_DIR/rc-drift-log-XXXXXX")
 _t10d_conf=$(HOME="$TEST_HOME" cage_conf_for "$TEST_WS")
 sed -i.bak '/^image:/d' "$_t10d_conf" && rm -f "${_t10d_conf}.bak"
 set +e

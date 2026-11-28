@@ -44,10 +44,11 @@ fail() { echo "FAIL $1: $2 -- ${3:-}"; FAILURES=$((FAILURES + 1)); }
 
 _real_version=$(cat "${REPO_ROOT}/VERSION" 2>/dev/null || echo "unknown")
 STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-mux-stub-XXXXXX")
+LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-mux-logs-XXXXXX")   # rip-cage-1as6.17: every RC_LOG lives here; cleanup removes the dir
 TEST_HOME=""
 TEST_WS=""
 # shellcheck disable=SC2329  # invoked by the EXIT trap
-cleanup() { rm -rf "$STUB_DIR" "${TEST_HOME:-}"; }
+cleanup() { rm -rf "$STUB_DIR" "$LOG_DIR" "${TEST_HOME:-}"; }
 trap cleanup EXIT
 
 # Fake msb. MUX_STATE: exited|running|absent. MUX_LABEL: the cage's stored
@@ -117,7 +118,7 @@ teardown_ws() { rm -rf "$TEST_HOME"; TEST_HOME="" TEST_WS=""; }
 RC_OUT="" RC_ERR="" RC_EXIT=0 RC_LOG=""
 run_up() {
   local _state="$1" _label="$2"; shift 2
-  RC_LOG=$(mktemp "${TMPDIR:-/tmp}/rc-mux-log-XXXXXX")
+  RC_LOG=$(mktemp "$LOG_DIR/rc-mux-log-XXXXXX")
   local _o _e; _o=$(mktemp) _e=$(mktemp)
   local -a _g=(); read -r -a _g <<<"${RC_GLOBAL_FLAGS:-}"
   PATH="${STUB_DIR}:${PATH}" HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" \

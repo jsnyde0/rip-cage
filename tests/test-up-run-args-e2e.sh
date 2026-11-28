@@ -62,9 +62,11 @@ P_PI_CACHE=""
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1 -- $2"; FAILURES=$((FAILURES + 1)); }
 
+CAP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-up-args-e2e-cap-XXXXXX")   # rip-cage-1as6.17: every RUN_CAPTURE lives here; cleanup removes the dir
 cleanup() {
   [[ -n "${TEST_HOME:-}" && -d "${TEST_HOME:-}" ]] && rm -rf "$TEST_HOME"
   [[ -n "${EXT_DIR:-}" && -d "${EXT_DIR:-}" ]] && rm -rf "$EXT_DIR"
+  [[ -n "${CAP_DIR:-}" && -d "${CAP_DIR:-}" ]] && rm -rf "$CAP_DIR"
   return 0
 }
 trap cleanup EXIT
@@ -99,7 +101,7 @@ teardown_sandbox() {
 RC_OUT="" RC_ERR="" RC_EXIT=0 RUN_CAPTURE=""
 UP_EXTRA=()   # extra `rc up` flags for a scenario (the full scenario below); empty elsewhere
 run_real_up() {
-  RUN_CAPTURE=$(mktemp "${TMPDIR:-/tmp}/rc-up-args-e2e-capture-XXXXXX")
+  RUN_CAPTURE=$(mktemp "$CAP_DIR/rc-up-args-e2e-capture-XXXXXX")
   rm -f "$RUN_CAPTURE"  # shim appends; start absent so "never reached" is detectable
   local _outfile _errfile
   _outfile=$(mktemp) _errfile=$(mktemp)
