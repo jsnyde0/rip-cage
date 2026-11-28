@@ -3572,6 +3572,193 @@ _up_check_existing_cage() {
   fi
 }
 
+# _up_dry_run_plan_stopped: stage E1 of cmd_up (dry-run: what a stopped cage would do).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_dry_run_plan_stopped() {
+      # Surface legacy/invalid-label conditions in dry-run so planners see the
+      # same hard stop the actual resume would hit (ADR-001).
+      # rip-cage-jnvb / D-b: image-ID drift hard-stop surfaced here too —
+      # dry-run planners must see the same refusal the real resume would hit.
+      # rip-cage-tsf2.9 (code-review F1) / rip-cage-y0u0 (default-on flip):
+      # preview a converge HONESTLY, and in the SAME ORDER the real stopped
+      # branch runs it — converge FIRST, before the abort-loud guards. That
+      # ordering keeps the dry-run and the real path mirrored: on the real
+      # path a converge cold-recreates and RETURNS before the guards run, so
+      # a dry-run that ran the image-drift guard first would predict an abort
+      # for a cage the recreate would have fixed. Converge is the DEFAULT for
+      # a stopped cage (ADR-031 D3); --no-reload opts out.
+      # ADR-031 D3: a STOPPED cage is recreated against the current config
+      # when that config has CHANGED since the cage was created, which is a
+      # content hash of one file now rather than a merged-structure diff
+      # (_up_converge_needed). --no-reload opts out, but cannot apply a
+      # host-tool presence change: that refuses.
+      if [[ -n "$rc_up_no_reload" ]]; then
+        _up_check_no_reload_presence "$name" || exit 1
+        _up_check_no_reload_hidden "$name" || exit 1
+      fi
+      if [[ -z "$rc_up_no_reload" ]] && _up_converge_needed "$name" "$_UP_CAGE_CONF"; then
+        # A recreate fixes a STALE image but cannot fix an ABSENT one, so the
+        # guard still runs — it just stops treating staleness as fatal.
+        _up_resolve_resume_image_drift_stopped "$name" "$path" "true"
+        would_action="would_converge"
+      else
+        # No converge -> mirror the real path's plain-resume: run the abort-loud
+        # guards (read-only here) so planners see the same hard stops.
+        # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-STOPPED BEGIN (mirrors the real
+        # stopped branch below — see RESUME-GUARDS-REAL-STOPPED). All guards
+        # here are read-only (label read + recompute + compare).
+        _up_resolve_resume_image_drift_stopped "$name" "$path"
+        # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-STOPPED END
+        if ! _up_host_tools_site3_ok "$name"; then
+          [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
+          exit 1
+        fi
+        would_action="would_resume"
+      fi
+}
+
+# _up_dry_run_report: stage E2 of cmd_up (dry-run: print the plan).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_dry_run_report() {
+    # A create or converge assembles the same argv the human dry-run does, so
+    # the device ceiling refuses here too, before any JSON object is emitted.
+    if [[ "$OUTPUT_FORMAT" == "json" ]] && [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
+      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
+    fi
+
+    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+      if [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
+        # Image absent on new-container path — emit pull/build intent in old format
+        # so test-pull-first.sh assertions (would_pull / would_build fields) stay green.
+        if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
+          jq -nc --arg image "${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}" --argjson hidden_repos "$(_up_hidden_repos_json)" \
+            '{dry_run: true, would_pull: true, would_build_on_fail: true, image: $image, action: "would_pull_and_create", hidden_repos: $hidden_repos}'
+        else
+          jq -nc --argjson hidden_repos "$(_up_hidden_repos_json)" \
+            '{dry_run: true, would_build: true, action: "would_build_and_create", message: "would build rip-cage image, then create container", hidden_repos: $hidden_repos}'
+        fi
+      else
+        _up_json_output "$name" "$would_action" "$path" "" "" "true"
+      fi
+    else
+      echo "Would ${would_action#would_} container $name for $path"
+      # rip-cage-tsf2.9: name the cold-recreate tradeoff in the converge preview.
+      [[ "$would_action" == "would_converge" ]] && \
+        echo "  (cold-recreate: guest scratch overlay discarded; host mounts + Claude sessions survive)"
+      # Image absent on new-container path — surface pull/build intent (test-pull-first.sh Tests 3+4).
+      if [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
+        if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
+          echo "Would pull ${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION} (with local-build fallback) and create container"
+        else
+          echo "Would build rip-cage image and create container"
+        fi
+      fi
+      echo "Would mount $path -> /workspace"
+      if [[ "$wt_detected" == "true" ]]; then
+        # Mirror of the skip in _up_prepare_docker_mounts (ADR-032 D2).
+        if ! _mount_src_authority_warn "worktree main .git mount" "$wt_main_git" "${_UP_CONF_DIR:-}" "$_UP_WT_SKIP_NOTE"; then
+          echo "Would mount worktree main .git/ ($wt_main_git) -> /workspace/.git-main (writable)"
+          echo "Would mount corrected .git pointer -> /workspace/.git:ro"
+          echo "Would mount hooks, config, info -> /workspace/.git-main/{hooks,config,info}:ro (D11)"
+        fi
+      fi
+      local _dry_gc
+      for _dry_gc in ${_UP_PROTECTED_COVERS[@]+"${_UP_PROTECTED_COVERS[@]}"}; do
+        case "$_dry_gc" in
+          *"/.git/config:ro"|*"/.git/info:ro"|*"/.git/hooks:ro") echo "Would mount ${_dry_gc} (D11)" ;;
+        esac
+      done
+      for _dry_gc in ${_UP_GUEST_FILE_COVERS[@]+"${_UP_GUEST_FILE_COVERS[@]}"}; do
+        echo "Would cover ${_dry_gc} in-guest before init (protected file inside a read-only mount, rip-cage-849o)"
+      done
+      local _dry_host_key
+      _dry_host_key=$(_rc_host_project_key "$path")
+      echo "Would set RC_HOST_PROJECT_KEY=${_dry_host_key} (unifies -workspace sessions with host project key)"
+      [[ "$would_action" != "would_attach" ]] && echo "Would run init script"
+
+      # THE ARGV IS THE LAUNCHER'S CONTRACT. The "Would mount" lines above are
+      # a readable summary; this is the exact command. It is assembled by the
+      # same _up_build_msb_create_argv the real create runs, so a dry-run that
+      # prints something the real launch would not do is not possible by
+      # construction — not a second rendering that can drift from the first.
+      #
+      # _UP_DRY_RUN_NO_SIDE_EFFECTS marks the mount preparation as a preview.
+      # It is not a full read-only guarantee: the host-side dir seeds and the
+      # worktree gitfile still get written (rip-cage-47gy review).
+      # STALE CLAIM FIXED (rip-cage-ely4.7.17 fix round 3, finding 4): this
+      # used to say "--dry-run must never reach the macOS keychain" -- that
+      # guard's subject, the keychain-extraction possession path, is deleted
+      # (rip-cage-ely4.7.17; see the retirement note in _up_prepare_docker_mounts
+      # above). This flag has no consumer left in this file for that reason,
+      # but stays set here so a future host-side side effect added to
+      # _up_prepare_docker_mounts / _up_prepare_environment must opt IN to
+      # running under --dry-run (fail-closed default) rather than silently
+      # start running under the dry-run preview.
+      if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
+        _up_print_hidden_repos would
+        _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
+      fi
+    fi
+}
+
+# _up_attach_running: stage F of cmd_up (running cage: checks, then attach).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_attach_running() {
+    # rip-cage-3y9g: RESUME-GUARDS-REAL-RUNNING BEGIN (mirrored by the
+    # dry-run running sub-branch above — see RESUME-GUARDS-DRY-RUN-RUNNING)
+    # rip-cage-jnvb / D-c: image-ID drift is warn-only on the running branch —
+    # no crash path exists here (no msb start, no init script re-run;
+    # exec runs against the container's OWN filesystem) — refusing attach
+    # would interrupt a live agent session for no safety benefit (ADR-002 D5).
+    _up_resolve_resume_image_drift_running "$name" "$path"
+    # rip-cage-seqc.4 / B1: credential-mounts mount-shape guard applies to
+    # running containers too — same rationale as the two guards above.
+    # rip-cage-yid0: mediator CA env guard applies to running containers too
+    # — CA trust env vars are frozen at container-create time, same rationale.
+    # rip-cage-3y9g: RESUME-GUARDS-REAL-RUNNING END
+    # Check site 3: a defective host-tool declaration refuses rc up on a
+    # running cage too (no attach), the same as a defective config.
+    if ! _up_host_tools_site3_ok "$name" attach; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
+      exit 1
+    fi
+    # Gatekeeper rules for a running cage (ADR-032 D6): presence drift is
+    # announced, a dead gatekeeper restarts (site 3 above has just passed), a
+    # changed file is announced; a live gatekeeper is never touched.
+    if ! _up_host_tools_running_branch "$name"; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool gatekeeper for existing cage ${name} did not start (see stderr)" "HOST_TOOLS_GATEKEEPER_START"
+      exit 1
+    fi
+    # rip-cage-y0u0: a RUNNING cage is NEVER auto-recreated, converge-on-up
+    # default or not — recreating would kill a live agent session (agent
+    # autonomy is the product). A plain `rc up` on a RUNNING cage with drift
+    # stays hint-only (via _config_emit_hint below), same as before the flip —
+    # the default only applies to STOPPED cages. This notice only fires when
+    # the operator EXPLICITLY asked to reload (--reload) and got a running
+    # cage instead (review F7); the explicit recreate for a running cage is
+    # `rc up --replace`, which the operator invokes knowingly (ADR-031 D3 —
+    # `rc reload` folded into exactly that flag).
+    if [[ -n "$rc_up_reload" ]]; then
+      if [[ -z "$rc_up_no_reload" ]]; then
+        log "Notice: ${name} is RUNNING — NOT auto-recreating despite --reload"
+        log "  (a running cage keeps its live session; only a STOPPED cage auto-converges)."
+        log "  To apply the drift to this running cage now, cold-recreate explicitly: rc up --replace ${path}"
+      fi
+    fi
+    # ADR-002 D11: which repos this cage was created hiding; the scan may have
+    # moved on. log keeps it off stdout under --output json.
+    _up_report_hidden_repos "$name"
+    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+      _up_json_output "$name" "attached" "$path" "running"
+      return
+    fi
+    # rip-cage-1f59.2 / rip-cage-61al.3: dispatch on the multiplexer label via the boot descriptor.
+    _up_attach_multiplexer "$name" "$(_container_multiplexer "$name")" "$path"
+}
+
 cmd_up() {
   local path="" port="" env_file=""
   # Empty = not given: the cage config's cpus:/memory: apply (rip-cage-g3ey).
@@ -3672,46 +3859,7 @@ cmd_up() {
       fi
       would_action="would_attach"
     elif [[ "$state" == "exited" ]]; then
-      # Surface legacy/invalid-label conditions in dry-run so planners see the
-      # same hard stop the actual resume would hit (ADR-001).
-      # rip-cage-jnvb / D-b: image-ID drift hard-stop surfaced here too —
-      # dry-run planners must see the same refusal the real resume would hit.
-      # rip-cage-tsf2.9 (code-review F1) / rip-cage-y0u0 (default-on flip):
-      # preview a converge HONESTLY, and in the SAME ORDER the real stopped
-      # branch runs it — converge FIRST, before the abort-loud guards. That
-      # ordering keeps the dry-run and the real path mirrored: on the real
-      # path a converge cold-recreates and RETURNS before the guards run, so
-      # a dry-run that ran the image-drift guard first would predict an abort
-      # for a cage the recreate would have fixed. Converge is the DEFAULT for
-      # a stopped cage (ADR-031 D3); --no-reload opts out.
-      # ADR-031 D3: a STOPPED cage is recreated against the current config
-      # when that config has CHANGED since the cage was created, which is a
-      # content hash of one file now rather than a merged-structure diff
-      # (_up_converge_needed). --no-reload opts out, but cannot apply a
-      # host-tool presence change: that refuses.
-      if [[ -n "$rc_up_no_reload" ]]; then
-        _up_check_no_reload_presence "$name" || exit 1
-        _up_check_no_reload_hidden "$name" || exit 1
-      fi
-      if [[ -z "$rc_up_no_reload" ]] && _up_converge_needed "$name" "$_UP_CAGE_CONF"; then
-        # A recreate fixes a STALE image but cannot fix an ABSENT one, so the
-        # guard still runs — it just stops treating staleness as fatal.
-        _up_resolve_resume_image_drift_stopped "$name" "$path" "true"
-        would_action="would_converge"
-      else
-        # No converge -> mirror the real path's plain-resume: run the abort-loud
-        # guards (read-only here) so planners see the same hard stops.
-        # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-STOPPED BEGIN (mirrors the real
-        # stopped branch below — see RESUME-GUARDS-REAL-STOPPED). All guards
-        # here are read-only (label read + recompute + compare).
-        _up_resolve_resume_image_drift_stopped "$name" "$path"
-        # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-STOPPED END
-        if ! _up_host_tools_site3_ok "$name"; then
-          [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
-          exit 1
-        fi
-        would_action="would_resume"
-      fi
+      _up_dry_run_plan_stopped
     elif [[ "$_inspect_exit" -ne 0 ]]; then
       # msb inspect failed → container is absent; create new.
       would_action="would_create"
@@ -3722,139 +3870,12 @@ cmd_up() {
       echo "Error: Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" >&2; return 1
     fi
 
-    # A create or converge assembles the same argv the human dry-run does, so
-    # the device ceiling refuses here too, before any JSON object is emitted.
-    if [[ "$OUTPUT_FORMAT" == "json" ]] && [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
-      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
-    fi
-
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      if [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
-        # Image absent on new-container path — emit pull/build intent in old format
-        # so test-pull-first.sh assertions (would_pull / would_build fields) stay green.
-        if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
-          jq -nc --arg image "${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}" --argjson hidden_repos "$(_up_hidden_repos_json)" \
-            '{dry_run: true, would_pull: true, would_build_on_fail: true, image: $image, action: "would_pull_and_create", hidden_repos: $hidden_repos}'
-        else
-          jq -nc --argjson hidden_repos "$(_up_hidden_repos_json)" \
-            '{dry_run: true, would_build: true, action: "would_build_and_create", message: "would build rip-cage image, then create container", hidden_repos: $hidden_repos}'
-        fi
-      else
-        _up_json_output "$name" "$would_action" "$path" "" "" "true"
-      fi
-    else
-      echo "Would ${would_action#would_} container $name for $path"
-      # rip-cage-tsf2.9: name the cold-recreate tradeoff in the converge preview.
-      [[ "$would_action" == "would_converge" ]] && \
-        echo "  (cold-recreate: guest scratch overlay discarded; host mounts + Claude sessions survive)"
-      # Image absent on new-container path — surface pull/build intent (test-pull-first.sh Tests 3+4).
-      if [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
-        if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
-          echo "Would pull ${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION} (with local-build fallback) and create container"
-        else
-          echo "Would build rip-cage image and create container"
-        fi
-      fi
-      echo "Would mount $path -> /workspace"
-      if [[ "$wt_detected" == "true" ]]; then
-        # Mirror of the skip in _up_prepare_docker_mounts (ADR-032 D2).
-        if ! _mount_src_authority_warn "worktree main .git mount" "$wt_main_git" "${_UP_CONF_DIR:-}" "$_UP_WT_SKIP_NOTE"; then
-          echo "Would mount worktree main .git/ ($wt_main_git) -> /workspace/.git-main (writable)"
-          echo "Would mount corrected .git pointer -> /workspace/.git:ro"
-          echo "Would mount hooks, config, info -> /workspace/.git-main/{hooks,config,info}:ro (D11)"
-        fi
-      fi
-      local _dry_gc
-      for _dry_gc in ${_UP_PROTECTED_COVERS[@]+"${_UP_PROTECTED_COVERS[@]}"}; do
-        case "$_dry_gc" in
-          *"/.git/config:ro"|*"/.git/info:ro"|*"/.git/hooks:ro") echo "Would mount ${_dry_gc} (D11)" ;;
-        esac
-      done
-      for _dry_gc in ${_UP_GUEST_FILE_COVERS[@]+"${_UP_GUEST_FILE_COVERS[@]}"}; do
-        echo "Would cover ${_dry_gc} in-guest before init (protected file inside a read-only mount, rip-cage-849o)"
-      done
-      local _dry_host_key
-      _dry_host_key=$(_rc_host_project_key "$path")
-      echo "Would set RC_HOST_PROJECT_KEY=${_dry_host_key} (unifies -workspace sessions with host project key)"
-      [[ "$would_action" != "would_attach" ]] && echo "Would run init script"
-
-      # THE ARGV IS THE LAUNCHER'S CONTRACT. The "Would mount" lines above are
-      # a readable summary; this is the exact command. It is assembled by the
-      # same _up_build_msb_create_argv the real create runs, so a dry-run that
-      # prints something the real launch would not do is not possible by
-      # construction — not a second rendering that can drift from the first.
-      #
-      # _UP_DRY_RUN_NO_SIDE_EFFECTS marks the mount preparation as a preview.
-      # It is not a full read-only guarantee: the host-side dir seeds and the
-      # worktree gitfile still get written (rip-cage-47gy review).
-      # STALE CLAIM FIXED (rip-cage-ely4.7.17 fix round 3, finding 4): this
-      # used to say "--dry-run must never reach the macOS keychain" -- that
-      # guard's subject, the keychain-extraction possession path, is deleted
-      # (rip-cage-ely4.7.17; see the retirement note in _up_prepare_docker_mounts
-      # above). This flag has no consumer left in this file for that reason,
-      # but stays set here so a future host-side side effect added to
-      # _up_prepare_docker_mounts / _up_prepare_environment must opt IN to
-      # running under --dry-run (fail-closed default) rather than silently
-      # start running under the dry-run preview.
-      if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
-        _up_print_hidden_repos would
-        _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
-      fi
-    fi
+    _up_dry_run_report
     return 0
   fi
 
   if [[ "$state" == "running" ]]; then
-    # rip-cage-3y9g: RESUME-GUARDS-REAL-RUNNING BEGIN (mirrored by the
-    # dry-run running sub-branch above — see RESUME-GUARDS-DRY-RUN-RUNNING)
-    # rip-cage-jnvb / D-c: image-ID drift is warn-only on the running branch —
-    # no crash path exists here (no msb start, no init script re-run;
-    # exec runs against the container's OWN filesystem) — refusing attach
-    # would interrupt a live agent session for no safety benefit (ADR-002 D5).
-    _up_resolve_resume_image_drift_running "$name" "$path"
-    # rip-cage-seqc.4 / B1: credential-mounts mount-shape guard applies to
-    # running containers too — same rationale as the two guards above.
-    # rip-cage-yid0: mediator CA env guard applies to running containers too
-    # — CA trust env vars are frozen at container-create time, same rationale.
-    # rip-cage-3y9g: RESUME-GUARDS-REAL-RUNNING END
-    # Check site 3: a defective host-tool declaration refuses rc up on a
-    # running cage too (no attach), the same as a defective config.
-    if ! _up_host_tools_site3_ok "$name" attach; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
-      exit 1
-    fi
-    # Gatekeeper rules for a running cage (ADR-032 D6): presence drift is
-    # announced, a dead gatekeeper restarts (site 3 above has just passed), a
-    # changed file is announced; a live gatekeeper is never touched.
-    if ! _up_host_tools_running_branch "$name"; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool gatekeeper for existing cage ${name} did not start (see stderr)" "HOST_TOOLS_GATEKEEPER_START"
-      exit 1
-    fi
-    # rip-cage-y0u0: a RUNNING cage is NEVER auto-recreated, converge-on-up
-    # default or not — recreating would kill a live agent session (agent
-    # autonomy is the product). A plain `rc up` on a RUNNING cage with drift
-    # stays hint-only (via _config_emit_hint below), same as before the flip —
-    # the default only applies to STOPPED cages. This notice only fires when
-    # the operator EXPLICITLY asked to reload (--reload) and got a running
-    # cage instead (review F7); the explicit recreate for a running cage is
-    # `rc up --replace`, which the operator invokes knowingly (ADR-031 D3 —
-    # `rc reload` folded into exactly that flag).
-    if [[ -n "$rc_up_reload" ]]; then
-      if [[ -z "$rc_up_no_reload" ]]; then
-        log "Notice: ${name} is RUNNING — NOT auto-recreating despite --reload"
-        log "  (a running cage keeps its live session; only a STOPPED cage auto-converges)."
-        log "  To apply the drift to this running cage now, cold-recreate explicitly: rc up --replace ${path}"
-      fi
-    fi
-    # ADR-002 D11: which repos this cage was created hiding; the scan may have
-    # moved on. log keeps it off stdout under --output json.
-    _up_report_hidden_repos "$name"
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      _up_json_output "$name" "attached" "$path" "running"
-      return
-    fi
-    # rip-cage-1f59.2 / rip-cage-61al.3: dispatch on the multiplexer label via the boot descriptor.
-    _up_attach_multiplexer "$name" "$(_container_multiplexer "$name")" "$path"
+    _up_attach_running
     return
   elif [[ "$state" == "exited" ]]; then
     # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
