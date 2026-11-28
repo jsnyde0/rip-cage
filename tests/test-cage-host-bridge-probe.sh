@@ -90,7 +90,7 @@ else
   fail "B1 no WARNING emitted when preset is honored" "stderr: $PROBE_STDERR"
 fi
 
-# --- B2: msb name probed first (ordering, not just membership) ---
+# --- B2: the msb name is the one name probed ---
 _rc_host_bridge_resolves() { [[ "$1" == "host.microsandbox.internal" ]]; }  # stub: resolves ONLY the msb name
 unset _RC_HOST_BRIDGE_STATUS
 unset CAGE_HOST_ADDR
