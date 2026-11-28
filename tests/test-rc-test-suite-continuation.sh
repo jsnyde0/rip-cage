@@ -72,11 +72,6 @@ STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-rtc-stub-XXXXXX")
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 case " $* " in
-  *" sha256sum "*)
-    # rc test's baked-suite staleness read (rip-cage-1as6.11): answer nothing,
-    # so no suite is compared and no WARN line appears in this file's cases.
-    exit 1
-    ;;
   *" --version"*)
     echo "msb 0.7.4-stub"
     exit 0
