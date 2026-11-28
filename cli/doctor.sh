@@ -633,6 +633,139 @@ _doctor_format_host_tools() {
 }
 
 
+# _doctor_format_beads_server_probe NAME — dolt sql-server port file + process.
+_doctor_format_beads_server_probe() {
+  local name="$1" port_file_exists=0 port_val="" port_disp="" dolt_running=0
+  if _msb_exec "$name" -- test -f /workspace/.beads/dolt-server.port >/dev/null 2>&1; then
+    port_file_exists=1
+    port_val=$(_msb_exec "$name" -- cat /workspace/.beads/dolt-server.port 2>/dev/null | tr -d '[:space:]' || true)
+    # rip-cage-p4ss.4: guest-written. Only a 1-5 digit port is trusted; anything
+    # else is shown sanitized and fails the OK branch below.
+    port_disp=$(_rc_sanitize "$port_val")
+    [[ "$port_val" =~ ^[0-9]{1,5}$ ]] || port_val=""
+  fi
+  if _msb_exec "$name" -- pgrep -f 'dolt sql-server' >/dev/null 2>&1; then
+    dolt_running=1
+  fi
+  if [[ "$port_file_exists" -eq 1 && "$dolt_running" -eq 1 && -n "$port_val" ]]; then
+    echo "OK — dolt sql-server on port ${port_val}"
+  elif [[ "$port_file_exists" -eq 0 && "$dolt_running" -eq 0 ]]; then
+    echo "INFO — no beads/dolt server (workspace may not use beads)"
+  else
+    echo "WARN — port_file=${port_file_exists} dolt_running=${dolt_running} port='${port_disp}'"
+  fi
+}
+
+# _doctor_format_skills_mount_probe NAME — entries under ~/.claude/skills
+# (symlink to /home/agent/.rc-context/skills), broken symlinks reported.
+_doctor_format_skills_mount_probe() {
+  local name="$1" skills_count=0 skills_broken=0
+  if _msb_exec "$name" -- test -d /home/agent/.claude/skills >/dev/null 2>&1; then
+    skills_count=$(_msb_exec "$name" -- sh -c 'ls -1 /home/agent/.claude/skills 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
+    skills_broken=$(_msb_exec "$name" -- sh -c 'find /home/agent/.claude/skills/ -maxdepth 2 -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
+    if [[ "$skills_broken" -gt 0 ]]; then
+      echo "WARN — ${skills_count} entries, ${skills_broken} broken symlink(s)"
+    else
+      echo "OK — ${skills_count} skill entries"
+    fi
+  else
+    echo "INFO — no skills mount"
+  fi
+}
+
+# _doctor_format_cwd_probe NAME — rip-cage-2cks D1: cwd floor probe. Guards
+# rip-cage-0rng: a fresh exec's cwd must land in /workspace, not /home/agent
+# (the WORKDIR default). --workdir only takes effect at sandbox CREATE time —
+# a resumed sandbox from before the fix silently keeps the old workdir, so the
+# fail hint names recreation explicitly.
+_doctor_format_cwd_probe() {
+  local name="$1" _cwd_actual
+  _cwd_actual=$(_msb_exec "$name" -- pwd 2>/dev/null || true)
+  if [[ "$_cwd_actual" == "/workspace" ]]; then
+    echo "OK — fresh exec cwd is /workspace"
+  else
+    echo "FAIL — fresh exec cwd is '$(_rc_sanitize "${_cwd_actual:-<unknown>}")', not /workspace (likely fix: recreate the container — 'rc up --replace', not a plain stop/start reuse; --workdir only applies at container create time)"
+  fi
+}
+
+# _doctor_status_leg NAME PRESENT SKIPTEXT CMD... — run CMD in /workspace when
+# PRESENT is 1 and print "state|leg" (state ok|fail|skip; leg is the text for
+# the workspace-resolution probe). Otherwise print "skip|SKIPTEXT".
+# NOTE: rc runs under `set -euo pipefail`, so a possibly-failing msb exec must
+# use the `var=$(cmd) || rc=$?` idiom (caught live against the aq70 fixture).
+_doctor_status_leg() {
+  local name="$1" present="$2" skiptext="$3"
+  shift 3
+  if [[ "$present" -ne 1 ]]; then
+    echo "skip|${skiptext}"
+    return 0
+  fi
+  local out rc=0
+  out=$(_msb_exec -w /workspace "$name" -- "$@" 2>&1) || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    echo "ok|$* OK"
+  else
+    echo "fail|$* failed: $(_rc_sanitize "$(echo "$out" | head -1)")"
+  fi
+}
+
+# _doctor_format_workspace_resolution_probe NAME — rip-cage-2cks D2. Guards
+# rip-cage-aq70: bd reading a store written by a different bd release can
+# schema-error even though the workspace mount is fine. Uses `bd status` (not
+# `bd ready`: it does not exercise the blocked-IDs query that surfaces the
+# mismatch). A workspace with no .beads/ or git repo skips that leg.
+_doctor_format_workspace_resolution_probe() {
+  local name="$1" _has_beads=0 _has_git=0
+  if _msb_exec "$name" -- test -d /workspace/.beads >/dev/null 2>&1; then
+    _has_beads=1
+  fi
+  if _msb_exec "$name" -- sh -c 'git -C /workspace rev-parse --is-inside-work-tree' >/dev/null 2>&1; then
+    _has_git=1
+  fi
+  local _bd _git _bd_state _git_state _bd_leg _git_leg
+  _bd=$(_doctor_status_leg "$name" "$_has_beads" "no .beads/ in workspace (skipped)" bd status)
+  _git=$(_doctor_status_leg "$name" "$_has_git" "not a git repo (skipped)" git status)
+  _bd_state=${_bd%%|*}; _bd_leg=${_bd#*|}
+  _git_state=${_git%%|*}; _git_leg=${_git#*|}
+  if [[ "$_bd_state" == "fail" || "$_git_state" == "fail" ]]; then
+    echo "FAIL — ${_bd_leg}; ${_git_leg} (likely fix: baked bd doesn't match the release that wrote this store — rebuild the image with a matching bd pin, ADR-005 D9/D11)"
+  elif [[ "$_bd_state" == "ok" || "$_git_state" == "ok" ]]; then
+    echo "OK — ${_bd_leg}; ${_git_leg}"
+  else
+    echo "INFO — ${_bd_leg}; ${_git_leg}"
+  fi
+}
+
+# _doctor_format_bd_version_skew_probe NAME — rip-cage-2cks D3. A bare mismatch
+# WARNs only; the workspace-resolution probe owns "does the store parse".
+_doctor_format_bd_version_skew_probe() {
+  local name="$1"
+  if ! command -v bd >/dev/null 2>&1; then
+    echo "INFO — host has no bd on PATH (skipped; can't compare)"
+    return 0
+  fi
+  local _host_bd_raw _cage_bd_raw
+  _host_bd_raw=$(bd --version 2>&1 || true)
+  _cage_bd_raw=$(_msb_exec "$name" -- bd --version 2>&1 || true)
+  if ! _msb_exec "$name" -- sh -c 'command -v bd' >/dev/null 2>&1; then
+    echo "INFO — no bd in-cage (skipped)"
+    return 0
+  fi
+  local _cmp
+  _cmp=$(_doctor_bd_version_compare "$_host_bd_raw" "$_cage_bd_raw")
+  case "$_cmp" in
+    ok\ *)
+      echo "OK — host and in-cage bd both ${_cmp#ok }" ;;
+    warn\ *)
+      local _wh _wc
+      read -r _ _wh _wc <<< "$_cmp"
+      echo "WARN — host bd ${_wh} vs in-cage bd ${_wc} (version skew alone is not a failure — see workspace-resolution probe for whether the store actually parses)" ;;
+    *)
+      echo "INFO — could not parse bd version strings (host='$(_rc_sanitize "$_host_bd_raw")' cage='$(_rc_sanitize "$_cage_bd_raw")')" ;;
+  esac
+}
+
+
 cmd_doctor() {
   if [[ "${1:-}" == "--host" ]]; then
     _doctor_host
@@ -721,26 +854,7 @@ cmd_doctor() {
   if [[ "$running" -eq 1 ]]; then
     posture_probe=$(_doctor_format_posture_probe "$name")
 
-    # Beads server probe: look for dolt-server.port + process.
-    local port_file_exists=0 port_val="" port_disp="" dolt_running=0
-    if _msb_exec "$name" -- test -f /workspace/.beads/dolt-server.port >/dev/null 2>&1; then
-      port_file_exists=1
-      port_val=$(_msb_exec "$name" -- cat /workspace/.beads/dolt-server.port 2>/dev/null | tr -d '[:space:]' || true)
-      # rip-cage-p4ss.4: guest-written. Only a 1-5 digit port is trusted; anything
-      # else is shown sanitized and fails the OK branch below.
-      port_disp=$(_rc_sanitize "$port_val")
-      [[ "$port_val" =~ ^[0-9]{1,5}$ ]] || port_val=""
-    fi
-    if _msb_exec "$name" -- pgrep -f 'dolt sql-server' >/dev/null 2>&1; then
-      dolt_running=1
-    fi
-    if [[ "$port_file_exists" -eq 1 && "$dolt_running" -eq 1 && -n "$port_val" ]]; then
-      beads_probe="OK — dolt sql-server on port ${port_val}"
-    elif [[ "$port_file_exists" -eq 0 && "$dolt_running" -eq 0 ]]; then
-      beads_probe="INFO — no beads/dolt server (workspace may not use beads)"
-    else
-      beads_probe="WARN — port_file=${port_file_exists} dolt_running=${dolt_running} port='${port_disp}'"
-    fi
+    beads_probe=$(_doctor_format_beads_server_probe "$name")
 
     # Auth probe: CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY present in-cage
     # (rip-cage-ely4.7.17 — see _doctor_format_auth_probe).
@@ -753,119 +867,10 @@ cmd_doctor() {
     # single-file mount an operator's config declares.
     dead_mounts_probe=$(_doctor_format_dead_mounts "$name" "$source_path")
 
-    # Skills mount probe: count entries under ~/.claude/skills (symlink to
-    # /home/agent/.rc-context/skills). Report broken symlinks.
-    local skills_count=0 skills_broken=0
-    if _msb_exec "$name" -- test -d /home/agent/.claude/skills >/dev/null 2>&1; then
-      skills_count=$(_msb_exec "$name" -- sh -c 'ls -1 /home/agent/.claude/skills 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
-      skills_broken=$(_msb_exec "$name" -- sh -c 'find /home/agent/.claude/skills/ -maxdepth 2 -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
-      if [[ "$skills_broken" -gt 0 ]]; then
-        skills_probe="WARN — ${skills_count} entries, ${skills_broken} broken symlink(s)"
-      else
-        skills_probe="OK — ${skills_count} skill entries"
-      fi
-    else
-      skills_probe="INFO — no skills mount"
-    fi
-
-    # rip-cage-2cks D1: cwd floor probe. Guards rip-cage-0rng: a fresh exec's
-    # cwd must land in /workspace, not /home/agent (the WORKDIR default).
-    # --workdir only takes effect at sandbox CREATE time — a resumed
-    # sandbox from before the fix silently keeps the old workdir, so the
-    # fail hint names recreation explicitly.
-    local _cwd_actual
-    _cwd_actual=$(_msb_exec "$name" -- pwd 2>/dev/null || true)
-    if [[ "$_cwd_actual" == "/workspace" ]]; then
-      cwd_probe="OK — fresh exec cwd is /workspace"
-    else
-      cwd_probe="FAIL — fresh exec cwd is '$(_rc_sanitize "${_cwd_actual:-<unknown>}")', not /workspace (likely fix: recreate the container — 'rc up --replace', not a plain stop/start reuse; --workdir only applies at container create time)"
-    fi
-
-    # rip-cage-2cks D2: workspace-resolution probe. Guards rip-cage-aq70: bd
-    # reading a store written by a different bd release can schema-error
-    # (e.g. the depends_on_id class) even though the workspace mount itself
-    # is fine. Use `bd status` specifically (not `bd ready`) — `bd ready`
-    # does not exercise the blocked-IDs query that surfaces the schema
-    # mismatch, so it stays clean even when the store genuinely can't be
-    # read by this bd (empirically confirmed against a real skewed cage).
-    # A workspace with no .beads/ or no git repo skips that leg with a note
-    # rather than failing — not every cage workspace is a beads/git project.
-    # NOTE: rc runs under `set -euo pipefail` when executed (the strict-mode guard at the top of `rc`), so every
-    # probe below that captures a possibly-failing msb exec must use the
-    # `var=$(cmd) || rc=$?` idiom or an `if cmd; then` conditional — a bare
-    # `cmd && var=1` / `var=$(cmd); rc=$?` aborts cmd_doctor silently on the
-    # first failing probe (caught live against the aq70 schema-error
-    # fixture during implementation).
-    local _has_beads=0 _has_git=0
-    if _msb_exec "$name" -- test -d /workspace/.beads >/dev/null 2>&1; then
-      _has_beads=1
-    fi
-    if _msb_exec "$name" -- sh -c 'git -C /workspace rev-parse --is-inside-work-tree' >/dev/null 2>&1; then
-      _has_git=1
-    fi
-
-    local _bd_leg _bd_state="skip" _bd_out _bd_rc=0
-    if [[ "$_has_beads" -eq 1 ]]; then
-      _bd_out=$(_msb_exec -w /workspace "$name" -- bd status 2>&1) || _bd_rc=$?
-      if [[ "$_bd_rc" -eq 0 ]]; then
-        _bd_state="ok"
-        _bd_leg="bd status OK"
-      else
-        _bd_state="fail"
-        _bd_leg="bd status failed: $(_rc_sanitize "$(echo "$_bd_out" | head -1)")"
-      fi
-    else
-      _bd_leg="no .beads/ in workspace (skipped)"
-    fi
-
-    local _git_leg _git_state="skip" _git_out _git_rc=0
-    if [[ "$_has_git" -eq 1 ]]; then
-      _git_out=$(_msb_exec -w /workspace "$name" -- git status 2>&1) || _git_rc=$?
-      if [[ "$_git_rc" -eq 0 ]]; then
-        _git_state="ok"
-        _git_leg="git status OK"
-      else
-        _git_state="fail"
-        _git_leg="git status failed: $(_rc_sanitize "$(echo "$_git_out" | head -1)")"
-      fi
-    else
-      _git_leg="not a git repo (skipped)"
-    fi
-
-    if [[ "$_bd_state" == "fail" || "$_git_state" == "fail" ]]; then
-      workspace_probe="FAIL — ${_bd_leg}; ${_git_leg} (likely fix: baked bd doesn't match the release that wrote this store — rebuild the image with a matching bd pin, ADR-005 D9/D11)"
-    elif [[ "$_bd_state" == "ok" || "$_git_state" == "ok" ]]; then
-      workspace_probe="OK — ${_bd_leg}; ${_git_leg}"
-    else
-      workspace_probe="INFO — ${_bd_leg}; ${_git_leg}"
-    fi
-
-    # rip-cage-2cks D3: bd version-skew probe. A bare mismatch WARNs only —
-    # the workspace-resolution probe above owns "does the store parse".
-    if ! command -v bd >/dev/null 2>&1; then
-      bd_version_probe="INFO — host has no bd on PATH (skipped; can't compare)"
-    else
-      local _host_bd_raw _cage_bd_raw
-      _host_bd_raw=$(bd --version 2>&1 || true)
-      _cage_bd_raw=$(_msb_exec "$name" -- bd --version 2>&1 || true)
-      if ! _msb_exec "$name" -- sh -c 'command -v bd' >/dev/null 2>&1; then
-        bd_version_probe="INFO — no bd in-cage (skipped)"
-      else
-        local _cmp
-        _cmp=$(_doctor_bd_version_compare "$_host_bd_raw" "$_cage_bd_raw")
-        case "$_cmp" in
-          ok\ *)
-            bd_version_probe="OK — host and in-cage bd both ${_cmp#ok }" ;;
-          warn\ *)
-            local _wh _wc
-            read -r _ _wh _wc <<< "$_cmp"
-            bd_version_probe="WARN — host bd ${_wh} vs in-cage bd ${_wc} (version skew alone is not a failure — see workspace-resolution probe for whether the store actually parses)" ;;
-          *)
-            bd_version_probe="INFO — could not parse bd version strings (host='$(_rc_sanitize "$_host_bd_raw")' cage='$(_rc_sanitize "$_cage_bd_raw")')" ;;
-        esac
-      fi
-    fi
-
+    skills_probe=$(_doctor_format_skills_mount_probe "$name")
+    cwd_probe=$(_doctor_format_cwd_probe "$name")
+    workspace_probe=$(_doctor_format_workspace_resolution_probe "$name")
+    bd_version_probe=$(_doctor_format_bd_version_skew_probe "$name")
   fi
 
   # ADR-032 D7: the host-tool line, beside the egress findings. Host-side
