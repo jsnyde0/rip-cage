@@ -3759,125 +3759,10 @@ _up_attach_running() {
     _up_attach_multiplexer "$name" "$(_container_multiplexer "$name")" "$path"
 }
 
-cmd_up() {
-  local path="" port="" env_file=""
-  # Empty = not given: the cage config's cpus:/memory: apply (rip-cage-g3ey).
-  local rc_cpus="" rc_memory=""
-  # Multi-session flags: --new calls the new_session hook for a new auto-named session;
-  # --session <name> forwards NAME to the attach hook.  Mutually exclusive.
-  local rc_up_new_session="" rc_up_session_name=""
-  # ADR-024 D1 / rip-cage-hhh.5: per-invocation bypass for workspace base-URL redirect check.
-  # When set, validator emits a warning instead of refusing.
-  local rc_allow_config_override=""
-  # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
-  # a stopped cage — cold-recreates against the current cage config via
-  # the existing cold-recreate pipeline (loud announcement); a no-op harmless
-  # plain `up` when there is no eligible drift. --no-reload opts out (the old
-  # resume-stale-with-a-hint behavior tsf2.9 shipped as the default). --reload
-  # is kept as an explicit-intent synonym for the default on stopped cages
-  # (it also gates the RUNNING-cage "not auto-recreating" notice below). A
-  # RUNNING cage is NEVER auto-recreated regardless (warn-only). RC_UP_CONVERGE
-  # is RETIRED (2026-07-21 flip decision, human sign-off) — no longer read
-  # anywhere; the env var is now inert.
-  local rc_up_reload="" rc_up_no_reload=""
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
-      --replace) _UP_MSB_REPLACE="true"; shift ;;
-      --port) [[ $# -ge 2 ]] || { echo "Error: --port requires a value" >&2; exit 1; }; port="$2"; shift 2 ;;
-      --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
-      --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
-      --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
-      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; shift 2 ;;
-      --new) rc_up_new_session="true"; shift ;;
-      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
-      --allow-config-override) rc_allow_config_override="true"; shift ;;
-      --reload) rc_up_reload="true"; shift ;;
-      --no-reload) rc_up_no_reload="true"; shift ;;
-      # rip-cage-btgb (ADR-001 fail-loud): an unknown or retired flag used to
-      # fall into the catch-all and be overwritten as the path, silently.
-      -*)
-        [[ "${OUTPUT_FORMAT:-human}" == "json" ]] && json_error "rc up: unknown flag '$1'" "UNKNOWN_FLAG"
-        echo "Error: rc up: unknown flag '$1'. See 'rc --help' or docs/reference/cli-reference.md for the flags rc up takes." >&2
-        exit 2 ;;
-      *) path="$1"; shift ;;
-    esac
-  done
-  # --new and --session are mutually exclusive
-  if [[ -n "$rc_up_new_session" ]] && [[ -n "$rc_up_session_name" ]]; then
-    echo "Error: --new and --session are mutually exclusive. Use one or the other." >&2
-    exit 2
-  fi
-  # rip-cage-y0u0 point 4: --reload and --no-reload are mutually exclusive
-  # (one asks to converge explicitly, the other opts out of the default).
-  if [[ -n "$rc_up_reload" ]] && [[ -n "$rc_up_no_reload" ]]; then
-    echo "Error: --reload and --no-reload are mutually exclusive. Use one or the other." >&2
-    exit 2
-  fi
-  if [[ -z "$path" ]]; then
-    path="."
-  fi
-
-  validate_path "$path"
-  path="$VALIDATED_PATH"
-
-  # ---------------------------------------------------------------------
-  # THE MOUNT-SIDE FLOOR. Everything in this block runs BEFORE any msb call
-  # — before the image probes, before any label read, before create. That
-  # ordering is the whole point: a config that would show a credential store
-  # into a cage, or a protected-paths list rc cannot read, must stop rc
-  # while the cage still does not exist (ADR-031 D2, D5(a)/D5(d)).
-  # ---------------------------------------------------------------------
-  _up_preflight_config
-
-  _up_preflight_workspace
-
-  local _image_absent
-  _up_image_sync
-
-  local name_disambiguated name wt_detected wt_name wt_main_git wt_error git_hooks_ro state _inspect_exit
-  _up_resolve_cage
-
-  _up_replace_existing
-
-  _up_check_existing_cage
-
-  if [[ "$DRY_RUN" == "true" ]]; then
-    local would_action
-    if [[ "$state" == "running" ]]; then
-      # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-RUNNING BEGIN (mirrors the real
-      # running branch below — see RESUME-GUARDS-REAL-RUNNING). All guards
-      # here are read-only (label read + recompute + compare) —
-      # safe under --dry-run.
-      _up_resolve_resume_image_drift_running "$name" "$path"
-      # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-RUNNING END
-      # Check site 3 (read-only): a defective declaration refuses rc up here
-      # exactly as the real attach would.
-      if ! _up_host_tools_site3_ok "$name" attach; then
-        [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
-        exit 1
-      fi
-      would_action="would_attach"
-    elif [[ "$state" == "exited" ]]; then
-      _up_dry_run_plan_stopped
-    elif [[ "$_inspect_exit" -ne 0 ]]; then
-      # msb inspect failed → container is absent; create new.
-      would_action="would_create"
-    else
-      # Unrecognized state (allowlist exhausted) — fail loud per ADR-001.
-      # Reachable under msb (_msb_sandbox_state's "unknown" fallback).
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" "CONTAINER_STATE_UNSUPPORTED"
-      echo "Error: Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" >&2; return 1
-    fi
-
-    _up_dry_run_report
-    return 0
-  fi
-
-  if [[ "$state" == "running" ]]; then
-    _up_attach_running
-    return
-  elif [[ "$state" == "exited" ]]; then
+# _up_resume_stopped: stage G of cmd_up (stopped cage: converge or resume, init, attach).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_resume_stopped() {
     # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
     # eligible config drift (flipped from tsf2.9's opt-in --reload/RC_UP_CONVERGE
     # after a soak period — human sign-off 2026-07-21). Unless --no-reload opts
@@ -4022,18 +3907,12 @@ cmd_up() {
     fi
     # rip-cage-1f59.2 / rip-cage-61al.3: dispatch via the boot descriptor (resumed cage label is immutable).
     _up_attach_multiplexer "$name" "$(_container_multiplexer "$name")" "$path"
-    return
-  elif [[ "$_inspect_exit" -ne 0 ]]; then
-    : # container absent — fall through to "New container" block below
-  else
-    # Unrecognized state (allowlist exhausted) — fail loud per ADR-001. This
-    # IS reachable under msb (_msb_sandbox_state's "unknown" fallback for
-    # any status besides Running/Stopped).
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" "CONTAINER_STATE_UNSUPPORTED"
-    echo "Error: Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" >&2
-    return 1
-  fi
+}
 
+# _up_provision_image: stage I of cmd_up (absent cage: make sure the image is in msb).
+# Called once, as a plain statement, so errexit stays on inside it. It shares
+# cmd_up's locals by dynamic scope.
+_up_provision_image() {
   # New container — provision image now if absent/stale (ADR-008 D6).
   # All other state paths (running/exited/unknown) never need a fresh image
   # and must NOT trigger a pull/build (ADR-001: fail fast, no wasteful side-effects).
@@ -4094,6 +3973,141 @@ cmd_up() {
     # emitter then skips its layer-drift warning via _RC_MSB_LOAD_WARNED).
     _msb_warn_image_layer_drift
   fi
+}
+
+cmd_up() {
+  local path="" port="" env_file=""
+  # Empty = not given: the cage config's cpus:/memory: apply (rip-cage-g3ey).
+  local rc_cpus="" rc_memory=""
+  # Multi-session flags: --new calls the new_session hook for a new auto-named session;
+  # --session <name> forwards NAME to the attach hook.  Mutually exclusive.
+  local rc_up_new_session="" rc_up_session_name=""
+  # ADR-024 D1 / rip-cage-hhh.5: per-invocation bypass for workspace base-URL redirect check.
+  # When set, validator emits a warning instead of refusing.
+  local rc_allow_config_override=""
+  # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
+  # a stopped cage — cold-recreates against the current cage config via
+  # the existing cold-recreate pipeline (loud announcement); a no-op harmless
+  # plain `up` when there is no eligible drift. --no-reload opts out (the old
+  # resume-stale-with-a-hint behavior tsf2.9 shipped as the default). --reload
+  # is kept as an explicit-intent synonym for the default on stopped cages
+  # (it also gates the RUNNING-cage "not auto-recreating" notice below). A
+  # RUNNING cage is NEVER auto-recreated regardless (warn-only). RC_UP_CONVERGE
+  # is RETIRED (2026-07-21 flip decision, human sign-off) — no longer read
+  # anywhere; the env var is now inert.
+  local rc_up_reload="" rc_up_no_reload=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
+      --replace) _UP_MSB_REPLACE="true"; shift ;;
+      --port) [[ $# -ge 2 ]] || { echo "Error: --port requires a value" >&2; exit 1; }; port="$2"; shift 2 ;;
+      --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
+      --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
+      --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
+      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; shift 2 ;;
+      --new) rc_up_new_session="true"; shift ;;
+      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
+      --allow-config-override) rc_allow_config_override="true"; shift ;;
+      --reload) rc_up_reload="true"; shift ;;
+      --no-reload) rc_up_no_reload="true"; shift ;;
+      # rip-cage-btgb (ADR-001 fail-loud): an unknown or retired flag used to
+      # fall into the catch-all and be overwritten as the path, silently.
+      -*)
+        [[ "${OUTPUT_FORMAT:-human}" == "json" ]] && json_error "rc up: unknown flag '$1'" "UNKNOWN_FLAG"
+        echo "Error: rc up: unknown flag '$1'. See 'rc --help' or docs/reference/cli-reference.md for the flags rc up takes." >&2
+        exit 2 ;;
+      *) path="$1"; shift ;;
+    esac
+  done
+  # --new and --session are mutually exclusive
+  if [[ -n "$rc_up_new_session" ]] && [[ -n "$rc_up_session_name" ]]; then
+    echo "Error: --new and --session are mutually exclusive. Use one or the other." >&2
+    exit 2
+  fi
+  # rip-cage-y0u0 point 4: --reload and --no-reload are mutually exclusive
+  # (one asks to converge explicitly, the other opts out of the default).
+  if [[ -n "$rc_up_reload" ]] && [[ -n "$rc_up_no_reload" ]]; then
+    echo "Error: --reload and --no-reload are mutually exclusive. Use one or the other." >&2
+    exit 2
+  fi
+  if [[ -z "$path" ]]; then
+    path="."
+  fi
+
+  validate_path "$path"
+  path="$VALIDATED_PATH"
+
+  # ---------------------------------------------------------------------
+  # THE MOUNT-SIDE FLOOR. Everything in this block runs BEFORE any msb call
+  # — before the image probes, before any label read, before create. That
+  # ordering is the whole point: a config that would show a credential store
+  # into a cage, or a protected-paths list rc cannot read, must stop rc
+  # while the cage still does not exist (ADR-031 D2, D5(a)/D5(d)).
+  # ---------------------------------------------------------------------
+  _up_preflight_config
+
+  _up_preflight_workspace
+
+  local _image_absent
+  _up_image_sync
+
+  local name_disambiguated name wt_detected wt_name wt_main_git wt_error git_hooks_ro state _inspect_exit
+  _up_resolve_cage
+
+  _up_replace_existing
+
+  _up_check_existing_cage
+
+  if [[ "$DRY_RUN" == "true" ]]; then
+    local would_action
+    if [[ "$state" == "running" ]]; then
+      # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-RUNNING BEGIN (mirrors the real
+      # running branch below — see RESUME-GUARDS-REAL-RUNNING). All guards
+      # here are read-only (label read + recompute + compare) —
+      # safe under --dry-run.
+      _up_resolve_resume_image_drift_running "$name" "$path"
+      # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-RUNNING END
+      # Check site 3 (read-only): a defective declaration refuses rc up here
+      # exactly as the real attach would.
+      if ! _up_host_tools_site3_ok "$name" attach; then
+        [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
+        exit 1
+      fi
+      would_action="would_attach"
+    elif [[ "$state" == "exited" ]]; then
+      _up_dry_run_plan_stopped
+    elif [[ "$_inspect_exit" -ne 0 ]]; then
+      # msb inspect failed → container is absent; create new.
+      would_action="would_create"
+    else
+      # Unrecognized state (allowlist exhausted) — fail loud per ADR-001.
+      # Reachable under msb (_msb_sandbox_state's "unknown" fallback).
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" "CONTAINER_STATE_UNSUPPORTED"
+      echo "Error: Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" >&2; return 1
+    fi
+
+    _up_dry_run_report
+    return 0
+  fi
+
+  if [[ "$state" == "running" ]]; then
+    _up_attach_running
+    return
+  elif [[ "$state" == "exited" ]]; then
+    _up_resume_stopped
+    return
+  elif [[ "$_inspect_exit" -ne 0 ]]; then
+    : # container absent — fall through to "New container" block below
+  else
+    # Unrecognized state (allowlist exhausted) — fail loud per ADR-001. This
+    # IS reachable under msb (_msb_sandbox_state's "unknown" fallback for
+    # any status besides Running/Stopped).
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" "CONTAINER_STATE_UNSUPPORTED"
+    echo "Error: Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" >&2
+    return 1
+  fi
+
+  _up_provision_image
 
   log "Creating container $name for $path..."
   local _UP_RUN_ARGS=()
