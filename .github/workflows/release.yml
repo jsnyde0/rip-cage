@@ -35,6 +35,49 @@ jobs:
         run: make lint
 
   # ---------------------------------------------------------------------------
+  # Job 1b: CI green — the tagged commit's ci.yml run must have concluded
+  # success (rip-cage-1as6.20). Waits for an in-progress run (a tag pushed right
+  # behind its main push); fails naming the run when it is red, or when the
+  # commit has no ci.yml run at all. prepare needs this, so nothing builds or
+  # publishes from a commit CI did not pass.
+  # ---------------------------------------------------------------------------
+  ci-green:
+    name: CI succeeded on the tagged commit
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CI_WAIT_SECONDS: '3000'
+    steps:
+      - name: Require a successful ci.yml run for this commit
+        run: |
+          sha="${GITHUB_SHA}"
+          deadline=$(( $(date +%s) + CI_WAIT_SECONDS ))
+          while :; do
+            run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&per_page=1" \
+              --jq '.workflow_runs[0] // empty | [.status, (.conclusion // ""), .html_url] | @tsv')"
+            if [[ -z "$run" ]]; then
+              echo "No ci.yml push run yet for ${sha}"
+            else
+              IFS=$'\t' read -r status conclusion url <<<"$run"
+              echo "ci.yml run for ${sha}: status=${status} conclusion=${conclusion} ${url}"
+              if [[ "$status" == "completed" ]]; then
+                if [[ "$conclusion" == "success" ]]; then
+                  exit 0
+                fi
+                echo "::error::CI did not succeed on ${sha} (conclusion=${conclusion}): ${url}" >&2
+                exit 1
+              fi
+            fi
+            if (( $(date +%s) >= deadline )); then
+              echo "::error::no completed ci.yml run for ${sha} within ${CI_WAIT_SECONDS}s — push the commit to main and let CI finish before tagging" >&2
+              exit 1
+            fi
+            sleep 30
+          done
+
+  # ---------------------------------------------------------------------------
   # Job 2: Prepare — verify VERSION matches the tag and export it.
   # ADR-008 D3: VERSION file is the single source of truth; tag and file must
   # agree or the release is invalid. The version feeds RC_VERSION (baked into
@@ -43,7 +86,7 @@ jobs:
   prepare:
     name: Verify version
     runs-on: ubuntu-latest
-    needs: lint
+    needs: [lint, ci-green]
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:

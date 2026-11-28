@@ -40,7 +40,7 @@ bash tests/run-host.sh --host-only # the FULL ordered host suite — NOT a per-c
 > gh run list --branch main --limit 5
 > ```
 >
-> and confirm the latest `host-only` job succeeded on the commit you're about to tag. If it's red and **pre-existing** (unrelated to this release's content — check `git log` for when it started failing), the release can still proceed (`release.yml` gates on lint + version + build, **not** the host-only job — ADR-008 D4) but **file the red as its own bead** rather than discovering it only in the post-tag Actions run (the v0.11.0 cut hit exactly this — `rip-cage-vnbd`).
+> and confirm the latest CI run succeeded on the commit you're about to tag. **`release.yml` now enforces this** (rip-cage-1as6.20): its `ci-green` job fails the release, before anything builds or publishes, unless the tagged commit's `ci.yml` push run concluded `success` — it waits for a run still in progress, and fails naming the run when it is red or absent. A pre-existing red therefore blocks the tag: fix it (or file it and fix it) on `main` first. Each per-arch build also runs the baked floor probe on its pushed digest before the merge job tags anything (rip-cage-1as6.7). This manual check stays as the cheap early read; the workflow is the enforcement.
 
 ### 3. Confirm the dogfood gate is open
 
