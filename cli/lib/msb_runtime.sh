@@ -193,6 +193,15 @@ _msb_current_image_digest() {
 }
 
 
+# _msb_image_present IMAGE -- exit 0 iff msb's local image cache lists IMAGE
+# by reference. Silent; any failure (msb down, empty or non-array output) is
+# "not present" (non-zero), never an error.
+_msb_image_present() {
+  msb image list --format json 2>/dev/null | jq -e --arg img "$1" \
+    'any(.[]?; .reference == $img)' >/dev/null 2>&1
+}
+
+
 # _msb_short_image_id -- strip the sha256: prefix and truncate to 12 hex
 # chars, matching docker's own short-ID convention (what `docker images`
 # displays). Used only for human/JSON message formatting — comparisons
@@ -338,8 +347,7 @@ _msb_image_layer_drift_status() {
     # Non-zero exit is ambiguous by itself (msb exits non-zero both when it
     # lacks $IMAGE and when the verb/flag is unsupported) — fall back to a
     # more basic verb to tell the two apart.
-    if msb image list --format json 2>/dev/null | jq -e --arg img "$IMAGE" \
-        'any(.[]?; .reference == $img)' >/dev/null 2>&1; then
+    if _msb_image_present "$IMAGE"; then
       return 4
     fi
     return 3
@@ -454,7 +462,7 @@ _msb_warn_image_layer_drift() {
 }
 
 
-# _msb_exec NAME ARGS... -- run a real command in a running sandbox
+# _msb_exec [-w DIR] NAME ARGS... -- run a real command in a running sandbox
 # non-interactively (msb-side counterpart to `docker exec NAME ARGS...`).
 # stdout/stderr pass through; exit code propagates. stdin is closed: no
 # caller feeds one, and msb exec does not return until its stdin hits EOF
@@ -462,6 +470,11 @@ _msb_warn_image_layer_drift() {
 # (measured on msb 0.7.3, rip-cage-q146; a tty is unaffected) -- so an
 # agent's shell or a test harness running rc doctor/test/up hung forever.
 _msb_exec() {
+  if [[ "${1:-}" == "-w" ]]; then
+    local _dir="$2" _n="$3"; shift 3
+    msb exec -w "$_dir" "$_n" "$@" </dev/null
+    return
+  fi
   local name="$1"; shift
   msb exec "$name" "$@" </dev/null
 }

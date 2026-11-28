@@ -3378,8 +3378,7 @@ cmd_up() {
   # rc entirely) must still trigger provisioning.
   local _image_absent=false
   if ! docker image inspect "$IMAGE" > /dev/null 2>&1 || ! _image_is_current \
-      || ! msb image list --format json 2>/dev/null | jq -e --arg img "$IMAGE" \
-        'any(.[]; .reference == $img)' >/dev/null 2>&1; then
+      || ! _msb_image_present "$IMAGE"; then
     _image_absent=true
   fi
 
