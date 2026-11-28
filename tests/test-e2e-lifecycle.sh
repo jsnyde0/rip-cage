@@ -248,10 +248,31 @@ _find_cage_by_source_path() {
 # here means THIS lifecycle-focused check only fails on an ACTUAL
 # lifecycle/build regression, never on this separately-scoped, already-
 # accepted gap.
+#
+# Four more, all the post-1spv projection contract (rip-cage-1spv; CLAUDE.md
+# "Skill-source symlinks") meeting this fixture's config, which
+# _cage-conf-lib.sh's cage_conf_install writes with NO projection row and
+# NO secrets: block (rip-cage-1gyo):
+#   - "$HOME/.claude/skills/ exists" (test-skills.sh) -- rc mounts no skill
+#     and init links ~/.claude/skills only from a skills row; no row, no dir.
+#   - "agents symlink points to .rc-context/agents — missing" and "Agent .md
+#     files readable — agents dir missing" (test-skills.sh) -- same, for the
+#     agents row. Only the ABSENT shapes are tolerated: a link to the wrong
+#     target or an unreadable agent file still fails this check.
+#   - "Auth present — no ANTHROPIC_API_KEY, no CLAUDE_CODE_OAUTH_TOKEN"
+#     (test-safety-stack.sh) -- the fixture binds no CCTOK secret, so the
+#     cage holds no login; the auth-warn matrix below covers auth state.
+# What the absence itself must look like is asserted positively by the
+# "projects nothing without a config row" check after check 10.
+# shellcheck disable=SC2016 # an ERE: \$HOME is a literal to match, not a var
+_RC_TEST_KNOWN_EXCEPTIONS='CAGE_HOST_ADDR resolves|DNS resolution \(github\.com\)|At least one skill present|\$HOME/\.claude/skills/ exists$|\.claude/agents symlink points to \.rc-context/agents — missing$|Agent \.md files readable \(symlinks resolve\) — agents dir missing$|Auth present — no ANTHROPIC_API_KEY, no CLAUDE_CODE_OAUTH_TOKEN$'
+_rc_test_unexpected_fails() {
+  grep '^FAIL' "$1" | grep -vE "$_RC_TEST_KNOWN_EXCEPTIONS" || true
+}
 _rc_test_only_known_exceptions_failed() {
   local outfile="$1" real_fails
   grep -qE '^PASS' "$outfile" || return 1
-  real_fails=$(grep '^FAIL' "$outfile" | grep -vE 'CAGE_HOST_ADDR resolves|DNS resolution \(github\.com\)|At least one skill present' || true)
+  real_fails=$(_rc_test_unexpected_fails "$outfile")
   [[ -z "$real_fails" ]]
 }
 
@@ -436,7 +457,7 @@ if _rc_test_only_known_exceptions_failed /tmp/rc-e2e-rctest.out; then
   check "rc test passes in-container suites (documented fixture-scoped exceptions excluded, rip-cage-tsf2.1 + rip-cage-6v34.10)" "pass"
 else
   check "rc test passes in-container suites" "fail" \
-    "unexpected FAIL line(s): $(grep '^FAIL' /tmp/rc-e2e-rctest.out | grep -vE 'CAGE_HOST_ADDR resolves|DNS resolution \(github\.com\)' | tr '\n' ';' || true) (see /tmp/rc-e2e-rctest.out)"
+    "unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest.out | tr '\n' ';') (see /tmp/rc-e2e-rctest.out)"
 fi
 
 # Check 8: the cage's source-path label matches realpath of TEST_WS.
@@ -483,22 +504,51 @@ else
     "missing: ${tools_missing[*]}"
 fi
 
-# Check 10: No host CLAUDE.md leaked to agent home
-# After init, CLAUDE.md IS copied into ~/.claude/CLAUDE.md if a global template
-# exists on the host. The original integration-test assertion was that no
-# CLAUDE.md leaked when the host file is NOT provided. In this test we do
-# mount the host's CLAUDE.md (via the standard rc up path), so the file is
-# expected to be present. Downgrade the assertion to "if ~/.claude/CLAUDE.md
-# exists, it matches the intended host source".
-if msb exec "$CONTAINER_NAME" -- test -f /home/agent/.claude/CLAUDE.md > /dev/null 2>&1; then
-  # File present — confirm it came from the .rc-context bind mount (sourced from host).
-  if msb exec "$CONTAINER_NAME" -- test -f /home/agent/.rc-context/global-claude.md > /dev/null 2>&1; then
-    check "CLAUDE.md presence matches host source" "pass" "copied from .rc-context/global-claude.md"
-  else
-    check "CLAUDE.md presence matches host source" "fail" "CLAUDE.md present but no .rc-context source"
+# Check 10: no host CLAUDE.md reaches the agent home without a config row.
+# Post rip-cage-1spv, rc mounts no CLAUDE.md: each one is a row in the cage
+# config at /home/agent/.rc-context/{global,home}-claude.md, and this
+# fixture's config (cage_conf_install) has neither. Init still builds a
+# cage-local ~/.claude/CLAUDE.md (an empty base, plus the cage-topology
+# section when the image carries it -- cage/init/init-rip-cage.sh step 2),
+# so the file is present but no host copy is (rip-cage-1gyo).
+_c10_leaked=()
+for _c10_p in /home/agent/.rc-context/global-claude.md \
+              /home/agent/.rc-context/home-claude.md \
+              /home/agent/CLAUDE.md; do
+  if msb exec "$CONTAINER_NAME" -- test -e "$_c10_p" > /dev/null 2>&1; then
+    _c10_leaked+=("$_c10_p")
   fi
+done
+if [[ ${#_c10_leaked[@]} -gt 0 ]]; then
+  check "no host CLAUDE.md without a config row" "fail" \
+    "present though the config declares no row: ${_c10_leaked[*]} -- rc projects again (pre-1spv behaviour)"
+elif ! msb exec "$CONTAINER_NAME" -- test -f /home/agent/.claude/CLAUDE.md > /dev/null 2>&1; then
+  check "no host CLAUDE.md without a config row" "fail" \
+    "init built no cage-local ~/.claude/CLAUDE.md"
 else
-  check "CLAUDE.md presence matches host source" "pass" "no CLAUDE.md (host template absent)"
+  check "no host CLAUDE.md without a config row" "pass" \
+    "\$HOME/.claude/CLAUDE.md is init's cage-local file; no .rc-context CLAUDE.md source"
+fi
+
+# Check 10b: no skills or agents projection without a config row. The
+# positive half of the four in-cage FAIL lines _RC_TEST_KNOWN_EXCEPTIONS
+# tolerates: rc mounts no skill or agent piece, and init links
+# ~/.claude/{skills,agents} only from a row (rip-cage-1spv; CLAUDE.md
+# "Skill-source symlinks"). A dangling link counts as present (test -L).
+_c10b_present=()
+for _c10_p in /home/agent/.rc-context/skills /home/agent/.rc-context/agents \
+              /home/agent/.claude/skills /home/agent/.claude/agents; do
+  # shellcheck disable=SC2016 # $1 expands in the guest sh, not here
+  if msb exec "$CONTAINER_NAME" -- sh -c 'test -e "$1" || test -L "$1"' _ "$_c10_p" > /dev/null 2>&1; then
+    _c10b_present+=("$_c10_p")
+  fi
+done
+if [[ ${#_c10b_present[@]} -eq 0 ]]; then
+  check "no skills/agents projection without a config row" "pass" \
+    ".rc-context/{skills,agents} and ~/.claude/{skills,agents} all absent"
+else
+  check "no skills/agents projection without a config row" "fail" \
+    "present though the config declares no row: ${_c10b_present[*]} -- rc projects again (pre-1spv behaviour)"
 fi
 
 # (No recipe-presence check here.) dcg is an opt-in composable recipe; whether
@@ -840,7 +890,7 @@ if _rc_test_only_known_exceptions_failed /tmp/rc-e2e-rctest2.out; then
   check "rc test passes after restart (documented fixture-scoped exceptions excluded, rip-cage-tsf2.1 + rip-cage-6v34.10)" "pass"
 else
   check "rc test passes after restart" "fail" \
-    "unexpected FAIL line(s): $(grep '^FAIL' /tmp/rc-e2e-rctest2.out | grep -vE 'CAGE_HOST_ADDR resolves|DNS resolution \(github\.com\)' | tr '\n' ';' || true) (see /tmp/rc-e2e-rctest2.out)"
+    "unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest2.out | tr '\n' ';') (see /tmp/rc-e2e-rctest2.out)"
 fi
 
 # Check 16: Resume TTY guard (regression guard for 2026-04-20 fix #3).
