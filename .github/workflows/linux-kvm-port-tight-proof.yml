@@ -68,13 +68,29 @@ jobs:
           ls -la /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
 
+      - name: Load pinned CI tool versions
+        run: grep -E '^[A-Z_]+=' .github/ci-tool-versions.env >> "$GITHUB_ENV"
+
       - name: Install msb (microsandbox CLI)
         # Official install script (see microsandbox/microsandbox README) --
         # installs to ~/.local/bin, which isn't on PATH for non-login shells
         # by default, so add it via GITHUB_PATH for subsequent steps.
+        # The version comes from .github/ci-tool-versions.env (rip-cage-1as6.9).
+        # The installer is downloaded to a file first (a failed curl piped to
+        # sh runs an empty script and exits 0), and the whole install retries:
+        # a transient 403 from the installer host killed the job before.
         run: |
-          curl -fsSL https://install.microsandbox.dev | sh
+          for attempt in 1 2 3 4; do
+            if curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/msb-install.sh" https://install.microsandbox.dev \
+              && MSB_INSTALL_VERSION="$MSB_VERSION" sh "$RUNNER_TEMP/msb-install.sh"; then
+              break
+            fi
+            if [ "$attempt" = 4 ]; then echo "::error::msb ${MSB_VERSION} install failed after 4 attempts" >&2; exit 1; fi
+            sleep $(( attempt * 15 ))
+          done
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/msb" --version
+          "$HOME/.local/bin/msb" --version | grep -qx "msb ${MSB_VERSION}"
 
       - name: Verify msb is responsive
         run: |

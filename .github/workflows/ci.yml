@@ -68,26 +68,46 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
 
+      - name: Load pinned CI tool versions
+        run: grep -E '^[A-Z_]+=' .github/ci-tool-versions.env >> "$GITHUB_ENV"
+
       # Host-test runtime deps (not validation tools — analogous to uv above).
-      # zsh: test-completions.sh generates + runs zsh completions.
+      # zsh: tests/test-zshrc-one-claude-config-dir.sh sources the real
+      #   cage/agent/zshrc in `zsh -f`; without zsh it self-skips whole-file.
+      #   (Its earlier consumer, test-completions.sh, is gone; rip-cage-1as6.9.)
       # yq (mikefarah v4): rc's allowlist/config/egress commands parse YAML with
-      #   v4 dot-notation; ubuntu-latest ships neither. Matches the host
-      #   prerequisite a developer already has (brew install yq on macOS).
-      - name: Install host-test deps (zsh, mikefarah yq v4)
+      #   v4 dot-notation; ubuntu-latest ships none. Pinned in
+      #   .github/ci-tool-versions.env to the developer host's version.
+      - name: Install host-test deps (zsh, mikefarah yq pinned)
         run: |
           sudo apt-get update
           sudo apt-get install -y zsh
-          sudo curl -fsSL -o /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo curl -fsSL --retry 5 --retry-all-errors -o /usr/local/bin/yq \
+            "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
           sudo chmod +x /usr/local/bin/yq
           yq --version
+          yq --version | grep -q "version ${YQ_VERSION}\$"
 
       - name: Install msb (microsandbox CLI)
         # Official install script (see microsandbox/microsandbox README) --
         # installs to ~/.local/bin, which isn't on PATH for non-login shells
         # by default, so add it via GITHUB_PATH for subsequent steps.
+        # The version comes from .github/ci-tool-versions.env (rip-cage-1as6.9).
+        # The installer is downloaded to a file first (a failed curl piped to
+        # sh runs an empty script and exits 0), and the whole install retries:
+        # a transient 403 from the installer host killed the job before.
         run: |
-          curl -fsSL https://install.microsandbox.dev | sh
+          for attempt in 1 2 3 4; do
+            if curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/msb-install.sh" https://install.microsandbox.dev \
+              && MSB_INSTALL_VERSION="$MSB_VERSION" sh "$RUNNER_TEMP/msb-install.sh"; then
+              break
+            fi
+            if [ "$attempt" = 4 ]; then echo "::error::msb ${MSB_VERSION} install failed after 4 attempts" >&2; exit 1; fi
+            sleep $(( attempt * 15 ))
+          done
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/msb" --version
+          "$HOME/.local/bin/msb" --version | grep -qx "msb ${MSB_VERSION}"
 
       - name: Verify rc --version works
         run: ./rc --version
