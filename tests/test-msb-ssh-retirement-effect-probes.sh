@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# MANUAL-ONLY PROBE -- marker: manual-only-probe(live msb cage) -- needs a live msb and a loaded rip-cage image, so no automated tier runs it; run by hand with 'bash tests/test-msb-ssh-retirement-effect-probes.sh'. Whether to wire it into NEEDS_CONTAINER or delete it is rip-cage-b8kd.14's call (rip-cage-1as6.10).
 # tests/test-msb-ssh-retirement-effect-probes.sh -- LIVE effect-based proof
 # that the ssh cluster (agent-forwarding default ADR-017, socket discovery
 # ADR-018, identity routing ADR-020, host+key allowlist + hook + filtered

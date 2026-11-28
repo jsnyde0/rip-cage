@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# MANUAL-ONLY PROBE -- marker: manual-only-probe(live msb cage) -- needs a live msb and a loaded rip-cage image, so no automated tier runs it; run by hand with 'bash tests/test-msb-runtime.sh'. Whether to wire it into NEEDS_CONTAINER or delete it is rip-cage-b8kd.14's call (rip-cage-1as6.10).
 # tests/test-msb-runtime.sh -- real-effect tests for cli/lib/msb_runtime.sh,
 # the msb-backed runtime primitives (rip-cage-rj68, S6 of the msb migration
 # epic rip-cage-tsf2). These are the low-level building blocks cli/up.sh,

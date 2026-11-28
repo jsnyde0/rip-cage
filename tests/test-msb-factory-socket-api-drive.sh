@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# MANUAL-ONLY PROBE -- marker: manual-only-probe(live msb cage) -- needs a live msb and a loaded rip-cage image, so no automated tier runs it; run by hand with 'bash tests/test-msb-factory-socket-api-drive.sh'. Whether to wire it into NEEDS_CONTAINER or delete it is rip-cage-b8kd.14's call (rip-cage-1as6.10).
 # tests/test-msb-factory-socket-api-drive.sh -- effect-based proof for bead
 # rip-cage-lczu (S14): the dotpi-3bi factory stack drives herdr via the
 # socket-API pane run/read path (not interactive attach) on msb.
