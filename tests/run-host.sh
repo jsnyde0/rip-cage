@@ -587,6 +587,52 @@ _rh_ledger_summary() {
   return "$summary_rc"
 }
 
+# rip-cage-1as6.21: per-file bound. One hung test file must not hang the gate.
+# RC_TEST_FILE_TIMEOUT (seconds) bounds each file run_test/run_pytest executes.
+# DEFAULT 1800s. Warrant: the timing ledger of the 2026-11-28 full --host-only
+# run (/tmp/1as6-gate1-ledger.txt, 153 rows) has its slowest file at
+# test-device-ceiling.sh = 681s; 1800s is 2.64x that (>= 2x margin), still far
+# short of a hang. A timeout kills the file's whole process group, prints a
+# FAIL line, and ledgers FAIL with reason "timeout" -- never SKIP.
+RH_FILE_TIMEOUT="${RC_TEST_FILE_TIMEOUT:-1800}"
+
+# _rh_run_bounded OUT_FILE CMD...  -- runs CMD with stdout teed to OUT_FILE
+# (the pre-existing `CMD | tee OUT_FILE`), under RH_FILE_TIMEOUT. The pipeline
+# runs in a background job with job control on, so it is its own process group
+# (pgid == $!); on timeout (or INT/TERM to the driver) that group gets TERM,
+# then KILL, so no child survives. Returns CMD's status, or 124 on timeout.
+# stdin is /dev/null: a background group that read the tty would stop (SIGTTIN).
+_rh_run_bounded() {
+  local out_file="$1"; shift
+  local pid deadline status=0
+  set -m
+  { "$@" | tee "$out_file"; } </dev/null &
+  pid=$!
+  set +m
+  # shellcheck disable=SC2064 # pid is expanded now, on purpose
+  trap "_rh_kill_group $pid; _run_host_cleanup; exit 130" INT TERM
+  deadline=$((SECONDS + RH_FILE_TIMEOUT))
+  while kill -0 "$pid" 2>/dev/null; do
+    if [[ "$SECONDS" -ge "$deadline" ]]; then
+      _rh_kill_group "$pid"
+      wait "$pid" 2>/dev/null || true
+      trap '_run_host_cleanup' INT TERM
+      echo "FAIL (timeout after ${RH_FILE_TIMEOUT}s, process group killed)" >&2
+      return 124
+    fi
+    sleep 1
+  done
+  wait "$pid" || status=$?
+  trap '_run_host_cleanup' INT TERM
+  return "$status"
+}
+
+_rh_kill_group() {
+  kill -TERM -- "-$1" 2>/dev/null || true
+  sleep 1
+  kill -KILL -- "-$1" 2>/dev/null || true
+}
+
 # Run a test file, respecting --host-only mode, --batch/--only selection,
 # --dry-run, and --ledger recording.
 run_test() {
@@ -634,15 +680,16 @@ run_test() {
   # RC_IMAGE forwarding (rip-cage-1r5u): only a NEEDS_CONTAINER file inherits
   # the operator's RC_IMAGE. See the rule above NEEDS_CONTAINER.
   if _is_needs_container "$test_file"; then
-    bash "$test_file" | tee "$out_file" || rc=$?
+    _rh_run_bounded "$out_file" bash "$test_file" || rc=$?
   else
-    ( unset RC_IMAGE; exec bash "$test_file" ) | tee "$out_file" || rc=$?
+    _rh_run_bounded "$out_file" env -u RC_IMAGE bash "$test_file" || rc=$?
   fi
   t1=$(date +%s)
 
   if [[ "$rc" -ne 0 ]]; then
+    [[ "$rc" -eq 124 ]] && echo "FAIL (timeout, bound ${RH_FILE_TIMEOUT}s): $base"
     FAILED_TESTS+=("$base"); FAILED_TAILS+=("$(tail -n 20 "$out_file" 2>/dev/null || true)")
-    _rh_ledger_row "$base" "FAIL" "" "$((t1 - t0))"
+    _rh_ledger_row "$base" "FAIL" "$([[ "$rc" -eq 124 ]] && echo timeout || true)" "$((t1 - t0))"
   elif grep -q '^SKIP[[:space:]:(]' "$out_file" 2>/dev/null && ! grep -q '^PASS' "$out_file" 2>/dev/null; then
     # rip-cage-pow0: exit 0 + a "SKIP" stdout sentinel at column 0 -- either
     # the repo's original "SKIP:" convention (test-msb-boot-smoke.sh comment
@@ -731,15 +778,16 @@ run_pytest() {
   rc=0
   # Same RC_IMAGE forwarding rule as run_test (rip-cage-1r5u).
   if _is_needs_container "$test_file"; then
-    uv run "$@" | tee "$out_file" || rc=$?
+    _rh_run_bounded "$out_file" uv run "$@" || rc=$?
   else
-    ( unset RC_IMAGE; exec uv run "$@" ) | tee "$out_file" || rc=$?
+    _rh_run_bounded "$out_file" env -u RC_IMAGE uv run "$@" || rc=$?
   fi
   t1=$(date +%s)
 
   if [[ "$rc" -ne 0 ]]; then
+    [[ "$rc" -eq 124 ]] && echo "FAIL (timeout, bound ${RH_FILE_TIMEOUT}s): $base"
     FAILED_TESTS+=("$base"); FAILED_TAILS+=("$(tail -n 20 "$out_file" 2>/dev/null || true)")
-    _rh_ledger_row "$base" "FAIL" "" "$((t1 - t0))"
+    _rh_ledger_row "$base" "FAIL" "$([[ "$rc" -eq 124 ]] && echo timeout || true)" "$((t1 - t0))"
   elif grep -q '^SKIP[[:space:]:(]' "$out_file" 2>/dev/null && ! grep -q '^PASS' "$out_file" 2>/dev/null; then
     # rip-cage-pow0: same body-decided-SKIP classification as run_test above
     # (see that block's comment for the widened-spelling rationale).
