@@ -7,9 +7,9 @@
 # tests/ beside it prints nothing.
 #
 # HOST_ONLY: drives the REAL rc against a PATH-stubbed msb. The stub answers
-# `sha256sum /usr/local/lib/rip-cage/<suite>` with the checkout file's real
-# hash (so every suite matches), except the suite named in RTC_STALE_SUITE,
-# which gets 64 zeros. Each suite prints one PASS line and exits 0.
+# `cat /usr/local/lib/rip-cage/<suite>` with the checkout file's real
+# contents (so every hash matches), except the suite named in RTC_STALE_SUITE,
+# which gets a different one-line body. Each suite prints one PASS line and exits 0.
 #
 # Coverage:
 #   S1 every baked hash matches -> no WARN line, exit 0.
@@ -47,9 +47,6 @@ export WS_SOURCE_PATH RBS_REPO="$REPO_ROOT"
 
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
-_hash() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
-}
 case " $* " in
   *" --version"*)
     echo "msb 0.7.4-stub"; exit 0 ;;
@@ -58,17 +55,17 @@ case " $* " in
 {"status":"Running","config":{"labels":{"rc.source.path":"${WS_SOURCE_PATH}"}}}
 JSON
     exit 0 ;;
-  *" sha256sum /usr/local/lib/rip-cage/"*)
+  *" cat /usr/local/lib/rip-cage/"*)
     suite="${!#}"; suite="${suite##*/}"
     if [[ "$suite" == "${RTC_STALE_SUITE:-}" ]]; then
-      echo "0000000000000000000000000000000000000000000000000000000000000000  /usr/local/lib/rip-cage/${suite}"
+      echo "# stale baked copy of ${suite}"
       exit 0
     fi
     case "$suite" in
       floor-probe.sh) src="${RBS_REPO}/cage/floor/floor-probe.sh" ;;
       *)              src="${RBS_REPO}/tests/${suite}" ;;
     esac
-    echo "$(_hash "$src")  /usr/local/lib/rip-cage/${suite}"
+    cat "$src"
     exit 0 ;;
   *" test -x "*)
     exit 0 ;;

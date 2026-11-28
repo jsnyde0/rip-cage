@@ -250,7 +250,7 @@ cmd_test() {
   # hash that cannot be read is left to the run itself to report. The checkout
   # paths mirror cage/Dockerfile's COPY lines.
   if [[ -d "${SCRIPT_DIR}/tests" ]]; then
-    local st_suite st_rel st_host st_baked
+    local st_suite st_rel st_host st_baked st_tmp
     for st_suite in "${suites[@]}"; do
       case "$st_suite" in
         floor-probe.sh) st_rel="cage/floor/floor-probe.sh" ;;
@@ -258,8 +258,15 @@ cmd_test() {
       esac
       [[ -f "${SCRIPT_DIR}/${st_rel}" ]] || continue
       st_host=$(_up_sha256 "${SCRIPT_DIR}/${st_rel}" 2>/dev/null) || continue
-      st_baked=$(_msb_exec "$name" -- sha256sum "/usr/local/lib/rip-cage/${st_suite}" 2>/dev/null) || continue
-      st_baked="${st_baked%% *}"
+      # The baked copy is streamed out and hashed host-side, so every hash
+      # routes through _up_sha256 (tests/test-sha256-fallback.sh H4).
+      st_tmp=$(mktemp "${TMPDIR:-/tmp}/rc-test-baked.XXXXXX") || continue
+      if ! _msb_exec "$name" -- cat "/usr/local/lib/rip-cage/${st_suite}" > "$st_tmp" 2>/dev/null \
+         || [[ ! -s "$st_tmp" ]]; then
+        rm -f "$st_tmp"; continue
+      fi
+      st_baked=$(_up_sha256 "$st_tmp" 2>/dev/null)
+      rm -f "$st_tmp"
       [[ "$st_baked" =~ ^[0-9a-f]{64}$ ]] || continue
       if [[ "$st_baked" != "$st_host" ]]; then
         log "WARN  rc test: baked ${st_suite} differs from the checkout's ${st_rel} — this cage runs the copy in its image, not your edit; run 'rc build' and recreate the cage ('rc up --replace') to test the checkout's version"
