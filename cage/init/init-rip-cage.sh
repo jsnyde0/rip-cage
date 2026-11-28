@@ -27,9 +27,7 @@ _rc_host_bridge_resolves() {
 # as a side-channel global the caller reads to decide what to log. A pre-set
 # $CAGE_HOST_ADDR (rc up already computed the right value -- _up_prepare_docker_mounts in cli/up.sh)
 # is honored verbatim and never overwritten. Otherwise probes
-# host.microsandbox.internal first (the runtime is msb, not Docker --
-# ADR-029), falling back to the legacy Docker/OrbStack bridge names so a
-# Docker-runtime dev checkout still resolves.
+# host.microsandbox.internal (the runtime is msb, not Docker -- ADR-029).
 # NOTE (ADR-029 D6 + the 2026-07-09 spike): host.microsandbox.internal
 # RESOLVES in the guest but is known to fake-accept TCP under msb on
 # macOS/HVF -- resolvability is not reachability. Don't upgrade any message
@@ -41,14 +39,11 @@ _rc_probe_host_bridge() {
     return 0
   fi
 
-  local _rc_hbp_candidate
-  for _rc_hbp_candidate in host.microsandbox.internal host.docker.internal host.orb.internal; do
-    if _rc_host_bridge_resolves "$_rc_hbp_candidate"; then
-      _RC_HOST_BRIDGE_STATUS="resolved"
-      printf '%s\n' "$_rc_hbp_candidate"
-      return 0
-    fi
-  done
+  if _rc_host_bridge_resolves host.microsandbox.internal; then
+    _RC_HOST_BRIDGE_STATUS="resolved"
+    printf '%s\n' "host.microsandbox.internal"
+    return 0
+  fi
 
   _RC_HOST_BRIDGE_STATUS="fallback-literal"
   echo "[rip-cage] WARNING: no host bridge resolvable -- using literal 'host.microsandbox.internal' as fallback (host services will be unreachable)" >&2

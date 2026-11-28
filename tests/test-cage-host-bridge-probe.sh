@@ -26,11 +26,8 @@
 # Coverage:
 #   B1  preset honored: CAGE_HOST_ADDR set, resolver stubbed to resolve
 #       NOTHING -> result is the preset value, status=preset, no WARNING
-#   B2  msb name probed first: CAGE_HOST_ADDR unset, resolver resolves ALL
-#       THREE candidate names -> result is host.microsandbox.internal
-#       (proves ordering, not just membership)
-#   B3  docker name still works: resolver resolves ONLY
-#       host.docker.internal -> result is host.docker.internal, status=resolved
+#   B2  msb name probed: CAGE_HOST_ADDR unset, resolver resolves it ->
+#       result is host.microsandbox.internal, status=resolved
 #   B4  genuinely unresolvable: resolver resolves nothing, CAGE_HOST_ADDR
 #       unset -> status=fallback-literal AND the WARNING line IS emitted
 #   B5  NEGATIVE CONTROL: preset must be honored, not overwritten. Reverting
@@ -94,27 +91,14 @@ else
 fi
 
 # --- B2: msb name probed first (ordering, not just membership) ---
-_rc_host_bridge_resolves() { return 0; }  # stub: resolves ALL THREE
+_rc_host_bridge_resolves() { [[ "$1" == "host.microsandbox.internal" ]]; }  # stub: resolves ONLY the msb name
 unset _RC_HOST_BRIDGE_STATUS
 unset CAGE_HOST_ADDR
 _run_probe
 if [[ "$PROBE_RESULT" == "host.microsandbox.internal" && "$PROBE_STATUS" == "resolved" ]]; then
-  pass "B2 msb bridge name probed and chosen first when all three resolve"
+  pass "B2 msb bridge name probed and chosen when it resolves"
 else
-  fail "B2 msb bridge name probed and chosen first when all three resolve" "got result='$PROBE_RESULT' status='$PROBE_STATUS'"
-fi
-
-# --- B3: docker name still works when only it resolves ---
-_rc_host_bridge_resolves() {
-  [[ "$1" == "host.docker.internal" ]]
-}
-unset _RC_HOST_BRIDGE_STATUS
-unset CAGE_HOST_ADDR
-_run_probe
-if [[ "$PROBE_RESULT" == "host.docker.internal" && "$PROBE_STATUS" == "resolved" ]]; then
-  pass "B3 docker bridge name chosen when it's the only one that resolves"
-else
-  fail "B3 docker bridge name chosen when it's the only one that resolves" "got result='$PROBE_RESULT' status='$PROBE_STATUS'"
+  fail "B2 msb bridge name probed and chosen when it resolves" "got result='$PROBE_RESULT' status='$PROBE_STATUS'"
 fi
 
 # --- B4: genuinely unresolvable -> fallback-literal + WARNING ---
@@ -136,11 +120,10 @@ fi
 # --- B5: NEGATIVE CONTROL -- preset must win over probing.
 # If the preset branch is reverted (function probes unconditionally even
 # with CAGE_HOST_ADDR set), this case goes RED: the stub below resolves
-# host.docker.internal but NOT the preset value or the msb name, so an
-# unconditional probe would return "host.docker.internal" instead of the
-# preset "some.preset.host".
+# the msb name but NOT the preset value, so an unconditional probe would
+# return "host.microsandbox.internal" instead of the preset "some.preset.host".
 _rc_host_bridge_resolves() {
-  [[ "$1" == "host.docker.internal" ]]
+  [[ "$1" == "host.microsandbox.internal" ]]
 }
 unset _RC_HOST_BRIDGE_STATUS
 CAGE_HOST_ADDR="some.preset.host" _run_probe

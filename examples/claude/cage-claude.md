@@ -22,7 +22,7 @@ to reach them from *inside* the cage.
 - `localhost` and `127.0.0.1` refer to the **cage**, not the host. A service
   on `localhost:5432` inside the cage is a service running in this container.
 - To reach a service running on the **host**, use `$CAGE_HOST_ADDR`
-  (set by init; falls back to the first of `host.microsandbox.internal`, `host.docker.internal`, `host.orb.internal` that resolves). Example:
+  (set by init; falls back to `host.microsandbox.internal`). Example:
   ```bash
   # Probe a specific host port without guessing
   python3 -c "import socket; s=socket.socket(); s.settimeout(2); \
