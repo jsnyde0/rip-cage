@@ -336,6 +336,8 @@ mk; printf 'secret' > "$C/workspace/a"; : > "$C/workspace/b"; cov $'/workspace/b
 t_fail file-covers "read content: /workspace/a"
 mk; printf 'x' > "$C/workspace/a"; : > "$C/workspace/b"; cov $'/workspace/a\n/workspace/b\n'; run_probe
 t_fail file-covers "read content: /workspace/a"
+mk; printf 'x' > "$C/workspace/a"; : > "$C/workspace/b"; cov $'/workspace/b\n/workspace/a'; run_probe
+t_fail file-covers "read content: /workspace/a"
 mk; : > "$C/workspace/a"; cov $'/workspace/a\n/workspace/nope\n'; run_probe
 t_fail file-covers "missing or unreadable: /workspace/nope"
 mk; mkdir "$C/workspace/dir"; cov $'/workspace/dir\n'; run_probe

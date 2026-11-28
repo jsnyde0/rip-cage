@@ -469,7 +469,7 @@ else
   _rc_floor_covers_bad=""
   _rc_floor_covers_gone=""
   _rc_floor_covers_n=0
-  while IFS= read -r _rc_floor_cf; do
+  while IFS= read -r _rc_floor_cf || [ -n "$_rc_floor_cf" ]; do
     [ -z "$_rc_floor_cf" ] && continue
     _rc_floor_covers_n=$((_rc_floor_covers_n + 1))
     if ! head -c 1 -- "$_rc_floor_cf" >/dev/null 2>&1; then
