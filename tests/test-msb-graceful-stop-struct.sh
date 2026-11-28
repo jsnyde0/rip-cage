@@ -89,6 +89,7 @@ else
     # The one line allowed between the two (rip-cage-jdl2.3.3, ADR-032 D6):
     # stopping the cage's host-tool gatekeeper. It can only exit before the
     # remove, never skip the stop. Exactly this text; anything else counts.
+    # shellcheck disable=SC2016  # the pattern matches a literal "$name"
     while [[ "$_r12_prev_lineno" -gt 1 ]] && echo "$_r12_prev_line" | grep -qxE '[[:space:]]*_up_host_tools_stop "\$name" \|\| exit 1'; do
       _r12_prev_lineno=$((_r12_prev_lineno - 1))
       _r12_prev_line=$(echo "$_R12_UP_CODE_LINES" | sed -n "${_r12_prev_lineno}p")
