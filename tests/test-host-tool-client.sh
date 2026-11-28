@@ -303,6 +303,10 @@ if grep -q 'path-resolution host-tool' "${REPO_ROOT}/cage/floor/floor-probe.sh";
 if grep -q '^COPY cage/substrate/host-tool /usr/local/bin/host-tool$' "${REPO_ROOT}/cage/Dockerfile"; then pass "Dockerfile COPY line"; else fail "Dockerfile COPY line missing"; fi
 if grep -q 'chown root:root /usr/local/bin/host-tool' "${REPO_ROOT}/cage/Dockerfile" && grep -q 'chmod 0555 /usr/local/bin/host-tool' "${REPO_ROOT}/cage/Dockerfile"; then pass "Dockerfile chown/chmod 0555 lines"; else fail "Dockerfile chown/chmod lines missing"; fi
 if [ "$(head -n 1 "$CLIENT")" = '#!/usr/bin/python3 -I' ]; then pass "client shebang is python3 -I"; else fail "client shebang: $(head -n 1 "$CLIENT")"; fi
+# The vsock port is a literal in the baked client and in rc (ADR-032 D6); only assignment lines count, not comments.
+CLIENT_PORT="$(sed -n 's/^PORT = \([0-9][0-9]*\)$/\1/p' "$CLIENT")"
+RC_PORT="$(sed -n 's/^RC_HOST_TOOL_PORT=\([0-9][0-9]*\)$/\1/p' "${REPO_ROOT}/cli/lib/host_tools.sh")"
+if [ -n "$CLIENT_PORT" ] && [ "$CLIENT_PORT" = "$RC_PORT" ]; then pass "client PORT equals RC_HOST_TOOL_PORT ($CLIENT_PORT)"; else fail "client PORT '${CLIENT_PORT}' vs RC_HOST_TOOL_PORT '${RC_PORT}'"; fi
 RESERVED='appro''val|ho''ok|ca''rd|pol''icy'   # split so this file does not match itself
 grep -qwiE "$RESERVED" "$CLIENT" "$0" "$FAKE" 2>/dev/null
 case $? in
