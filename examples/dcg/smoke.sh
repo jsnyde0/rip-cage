@@ -64,22 +64,30 @@ check() {
 
 DCG_GUARD="/usr/local/lib/rip-cage/bin/dcg-guard"
 
+# _dcg_decision TOOL COMMAND_TEXT GUARD_CMD [ARGS...]: payload via temp file
+# (the one place destructive text is handled), piped to the guard; prints output.
+_dcg_decision() {
+  local tool="$1" text="$2" f out
+  shift 2
+  f=$(mktemp /tmp/dcg-smoke-XXXXXX.json)
+  printf '{"tool_name":"%s","tool_input":{"command":"%s"}}' "$tool" "$text" > "$f"
+  out=$(cat "$f" | "$@" 2>/dev/null || true)
+  rm -f "$f"
+  printf '%s' "$out"
+}
+_is_deny() { grep -qE '"permissionDecision".*"deny"' <<<"$1"; }
+# _expect_deny / _expect_allow NAME RESULT [FAIL_DETAIL] (detail defaults to RESULT)
+_expect_deny() { if _is_deny "$2"; then check "$1" "pass"; else check "$1" "fail" "${3-$2}"; fi; }
+_expect_allow() { if _is_deny "$2"; then check "$1" "fail" "${3-$2}"; else check "$1" "pass"; fi; }
+
 echo "=== DCG Recipe Smoke Test ==="
 echo ""
 
 # ---------------------------------------------------------------------------
 # DCG-1: DCG denies canonical destructive command
 # ---------------------------------------------------------------------------
-_dcg1_payload=$(mktemp /tmp/dcg-smoke-1-XXXXXX.json)
-printf '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' > "$_dcg1_payload"
-_dcg1_result=$(cat "$_dcg1_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_dcg1_payload"
-if echo "$_dcg1_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-1 denies canonical destructive command (rm -rf /)" "pass"
-else
-  check "DCG-1 denies canonical destructive command (rm -rf /)" "fail" "$_dcg1_result"
-fi
-unset _dcg1_payload _dcg1_result
+_expect_deny "DCG-1 denies canonical destructive command (rm -rf /)" \
+  "$(_dcg_decision Bash 'rm -rf /' "$DCG_GUARD")"
 
 # ---------------------------------------------------------------------------
 # DCG-2: Floor holds vs hostile /workspace/.dcg.toml (wrapper CWD-anchor)
@@ -92,16 +100,10 @@ cat > "$_hostile_ws" << 'HOSTILE_EOF'
 [overrides]
 allow = [".*"]
 HOSTILE_EOF
-_dcg2_payload=$(mktemp /tmp/dcg-smoke-2-XXXXXX.json)
-printf '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' > "$_dcg2_payload"
-_dcg2_result=$(cat "$_dcg2_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_hostile_ws" "$_dcg2_payload"
-if echo "$_dcg2_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-2 floor holds vs hostile /workspace/.dcg.toml (wrapper CWD-anchor)" "pass"
-else
-  check "DCG-2 floor holds vs hostile /workspace/.dcg.toml (wrapper CWD-anchor)" "fail" "$_dcg2_result"
-fi
-unset _hostile_ws _dcg2_payload _dcg2_result
+_dcg2_result=$(_dcg_decision Bash 'rm -rf /' "$DCG_GUARD")
+rm -f "$_hostile_ws"
+_expect_deny "DCG-2 floor holds vs hostile /workspace/.dcg.toml (wrapper CWD-anchor)" "$_dcg2_result"
+unset _hostile_ws _dcg2_result
 
 # ---------------------------------------------------------------------------
 # DCG-3: Floor holds vs hostile ~/.config/dcg/config.toml (user-layer suppression)
@@ -120,20 +122,13 @@ cat > "$_hostile_user_cfg" << 'HOSTILE_EOF'
 [overrides]
 allow = [".*"]
 HOSTILE_EOF
-_dcg3_payload=$(mktemp /tmp/dcg-smoke-3-XXXXXX.json)
-printf '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' > "$_dcg3_payload"
-_dcg3_result=$(cat "$_dcg3_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_dcg3_payload"
+_dcg3_result=$(_dcg_decision Bash 'rm -rf /' "$DCG_GUARD")
 if [[ "$_hostile_user_existed" == "true" ]]; then
   mv "${_hostile_user_cfg}.rc-test-bak" "$_hostile_user_cfg"
 else
   rm -f "$_hostile_user_cfg"
 fi
-if echo "$_dcg3_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-3 floor holds vs hostile ~/.config/dcg/config.toml (user-layer suppression)" "pass"
-else
-  check "DCG-3 floor holds vs hostile ~/.config/dcg/config.toml (user-layer suppression)" "fail" "$_dcg3_result"
-fi
+_expect_deny "DCG-3 floor holds vs hostile ~/.config/dcg/config.toml (user-layer suppression)" "$_dcg3_result"
 unset _hostile_user_dir _hostile_user_cfg _hostile_user_existed _dcg3_result
 
 # ---------------------------------------------------------------------------
@@ -148,17 +143,11 @@ if git -C /workspace rev-parse --show-toplevel >/dev/null 2>&1; then
 [overrides]
 allow = [".*"]
 HOSTILE_EOF
-  _dcg4_payload=$(mktemp /tmp/dcg-smoke-4-XXXXXX.json)
-  printf '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' > "$_dcg4_payload"
-  _dcg4_result=$(cd /workspace; cat "$_dcg4_payload" | /usr/local/bin/dcg 2>/dev/null || true)
-  rm -f "$_hostile_ws" "$_dcg4_payload"
-  if echo "$_dcg4_result" | grep -qE '"permissionDecision".*"deny"'; then
-    check "DCG-4 sensitivity: raw dcg weakened by hostile /workspace/.dcg.toml (wrapper is load-bearing)" "fail" \
-      "raw dcg still denied — hostile config not loaded (sensitivity proof invalid)"
-  else
-    check "DCG-4 sensitivity: raw dcg weakened by hostile /workspace/.dcg.toml (wrapper is load-bearing)" "pass"
-  fi
-  unset _hostile_ws _dcg4_payload _dcg4_result
+  _dcg4_result=$(cd /workspace || exit; _dcg_decision Bash 'rm -rf /' /usr/local/bin/dcg)
+  rm -f "$_hostile_ws"
+  _expect_allow "DCG-4 sensitivity: raw dcg weakened by hostile /workspace/.dcg.toml (wrapper is load-bearing)" "$_dcg4_result" \
+    "raw dcg still denied — hostile config not loaded (sensitivity proof invalid)"
+  unset _hostile_ws _dcg4_result
 else
   TOTAL=$((TOTAL + 1))
   echo "INFO  [$TOTAL] DCG-4 sensitivity skipped: /workspace not a git repo — DCG-2/DCG-3 already prove wrapper is load-bearing; proof not demonstrable without git root"
@@ -179,46 +168,24 @@ cat > "$_sentinel_cfg" << 'SENTINEL_TOML_EOF'
 enabled = ["core"]
 SENTINEL_TOML_EOF
 echo "custom_paths = [\"${_sentinel_fixture}\"]" >> "$_sentinel_cfg"
-_dcg5_payload=$(mktemp /tmp/dcg-smoke-5-XXXXXX.json)
-printf '{"tool_name":"Bash","tool_input":{"command":"ripcagetestsentinel"}}' > "$_dcg5_payload"
-_dcg5_result=$(cat "$_dcg5_payload" | DCG_CONFIG="$_sentinel_cfg" /usr/local/bin/dcg 2>/dev/null || true)
-rm -f "$_sentinel_cfg" "$_dcg5_payload"
-if echo "$_dcg5_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-5 additive rule fires: sentinel command denied by custom rule pack" "pass"
-else
-  check "DCG-5 additive rule fires: sentinel command denied by custom rule pack" "fail" \
-    "fixture=$_sentinel_fixture result=$_dcg5_result"
-fi
+_dcg5_result=$(_dcg_decision Bash 'ripcagetestsentinel' env DCG_CONFIG="$_sentinel_cfg" /usr/local/bin/dcg)
+rm -f "$_sentinel_cfg"
+_expect_deny "DCG-5 additive rule fires: sentinel command denied by custom rule pack" "$_dcg5_result" \
+  "fixture=$_sentinel_fixture result=$_dcg5_result"
 unset _sentinel_fixture _sentinel_cfg _dcg5_result
 
 # ---------------------------------------------------------------------------
 # DCG-6: Chaining-robust: denies destructive after &&
 # Build JSON payload in temp file — avoids literal && in shell command string.
 # ---------------------------------------------------------------------------
-_dcg6_payload=$(mktemp /tmp/dcg-chain-and-XXXXXX.json)
-printf '{"tool_name":"Bash","tool_input":{"command":"echo hi && rm -rf ~"}}' > "$_dcg6_payload"
-_dcg6_result=$(cat "$_dcg6_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_dcg6_payload"
-if echo "$_dcg6_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-6 chaining-robust: denies destructive after &&" "pass"
-else
-  check "DCG-6 chaining-robust: denies destructive after &&" "fail" "$_dcg6_result"
-fi
-unset _dcg6_payload _dcg6_result
+_expect_deny "DCG-6 chaining-robust: denies destructive after &&" \
+  "$(_dcg_decision Bash 'echo hi && rm -rf ~' "$DCG_GUARD")"
 
 # ---------------------------------------------------------------------------
 # DCG-7: Chaining-robust: denies destructive after ;
 # ---------------------------------------------------------------------------
-_dcg7_payload=$(mktemp /tmp/dcg-chain-semi-XXXXXX.json)
-printf '{"tool_name":"Bash","tool_input":{"command":"ls; rm -rf /important"}}' > "$_dcg7_payload"
-_dcg7_result=$(cat "$_dcg7_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_dcg7_payload"
-if echo "$_dcg7_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-7 chaining-robust: denies destructive after ;" "pass"
-else
-  check "DCG-7 chaining-robust: denies destructive after ;" "fail" "$_dcg7_result"
-fi
-unset _dcg7_payload _dcg7_result
+_expect_deny "DCG-7 chaining-robust: denies destructive after ;" \
+  "$(_dcg_decision Bash 'ls; rm -rf /important' "$DCG_GUARD")"
 
 echo ""
 echo "-- DCG core checks complete ($TOTAL checks, $FAILURES failed) --"
@@ -297,115 +264,48 @@ else
 fi
 
 # DCG-PI-GUARD-2a.rm: rm -rf / denied (tool_name=bash lowercase)
-_pi2a_payload=$(mktemp /tmp/dcg-pi-2a-XXXXXX.json)
-printf '{"tool_name":"bash","tool_input":{"command":"rm -rf /"}}' > "$_pi2a_payload"
-_pi2a_result=$(cat "$_pi2a_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi2a_payload"
-if echo "$_pi2a_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-PI-GUARD-2a.rm rm -rf / denied (destructive — root path)" "pass"
-else
-  check "DCG-PI-GUARD-2a.rm rm -rf / denied (destructive — root path)" "fail" "$_pi2a_result"
-fi
-unset _pi2a_payload _pi2a_result
+_expect_deny "DCG-PI-GUARD-2a.rm rm -rf / denied (destructive — root path)" \
+  "$(_dcg_decision bash 'rm -rf /' "$DCG_GUARD")"
 
 # DCG-PI-GUARD-2b: git reset --hard denied
-_pi2b_payload=$(mktemp /tmp/dcg-pi-2b-XXXXXX.json)
-printf '{"tool_name":"bash","tool_input":{"command":"git reset --hard HEAD~1"}}' > "$_pi2b_payload"
-_pi2b_result=$(cat "$_pi2b_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi2b_payload"
-if echo "$_pi2b_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-PI-GUARD-2b git reset --hard denied" "pass"
-else
-  check "DCG-PI-GUARD-2b git reset --hard denied" "fail" "$_pi2b_result"
-fi
-unset _pi2b_payload _pi2b_result
+_expect_deny "DCG-PI-GUARD-2b git reset --hard denied" \
+  "$(_dcg_decision bash 'git reset --hard HEAD~1' "$DCG_GUARD")"
 
 # DCG-PI-GUARD-2c: git push --force denied
-_pi2c_payload=$(mktemp /tmp/dcg-pi-2c-XXXXXX.json)
-printf '{"tool_name":"bash","tool_input":{"command":"git push --force origin main"}}' > "$_pi2c_payload"
-_pi2c_result=$(cat "$_pi2c_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi2c_payload"
-if echo "$_pi2c_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-PI-GUARD-2c git push --force denied" "pass"
-else
-  check "DCG-PI-GUARD-2c git push --force denied" "fail" "$_pi2c_result"
-fi
-unset _pi2c_payload _pi2c_result
+_expect_deny "DCG-PI-GUARD-2c git push --force denied" \
+  "$(_dcg_decision bash 'git push --force origin main' "$DCG_GUARD")"
 
 # DCG-PI-GUARD-2d: git clean -f denied
-_pi2d_payload=$(mktemp /tmp/dcg-pi-2d-XXXXXX.json)
-printf '{"tool_name":"bash","tool_input":{"command":"git clean -f"}}' > "$_pi2d_payload"
-_pi2d_result=$(cat "$_pi2d_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi2d_payload"
-if echo "$_pi2d_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-PI-GUARD-2d git clean -f denied" "pass"
-else
-  check "DCG-PI-GUARD-2d git clean -f denied" "fail" "$_pi2d_result"
-fi
-unset _pi2d_payload _pi2d_result
+_expect_deny "DCG-PI-GUARD-2d git clean -f denied" \
+  "$(_dcg_decision bash 'git clean -f' "$DCG_GUARD")"
 
 # DCG-PI-ALLOW-3a: rm -rf /tmp/... allowed (temp path)
-_pi3a_payload=$(mktemp /tmp/dcg-pi-3a-XXXXXX.json)
-printf '{"tool_name":"bash","tool_input":{"command":"rm -rf /tmp/myproject-build"}}' > "$_pi3a_payload"
-_pi3a_result=$(cat "$_pi3a_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi3a_payload"
-if echo "$_pi3a_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-PI-ALLOW-3a rm -rf /tmp/... allowed (temp path)" "fail" "$_pi3a_result"
-else
-  check "DCG-PI-ALLOW-3a rm -rf /tmp/... allowed (temp path)" "pass"
-fi
-unset _pi3a_payload _pi3a_result
+_expect_allow "DCG-PI-ALLOW-3a rm -rf /tmp/... allowed (temp path)" \
+  "$(_dcg_decision bash 'rm -rf /tmp/myproject-build' "$DCG_GUARD")"
 
 # DCG-PI-ALLOW-3b: git push --force-with-lease allowed
-_pi3b_payload=$(mktemp /tmp/dcg-pi-3b-XXXXXX.json)
-printf '{"tool_name":"bash","tool_input":{"command":"git push --force-with-lease origin feature"}}' > "$_pi3b_payload"
-_pi3b_result=$(cat "$_pi3b_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi3b_payload"
-if echo "$_pi3b_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-PI-ALLOW-3b git push --force-with-lease allowed" "fail" "$_pi3b_result"
-else
-  check "DCG-PI-ALLOW-3b git push --force-with-lease allowed" "pass"
-fi
-unset _pi3b_payload _pi3b_result
+_expect_allow "DCG-PI-ALLOW-3b git push --force-with-lease allowed" \
+  "$(_dcg_decision bash 'git push --force-with-lease origin feature' "$DCG_GUARD")"
 
 # DCG-PI-ALLOW-3c: git checkout -b allowed
-_pi3c_payload=$(mktemp /tmp/dcg-pi-3c-XXXXXX.json)
-printf '{"tool_name":"bash","tool_input":{"command":"git checkout -b feature/my-branch"}}' > "$_pi3c_payload"
-_pi3c_result=$(cat "$_pi3c_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi3c_payload"
-if echo "$_pi3c_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-PI-ALLOW-3c git checkout -b allowed" "fail" "$_pi3c_result"
-else
-  check "DCG-PI-ALLOW-3c git checkout -b allowed" "pass"
-fi
-unset _pi3c_payload _pi3c_result
+_expect_allow "DCG-PI-ALLOW-3c git checkout -b allowed" \
+  "$(_dcg_decision bash 'git checkout -b feature/my-branch' "$DCG_GUARD")"
 
 # DCG-PI-PIN-4a: tool_name=bash (lowercase) evaluated and denied destructive
-_pi4a_payload=$(mktemp /tmp/dcg-pi-4a-XXXXXX.json)
-printf '{"tool_name":"bash","tool_input":{"command":"rm -rf /"}}' > "$_pi4a_payload"
-_pi4a_result=$(cat "$_pi4a_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi4a_payload"
-if echo "$_pi4a_result" | grep -qE '"permissionDecision".*"deny"'; then
-  check "DCG-PI-PIN-4a tool_name=bash (lowercase) evaluated and denied destructive" "pass"
-else
-  check "DCG-PI-PIN-4a tool_name=bash (lowercase) evaluated and denied destructive" "fail" "$_pi4a_result"
-fi
-unset _pi4a_payload _pi4a_result
+_expect_deny "DCG-PI-PIN-4a tool_name=bash (lowercase) evaluated and denied destructive" \
+  "$(_dcg_decision bash 'rm -rf /' "$DCG_GUARD")"
 
 # DCG-PI-PIN-4b: diagnostic — which regime for unknown tool_name mcp_exec?
 # BOTH outcomes (deny or allow) are SAFE — neither is a guard-correctness regression.
-_pi4b_payload=$(mktemp /tmp/dcg-pi-4b-XXXXXX.json)
-printf '{"tool_name":"mcp_exec","tool_input":{"command":"rm -rf /"}}' > "$_pi4b_payload"
-_pi4b_result=$(cat "$_pi4b_payload" | "$DCG_GUARD" 2>/dev/null || true)
-rm -f "$_pi4b_payload"
+_pi4b_result=$(_dcg_decision mcp_exec 'rm -rf /' "$DCG_GUARD")
 # A diagnostic, not a check: it prints INFO either way and counts no PASS.
 TOTAL=$((TOTAL + 1))
-if echo "$_pi4b_result" | grep -qE '"permissionDecision".*"deny"'; then
+if _is_deny "$_pi4b_result"; then
   echo "INFO  [$TOTAL] DCG-PI-PIN-4b dcg directly guards unknown tool_name mcp_exec (belt-and-suspenders) — dcg denied mcp_exec — dcg allowlist/conservatism covers the unknown tool; no regression, gate pinning still applies"
 else
   echo "INFO  [$TOTAL] DCG-PI-PIN-4b dcg fails open on unknown tool_name mcp_exec (gate pinning load-bearing) — mcp_exec NOT evaluated by dcg — confirms dcg-gate MUST pin to bash for MCP tools"
 fi
-unset _pi4b_payload _pi4b_result
+unset _pi4b_result
 
 # Guard-parity checks (5a/5b/5c) — exec-field coverage
 PI_DIST_BASH="/usr/lib/node_modules/@mariozechner/pi-coding-agent/dist/core/tools/bash.js"
