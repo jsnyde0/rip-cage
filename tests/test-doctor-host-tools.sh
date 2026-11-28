@@ -67,6 +67,12 @@ if [[ "\${1:-}" == "exec" && "\$*" == *"/usr/local/bin/host-tool --list --json"*
   [[ -f "\${FAKE_LIST_FILE:-}" ]] && cat "\${FAKE_LIST_FILE}"
   exit "\${FAKE_LIST_EXIT:-0}"
 fi
+# An in-guest suite run prints one PASS line: rc test fails a suite that
+# reported nothing (rip-cage-1as6.13).
+if [[ "\${1:-}" == "exec" && "\$*" == *"/usr/local/lib/rip-cage/"* && "\$*" != *" cat "* ]]; then
+  echo "msb \$*" >> "$LOG"
+  _s="\${*##*/usr/local/lib/rip-cage/}"; echo "PASS  [1] stub: \${_s%% *}"; exit 0
+fi
 exec "$FAKE_BIN/msb" "\$@"
 WRAP
 chmod +x "$T/wrap/msb"
@@ -296,7 +302,7 @@ lacks "D8 control: no state dir prints no still-running line" "still running"
 
 # ============================================================================
 # rc test: the host-side half. The fake msb answers every in-guest suite with
-# nothing and exit 0; the list fixture is what the (fake) client returned.
+# one PASS line and exit 0; the list fixture is what the (fake) client returned.
 echo "=== T: rc test host-side checks ==="
 LIST_OK='{"ok":true,"result":{"tools":{"demo":{"go":{"timeout":30,"slots":{}},"peek":{"timeout":5,"slots":{}}}}}}'
 export FAKE_LIST_FILE="$T/list.json"
@@ -308,7 +314,7 @@ GK="$LIVE_PID"
 run_rc test "$NAME"
 T1_OUT="$OUT"
 has "T1 declared: list matches the running gatekeeper's declaration" "PASS  [0] host-tools: list matches"
-if [[ "$EX" -eq 0 ]]; then pass "T1 declared: rc test exits 0 (host half green, fake suites silent)"; else fail "T1 exit $EX"; echo "$OUT"; fi
+if [[ "$EX" -eq 0 ]]; then pass "T1 declared: rc test exits 0 (host half green, fake suites one PASS each)"; else fail "T1 exit $EX"; echo "$OUT"; fi
 CALLS=$(cat "$LOG")
 if [[ "$CALLS" == *"/usr/local/bin/host-tool --list --json"* ]]; then pass "T1 the list is taken at the absolute client path"; else fail "T1 no absolute-path list call"; fi
 if [[ "$CALLS" == *"test-host-tool.sh"* && "$CALLS" == *"RC_HOST_TOOLS_DECLARED=present"* && "$CALLS" == *"RC_HOST_TOOL_PORT=7700"* ]]; then
