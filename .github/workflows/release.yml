@@ -48,7 +48,7 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      CI_WAIT_SECONDS: '3000'
+      CI_WAIT_SECONDS: '5400'
     steps:
       - name: Require a successful ci.yml run for this commit
         run: |
