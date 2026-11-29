@@ -148,6 +148,12 @@ if [[ "$rc" -eq 1 && ! -s "$ERR" ]]; then pass "authority warn: unrelated source
 _mount_src_authority_warn skill "${XDG_CONFIG_HOME}/rip-cage/projects" >"$OUT" 2>"$ERR"; rc=$?
 if [[ "$rc" -eq 0 ]] && grep -qF "lies inside the rc authority directory ${XDG_CONFIG_HOME}/rip-cage/projects" "$ERR"; then
   pass "authority warn: projects dir named"; else fail "authority warn on projects dir: rc=$rc $(head -c 300 "$ERR")"; fi
+# CONF only (no ROWS argument): the function parses the config itself, so an
+# authority-dir mount in it is refused, not silently checked as zero mounts.
+mkdir -p "${XDG_CONFIG_HOME}/rip-cage/projects"
+printf 'mounts:\n  - "%s:/proj:ro"\n' "${XDG_CONFIG_HOME}/rip-cage/projects" > "${CONF_DIR}/authdir.yaml"
+_protected_paths_conf_authority_dir_mount "${CONF_DIR}/authdir.yaml" >"$OUT" 2>"$ERR"; rc=$?
+expect_refusal "authority_dir_mount with CONF only parses the config and refuses" "lies inside the rc authority directory ${XDG_CONFIG_HOME}/rip-cage/projects"
 
 echo "--- beads redirect ---"
 export RC_PROTECTED_PATHS="$LIST"

@@ -769,7 +769,7 @@ _protected_paths_conf_secrets_dir_mount() {
 }
 
 # --------------------------------------------------------------------------
-# _protected_paths_conf_authority_dir_mount CONF_FILE ROWS CONF_DIR
+# _protected_paths_conf_authority_dir_mount CONF_FILE [ROWS [CONF_DIR]]
 #
 # Refuse (non-zero, one Error: line on stderr naming the authority directory
 # and the mount row) when a mount declared in the cage config equals,
@@ -779,12 +779,15 @@ _protected_paths_conf_secrets_dir_mount() {
 # Same shape as _protected_paths_conf_secrets_dir_mount, own JSON code
 # (AUTHORITY_DIR_INSIDE_MOUNT, cli/up.sh). Runs for every config, declaration
 # or not: the state root is authority for every cage. ROWS is the
-# _protected_paths_conf_bind_mounts output (pass it; may be empty).
+# _protected_paths_conf_bind_mounts output (may be empty: zero mounts); omit it
+# and CONF_FILE is parsed, as _protected_paths_conf_rows does.
 # --------------------------------------------------------------------------
 _protected_paths_conf_authority_dir_mount() {
   local _conf="$1" _conf_dir="${3:-}"
   local _mounts _host _guest _mode
-  _mounts="$(_protected_paths_conf_rows "$1" "${2:-}")" || return 1
+  # Forward ROWS only when the caller passed it: a CONF-only call parses the
+  # config itself instead of checking zero mounts.
+  _mounts="$(_protected_paths_conf_rows "${@:1:2}")" || return 1
   [[ -z "${_mounts}" ]] && return 0
 
   while IFS=$'\t' read -r _host _guest _mode; do
