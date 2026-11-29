@@ -74,7 +74,7 @@ F_TAG="rip-cage-x-849o-nomount:1"
 cleanup() { msb image remove -f "$F_TAG" >/dev/null 2>&1; docker image rm -f "$F_TAG" >/dev/null 2>&1; rm -rf "$T" "$WS"; }
 trap cleanup EXIT
 
-S=rc-dummy-secret
+S='rc-dummy-secret'
 printf '%s\n' "$S" > "${T}/protected-paths"
 RO="${T}/ro-src"
 MARKER="RC_849O_MARKER_$$"
