@@ -19,7 +19,7 @@ The real checkout is never touched. A baseline (unmutated) run goes first; if
 it already fails, the run aborts, since kills would be meaningless.
 Control: --tests tests/lib/fixtures/always-pass.sh must yield all SURVIVED.
 """
-import argparse, glob, os, re, shutil, subprocess, sys, tempfile
+import argparse, glob, os, re, shutil, signal, subprocess, sys, tempfile
 
 # (name, regex, replacement) applied to code lines (comments skipped).
 OPS = [
@@ -76,15 +76,33 @@ def copy_tree(root, dest):
             shutil.copy2(src, dst)
 
 
+def kill_group(p):
+    """SIGKILL p's whole process group, then reap p and drain its pipes."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        p.communicate(timeout=5)
+    except subprocess.TimeoutExpired:  # a member escaped the group and holds a pipe
+        p.kill()
+        p.wait()
+
+
 def run_tests(tree, tests, timeout):
     """-> (verdict, detail) with verdict in KILLED / SURVIVED / UNJUDGED."""
     skipped = 0
     for t in tests:
+        # Own session + killpg: subprocess.run(timeout=) kills only the direct
+        # bash child, orphaning any forked subshell still looping (rip-cage-jqmj).
+        p = subprocess.Popen(["bash", t], cwd=tree, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL, start_new_session=True)
         try:
-            p = subprocess.run(["bash", t], cwd=tree, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+            stdout, stderr = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
+            kill_group(p)
             return "KILLED", f"{t}: timeout"
-        out = p.stdout + p.stderr
+        kill_group(p)  # also reap background stragglers a finished test left behind
+        out = stdout + stderr
         if p.returncode != 0:
             return "KILLED", f"{t}: exit {p.returncode}"
         m = re.search(r"^FAIL.*$", out, re.M)
