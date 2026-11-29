@@ -37,6 +37,12 @@
 # This script will never succeed from inside a rip-cage container.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# rip-cage-p0hd: the pre-test daemon calls (msb, docker) are bounded by
+# _run_with_timeout, RH_DAEMON_TIMEOUT seconds each, so a wedged daemon fails
+# fast with a WARNING instead of hanging the suite before any test runs.
+# shellcheck source=cli/lib/docker.sh
+source "${SCRIPT_DIR}/../cli/lib/docker.sh"
+RH_DAEMON_TIMEOUT="${RH_DAEMON_TIMEOUT:-10}"
 
 # ---------------------------------------------------------------------------
 # Flag parsing. --host-only is the original flag (kept positionally
@@ -311,10 +317,11 @@ _rh_resolve_image_digest() {
     echo "$RC_TEST_STAMP_IMAGE_DIGEST"
     return 0
   fi
-  local digest="unavailable"
+  local digest="unavailable" _rc=0
   if command -v docker >/dev/null 2>&1; then
-    digest="$(docker image inspect --format '{{.Id}}' rip-cage:latest 2>/dev/null || true)"
-    [[ -z "$digest" ]] && digest="unavailable"
+    digest="$(_run_with_timeout "$RH_DAEMON_TIMEOUT" docker image inspect --format '{{.Id}}' rip-cage:latest 2>/dev/null)" || _rc=$?
+    [[ "$_rc" -eq 124 ]] && echo "WARNING: docker did not answer within ${RH_DAEMON_TIMEOUT}s (docker image inspect); image digest recorded as 'unavailable' -- the docker daemon may be wedged." >&2
+    [[ "$_rc" -ne 0 || -z "$digest" ]] && digest="unavailable"
   fi
   echo "$digest"
 }
@@ -332,7 +339,7 @@ _rh_resolve_msb_image_digest() {
   fi
   local digest="unavailable"
   if command -v msb >/dev/null 2>&1; then
-    digest="$(msb image inspect rip-cage:latest --format json 2>/dev/null \
+    digest="$(_run_with_timeout "$RH_DAEMON_TIMEOUT" msb image inspect rip-cage:latest --format json 2>/dev/null \
       | jq -r '.config.digest // empty' 2>/dev/null || true)"
     [[ -z "$digest" ]] && digest="unavailable"
   fi
@@ -1148,9 +1155,20 @@ _warn_leftover_scratch_cages() {
   if ! command -v msb >/dev/null 2>&1; then
     return 0
   fi
-  local _cname _raw_sp _root
-  for _cname in $(msb list --format json 2>/dev/null | jq -r '.[].name' 2>/dev/null || true); do
-    _raw_sp=$(msb inspect "$_cname" --format json 2>/dev/null | jq -r '.config.labels["rc.source.path"] // empty' 2>/dev/null || true)
+  local _cname _raw_sp _root _json _rc=0
+  _json=$(_run_with_timeout "$RH_DAEMON_TIMEOUT" msb list --format json 2>/dev/null) || _rc=$?
+  if [[ "$_rc" -eq 124 ]]; then
+    echo "WARNING: msb did not answer within ${RH_DAEMON_TIMEOUT}s (msb list); leftover-scratch-cage check skipped -- the msb daemon may be wedged." >&2
+    return 0
+  fi
+  for _cname in $(printf '%s' "$_json" | jq -r '.[].name' 2>/dev/null || true); do
+    _rc=0
+    _json=$(_run_with_timeout "$RH_DAEMON_TIMEOUT" msb inspect "$_cname" --format json 2>/dev/null) || _rc=$?
+    if [[ "$_rc" -eq 124 ]]; then
+      echo "WARNING: msb did not answer within ${RH_DAEMON_TIMEOUT}s (msb inspect ${_cname}); leftover-scratch-cage check stopped -- the msb daemon may be wedged." >&2
+      return 0
+    fi
+    _raw_sp=$(printf '%s' "$_json" | jq -r '.config.labels["rc.source.path"] // empty' 2>/dev/null || true)
     [[ -z "$_raw_sp" ]] && continue
     for _root in "${_SWEEP_TEMP_ROOTS[@]+"${_SWEEP_TEMP_ROOTS[@]}"}"; do
       if [[ "$_raw_sp" == "${_root}"/* || "$_raw_sp" == "${_root}" ]]; then

@@ -45,6 +45,11 @@ if [[ -z "${SCRIPT_DIR:-}" ]]; then
   return 1
 fi
 _SCRATCH_CAGE_RC="${SCRIPT_DIR}/../rc"
+# rip-cage-p0hd: every msb call below is bounded, so a wedged msb daemon
+# cannot hang the caller. RH_DAEMON_TIMEOUT (seconds) is the shared bound.
+# shellcheck source=cli/lib/docker.sh
+declare -F _run_with_timeout >/dev/null \
+  || source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../cli/lib/docker.sh"
 
 # Accumulate registered container names (space-separated, shell array).
 _SCRATCH_CAGE_NAMES=()
@@ -190,8 +195,13 @@ _scratch_cage_name_is_ours() {
 
 # _scratch_cage_exists <name> — does this EXACT sandbox exist? `msb inspect`
 # takes the one name it is given; nothing is listed, matched or expanded.
+# rip-cage-p0hd: a timed-out inspect answers "exists" — unknown is never
+# "gone", so the sweep keeps the registry line (its destroy then fails,
+# bounded, and says so) instead of silently dropping the record.
 _scratch_cage_exists() {
-  msb inspect "$1" --format json >/dev/null 2>&1
+  local _rc=0
+  _run_with_timeout "${RH_DAEMON_TIMEOUT:-10}" msb inspect "$1" --format json >/dev/null 2>&1 || _rc=$?
+  [[ "$_rc" -eq 0 || "$_rc" -eq 124 ]]
 }
 
 # scratch_cage_sweep_registry — destroy the cages a killed run stranded.
@@ -399,7 +409,7 @@ scratch_image_list_leftovers() {
   local _ref _found=""
   while IFS= read -r _ref; do
     [[ "${_ref##*/}" == rip-cage-x-* ]] && _found="${_found} ${_ref}"
-  done < <(msb image ls -q 2>/dev/null || true)
+  done < <(_run_with_timeout "${RH_DAEMON_TIMEOUT:-10}" msb image ls -q 2>/dev/null || true)
   if [[ -n "$_found" ]]; then
     echo "WARNING: leftover scratch image(s) in msb's cache:${_found} -- this runner will NOT remove them; if stale: msb image remove <ref>" >&2
   fi
