@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2030,SC2031  # per-case ( VAR=...; f ) subshells are deliberate: each override must not leak to the next case
 set -uo pipefail
 
 # tests/test-protected-paths-predicates.sh -- host-tier cases for the
