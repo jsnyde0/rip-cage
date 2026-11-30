@@ -63,6 +63,7 @@ source "${SCRIPT_DIR}/_fake-runtime-lib.sh"
 # shellcheck source=tests/_host-sandbox-lib.sh
 source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
 _RC_CMDS_RT_LOG=$(mktemp "${TMPDIR:-/tmp}/rc-cmds-runtime-log.XXXXXX")
+_RC_CMDS_CONF_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/rc-test-cage-XXXXXX")  # rc_test_write_cage_conf dirs; removed at the end (rip-cage-kddy)
 _RC_CMDS_RT_BIN=$(fake_runtime_bin "$_RC_CMDS_RT_LOG")
 export PATH="${_RC_CMDS_RT_BIN}:${PATH}"
 
@@ -101,7 +102,7 @@ rc_test_write_cage_conf() {
   # BSD mktemp only accepts the X's at the END of a template, so make a
   # directory and name the file inside it rather than templating a suffix.
   local _confdir _conf
-  _confdir=$(mktemp -d "${TMPDIR:-/tmp}/rc-test-cage-XXXXXX")
+  _confdir=$(mktemp -d "${_RC_CMDS_CONF_ROOT}/conf-XXXXXX")
   _conf="${_confdir}/cage.yaml"
   cat > "$_conf" <<RC_TEST_CONF
 image: ${_image}
@@ -1762,7 +1763,7 @@ else
   fail "audit: a case issued a docker/msb write verb: $(printf '%s' "$_rc_cmds_writes" | tr '\n' ';')"
 fi
 # Normal end path only: cases above install and disarm their own EXIT traps.
-rm -rf "$_RC_CMDS_RT_BIN" "$_RC_CMDS_RT_LOG"
+rm -rf "$_RC_CMDS_RT_BIN" "$_RC_CMDS_RT_LOG" "$_RC_CMDS_CONF_ROOT" "$E49_ROOT"
 
 echo ""
 echo "=== Results ==="
