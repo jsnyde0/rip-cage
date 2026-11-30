@@ -4,8 +4,8 @@
 # cage-config mount (rip-cage-f08b, rip-cage-5fny).
 #
 # One scratch cage under a temp HOME and XDG_CONFIG_HOME, two boots:
-#   G1-G2  shipped template: init exits 0 and ~/.claude/skills is rc's
-#          projection symlink, as before.
+#   G1-G2  shipped template with its skills row uncommented: init exits 0
+#          and ~/.claude/skills is rc's projection symlink, as before.
 #   G3-G6  the template with its projects/sessions lines swapped for ONE
 #          read-write mount of the whole temp HOME/.claude, a sentinel file
 #          under HOME/.claude/skills: rc up (init included) exits 0, init
@@ -98,7 +98,15 @@ sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${HOME}#g" \
     -e "s#<CAGE-NAME>#${NAME}#g" \
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
+    -e 's#^  \# - \("[^"]*/\.claude/skills:/home/agent/\.rc-context/skills:ro"\)#  - \1#' \
     "${REPO_ROOT}/share/rip-cage/cage.yaml.template" > "$CONF"
+# rip-cage-y2pd: since rip-cage-1spv the template ships every agent-setup row
+# commented; G2 and G4 exercise the skills projection, so this config
+# uncomments exactly that one row (the operator's own move, ADR-027 D5).
+if ! grep -qF "\"${HOME}/.claude/skills:/home/agent/.rc-context/skills:ro\"" "$CONF" \
+   || grep -qF "# - \"${HOME}/.claude/skills:" "$CONF"; then
+  echo "FATAL: could not uncomment the template's skills row in ${CONF}"; exit 1
+fi
 # A fake value of the setup-token shape: msb needs the env var to boot; no
 # call in this test reaches the API.
 ( umask 077; printf 'sk-ant-oat01-%s' "$(printf 'x%.0s' $(seq 1 90))" > "${XDG_CONFIG_HOME}/rip-cage/secrets/CCTOK" )

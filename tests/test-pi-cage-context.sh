@@ -236,7 +236,19 @@ TEST_WS=$(mktemp -d)
 # ---- Bring up the container ----
 echo ""
 echo "=== Bringing up container (rc up) ==="
-RC_CAGE_CONF="$(cage_conf_for "$TEST_WS")" "$RC" up "$TEST_WS" </dev/null >/dev/null 2>&1 || true
+# rip-cage-y2pd: since rip-cage-1spv rc projects no pi piece on its own; each
+# is a config row (ADR-027 D5). Test 6b exercises the host AGENTS.md
+# projection, so this cage's config carries exactly that row. The sandbox HOME
+# is resolved: msb does not follow a host-side symlink in a mount source.
+TEST_CONF="$(cage_conf_for "$TEST_WS")"
+_pi_home=$(cd "$HOME" && pwd -P)
+_pi_row="  - \"${_pi_home}/.pi/agent/AGENTS.md:/home/agent/.rc-context/pi-AGENTS.md:ro\""
+awk -v row="$_pi_row" '{ print } /^  - ".*:\/workspace"$/ { print row }' "$TEST_CONF" > "${TEST_HOME_SANDBOX}/conf.with-pi-row"
+cat "${TEST_HOME_SANDBOX}/conf.with-pi-row" > "$TEST_CONF"
+if ! grep -qF "$_pi_row" "$TEST_CONF"; then
+  echo "FATAL: could not add the pi-AGENTS.md row to ${TEST_CONF}"; exit 1
+fi
+RC_CAGE_CONF="$TEST_CONF" "$RC" up "$TEST_WS" </dev/null >/dev/null 2>&1 || true
 
 CONTAINER=$(_resolve_container "$TEST_WS")
 if [[ -z "$CONTAINER" ]]; then
@@ -352,9 +364,10 @@ else
   fail "Test 6: init log line missing cage-pi.md reference" "$init_log_output"
 fi
 
-# ---- Test 6b: host pi substrate under the default template (rip-cage-3w82 B1) ----
-# The shipped template mounts nothing under ~/.pi/agent, so no bind creates the
-# dir; init must create it before linking the staged substrate into it.
+# ---- Test 6b: host pi substrate with its row present (rip-cage-3w82 B1) ----
+# The config mounts nothing under ~/.pi/agent (the AGENTS.md row targets
+# ~/.rc-context), so no bind creates the dir; init must create it before
+# linking the staged substrate into it.
 # Discriminates only on a floor-only image: on an examples/pi image the
 # recipe init hook already mkdirs ~/.pi/agent, so this passes either way there.
 echo ""
