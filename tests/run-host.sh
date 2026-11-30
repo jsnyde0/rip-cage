@@ -676,7 +676,23 @@ _rh_kill_group() {
 # A non-empty diff is re-taken once after 2s: tests/_cage-conf-lib.sh removes its registry file up to
 # ~1s after the test shell exits, which is not a leak.
 RH_LEAKERS=()
-_rh_leak_ls() { find "${TMPDIR:-/tmp}" -mindepth 1 -maxdepth 1 2>/dev/null | LC_ALL=C sort; }
+# Allowlist: msb 0.7.8 leaves one .tmpXXXXXX runtime root per VM start,
+# including after a successful remove. These are upstream-owned mount roots,
+# not test scratch; deleting them here could tear down another live VM.
+# Require BOTH the six-character name and the runtime's directory layout.
+# Everything else remains visible (including an empty .tmpXXXXXX test dir).
+_rh_leak_ls() {
+  find "${TMPDIR:-/tmp}" -mindepth 1 -maxdepth 1 2>/dev/null | while IFS= read -r p; do
+    case "${p##*/}" in
+      .tmp??????)
+        if [[ -d "$p/newroot" && -d "$p/.msb" && -d "$p/proc" && -d "$p/sys" && -d "$p/dev" ]]; then
+          continue
+        fi
+        ;;
+    esac
+    printf '%s\n' "$p"
+  done | LC_ALL=C sort
+}
 _rh_leak_snapshot() { _RH_LEAK_BEFORE="$(_rh_leak_ls)"; }
 _rh_leak_diff() { LC_ALL=C comm -13 <(printf '%s\n' "$_RH_LEAK_BEFORE") <(_rh_leak_ls) || true; }
 _rh_leak_report() {
@@ -686,6 +702,7 @@ _rh_leak_report() {
   [[ -n "$new" ]] && n="$(printf '%s\n' "$new" | wc -l | tr -d ' ')"
   if [[ "$n" -gt 0 ]]; then
     echo "LEAKED: ${base} left ${n} new entries in ${TMPDIR:-/tmp}"
+    printf '  %s\n' "$new"
     RH_LEAKERS+=("${base}: ${n}")
   fi
 }
@@ -957,6 +974,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-doctor-exec-source-deleted.sh"   # rip-cage-uod6 (charted from rip-cage-54q3; the rc exec half retired with the verb in rip-cage-ely4.10, so rc doctor carries the hint alone now): rc doctor names a deleted host workspace source with a Fix-hint instead of msb's misleading ENOENT-against-the-program-name text — fake msb PATH shim, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-daemon-restart-policy.sh"        # rip-cage-vpxk: boot-descriptor daemons[].restart — always respawns with a WARNING, never/default starts once, fake daemon via RC_INIT_LIB_ONLY-guarded sourcing, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-cage-host-bridge-probe.sh"       # rip-cage-woox: _rc_probe_host_bridge preset-honoring + msb-first probe order, stubbed getent via RC_INIT_LIB_ONLY-guarded sourcing, host-only, no live cage needed
+  run_test "${SCRIPT_DIR}/test-live-scratch-leak-report.sh"
   run_test "${SCRIPT_DIR}/test-host-scratch-root.sh"            # rip-cage-6v34.6: the suite's own scratch root stays short enough for msb's 104-byte socket budget and symlink-free; host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-rc-test-suite-continuation.sh" # rip-cage-83y6: rc test runs all six in-cage suites (floor-probe, test-safety-stack, test-skills, test-bd-roundtrip, run-recipe-smokes, test-host-tool) even when an earlier one fails; rip-cage-1as6.13/.23: the JSON arm, a zero-check suite and a crashed host preflight each fail it — stubbed msb, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-rc-test-baked-staleness.sh" # rip-cage-1as6.11: rc test WARNs once per baked suite whose sha256 differs from the checkout's copy, exit status unchanged; an install without tests/ stays quiet — stubbed msb, host-only

@@ -264,6 +264,7 @@ _rc_test_only_known_exceptions_failed() {
 }
 
 CLEANUP() {
+  local cleanup_status=$?
   # FAIL-SAFE SHAPE (post-incident hardening, rip-cage-neu7.9): this
   # function destroys ONLY cage names captured into CREATED_CAGES at the
   # moment THIS run actually created (or resolved) them -- never a name
@@ -303,6 +304,12 @@ CLEANUP() {
   [[ -n "$DCG_TMP"  ]] && rm -rf "$DCG_TMP"
   [[ -n "$MISE_TMP" ]] && rm -rf "$MISE_TMP"
   [[ -n "$GLOBAL_CFG_TMP" ]] && rm -rf "$GLOBAL_CFG_TMP"
+  [[ -n "${TTY_GUARD_TMP:-}" ]] && rm -rf "$TTY_GUARD_TMP"
+  # Keep diagnostic logs only when a check failed; a passing run has nothing
+  # to diagnose and must not accumulate one directory per invocation.
+  if [[ "$cleanup_status" -eq 0 && "$FAIL" -eq 0 && -n "${KEPT_LOGS:-}" ]]; then
+    rm -rf "$KEPT_LOGS"
+  fi
   # Per-cage rc-mise-cache-<cage> volumes go with `rc destroy` (ADR-015 D2).
 }
 trap CLEANUP EXIT
@@ -887,7 +894,8 @@ fi
 # image ships no multiplexer, so this asserts rc's own output, not a client
 # count (rip-cage-b8kd.24.7). A broken guard hangs on the interactive exec
 # rather than failing, so the call is bounded (it returns in ~1s when healthy).
-tty_guard_err="$(_host_scratch_mktemp_d ttyguard)/stderr"
+TTY_GUARD_TMP=$(_host_scratch_mktemp_d ttyguard)
+tty_guard_err="${TTY_GUARD_TMP}/stderr"
 "$RC" up "$TEST_WS" < /dev/null > /dev/null 2> "$tty_guard_err" &
 tty_guard_pid=$!
 for _ in $(seq 1 60); do kill -0 "$tty_guard_pid" 2>/dev/null || break; sleep 1; done
