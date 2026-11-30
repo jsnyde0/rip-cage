@@ -317,7 +317,7 @@ echo "-- Auth pre-flight --"
 # holds a CLAUDE_CODE_OAUTH_TOKEN placeholder; ANTHROPIC_API_KEY is the other
 # accepted form. There is no credentials-file possession path (rip-cage-ely4.7.17).
 # shellcheck disable=SC2016
-CRED_FILE_PRESENT=$(cexec bash -c '
+AUTH_SOURCE=$(cexec bash -c '
   if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
     echo "oauth-token-env"
   elif [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
@@ -327,14 +327,14 @@ CRED_FILE_PRESENT=$(cexec bash -c '
   fi
 ')
 
-if [[ "$CRED_FILE_PRESENT" == "absent" ]]; then
+if [[ "$AUTH_SOURCE" == "absent" ]]; then
   echo ""
   echo "FATAL: Auth credentials absent in container $CONTAINER"
   echo "  Missing artifact: CLAUDE_CODE_OAUTH_TOKEN (msb --secret placeholder) OR ANTHROPIC_API_KEY"
   echo "  This probe requires a live authenticated cage. Start one with: rc up <workspace>"
   exit 1
 fi
-info "Auth credential present ($CRED_FILE_PRESENT) — proceeding to validity check"
+info "Auth credential present ($AUTH_SOURCE) — proceeding to validity check"
 
 # Validity check: quick claude -p with a short timeout.
 # Auth-file PRESENCE is NOT validity — an expired token will hang without this check.
@@ -379,14 +379,14 @@ if [[ $AUTH_EXIT -eq 124 ]]; then
   echo "FATAL: Auth validity check TIMED OUT (45s) for container $CONTAINER"
   echo "  Missing artifact: valid/non-expired Claude API auth"
   echo "  The credentials file exists but may be expired or the API is unreachable."
-  echo "  Run: rc auth <workspace> to refresh"
+  echo "  Run: rc auth (checks the saved token at ${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/secrets/CCTOK); renew it with claude setup-token"
   exit 1
 elif [[ $AUTH_EXIT -ne 0 ]]; then
   echo ""
   echo "FATAL: Auth validity check FAILED (exit $AUTH_EXIT) for container $CONTAINER"
   echo "  Output: $(echo "$AUTH_OUTPUT_CONTENT" | head -5)"
   echo "  Missing artifact: working Claude API credentials"
-  echo "  Run: rc auth <workspace> to refresh"
+  echo "  Run: rc auth (checks the saved token at ${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/secrets/CCTOK); renew it with claude setup-token"
   exit 1
 elif ! echo "$AUTH_OUTPUT_CONTENT" | grep -q "AUTH_OK"; then
   echo ""
