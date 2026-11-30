@@ -16,8 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install uv (make lint runs the pinned ruff leg through uvx)
+        uses: astral-sh/setup-uv@v5
+
       - name: Lint (pinned shellcheck via make lint)
-        # make lint runs koalaman/shellcheck:v0.11.0 via docker — same image
+        # make lint runs koalaman/shellcheck:v0.11.0 via docker and ruff@0.14.6 via uvx — same images
         # and file list used locally, so CI and local dev never diverge.
         # ubuntu-latest has docker pre-installed.
         run: make lint
