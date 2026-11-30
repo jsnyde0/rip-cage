@@ -617,6 +617,12 @@ _doctor_format_host_tools() {
 # _doctor_format_beads_server_probe NAME — dolt sql-server port file + process.
 _doctor_format_beads_server_probe() {
   local name="$1" port_file_exists=0 port_val="" port_disp="" dolt_running=0
+  # A failed exec is not "no beads": without this, every `test -f` below reads
+  # as absent and the row says INFO (rip-cage-1as6.12).
+  if ! _msb_exec "$name" -- true >/dev/null 2>&1; then
+    echo "FAIL — could not exec into the cage; the beads server was not probed"
+    return 0
+  fi
   if _msb_exec "$name" -- test -f /workspace/.beads/dolt-server.port >/dev/null 2>&1; then
     port_file_exists=1
     port_val=$(_msb_exec "$name" -- cat /workspace/.beads/dolt-server.port 2>/dev/null | tr -d '[:space:]' || true)
@@ -963,5 +969,16 @@ cmd_doctor() {
     echo ""
     _doctor_format_host_tools "$host_tools_json"
   fi
+
+  # Exit contract (rip-cage-1as6.12, human ruling 2026-11-30): non-zero when
+  # any probe row is FAIL; WARN, INFO and n/a rows keep exit 0. Same status
+  # in text and JSON modes.
+  local _probe
+  for _probe in "$posture_probe" "$beads_probe" "$auth_probe" "$host_auth_probe" \
+      "$dead_mounts_probe" "$transcript_persistence_probe" "$skills_probe" \
+      "$cwd_probe" "$workspace_probe" "$bd_version_probe"; do
+    [[ "$_probe" == FAIL* ]] && exit 1
+  done
+  return 0
 }
 

@@ -1069,6 +1069,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-secret-file-checks.sh"   # rip-cage-rsh9.13: every secrets: name gets the 0600/owner/no-symlink/dir-writable checks; host-only
   run_test "${SCRIPT_DIR}/test-secret-not-in-msb-logs-live.sh"   # rip-cage-rsh9.13: no fake secret value in msb system logs or inspect (NEEDS_CONTAINER; SKIPs without a scratch RC_IMAGE)
   run_test "${SCRIPT_DIR}/test-doctor-strict-denial.sh"   # rip-cage-vuhm: rc doctor's posture probe mines the strict-hostname-policy denial into the strict: false hint; host-only, fake msb
+  run_test "${SCRIPT_DIR}/test-doctor-exit-contract.sh"   # rip-cage-1as6.12: rc doctor <cage> exits non-zero on any FAIL probe row (WARN/n/a stay 0), beads probe failed exec is FAIL — host-only, fake msb
 }
 
 if [[ "$RH_LIST_MODE" == "true" ]]; then
