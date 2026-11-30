@@ -80,6 +80,9 @@ kill_asker() {
   else
     kill -TERM "$apid" 2>/dev/null
   fi
+  # The subshell writes ID.asked once the asker ends; reap it before cleanup
+  # removes the files, or that write lands after the rm and is left behind.
+  wait "$apid" 2>/dev/null
   apid=
 }
 cleanup() { kill_asker; rm -f "$req" "$ans" "$asked" "$apidf"; }
