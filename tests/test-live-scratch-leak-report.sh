@@ -25,10 +25,12 @@ echo 'PASS: msb runtime roots allowlisted; test-owned scratch still reported by 
 for outcome in success failed-check failed-exit; do
   mkdir -p "$T/$outcome/tty" "$T/$outcome/logs"
   rc=0
+  # Fixture variables are consumed by the dynamically extracted CLEANUP.
+  # shellcheck disable=SC2034
   (
     eval "$(awk '/^CLEANUP\(\)/{on=1} on && /^trap CLEANUP EXIT/{exit} on' "$SCRIPT_DIR/test-e2e-lifecycle.sh")"
     CREATED_CAGES=()
-    E2E_TMP= E2E_TMP2= AUTH_TMP= DCG_TMP= MISE_TMP= GLOBAL_CFG_TMP=
+    E2E_TMP='' E2E_TMP2='' AUTH_TMP='' DCG_TMP='' MISE_TMP='' GLOBAL_CFG_TMP=''
     TTY_GUARD_TMP="$T/$outcome/tty"
     KEPT_LOGS="$T/$outcome/logs"
     FAIL=0
