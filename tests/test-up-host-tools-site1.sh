@@ -77,7 +77,7 @@ run_up() {
   while [[ "$1" != -- ]]; do _envs+=("$1"); shift; done
   shift
   : > "$LOG"
-  OUT=$(cd "$T/cwd" && env ${_envs[@]+"${_envs[@]}"} "$RC" "$@" 2>&1)
+  OUT=$(cd "$T/cwd" && env ${_envs[@]+"${_envs[@]}"} "$RC" "$@" 2>&1 </dev/null)
   EX=$?
 }
 

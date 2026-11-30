@@ -102,7 +102,7 @@ run_up() { # [VAR=val ...] -- ARGS...  -> OUT, EX; the call log holds this run o
   shift
   : > "$LOG"
   rm -f "${T}/inspect.json.removed"
-  OUT=$(cd "$T/cwd" && env RC_PYTHON3="$T/bin/okpy" ${_envs[@]+"${_envs[@]}"} "$RC" "$@" 2>&1)
+  OUT=$(cd "$T/cwd" && env RC_PYTHON3="$T/bin/okpy" ${_envs[@]+"${_envs[@]}"} "$RC" "$@" 2>&1 </dev/null)
   EX=$?
 }
 
