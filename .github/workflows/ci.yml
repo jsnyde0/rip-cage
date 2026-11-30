@@ -75,7 +75,7 @@ jobs:
       # zsh: tests/test-zshrc-one-claude-config-dir.sh sources the real
       #   cage/agent/zshrc in `zsh -f`; without zsh it self-skips whole-file.
       #   (Its earlier consumer, test-completions.sh, is gone; rip-cage-1as6.9.)
-      # yq (mikefarah v4): rc's allowlist/config/egress commands parse YAML with
+      # yq (mikefarah v4): rc up, rc doctor, the host-tool and protected-paths libs parse YAML with
       #   v4 dot-notation; ubuntu-latest ships none. Pinned in
       #   .github/ci-tool-versions.env to the developer host's version.
       - name: Install host-test deps (zsh, mikefarah yq pinned)
