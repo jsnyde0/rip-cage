@@ -528,8 +528,15 @@ echo "=== Gap B: is the example.com:80 wrong-port block visible to the D4 fix-hi
 echo ""
 echo "--- Gap B.1: full system-source log dump (msb logs \"\$CAGE_Q2_SCOPED\" --source system) ---"
 GAPB_SYSTEM_LOG=$(msb logs "$CAGE_Q2_SCOPED" --source system --trace 2>/dev/null)
+GAPB_SYSTEM_RC=$?
 echo "$GAPB_SYSTEM_LOG"
 echo "--- end system-source log dump ---"
+# Positive control: an empty or failed read would let every Gap-B scan below pass vacuously.
+GAPB_LOG_OK=1
+if [[ "$GAPB_SYSTEM_RC" -ne 0 || -z "$GAPB_SYSTEM_LOG" ]]; then
+  GAPB_LOG_OK=0
+  fail "Gap-B log read: msb logs --source system exited $GAPB_SYSTEM_RC or printed nothing -- no log to scan" "rc=$GAPB_SYSTEM_RC"
+fi
 
 echo ""
 echo "--- Gap B.1b: attempting --source all (broader than system, in case a wrong-port drop lands elsewhere) ---"
@@ -549,7 +556,9 @@ fi
 echo ""
 echo "--- Gap B.2: grep for the miner's EXACT pattern 'DNS query denied by network policy domain=' ---"
 MINER_PATTERN_HITS=$(printf '%s\n%s\n' "$GAPB_SYSTEM_LOG" "$GAPB_ALL_LOG" | grep -F "DNS query denied by network policy domain=" || true)
-if [[ -z "$MINER_PATTERN_HITS" ]]; then
+if [[ "$GAPB_LOG_OK" -ne 1 ]]; then
+  fail "Gap-B miner-pattern: no log to scan (see Gap-B log read)"
+elif [[ -z "$MINER_PATTERN_HITS" ]]; then
   pass "Gap-B miner-pattern: the miner's exact DNS-denial pattern is ABSENT for the example.com:80 wrong-port block (confirms the hypothesis -- a wrong-port drop is invisible to _msb_denied_domains_from_trace_log)"
 else
   fail "Gap-B miner-pattern: the miner's exact DNS-denial pattern UNEXPECTEDLY matched for the wrong-port block" "$MINER_PATTERN_HITS"
@@ -589,7 +598,9 @@ echo "    name the agent channel's own port and dual_port, not guest egress. Add
 echo "    0.7.13 (rip-cage-b7cn): the periodic 'microsandbox::profiling: TCP connection"
 echo "    budget' trace line, a connection-budget gauge, not a deny event."
 GAPB_FILTERED_HITS=$(printf '%s\n' "$GAPB_BROAD_HITS" | grep -viE 'virtio::mmio\[block\]|virtio::console::(device|process_rx|process_tx|event_handler)|hickory_(proto|net)::udp::udp_stream: binding UDP socket port=|curl: \(7\) Failed to|Connection refused|msb_krun_vmm::|msb_krun_hvf:|example\.com port 80|"code":"network_policy_denied","domain":"example\.com"|rustls::|^[[:space:]]+[a-z_]+: Supported[A-Za-z]+ \{|microsandbox_runtime::runner::relay: agent relay:|microsandbox::profiling: TCP connection budget' || true)
-if [[ -z "$GAPB_FILTERED_HITS" ]]; then
+if [[ "$GAPB_LOG_OK" -ne 1 ]]; then
+  fail "Gap-B broad-scan: no log to scan (see Gap-B log read)"
+elif [[ -z "$GAPB_FILTERED_HITS" ]]; then
   echo "(after filtering known non-network noise: ZERO remaining lines)"
   pass "Gap-B broad-scan: verbatim raw dump above is entirely KNOWN non-network noise (virtio block-device interrupts, guest console lifecycle lines, the DNS resolver's own UDP-bind log, msb_krun_vmm/msb_krun_hvf hypervisor-internals trace lines, my own curl probe's client-side 'Connection refused' stderr or msb's 403 policy-denial body on its stdout -- sometimes interleaved/corrupted with a hypervisor trace line under --source all's concurrent capture -- the TLS interceptor's rustls handshake trace, and the agent-relay lifecycle lines) -- once that noise is excluded, msb ITSELF emits ZERO log lines of any kind, on any source (system, all), attributable to the example.com:80 wrong-port block. The one substantive finding: curl's OWN client-side view of the wrong-port block is immediate -- 'Connection refused' (rc=7) on msb <0.7.9, msb's own 403 network_policy_denied page on 0.7.9+ -- NOT a hang -- but that is curl's exec-session output, not an msb diagnostic, and is invisible on --source system. The D4 fix-hint miner's exact-pattern check (Gap-B.2, also PASS) already confirmed the miner sees nothing; this broader scan confirms there is no OTHER msb-emitted log line anywhere a smarter miner could key on either -- a wrong-port block on an allowed domain is genuinely invisible to msb's own log output at trace level, not just to the miner's specific DNS-domain pattern."
 else
