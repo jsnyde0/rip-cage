@@ -44,12 +44,8 @@ def candidates(text):
             continue
         for name, rx, rep in OPS:
             for m in rx.finditer(line):
-                out.append((i, name, line[: m.start()] + rep_expand(m, rep) + line[m.end():]))
+                out.append((i, name, line[: m.start()] + m.expand(rep) + line[m.end():]))
     return lines, out
-
-
-def rep_expand(m, rep):
-    return m.expand(rep)
 
 
 def pick(cands, cap):
