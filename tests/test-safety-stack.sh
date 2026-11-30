@@ -171,6 +171,13 @@ if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
   check_auth "Auth present" "pass" "OAuth token env"
 elif [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
   check_auth "Auth present" "pass" "API key"
+elif [[ -f /etc/rip-cage/release ]]; then
+  # Presence gate (rip-cage-sd5r; human ruling 2026-11-30, SKIP-on-absent).
+  # Inside a cage the token reaches the guest only through the config's
+  # CCTOK secret and its CLAUDE_CODE_OAUTH_TOKEN env line, so neither variable
+  # set means the config binds no login: a valid cage with nothing to check.
+  # Bound-but-broken still fails: the env line sets the variable either way.
+  echo "SKIP (no config row): Auth present — this cage's config binds no CCTOK secret (no CLAUDE_CODE_OAUTH_TOKEN, no ANTHROPIC_API_KEY); add the template's CCTOK secrets: entry and its env: line to log the cage in"
 else
   check_auth "Auth present" "fail" "no ANTHROPIC_API_KEY, no CLAUDE_CODE_OAUTH_TOKEN"
 fi

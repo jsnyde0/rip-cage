@@ -66,6 +66,27 @@ skip_check() {
   echo "SKIP (cage-only): ${name} — ${reason}"
 }
 
+# Presence gate for the projection rows (rip-cage-sd5r; human ruling
+# 2026-11-30, SKIP-on-absent). Since rip-cage-1spv, rc mounts no skill or
+# agent: each is a row in the cage's own config at
+# /home/agent/.rc-context/<asset>, and the shipped template carries those
+# rows commented out. A cage whose config has no row is a valid cage, so the
+# checks that need the projection SKIP and name the absent row. Only the
+# ABSENT shape skips: a row that is there but projects wrongly still FAILs.
+_TS_STAGE="/home/agent/.rc-context"
+# _ts_row_absent <asset>: true in a cage whose config has no <asset> row —
+# no staging path and nothing at ~/.claude/<asset> either.
+_ts_row_absent() {
+  local asset="$1"
+  $_TS_IN_CAGE || return 1
+  [[ ! -e "${_TS_STAGE}/${asset}" && ! -L "${_TS_STAGE}/${asset}" ]] || return 1
+  [[ ! -e "${HOME}/.claude/${asset}" && ! -L "${HOME}/.claude/${asset}" ]]
+}
+skip_absent_row() {
+  local name="$1" asset="$2"
+  echo "SKIP (no config row): ${name} — this cage's config has no ${asset} row (${_TS_STAGE}/${asset} is absent); add the commented ${asset} line in its mounts: to project ${asset}"
+}
+
 echo "=== Skills Discovery Check ==="
 echo ""
 echo "-- Skill Files --"
@@ -73,7 +94,11 @@ echo "-- Skill Files --"
 skills_dir="${HOME}/.claude/skills"
 
 # 1. ~/.claude/skills/ directory exists (directory or symlink to directory)
-check "\$HOME/.claude/skills/ exists" "$([[ -d "${skills_dir}" ]] && echo pass || echo fail)"
+if _ts_row_absent skills; then
+  skip_absent_row "\$HOME/.claude/skills/ exists" skills
+else
+  check "\$HOME/.claude/skills/ exists" "$([[ -d "${skills_dir}" ]] && echo pass || echo fail)"
+fi
 
 # 2. At least one SKILL.md present
 # NOTE: find counts broken symlinks as matches, but skill-server.py skips them.
@@ -295,7 +320,9 @@ agents_dir="${HOME}/.claude/agents"
 # Cage-only: in-cage init projects ~/.claude/agents as a symlink into
 # .rc-context/agents; on the host ~/.claude/agents (if present at all) is a
 # real directory belonging to the host's own Claude Code install.
-if $_TS_IN_CAGE; then
+if _ts_row_absent agents; then
+  skip_absent_row "\$HOME/.claude/agents symlink points to .rc-context/agents" agents
+elif $_TS_IN_CAGE; then
   if [[ -L "${agents_dir}" ]]; then
     link_target=$(readlink "${agents_dir}")
     if [[ "${link_target}" == *".rc-context/agents"* ]]; then
@@ -330,6 +357,8 @@ if [[ -d "${_check_agents_dir}" ]]; then
 
   # Classify and report — _CAD_READABLE, _CAD_HOSTONLY, _CAD_CORRUPT set as side-effects
   _report_agents_classification "${_check_agents_dir}" "${_cage_roots}"
+elif [[ -z "${RC_AGENTS_DIR:-}" ]] && _ts_row_absent agents; then
+  skip_absent_row "Agent .md files readable (symlinks resolve)" agents
 else
   check "Agent .md files readable (symlinks resolve)" "fail" "agents dir missing"
 fi
