@@ -29,7 +29,7 @@ Twelve verbs were deleted in the same pass. Each one's successor — an msb one-
 
 ```
 rc up [path] [--conf FILE] [--replace] [--no-reload] [--port PORT] [--env-file FILE]
-      [--cpus N] [--memory SIZE] [--pids-limit N] [--new] [--session NAME]
+      [--cpus N] [--memory SIZE] [--new] [--session NAME]
 ```
 
 `path` is the **project directory**, and defaults to `.` (the current directory). It is never a cage name: the cage name is derived from the directory (see [Cage names](#cage-names)).
@@ -42,7 +42,6 @@ rc up [path] [--conf FILE] [--replace] [--no-reload] [--port PORT] [--env-file F
 | `--replace` | Graceful-stop and recreate a **running** cage against the current config. A running cage is never recreated implicitly, because that kills the live session. |
 | `--no-reload` | Resume a **stopped** cage as-is rather than converging it on the current config. |
 | `--port`, `--env-file`, `--cpus`, `--memory` | Runtime overrides layered onto the config's own values, passed only when given. |
-| `--pids-limit` | Accepted and ignored: `msb create` has no PID limit. |
 | `--new` / `--session NAME` | Multiplexer session selection; see below. Mutually exclusive (exit 2 if both). |
 
 ### Which recreate am I doing?

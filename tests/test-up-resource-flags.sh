@@ -51,7 +51,7 @@ echo "=== R1: config values, no flags -> no --cpus/--memory token ==="
 R1=$(create_argv)
 if [[ -z "$R1" ]]; then
   fail "R1 no 'Would run: msb create' line"
-elif grep -qE '^--(cpus|memory|memory-swap|pids-limit)=' <<<"$R1"; then
+elif grep -qE '^--(cpus|memory|memory-swap)=' <<<"$R1"; then
   fail "R1 argv carries an rc resource default: $(grep -E '^--(cpus|memory)' <<<"$R1" | tr '\n' ' ')"
 else
   pass "R1 bare rc up passes no --cpus/--memory; the config's cpus: 3 / memory: 6G apply"
@@ -93,7 +93,7 @@ R3A=$(converge_args)
 R3B=$(converge_args --cpus 4 --memory 8g)
 if [[ -z "$R3A" || -z "$R3B" ]]; then
   fail "R3 converge never reached the recreate (bare: '$(tr '\n' ' ' <<<"$R3A")', flagged: '$(tr '\n' ' ' <<<"$R3B")')"
-elif grep -qE '^--(cpus|memory|pids-limit)$' <<<"$R3A"; then
+elif grep -qE '^--(cpus|memory)$' <<<"$R3A"; then
   fail "R3a bare converge forwards a resource flag: $(tr '\n' ' ' <<<"$R3A")"
 elif [[ "$(tr '\n' ' ' <<<"$R3B")" != *"--cpus 4 --memory 8g "* ]]; then
   fail "R3b explicit flags not forwarded: $(tr '\n' ' ' <<<"$R3B")"

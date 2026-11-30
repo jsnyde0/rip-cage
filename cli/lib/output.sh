@@ -80,7 +80,6 @@ Commands:
     --env-file FILE     Load env vars from file
     --cpus N            Override the config's cpus: for this launch
     --memory SIZE       Override the config's memory: for this launch
-    --pids-limit N      Accepted and ignored (msb has no create-time PID limit)
     --new               Always start a new multiplexer session (auto-named; invokes new_session hook)
     --session NAME      Forward NAME to the multiplexer attach hook as $1
   destroy <name>                                Remove container and volumes (no prompt, no flags)

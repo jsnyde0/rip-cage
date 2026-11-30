@@ -26,8 +26,6 @@
 #   T7  --mount type=bind,src=X,dst=Y,ro -> --mount-file X:Y:ro
 #   T8  --cpus=N / --memory=Nm -> passthrough unchanged (same flag names)
 #   T9  --memory-swap=Nm -> dropped (no msb equivalent)
-#   T10 --pids-limit=N -> dropped (no msb equivalent on `msb create`)
-#   T11 --add-host=host.docker.internal:host-gateway -> dropped
 #   T12 --env-file FILE -> each KEY=VALUE line becomes its own -e KEY=VALUE
 #       (comments and blank lines skipped, matching docker's env-file format)
 #   T13 -p HOST:CONTAINER -> passthrough unchanged
@@ -137,26 +135,6 @@ if [[ "$T9_OUT" == "$T9_EXPECT" ]]; then
   pass "T9: memory-swap dropped, siblings preserved"
 else
   fail "T9: unexpected output" "$T9_OUT"
-fi
-
-echo ""
-echo "=== T10: --pids-limit=N -> dropped ==="
-T10_OUT=$(run_translate --cpus=2 --pids-limit=500)
-T10_EXPECT=$'--cpus=2'
-if [[ "$T10_OUT" == "$T10_EXPECT" ]]; then
-  pass "T10: pids-limit dropped, sibling preserved"
-else
-  fail "T10: unexpected output" "$T10_OUT"
-fi
-
-echo ""
-echo "=== T11: --add-host=host.docker.internal:host-gateway -> dropped ==="
-T11_OUT=$(run_translate --cpus=2 --add-host=host.docker.internal:host-gateway)
-T11_EXPECT=$'--cpus=2'
-if [[ "$T11_OUT" == "$T11_EXPECT" ]]; then
-  pass "T11: add-host dropped, sibling preserved"
-else
-  fail "T11: unexpected output" "$T11_OUT"
 fi
 
 echo ""

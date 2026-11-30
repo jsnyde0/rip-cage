@@ -2773,9 +2773,7 @@ _up_resolve_mount_source_path() {
 # type=bind,src=X,dst=Y[,ro] (docker long-form -> msb --mount-file X:Y[:ro]
 # — the sole caller of this docker long-form is the DCG-config mount),
 # --cpus=/--memory= (byte-identical flag names, passthrough), --memory-swap=
-# and --pids-limit= (dropped — no msb `create`-time equivalent),
-# --add-host=host.docker.internal:host-gateway (dropped — msb needs no
-# static gateway entry), --env-file FILE (expanded into individual -e
+# (dropped — no msb `create`-time equivalent), --env-file FILE (expanded into individual -e
 # KEY=VALUE tokens, one per non-comment non-blank line, matching docker's
 # own env-file line format).
 #
@@ -2829,11 +2827,9 @@ _up_translate_docker_args_to_msb() {
         printf '%s\n' "$1"
         shift
         ;;
-      --memory-swap=*|--pids-limit=*|--add-host=*)
-        # No msb create-time equivalent (memory-swap: no host-swap-limit
-        # concept in the VM model; pids-limit: no --rlimit support on `msb
-        # create`, only `msb run`; add-host: msb needs no static
-        # host-gateway /etc/hosts entry). Dropped, not translated.
+      --memory-swap=*)
+        # No msb create-time equivalent (no host-swap-limit concept in the
+        # VM model). Dropped, not translated.
         shift
         ;;
       --env-file)
@@ -4174,7 +4170,6 @@ cmd_up() {
       --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
       --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
       --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
-      --pids-limit) [[ $# -ge 2 ]] || { echo "Error: --pids-limit requires a value" >&2; exit 1; }; shift 2 ;;
       --new) rc_up_new_session="true"; shift ;;
       --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
       --allow-config-override) rc_allow_config_override="true"; shift ;;

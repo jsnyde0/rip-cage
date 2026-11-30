@@ -59,6 +59,13 @@ else
   fail "U2 ex=$EX err=$ERR"
 fi
 
+run_up --dry-run --pids-limit 100 "$WS"
+if [[ "$EX" -eq 2 && "$ERR" == *"unknown flag '--pids-limit'"* ]]; then
+  pass "U2 removed --pids-limit is refused by name"
+else
+  fail "U2 --pids-limit ex=$EX err=$ERR"
+fi
+
 echo "=== U3: --output json ==="
 run_up --output json --dry-run --no-such-flag "$WS"
 if [[ "$EX" -ne 0 ]] && jq -e '.code == "UNKNOWN_FLAG"' >/dev/null 2>&1 <<<"$OUT"; then
@@ -68,7 +75,7 @@ else
 fi
 
 echo "=== U4: documented flags still parse ==="
-for args in "--replace" "--no-reload" "--port 8080" "--cpus 2" "--memory 4g" "--pids-limit 100" \
+for args in "--replace" "--no-reload" "--port 8080" "--cpus 2" "--memory 4g" \
             "--new" "--session main" "--allow-config-override" "--reload" "--conf $CONF"; do
   # shellcheck disable=SC2086  # word-split the flag and its value on purpose
   run_up --dry-run $args "$WS"
