@@ -69,6 +69,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Partition check (every NEEDS_CONTAINER file is in the subset or named above)
+        # A live file added to NEEDS_CONTAINER and forgotten here would run
+        # nowhere on a schedule -- the gap rip-cage-1as6.6 found. Fails before
+        # any build if a file is in neither LIVE_SUBSET nor this header's named
+        # exclusions, in both, or listed here but absent from NEEDS_CONTAINER.
+        run: |
+          nc="$(awk '/^NEEDS_CONTAINER=\(/{on=1; next} on && /^\)/{exit} on' tests/run-host.sh \
+                | grep -oE '^[[:space:]]*"[^"]+"' | tr -d ' "' | sort)"
+          sub="$(tr ',' '\n' <<<"$LIVE_SUBSET" | tr -d ' ' | grep -v '^$' | sort)"
+          exc="$(grep -oE '^#[[:space:]]+test-[A-Za-z0-9._-]+\.sh[[:space:]]' .github/workflows/live-cage-kvm.yml | awk '{print $2}' | sort)"
+          [ -n "$nc" ] && [ -n "$sub" ] && [ -n "$exc" ] || { echo "::error::a list parsed empty"; exit 1; }
+          bad=0
+          both="$(comm -12 <(echo "$sub") <(echo "$exc"))"
+          [ -z "$both" ] || { echo "::error::in both LIVE_SUBSET and the exclusions: $both"; bad=1; }
+          nowhere="$(comm -23 <(echo "$nc") <(sort -u <(echo "$sub"; echo "$exc")))"
+          [ -z "$nowhere" ] || { echo "::error::NEEDS_CONTAINER file in neither list: $nowhere"; bad=1; }
+          stray="$(comm -13 <(echo "$nc") <(sort -u <(echo "$sub"; echo "$exc")))"
+          [ -z "$stray" ] || { echo "::error::listed here but not in NEEDS_CONTAINER: $stray"; bad=1; }
+          echo "NEEDS_CONTAINER=$(wc -l <<<"$nc") subset=$(wc -l <<<"$sub") excluded=$(wc -l <<<"$exc")"
+          exit "$bad"
+
       # KVM prelude, verbatim from linux-kvm-port-tight-proof.yml (itself from
       # libkrun's own hosted CI).
       - name: Enable KVM group perms
