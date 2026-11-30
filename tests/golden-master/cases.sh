@@ -6,6 +6,7 @@
 # returning. GM_CASES lists every case, in a stable order.
 set -u
 
+# shellcheck disable=SC2034  # read by capture.sh, which sources this file
 GM_CASES=(
   usage_no_args
   usage_unknown_verb

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR
 # tests/golden-master/capture.sh — golden-master capture/check driver for
 # `rc`'s container-free command surface (rip-cage-9oyh §1).
 #

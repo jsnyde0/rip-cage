@@ -50,6 +50,7 @@ CANARY_ROOT=""
 # shared file out from under the others). Declared empty here for the same
 # cleanup()-backstop reason as CANARY_ROOT above.
 UNDERSCRUB_DIFF=""
+# shellcheck disable=SC2329  # invoked via the EXIT trap below
 cleanup() { rm -rf "$WORK_A" "$WORK_B" "$CANARY_ROOT" "$UNDERSCRUB_DIFF"; }
 trap cleanup EXIT
 

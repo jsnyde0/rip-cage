@@ -180,10 +180,13 @@ gm_capture() {
   # env, no ambient RC_*/RIP_CAGE_*) WITHOUT tripping `set -u` on bash 3.2
   # (macOS /bin/bash), where a bare "${empty[@]}" is an unbound-variable error.
   env ${_env_unset[@]+"${_env_unset[@]}"} "${_env[@]}" "$RC" "$@" >"$_outfile" 2>"$_errfile" < "${GM_STDIN:-/dev/null}"
+  # shellcheck disable=SC2034  # result channel, read by the sourcing script
   GM_EXIT=$?
   set -e 2>/dev/null || true
   set +e
+  # shellcheck disable=SC2034  # result channel, read by the sourcing script
   GM_OUT=$(cat "$_outfile")
+  # shellcheck disable=SC2034  # result channel, read by the sourcing script
   GM_ERR=$(cat "$_errfile")
   rm -f "$_outfile" "$_errfile"
 }
