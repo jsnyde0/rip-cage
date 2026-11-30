@@ -55,8 +55,8 @@ jobs:
   # The authoritative list is the NEEDS_CONTAINER array in tests/run-host.sh;
   # it is not copied here, so it cannot drift.
   #
-  # Full integration tests need Docker-in-Docker or a self-hosted runner.
-  # They are tracked in the backlog (rip-cage-rat follow-up).
+  # The credential-free NEEDS_CONTAINER files run in live-cage-kvm.yml on
+  # hosted KVM; the rest are a recorded local release step (ADR-013 D5).
   # ---------------------------------------------------------------------------
   test:
     name: Test (host-only, no container)

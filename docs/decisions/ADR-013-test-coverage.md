@@ -1,6 +1,6 @@
 # ADR-013: Test Coverage Tiers — In-Container vs E2E vs Host-Script
 
-**Status:** Accepted (revised 2026-05-29 — D5 implemented; D6 added: host-only CI tier determinism)
+**Status:** Accepted (revised 2026-11-30 — D5: the credential-free live-cage tier runs in CI on hosted KVM; the credentialed live tier is a release-ceremony step)
 **Date:** 2026-04-20
 **Design:** [2026-04-20-test-coverage-design.md](../2026-04-20-test-coverage-design.md)
 **Related:** [ADR-004](ADR-004-phase1-hardening.md) (rc test origin), [ADR-012](ADR-012-egress-firewall.md) (egress suite), [ADR-001](ADR-001-fail-loud-pattern.md) (fail-loud; D6 image-absence rule), [ADR-008](ADR-008-open-source-publication.md) (D4 local==CI; D5/D6 build on it)
@@ -69,19 +69,35 @@ Current egress suite validates the L7 denylist but not the L3/L4 perimeter. P3 a
 - **DNS-over-TLS / DoH** positive denial (rule already exists).
 - **Non-HTTP policy assertion**: positive iptables-rule check that no REDIRECT/DROP rule targets ports other than 80/443. This is the codified form of ADR-012 D8 — "non-HTTP stays allowed" as a test, not prose. Asserted at the iptables-rule level rather than via network probes (probes are flaky across developer environments because hosted Docker may block port 22 at the edge, which would produce a test failure that is not a product regression).
 
-### D5: CI runs lint + build + the host-only test tier (implemented)
+### D5: CI runs lint, build, the host-only tier and the credential-free live-cage tier; the credentialed live tier is a release-ceremony step
 
-**Firmness: FIRM** (was PROPOSED; implemented + promoted 2026-05-29 — CI is live and green on `main`)
+**Firmness: FIRM** (implemented + promoted 2026-05-29; evolved in place 2026-11-30 on the human's ruling of option C on rip-cage-1as6.6, carried by rip-cage-1gfe: the live-cage tier moved from "out of CI" to "in CI wherever it needs no credential")
 
 `.github/workflows/ci.yml` runs three jobs on every push / PR to `main`:
 
 1. **Lint** — `make lint` (pinned `koalaman/shellcheck:v0.11.0`; ADR-008 D4 local==CI by construction).
-2. **Build** — `docker build` of the multi-stage image (Go beads + Rust DCG + Debian runtime), proving the toolchain compiles.
+2. **Build** — `docker build` of the image, plus the baked floor probe on it.
 3. **Test (host-only)** — `bash tests/run-host.sh --host-only` on `ubuntu-latest`.
 
-The `rc test --e2e` lifecycle tier (D1/D3) stays OUT of CI: it needs a live container, which `ubuntu-latest` cannot provide deterministically (docker-in-docker / self-hosted runner is still the prerequisite, now tracked as backlog rip-cage-rat). The "follow-up ADR" this decision originally deferred to is folded here in-place rather than spun out, per the in-place-evolution convention.
+`.github/workflows/live-cage-kvm.yml` runs the **credential-free live-cage tier** on every push / PR to `main` that touches `cage/`, `cli/`, `rc`, `share/` or `tests/`. On hosted `ubuntu-latest` x86_64 with `/dev/kvm` opened, it runs `rc build` to a scratch tag, then `bash tests/run-host.sh --only <subset>` with `RC_IMAGE` at that tag. The subset is the NEEDS_CONTAINER files that can PASS with no real login. The workflow's `--only` list is the subset's one home; each NEEDS_CONTAINER file left out is named there with its reason. A subset file that self-skips fails the job (`RC_TEST_EXPECT_NO_SKIP`). The run's ledger is uploaded as an artifact.
 
-**Rationale:** shipping the host-only tier in CI first gives a real gate on the cross-platform (GNU-Linux) and image-absent behaviour that the maintainer's macOS box masks — without paying for DinD infrastructure. The constraints this imposes on the host-only tier are codified in D6.
+The **credentialed** remainder — the NEEDS_CONTAINER files that need a real Claude login or provider key — runs locally as a **release-ceremony step**, and its ledger is committed with the tagged commit (`docs/reference/release-ceremony.md`).
+
+**Rationale:** the original D5 kept the live tier out of CI because `ubuntu-latest` "cannot provide a live container deterministically" (Docker-era: docker-in-docker or a self-hosted runner, backlog rip-cage-rat). Under msb that premise no longer holds. libkrun boots microVMs on hosted x86_64 runners once `/dev/kvm` is opened, and `linux-kvm-port-tight-proof.yml` has booted real cages there on every triggering push. Meanwhile the files that prove containment on a real microVM were the ones nothing ran: rip-cage-1as6.6 found 31 NEEDS_CONTAINER files at SKIP on every CI run, with no ledger anywhere. A per-push job turns the strongest proofs into a signal at no host cost. Credentials stay off CI: a stored login in GitHub secrets is one more place the credential lives, and a fork PR must be able to run the job safely. So the credentialed files get the other mechanism — a recorded local run, gated at release.
+
+**Counter-argument to the original rationale:** "no deterministic live container on `ubuntu-latest`" assumed Docker as the runtime. msb needs no daemon-in-a-container and no self-hosted machine; the KVM udev prelude is copied from libkrun's own hosted CI. The non-determinism left is the network (the msb installer, base-image layers), which the build job already pays for.
+
+**Alternatives considered:**
+
+| Approach | Rejected because |
+|---|---|
+| Keep the live tier out of CI; record a full local run at release only (option B alone) | `direct:` rip-cage-1as6.6 — nothing ran the tier between releases and no ledger existed; a per-release run alone leaves months between a regression and its signal |
+| CI job only; credentialed files never run (option A alone) | `reasoned:` the files that need a real login are the only end-to-end proof that the msb `--secret` login path works; dropping them leaves it unproven |
+| Store a Claude token in GitHub secrets and run every live file in CI | `reasoned:` widens where the login lives and bars fork PRs; ADR-029 D5's non-possession posture argues for fewer credential copies, not more |
+| Self-hosted runner or docker-in-docker (the old rip-cage-rat path) | `direct:` `.github/workflows/linux-kvm-port-tight-proof.yml` already boots msb cages on a hosted runner; a self-hosted runner adds a machine to maintain for no capability gain |
+| Add an arm64 leg | `external:` GitHub-hosted ARM runners have no nested KVM (libkrun's own aarch64 leg is self-hosted); x86_64 only, arm64 stays a documented caveat |
+
+**What would invalidate this:** hosted x86_64 runners stop exposing `/dev/kvm` (the job's KVM check goes red), or msb stops booting there — then the credential-free tier falls back to the release-ceremony run beside the credentialed one. A file gaining or losing a real-login need moves it across the `--only` list; that changes the list, not this decision.
 
 ### D6: The `--host-only` CI tier must be deterministic and self-contained
 
@@ -93,7 +109,7 @@ The `bash tests/run-host.sh --host-only` job is the "no container" tier. On a fr
 - **Image-absence-safe.** CI starts with no `rip-cage:latest`. `rc` paths reachable host-only must not provision the image before they actually need it (ADR-001 fail-loud; the `cmd_up` reorder determines container state *before* pull/build, so an unsupported-state container fails fast with no 500MB pull or ~7-min build, and no `{"status":"pulling"}` stderr preamble corrupting `--output json`).
 - **Run-all-accumulate driver contract.** `run-host.sh` runs every test (`if ! bash "$test_file"`), accumulates failures, reports them all, and exits non-zero if any failed. It MUST NOT abort at the first failing test (`set -e` propagation at the driver loop) — abort-at-first hides the failure tail and forces one-failure-per-CI-cycle debugging (the rip-cage-ozt thrashing root cause).
 
-Live-container assertions are not lost: the full `run-host.sh` (no flag) runs them locally with a container present, and a future DinD / self-hosted job (rip-cage-rat) can run them in CI.
+Live-container assertions are not lost: the credential-free ones run in CI in their own job (`live-cage-kvm.yml`, D5), and the full `run-host.sh` (no flag) runs the rest locally with a cage present.
 
 **Rationale:** the maintainer's environment — macOS + BSD coreutils + `rip-cage:latest` always present + warm Docker cache — masks these failures by construction; a fresh Linux CI runner (GNU coreutils + no image + cold cache + Docker Hub rate limits) does not. Determinism in the host-only tier is what makes CI a trustworthy gate rather than a flaky one. The cross-platform divergence checklist lives in `.claude/verification.md` ("Local-vs-CI divergence checklist").
 
@@ -106,7 +122,7 @@ Live-container assertions are not lost: the full `run-host.sh` (no flag) runs th
 | Keep `set -e` abort-at-first-failure (simpler driver) | `direct:` caused ~5 red cycles in rip-cage-ozt — each surfaced only one failure, hiding the rest of the tail behind it |
 | Move mixed host/container test files wholesale into NEEDS_CONTAINER | `reasoned:` drops their static grep/source-introspection checks from CI; sub-test `RC_HOST_ONLY` gating preserves those while skipping only the live blocks |
 
-**What would invalidate this:** a docker-in-docker or self-hosted CI runner lands (rip-cage-rat) — then live-container assertions can run in a dedicated CI job and the "no live container" rule relaxes *for that job*, not for the host-only tier; OR an authenticated pull-through Docker Hub cache removes the rate-limit flakiness (weakens the no-live-`docker run` rationale, though the tier-name and image-absence arguments stand independently).
+**What would invalidate this:** the first half of this clause fired on 2026-11-30 — live-container assertions now run in a dedicated CI job on hosted KVM (D5), and the "no live container" rule relaxes *for that job only*, never for the host-only tier. Still open:  an authenticated pull-through Docker Hub cache removes the rate-limit flakiness (weakens the no-live-`docker run` rationale, though the tier-name and image-absence arguments stand independently).
 
 ### D7: CI-excluded tiers carry an explicit audit trigger, not just human recall
 
@@ -120,7 +136,7 @@ Any test tier structurally excluded from CI (per D5/D6: the NEEDS_CONTAINER/cont
 
 **Rationale:** a green CI is structurally silent about a tier it never runs. rip-cage-7atw found 99/113 recoverable but 14 red and *four distinct refactor-lag classes* on first forced run in months — zero real regressions, meaning every red was pure test rot that earlier triggers would have caught one-at-a-time cheaply. The cost asymmetry (one stale test fixed at retirement time vs a 15-child refresh epic later) is the whole argument.
 
-**What would invalidate this:** the tier stops being CI-excluded (rip-cage-rat DinD/self-hosted runner, or the msb-era effect-probe suite proving cheap enough for CI) — then D5's normal CI gate covers it and the audit triggers reduce to the release gate.
+**What would invalidate this:** the tier stops being CI-excluded — then D5's CI gate covers it and the audit triggers reduce to the release gate. Since 2026-11-30 this holds for the credential-free live files (D5's KVM job); the credentialed live files stay CI-excluded, so these triggers still bind them, and D5's release-ceremony run is their event trigger.
 
 ### D8: During an active platform migration, stale-test fixes on the dying platform defer to the target — fix once, re-homed, never twice
 
@@ -151,7 +167,7 @@ Roll out in order:
 1. Fix host-test path drift + add `rc test --host` wiring (P2 — mechanical, unblocks everything else). Includes the mandatory per-test audit step; do not wire a resurrected test until it passes or is explicitly quarantined.
 2. Write `tests/test-e2e-lifecycle.sh` + `rc test --e2e` (P1 — biggest coverage gain). Supersedes `tests/test-integration.sh`; absorb its unique checks and delete it.
 3. Expand egress suite (P3 — unblocked 2026-04-23; D4 is FIRM, ADR-012 D8 settled the policy).
-4. CI integration — DONE (D5, 2026-05-29): lint + build + host-only test on `ubuntu-latest`, green on `main`. Host-only tier determinism codified in D6. Live-container CI (DinD / self-hosted) remains backlog (rip-cage-rat).
+4. CI integration — DONE (D5, 2026-05-29): lint + build + host-only test on `ubuntu-latest`, green on `main`. Host-only tier determinism codified in D6. Live-container CI — DONE (D5, 2026-11-30): the credential-free NEEDS_CONTAINER subset on hosted KVM; the credentialed rest is a recorded release-ceremony run.
 
 ## Consequences
 
@@ -172,3 +188,6 @@ Roll out in order:
 - [ADR-023](ADR-023-secret-path-mount-denylist.md) (secret-path denylist / RC_CONFIG_GLOBAL) — `run-host.sh`'s driver-level config fixture the host-only tier depends on.
 - bead rip-cage-ozt — the CI-green episode that surfaced D6's invariant (three latent violations: a real build to check a log line, a live `docker run alpine`, and `set -e` abort-at-first-failure).
 - bead rip-cage-wn4 — established the single-driver + pinned-lint local==CI baseline D5/D6 build on.
+- [ADR-029](ADR-029-msb-migration.md) D5 (credential non-possession) — why D5 keeps the credentialed live files off CI rather than storing a login in GitHub secrets.
+- bead rip-cage-1as6.6 — the finding (live tier unrun, no ledger) and the human's option-C ruling D5's 2026-11-30 evolution carries; bead rip-cage-1gfe — the build.
+- `.github/workflows/linux-kvm-port-tight-proof.yml` — the hosted-KVM msb boot D5's live-cage job is modelled on.

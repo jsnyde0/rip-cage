@@ -42,6 +42,26 @@ bash tests/run-host.sh --host-only # the FULL ordered host suite — NOT a per-c
 >
 > and confirm the latest CI run succeeded on the commit you're about to tag. **`release.yml` now enforces this** (rip-cage-1as6.20): its `ci-green` job fails the release, before anything builds or publishes, unless the tagged commit's `ci.yml` push run concluded `success` — it waits for a run still in progress, and fails naming the run when it is red or absent. A pre-existing red therefore blocks the tag: fix it (or file it and fix it) on `main` first. Each per-arch build also runs the baked floor probe on its pushed digest before the merge job tags anything (rip-cage-1as6.7). This manual check stays as the cheap early read; the workflow is the enforcement.
 
+### 2b. Local live run — the live-cage files CI does not run, ledger committed
+
+CI runs the credential-free live-cage files on every push (`.github/workflows/live-cage-kvm.yml`, [ADR-013](../decisions/ADR-013-test-coverage.md) D5). The rest of NEEDS_CONTAINER — the files needing a real login, plus the few needing something a hosted runner lacks (host `bd`, a herdr image, a running cage) — runs here, on the maintainer's host, before tagging. That workflow's header names each of them and why; the list below is read from it, never copied.
+
+1. Confirm the live-cage job is green on the commit you are about to tag: `gh run list --workflow live-cage-kvm.yml --branch main --limit 3`.
+2. Build a scratch image (the live files refuse `rip-cage:latest`): `RC_IMAGE=rip-cage-release:live ./rc build --file cage/Dockerfile`.
+3. Give each file what its banner asks for: your real `secrets/CCTOK`, `RC_HEADLESS_CAGE` / `RC_TEST_CONTAINER` naming an authed cage (with the claude recipe composed for the `test-cc-*` probes), `RC_TEST_IMAGE` at an image carrying `examples/herdr`, host `bd` on PATH. Read the banner, not this list.
+4. Run them into a ledger under `docs/release-ledgers/`:
+
+```bash
+LOCAL_LIVE="$(grep -oE '^#[[:space:]]+test-[A-Za-z0-9._-]+\.sh[[:space:]]' .github/workflows/live-cage-kvm.yml | awk '{print $2}' | paste -sd,)"
+mkdir -p docs/release-ledgers
+RC_IMAGE=rip-cage-release:live bash tests/run-host.sh --only "$LOCAL_LIVE" \
+  --ledger "docs/release-ledgers/v$(cat VERSION)-local-live.txt"
+```
+
+5. Commit the ledger as the last commit before the tag: `git add docs/release-ledgers/ && git commit -m "release: v$(cat VERSION) local live-cage ledger"`. Its `#RUN commit=` header names the tested commit, which is the ledger commit's parent. Step 4 tags the ledger commit.
+
+Done when every row is PASS, or each SKIP/FAIL row is named in the ledger commit's message with its reason (for example `test-pi-no-extensions.sh` always self-skips under the shipped OPEN pi default), and `git rev-parse HEAD~1` equals the header's `commit=`.
+
 ### 3. Confirm the dogfood gate is open
 
 [ADR-031](../decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D7 puts publication behind three things in order: the subtracted codebase, the refactor pass (`rip-cage-sygz`), and **several days of the maintainer's own real use on the thinned product**. That third one is a human-owned bead with a human-owned done-condition.
@@ -198,7 +218,7 @@ done
 ## canonical_refs
 
 - ADR-008 D4 (local==CI invariant; pinned-tool lint gate; release.yml-invalidation clause), D6 (GHCR multi-arch publish + visibility flip), D7 (Homebrew primary), D8 (tap-sync + url/sha coupling + brew-fetch gate)
-- ADR-013 D5 (CI tiers — full host-only suite), D6 (host-only determinism, run-all driver)
+- ADR-013 D5 (CI tiers — full host-only suite; credential-free live-cage tier in CI; the rest a recorded local run, step 2b), D6 (host-only determinism, run-all driver)
 - ADR-001 (fail-loud — a skipped/missing publish must fail loud before shipping)
 - ADR-029 (msb migration — D2/D4 msb boundary + build-time-only Docker; the reason `docker ps`/`docker volume` no-op against cages and `msb list`/`msb inspect`/`rc destroy` are the correct verbs here)
 - bd memories: `epic-close-reverify-delta-and-carry-forward-sweep`, `ci-new-tool-dependency-needs-arch-matrix-coverage`, `rip-cage-homebrew-formula-url-sha-coupling`, `ci-shellcheck-version-divergence`

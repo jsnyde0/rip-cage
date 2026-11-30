@@ -1,0 +1,162 @@
+name: Live-cage tier (Linux x86_64 / KVM)
+
+# The credential-free live-cage tier, on every push / PR touching what it
+# proves (ADR-013 D5, evolved 2026-11-30 on the rip-cage-1as6.6 ruling, built by
+# rip-cage-1gfe). Boots real msb cages on hosted ubuntu-latest with /dev/kvm
+# opened -- the same prelude linux-kvm-port-tight-proof.yml proved.
+#
+# x86_64 ONLY: GitHub-hosted ARM runners have no nested KVM.
+#
+# THE SUBSET. This file's LIVE_SUBSET is the one home of the credential-free
+# subset of tests/run-host.sh's NEEDS_CONTAINER list: files that run their real
+# assertions and can PASS with no real login. Every NEEDS_CONTAINER file left
+# out is named below with its reason; all of them run in the release
+# ceremony's local live run instead (docs/reference/release-ceremony.md).
+#
+#   Credentialed (need a real login or provider key; a dummy FAILs or SKIPs):
+#     test-pi-e2e.sh                     real OPENROUTER key or pi codex login + a real model call
+#     test-auth-secret-live.sh           real CCTOK; L4 runs a real claude -p
+#     test-claude-headless-live.sh       an authed running cage (RC_HEADLESS_CAGE); real claude -p
+#     test-cc-managed-settings-probe.sh  authed cage with the claude recipe composed; real claude -p
+#     test-cc-dcg-managed-settings.sh    authed cage with the claude + dcg recipes composed; real claude -p
+#   Not credentialed, but need something this runner does not have:
+#     test-claude-concurrency.sh                      a pre-running cage; its live legs need the claude recipe
+#     test-pi-no-extensions.sh                        a LOCKED pi variant; self-skips under the shipped OPEN default
+#     test-doctor-runnability.sh                      host `bd` on PATH
+#     test-msb-lifecycle-cockpit-reregistration.sh    an image carrying the examples/herdr recipe (RC_TEST_IMAGE)
+#
+# A subset file that self-skips whole-file FAILS the job
+# (RC_TEST_EXPECT_NO_SKIP = the whole subset): a live proof that quietly
+# skipped is the gap this job exists to close. Partial skips inside a PASS
+# file are listed by the driver's "PASSED WITH SKIPPED BLOCKS" summary.
+#
+# Credential-free by construction: no secret is read, so fork PRs run it safely.
+
+on:
+  workflow_dispatch: {}
+  pull_request:
+    branches: [main]
+    paths:
+      - cage/**
+      - cli/**
+      - rc
+      - share/**
+      - tests/**
+      - .github/ci-tool-versions.env
+      - .github/workflows/live-cage-kvm.yml
+  push:
+    branches: [main]
+    paths:
+      - cage/**
+      - cli/**
+      - rc
+      - share/**
+      - tests/**
+      - .github/ci-tool-versions.env
+      - .github/workflows/live-cage-kvm.yml
+
+env:
+  LIVE_SUBSET: >-
+    test-pi-install.sh,test-pi-auth-mount.sh,test-pi-cage-context.sh,test-claude-unattended-start-live.sh,test-init-mount-guard-live.sh,test-claude-preferences-live.sh,test-mise-cache-isolation-live.sh,test-git-config-cover-live.sh,test-provider-env-guest-absent.sh,test-claude-json-seed-synthesis.sh,test-session-persistence.sh,test-skills.sh,test-multiplexer-composable.sh,test-mount-mode-e2e.sh,test-msb-boot-smoke.sh,test-msb-lifecycle-graceful-stop.sh,test-e2e-lifecycle.sh,test-floor-probe.sh,test-boot-descriptor.sh,test-protected-paths-ro-mount-live.sh,test-security-model-injection.sh,test-secret-not-in-msb-logs-live.sh
+  # The scratch tag the RC_IMAGE-gated files boot (they refuse rip-cage:latest).
+  SCRATCH_IMAGE: rip-cage-ci:live
+
+jobs:
+  live-cage:
+    name: Live-cage tier, credential-free (Linux x86_64 / KVM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      # KVM prelude, verbatim from linux-kvm-port-tight-proof.yml (itself from
+      # libkrun's own hosted CI).
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo usermod -a -G kvm "$USER"
+
+      - name: Verify /dev/kvm is accessible
+        run: |
+          ls -la /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Load pinned CI tool versions
+        run: grep -E '^[A-Z_]+=' .github/ci-tool-versions.env >> "$GITHUB_ENV"
+
+      - name: Install test deps (zsh, mikefarah yq pinned)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh
+          sudo curl -fsSL --retry 5 --retry-all-errors -o /usr/local/bin/yq \
+            "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          sudo chmod +x /usr/local/bin/yq
+          yq --version | grep -q "version ${YQ_VERSION}\$"
+
+      - name: Install msb (microsandbox CLI)
+        # Same retrying install as ci.yml (rip-cage-1as6.9).
+        run: |
+          for attempt in 1 2 3 4; do
+            if curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/msb-install.sh" https://install.microsandbox.dev \
+              && MSB_INSTALL_VERSION="$MSB_VERSION" sh "$RUNNER_TEMP/msb-install.sh"; then
+              break
+            fi
+            if [ "$attempt" = 4 ]; then echo "::error::msb ${MSB_VERSION} install failed after 4 attempts" >&2; exit 1; fi
+            sleep $(( attempt * 15 ))
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/msb" --version | grep -qx "msb ${MSB_VERSION}"
+
+      - name: rc build -> rip-cage:latest (docker build + msb load)
+        run: ./rc build
+
+      - name: rc build -> the scratch tag (docker build + msb load)
+        # A bare `docker tag` would leave msb's cache without the tag, and the
+        # RC_IMAGE-gated files SKIP on that. The second build is a docker
+        # cache hit; only the msb load repeats.
+        run: RC_IMAGE="$SCRATCH_IMAGE" ./rc build --file cage/Dockerfile
+
+      - name: Verify both tags are in msb's cache
+        run: |
+          msb image list --format json | jq -e '.[] | select(.reference == "rip-cage:latest")'
+          msb image list --format json | jq -e --arg t "$SCRATCH_IMAGE" '.[] | select(.reference == $t)'
+
+      - name: Host fixture for the host-side checks
+        # test-skills.sh reads the host's ~/.claude (skills, agents, and a
+        # settings.json registering mcpServers.meta-skill);
+        # test-session-persistence.sh mounts ~/.claude/{projects,sessions}.
+        # A fresh runner has none of them.
+        run: |
+          mkdir -p ~/.claude/skills ~/.claude/agents ~/.claude/projects ~/.claude/sessions
+          cp cage/agent/settings.json ~/.claude/settings.json
+
+      - name: Run the credential-free live-cage subset
+        env:
+          RC_E2E: '1'   # test-multiplexer-composable.sh E1 and test-mount-mode-e2e.sh run only under it
+          RC_TEST_EXPECT_NO_SKIP: ${{ env.LIVE_SUBSET }}
+        run: |
+          RC_IMAGE="$SCRATCH_IMAGE" bash tests/run-host.sh \
+            --only "$LIVE_SUBSET" \
+            --ledger "$RUNNER_TEMP/live-cage-ledger.txt"
+
+      - name: Ledger completeness (every subset file has a row)
+        if: always()
+        run: |
+          for f in ${LIVE_SUBSET//,/ }; do
+            grep -q "$f" "$RUNNER_TEMP/live-cage-ledger.txt" || { echo "::error::no ledger row for $f"; missing=1; }
+          done
+          exit "${missing:-0}"
+
+      - name: Upload the ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-cage-ledger
+          path: ${{ runner.temp }}/live-cage-ledger.txt
+          if-no-files-found: warn
+          retention-days: 90
