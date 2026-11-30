@@ -151,10 +151,14 @@ jobs:
         # test-skills.sh reads the host's ~/.claude (skills, agents, and a
         # settings.json registering mcpServers.meta-skill);
         # test-session-persistence.sh mounts ~/.claude/{projects,sessions}.
-        # A fresh runner has none of them.
+        # A fresh runner has none of them. One skill and one agent, so the
+        # readable-files checks have something to read (an empty agents dir
+        # FAILs check [5]: run 46391719532).
         run: |
-          mkdir -p ~/.claude/skills ~/.claude/agents ~/.claude/projects ~/.claude/sessions
+          mkdir -p ~/.claude/skills/ci-fixture ~/.claude/agents ~/.claude/projects ~/.claude/sessions
           cp cage/agent/settings.json ~/.claude/settings.json
+          printf -- '---\nname: ci-fixture\ndescription: CI fixture skill.\n---\nFixture.\n' > ~/.claude/skills/ci-fixture/SKILL.md
+          printf -- '---\nname: ci-fixture\ndescription: CI fixture agent.\n---\nFixture.\n' > ~/.claude/agents/ci-fixture.md
 
       - name: Run the credential-free live-cage subset
         env:
