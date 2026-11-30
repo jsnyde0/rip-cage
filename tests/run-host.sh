@@ -141,6 +141,31 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# rip-cage-1as6.16 (human ruling 2026-11-30, Q4 option A): one host-level suite lock.
+# A full run holds it exclusive; --host-only holds it shared, so host-only runs may
+# overlap each other but never a full run. --list/--dry-run/--ledger-summary run no
+# test body and take no lock. A refused run names the live holder(s) and exits 3.
+if [[ "$RH_LIST_MODE" != true && "$RH_DRY_RUN" != true && "$RH_LEDGER_SUMMARY_MODE" != true ]]; then
+  RH_LOCK="${RC_RUN_HOST_LOCK:-/tmp/rip-cage-run-host.$(id -u).lock}"
+  if ! command -v flock >/dev/null 2>&1; then
+    echo "NOTE: flock not found; running without the host-level suite lock (rip-cage-1as6.16)" >&2
+  else
+    _rh_lock_flag=-x; _rh_lock_kind=full
+    if [[ "$HOST_ONLY_MODE" == true ]]; then _rh_lock_flag=-s; _rh_lock_kind=host-only; fi
+    exec 9>>"$RH_LOCK"
+    if ! flock -n "$_rh_lock_flag" 9; then
+      echo "ERROR: another tests/run-host.sh run holds the host suite lock ${RH_LOCK}; refusing to overlap it (rip-cage-1as6.16)." >&2
+      while read -r _rh_pid _rh_rest; do
+        kill -0 "$_rh_pid" 2>/dev/null && echo "  holder: pid ${_rh_pid} ${_rh_rest}" >&2
+      done < "$RH_LOCK"
+      echo "  (if no holder is listed above, a leftover child of a finished run holds it: fuser ${RH_LOCK})" >&2
+      exit 3
+    fi
+    if [[ "$_rh_lock_kind" == full ]]; then : > "$RH_LOCK"; fi
+    echo "$$ ${_rh_lock_kind} started=$(date -u +%Y-%m-%dT%H:%M:%SZ) cwd=${PWD}" >> "$RH_LOCK"
+  fi
+fi
+
 # Accumulate failures across ALL test files rather than aborting at the first
 # one (set -e would otherwise stop the suite at the first failing test, hiding
 # the rest — a thrashing trap for CI where each red cycle costs ~12min). The

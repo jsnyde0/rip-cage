@@ -58,6 +58,13 @@ if [[ ! -f "$RO_TEST_FILE" ]]; then
   exit 2
 fi
 
+# rip-cage-1as6.16: the suite driver is not a test file. Wrapped here it would run a
+# whole suite inside this wrapper's sandbox; run it directly so it takes the host lock.
+if [[ "$(basename "$RO_TEST_FILE")" == "run-host.sh" ]]; then
+  echo "ERROR: run-one.sh wraps one test file, not the suite driver; run: bash tests/run-host.sh [flags]" >&2
+  exit 2
+fi
+
 # shellcheck source=tests/_host-sandbox-lib.sh
 source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
 _host_sandbox_setup
