@@ -184,25 +184,6 @@ _doctor_bd_version_compare() {
 }
 
 
-# cmd_doctor — per-container diagnostic view.
-#
-# Complements `msb list` (fleet view) with depth for a single container: posture
-# labels (rc.egress.config-override, rc.source.path) plus live probes when
-# the container is running (msb posture/deny-visibility, beads port, auth
-# creds, skills, cwd floor, workspace resolution, bd version skew —
-# rip-cage-2cks). rip-cage-rj68 (S6): the engine-process probe (in-cage
-# egress router) is retired per ADR-029 D2 — containment is now an
-# msb-runtime property verified by the msb effect-probe test suite, not an
-# rc doctor live process check; replaced by _doctor_format_posture_probe
-# (declared net policy + recent denied domains). The ssh-add live probe and
-# rc.forward-ssh/rc.github-identity label reads are REMOVED (S5 review
-# carryover, ADR-029 D3 — the ssh cluster is retired).
-# Labels are readable whether the container is running or stopped; live probes
-# report "not running, no live probe" when the container is stopped.
-# Resolves via resolve_name (CWD convention — same as rc up/destroy).
-#
-# `rc doctor --host` is a separate mode (no container, daemon liveness only)
-# and is dispatched here so the existing JSON/help wiring is shared.
 # _doctor_dead_file_mounts <name>
 #
 # rip-cage-uben: generic dead-handle detection for single-FILE msb `-v`
@@ -766,6 +747,25 @@ _doctor_format_bd_version_skew_probe() {
 }
 
 
+# cmd_doctor — per-container diagnostic view.
+#
+# Complements `msb list` (fleet view) with depth for a single container: posture
+# labels (rc.egress.config-override, rc.source.path) plus live probes when
+# the container is running (msb posture/deny-visibility, beads port, auth
+# creds, skills, cwd floor, workspace resolution, bd version skew —
+# rip-cage-2cks). rip-cage-rj68 (S6): the engine-process probe (in-cage
+# egress router) is retired per ADR-029 D2 — containment is now an
+# msb-runtime property verified by the msb effect-probe test suite, not an
+# rc doctor live process check; replaced by _doctor_format_posture_probe
+# (declared net policy + recent denied domains). The ssh-add live probe and
+# rc.forward-ssh/rc.github-identity label reads are REMOVED (S5 review
+# carryover, ADR-029 D3 — the ssh cluster is retired).
+# Labels are readable whether the container is running or stopped; live probes
+# report "not running, no live probe" when the container is stopped.
+# Resolves via resolve_name (CWD convention — same as rc up/destroy).
+#
+# `rc doctor --host` is a separate mode (no container, daemon liveness only)
+# and is dispatched here so the existing JSON/help wiring is shared.
 cmd_doctor() {
   if [[ "${1:-}" == "--host" ]]; then
     _doctor_host
