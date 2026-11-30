@@ -33,13 +33,16 @@ _test_floor_probe_missing_line() {
 # _test_suite_exec NAME SUITE ARM -- run one baked in-guest suite. The host-tool
 # suite also gets the line's port (rc's own constant, so the script holds no
 # copy) and the arm the cage's rc.host-tools label selects (present|absent).
+# A host SKIP_AUTH (set and non-empty) reaches every suite; test-safety-stack.sh
+# reads it to turn its auth checks INFO-only.
 _test_suite_exec() {
   local _name="$1" _suite="$2" _arm="$3"
+  local _env=()
+  [[ -n "${SKIP_AUTH:-}" ]] && _env+=(-e "SKIP_AUTH=${SKIP_AUTH}")
   if [[ "$_suite" == "test-host-tool.sh" ]]; then
-    _msb_exec "$_name" -e "RC_HOST_TOOL_PORT=${RC_HOST_TOOL_PORT}" -e "RC_HOST_TOOLS_DECLARED=${_arm}" -- "/usr/local/lib/rip-cage/${_suite}"
-  else
-    _msb_exec "$_name" -- "/usr/local/lib/rip-cage/${_suite}"
+    _env+=(-e "RC_HOST_TOOL_PORT=${RC_HOST_TOOL_PORT}" -e "RC_HOST_TOOLS_DECLARED=${_arm}")
   fi
+  _msb_exec "$_name" ${_env[@]+"${_env[@]}"} -- "/usr/local/lib/rip-cage/${_suite}"
 }
 
 # _test_host_tools_host_half NAME -- the declared arm's host-side check (ADR-032

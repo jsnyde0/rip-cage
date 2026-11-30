@@ -249,23 +249,10 @@ _find_cage_by_source_path() {
 # lifecycle/build regression, never on this separately-scoped, already-
 # accepted gap.
 #
-# Four more, all the post-1spv projection contract (rip-cage-1spv; CLAUDE.md
-# "Skill-source symlinks") meeting this fixture's config, which
-# _cage-conf-lib.sh's cage_conf_install writes with NO projection row and
-# NO secrets: block (rip-cage-1gyo):
-#   - "$HOME/.claude/skills/ exists" (test-skills.sh) -- rc mounts no skill
-#     and init links ~/.claude/skills only from a skills row; no row, no dir.
-#   - "agents symlink points to .rc-context/agents — missing" and "Agent .md
-#     files readable — agents dir missing" (test-skills.sh) -- same, for the
-#     agents row. Only the ABSENT shapes are tolerated: a link to the wrong
-#     target or an unreadable agent file still fails this check.
-#   - "Auth present — no ANTHROPIC_API_KEY, no CLAUDE_CODE_OAUTH_TOKEN"
-#     (test-safety-stack.sh) -- the fixture binds no CCTOK secret, so the
-#     cage holds no login; the auth-warn matrix below covers auth state.
-# What the absence itself must look like is asserted positively by the
-# "projects nothing without a config row" check after check 10.
-# shellcheck disable=SC2016 # an ERE: \$HOME is a literal to match, not a var
-_RC_TEST_KNOWN_EXCEPTIONS='CAGE_HOST_ADDR resolves|DNS resolution \(github\.com\)|At least one skill present|\$HOME/\.claude/skills/ exists$|\.claude/agents symlink points to \.rc-context/agents — missing$|Agent \.md files readable \(symlinks resolve\) — agents dir missing$|Auth present — no ANTHROPIC_API_KEY, no CLAUDE_CODE_OAUTH_TOKEN$'
+# This fixture's config has no projection row and no CCTOK secret; those
+# checks print SKIP for the absent row, not FAIL (rip-cage-sd5r), so they
+# need no entry here.
+_RC_TEST_KNOWN_EXCEPTIONS='CAGE_HOST_ADDR resolves|DNS resolution \(github\.com\)|At least one skill present'
 _rc_test_unexpected_fails() {
   grep '^FAIL' "$1" | grep -vE "$_RC_TEST_KNOWN_EXCEPTIONS" || true
 }
