@@ -44,7 +44,7 @@ import sys
 HEADING = re.compile(r"^## What `rc up` adds to the `msb create` argv\s*$")
 KIND_OK = re.compile(r"^(floor|mechanic|default rip-cage-[a-z0-9]+(\.[0-9]+)*)$")
 # Flags a row may name bare (value elided): the value is computed per launch.
-BARE_OK = {"--conf", "--name", "--replace", "--cpus", "--memory", "--pids-limit"}
+BARE_OK = {"--conf", "--name", "--replace", "--cpus", "--memory"}
 FLAG_WORD = re.compile(r"^-{1,2}[A-Za-z][A-Za-z-]*$")
 MULT_DECL = re.compile(r"^x([0-9]+):\s")
 FLAGS_WITH_VALUE = {
@@ -165,7 +165,7 @@ def extract_tokens(argv_lines):
         if a in ("msb", "create"):
             i += 1
             continue
-        if "=" in a and a.startswith("--") and a.split("=", 1)[0] in ("--cpus", "--memory", "--pids-limit"):
+        if "=" in a and a.startswith("--") and a.split("=", 1)[0] in ("--cpus", "--memory"):
             toks.append((a.split("=", 1)[0], a))
             i += 1
             continue
