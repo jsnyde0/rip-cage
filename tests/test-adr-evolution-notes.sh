@@ -154,7 +154,7 @@ while IFS='|' read -r adr target why; do
     continue
   fi
 
-  if printf '%s\n' "${region}" | grep -q "${NEW_ADR_NUM}"; then
+  if printf '%s\n' "${region}" | grep "${NEW_ADR_NUM}" > /dev/null; then
     pass "${label}"
   else
     fail "${label} [no ${NEW_ADR_NUM} citation in the target]"
