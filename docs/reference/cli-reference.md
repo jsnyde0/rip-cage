@@ -17,9 +17,13 @@ Twelve verbs were deleted in the same pass. Each one's successor — an msb one-
 
 ## Global flags
 
+Pass `--output json` when parsing rc output. Coverage is still landing under
+`rip-cage-sygz`: if a verb returns prose, read that prose rather than assuming
+the flag failed.
+
 | Flag | Description |
 |---|---|
-| `--output json` | Machine-readable JSON on stdout; human messages go to stderr. Errors carry `error` and `code`. Coverage is still landing under `rip-cage-sygz`. |
+| `--output json` | Machine-readable JSON on stdout; human messages go to stderr. Errors carry `error` and `code`. |
 | `--dry-run` | Print what would happen instead of doing it (`up`) |
 | `--version` / `-V` | Print the version |
 

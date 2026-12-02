@@ -222,25 +222,25 @@ else
 fi
 
 # =============================================
-# Part C: Agent context in AGENTS.md
+# Part C: Agent context by reader (rip-cage-ylwn, ADR-003 D4 / ADR-009 D5)
 # =============================================
 
-# --- Test 13: AGENTS.md contains agent rules section ---
+# --- Test 13: CLAUDE.md imports the contributor instructions only ---
 echo ""
-echo "=== Test 13: AGENTS.md contains rc invocation rules ==="
-if grep -qi "Rules for AI agents calling rc" "${REPO_ROOT}/AGENTS.md"; then
-  pass "AGENTS.md has agent rules section"
+echo "=== Test 13: CLAUDE.md is exactly the AGENTS.md import ==="
+if printf '@AGENTS.md\n' | cmp -s - "${REPO_ROOT}/CLAUDE.md"; then
+  pass "CLAUDE.md is exactly @AGENTS.md with a final newline"
 else
-  fail "AGENTS.md missing agent rules section"
+  fail "CLAUDE.md is not the single AGENTS.md import"
 fi
 
-# --- Test 14: AGENTS.md mentions --output json ---
+# --- Test 14: CLI reference tells rc callers to parse JSON ---
 echo ""
-echo "=== Test 14: AGENTS.md mentions --output json ==="
-if grep -q "\-\-output json" "${REPO_ROOT}/AGENTS.md"; then
-  pass "AGENTS.md mentions --output json"
+echo "=== Test 14: CLI reference carries the output-parsing rule ==="
+if grep -qF 'Pass `--output json` when parsing rc output.' "${REPO_ROOT}/docs/reference/cli-reference.md"; then
+  pass "CLI reference carries the --output json parsing rule"
 else
-  fail "AGENTS.md does not mention --output json"
+  fail "CLI reference is missing the --output json parsing rule"
 fi
 
 # --- Test 15: RETIRED (rip-cage-ely4.14) ---

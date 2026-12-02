@@ -1,6 +1,6 @@
 # ADR-003: Agent-Friendly CLI Interface for `rc`
 
-**Status:** Accepted
+**Status:** Accepted (revised 2026-12-02 — D4 reader split)
 **Date:** 2026-03-26
 **Design:** [Agent-Friendly CLI Design](../2026-03-26-agent-friendly-cli-design.md)
 **Related:** [ADR-002 Rip Cage Containers](ADR-002-rip-cage-containers.md), [Rewrite Your CLI for AI Agents](https://justin.poehnelt.com/posts/rewrite-your-cli-for-ai-agents/), [Agent DX CLI Scale](https://raw.githubusercontent.com/jpoehnelt/skills/refs/heads/main/agent-dx-cli-scale/SKILL.md)
@@ -96,25 +96,33 @@ default, which is appropriate: agents calling `rc` programmatically should have
 bind-mounting any host path is safe (unlikely — bind mounts bypass container isolation by
 design).
 
-### D4: Agent context in CLAUDE.md
+### D4: Agent context by reader
 
 **Firmness: FLEXIBLE**
 
-Add rules for AI agents invoking `rc` programmatically to the project's `CLAUDE.md`. Encodes invariants like "always use `--output json`", "always `--dry-run` before `rc destroy`", "don't construct container names, use `rc ls`".
+Agents contributing to rip-cage read `AGENTS.md`; `CLAUDE.md` is exactly the
+single import `@AGENTS.md`. Agents using rc read the existing `cage-ops`,
+`cage-config` and `cage-image` skills, the [CLI reference](../reference/cli-reference.md)
+and `rc --help`. Each caller rule has one home; other surfaces cite it instead
+of copying it. No pointer skill is added. The deleted-verb successor table
+stays solely in `cage-ops`.
 
-**Rationale:** The article calls these "agent skills" — structured context that makes implicit knowledge explicit. `CLAUDE.md` is loaded automatically by Claude Code on session start, making it the most reliable delivery path for agent context. Originally planned for `AGENTS.md`, but `CLAUDE.md` proved more effective.
+**Rationale:** A contributor instruction file is the wrong delivery channel
+for an agent calling rc from another project. The existing skills already
+serve those callers. This applies the human's 2026-12-02 option-B ruling,
+recorded in `rip-cage-ylwn`, and aligns with [ADR-009 D5](ADR-009-ux-overhaul.md#d5-claudemd-and-agentsmd-deduplication).
 
 **Alternatives considered:**
 
-| Approach | Pros | Cons |
-|---|---|---|
-| **Project CLAUDE.md** | Auto-loaded by Claude Code, no extra discovery step | Mixes agent rules with project docs |
-| Extend AGENTS.md | Dedicated agent context file | Not auto-loaded; agents must know to look for it |
-| Separate CONTEXT.md | Clean separation | Another file to maintain |
-| `rc --help` improvements | Discoverable | Agents don't read `--help` efficiently |
-| MCP tool descriptions | Native agent context | MCP surface doesn't exist yet |
+| Approach | Warrant |
+|---|---|
+| **Contributor AGENTS.md; callers use skills, reference and help** | direct: `rip-cage-ylwn` records the approved reader split; these three skills are already the caller front door. |
+| Merge contributor and caller rules into AGENTS.md | reasoned: still asks callers working elsewhere to discover a contributor file. |
+| Add a pointer skill | reasoned: adds a discovery layer without a new job; the three existing skills already route callers. |
 
-**What would invalidate this:** MCP surface with tool descriptions replaces the need for file-based agent context.
+**What would invalidate this:** A caller following the installed skills and
+CLI help misses a required rule because its only discoverable home is the
+contributor file.
 
 ### D5: `rc schema` for agent-readable command signatures
 
@@ -239,6 +247,14 @@ Add a `rc schema` subcommand that outputs a machine-readable JSON description of
 ## Deferred
 
 - **MCP surface** — CLI-first, MCP can wrap later when orchestrator exists
-- **Schema introspection** — 8 commands; `--help` and AGENTS.md are sufficient
+- **Schema introspection** — retired under D5; callers use `rc --help` and the CLI reference
 - **Field masks** — payloads are small, no context window concern
 - **Response sanitization** — `rc` doesn't return untrusted external data
+
+## canonical_refs
+
+- [ADR-002](ADR-002-rip-cage-containers.md) — containment context.
+- [ADR-006](ADR-006-multi-agent-architecture.md) D7 — command-surface evolution.
+- [ADR-009](ADR-009-ux-overhaul.md) D5 — single-source instructions by reader.
+- [ADR-031](ADR-031-opinionated-distribution-of-microsandbox.md) D2/D3/D7 — native config, six verbs and agent-first refactor.
+- `rip-cage-ylwn` — human's 2026-12-02 reader-split ruling and rule-fate audit.

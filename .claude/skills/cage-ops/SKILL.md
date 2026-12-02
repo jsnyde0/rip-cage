@@ -31,10 +31,21 @@ msb stop <cage>            # stop, keeping state
 msb logs <cage> --source system --json   # the cage's own trace log
 ```
 
-**`rc destroy` takes the cage by name.** Given nothing — or a name it cannot
-resolve — it refuses with exit 2 and lists the cages it did not touch. It will
-not pick one for you. Passing an empty string from a failed lookup is how a
-daily cage got deleted once; the refusal is that incident's fix.
+**Confirm with the human before destroying a cage, then name it explicitly.**
+Use the [CLI reference](../../../docs/reference/cli-reference.md#rc-destroy)
+for name resolution and refusal behavior; never let a failed lookup become
+an empty argument. Passing an empty string from a failed lookup is how a
+daily cage got deleted once.
+
+## Calling rc programmatically
+
+Use the [CLI reference](../../../docs/reference/cli-reference.md) for flags,
+JSON shapes and the output-parsing rule under **Global flags**. Resolve cage
+names as its [Cage names](../../../docs/reference/cli-reference.md#cage-names)
+section directs. Config edits belong to
+[`cage-config`](../cage-config/SKILL.md); image changes belong to
+[`cage-image`](../cage-image/SKILL.md). Done when the call's flags, target
+(if any) and output format match the reference.
 
 ## The loop that comes up most: something is blocked
 

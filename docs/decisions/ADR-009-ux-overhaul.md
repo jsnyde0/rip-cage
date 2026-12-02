@@ -1,6 +1,6 @@
 # ADR-009: UX Overhaul
 
-**Status:** Proposed
+**Status:** Proposed (revised 2026-12-02 — D5 reader split)
 **Date:** 2026-04-13
 **Design:** [UX Overhaul](../2026-04-13-ux-overhaul-design.md)
 **Related:** [ADR-008](ADR-008-open-source-publication.md) (open-source publication), [ADR-003](ADR-003-agent-friendly-cli.md) (agent-friendly CLI)
@@ -91,11 +91,33 @@ All 14 test files (13 `test-*.sh` scripts + `test_skill_server.py`) move to `tes
 
 **Firmness: FLEXIBLE**
 
-**CLAUDE.md** (for agents working on rip-cage): Keep architecture overview, key gotchas, testing workflow. Remove duplicated quickstart, auth details, safety stack details — link to docs/ and README instead.
+**AGENTS.md is for contributors:** architecture, philosophy, gotchas, testing
+and project task tracking. **CLAUDE.md is exactly `@AGENTS.md`**, with no second
+instruction body.
 
-**AGENTS.md** (for agents using rip-cage): Currently identical to CLAUDE.md — requires a full rewrite, not a trim. New content: agent behavioral rules (JSON output, `--dry-run`, container naming), with links to `docs/reference/cli-reference.md` for technical reference. Agent rules live in AGENTS.md only; CLI reference lives in `docs/reference/cli-reference.md` only — no duplication.
+**Agents using rc get caller rules at the surfaces they already read:** the
+existing `cage-ops`, `cage-config` and `cage-image` skills,
+`docs/reference/cli-reference.md`, and `rc --help`. Each rule has one home;
+other surfaces cite it. No pointer skill. Keep the deleted-verb successor
+table solely in `cage-ops`.
 
-**Rationale:** Three files repeating the same quickstart and safety stack overview means changes require 3 edits. Single-source each piece of information and cross-link.
+**Rationale:** The human's 2026-12-02 option-B ruling (`rip-cage-ylwn`)
+separates readers, not harness filenames. A caller in another project should
+not need rip-cage's contributor context to operate a cage; a contributor
+should not load a duplicate file for Claude. This evolves [ADR-003 D4](ADR-003-agent-friendly-cli.md#d4-agent-context-by-reader)
+in the same change.
+
+**Alternatives considered:**
+
+| Approach | Warrant |
+|---|---|
+| **One contributor source; existing caller surfaces** | direct: `rip-cage-ylwn` records the approved option B; the three cage skills already serve callers. |
+| Keep CLAUDE.md for contributors and AGENTS.md for callers | reasoned: harness filename chooses the audience accidentally and loads different instructions for the same contributor task. |
+| Merge both audiences into AGENTS.md | reasoned: deduplicates harness files but leaves caller guidance in the wrong discovery channel. |
+
+**What would invalidate this:** A required caller rule cannot be found through
+the installed cage skills, CLI reference or help without opening the
+contributor instruction file.
 
 ### D6: Human commands vs agent commands
 
@@ -103,7 +125,8 @@ All 14 test files (13 `test-*.sh` scripts + `test_skill_server.py`) move to `tes
 
 The README quickstart shows humans exactly two interactions: `rc up .` and `Ctrl-B d`. Container management commands (`ls`, `attach`, `down`, `destroy`) appear in `docs/reference/cli-reference.md`, not the quickstart.
 
-Agent-facing features (`--output json`, `--dry-run`, container naming rules) live in AGENTS.md and `docs/reference/cli-reference.md`.
+Agent-facing features follow D5's caller surfaces: the cage skills,
+`docs/reference/cli-reference.md` and `rc --help`.
 
 `rc --help` remains comprehensive for both audiences.
 
@@ -155,3 +178,10 @@ projects under") which conveys meaning without requiring prior knowledge of the 
 
 - **GHCR auto-pull** — Pull pre-built image instead of building locally. Depends on GHCR infra being stable (ADR-008 D6). Auto-build is the bridge.
 - **Homebrew tap** — Would eliminate the clone+symlink install step entirely. Requires versioned releases working first.
+
+## canonical_refs
+
+- [ADR-003](ADR-003-agent-friendly-cli.md) D4 — agent context by reader.
+- [ADR-008](ADR-008-open-source-publication.md) D6 — publication and image distribution.
+- [ADR-031](ADR-031-opinionated-distribution-of-microsandbox.md) D1/D2/D3 — distribution identity, native config and six verbs.
+- `rip-cage-ylwn` — human's 2026-12-02 reader-split ruling and rule-fate audit.
