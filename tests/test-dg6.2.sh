@@ -237,7 +237,7 @@ fi
 # --- Test 14: CLI reference tells rc callers to parse JSON ---
 echo ""
 echo "=== Test 14: CLI reference carries the output-parsing rule ==="
-if grep -qF 'Pass `--output json` when parsing rc output.' "${REPO_ROOT}/docs/reference/cli-reference.md"; then
+if grep -qF "Pass \`--output json\` when parsing rc output." "${REPO_ROOT}/docs/reference/cli-reference.md"; then
   pass "CLI reference carries the --output json parsing rule"
 else
   fail "CLI reference is missing the --output json parsing rule"
