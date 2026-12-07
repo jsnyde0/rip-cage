@@ -3,7 +3,9 @@ set -uo pipefail
 
 # rip-cage-apgq — the docker-unreachable hint names `systemctl --user start
 # docker` on rootless hosts and `sudo systemctl start docker` otherwise, in
-# both rc up's preflight (check_docker) and `rc doctor --host`.
+# both the check_docker preflight and `rc doctor --host`. The preflight is
+# driven through `rc build`, the verb that always runs it; `rc up` runs it only
+# when it must provision the image (rip-cage-sygz.4).
 # Hermetic: fake docker on PATH fails `docker info`; `docker context inspect`
 # prints $FAKE_CTX_HOST. DOCKER_HOST / XDG_RUNTIME_DIR are set per case.
 
@@ -47,10 +49,10 @@ run_case() {
   local label="$1" want="$2" dh="$3" ctx="$4" out
   local -a envs=(env -u DOCKER_HOST -u XDG_RUNTIME_DIR "PATH=$BIN:$PATH" "FAKE_CTX_HOST=$ctx")
   [[ -n "$dh" ]] && envs+=("DOCKER_HOST=$dh")
-  out=$("${envs[@]}" "$RC" up /nonexistent-apgq 2>&1 || true)
-  check "$label: rc up" "$want" "$out"
-  out=$("${envs[@]}" "$RC" --output json up /nonexistent-apgq 2>&1 || true)
-  check "$label: rc up (json)" "$want" "$out"
+  out=$("${envs[@]}" "$RC" build 2>&1 || true)
+  check "$label: rc build" "$want" "$out"
+  out=$("${envs[@]}" "$RC" --output json build 2>&1 || true)
+  check "$label: rc build (json)" "$want" "$out"
   out=$("${envs[@]}" "$RC" doctor --host 2>&1 || true)
   check "$label: rc doctor --host" "$want" "$out"
 }

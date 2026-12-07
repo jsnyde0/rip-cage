@@ -202,6 +202,20 @@ _msb_image_present() {
 }
 
 
+# _msb_image_is_current IMAGE -- exit 0 iff msb's cached IMAGE carries an
+# org.opencontainers.image.version label equal to RC_VERSION: _image_is_current
+# (cli/build.sh), read from msb's store instead of docker's, so `rc up` can
+# judge a cached image on a host with no docker (rip-cage-sygz.4). RC_VERSION
+# "unknown" reads as current, as there. Any failure reads as not current.
+_msb_image_is_current() {
+  [[ "${RC_VERSION:-unknown}" == "unknown" ]] && return 0
+  local _label
+  _label=$(msb image inspect "$1" --format json 2>/dev/null \
+    | jq -r '.config.labels["org.opencontainers.image.version"] // ""' 2>/dev/null) || return 1
+  [[ -n "$_label" && "$_label" == "$RC_VERSION" ]]
+}
+
+
 # _msb_short_image_id -- strip the sha256: prefix and truncate to 12 hex
 # chars, matching docker's own short-ID convention (what `docker images`
 # displays). Used only for human/JSON message formatting — comparisons

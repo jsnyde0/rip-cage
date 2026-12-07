@@ -31,6 +31,9 @@
 #   likewise prints $FAKE_MSB_IMAGE_LIST_FILE when set, so a stopped cage can
 #   pass the resume image-drift guard (an image entry whose digest equals the
 #   inspect JSON's config.manifest_digest).
+#   `msb image inspect IMAGE --format json` prints $FAKE_MSB_IMAGE_INSPECT_FILE
+#   when set (rip-cage-sygz.4), so a case can give msb's cached image a
+#   config.labels version.
 #
 # A case that needs a specific answer from docker or msb (an image present, a
 # drift state) writes its own fixture -- see tests/test-up-dry-run-pure.sh.
@@ -52,6 +55,8 @@ fake_runtime_bin() {
   printf '[[ "${1:-}" == "inspect" && -n "${FAKE_MSB_INSPECT_FILE:-}" && ! -e "${FAKE_MSB_INSPECT_FILE}.removed" ]] && cat "${FAKE_MSB_INSPECT_FILE}"\n' >> "${_bin}/msb"
   # shellcheck disable=SC2016  # expanded by the fake at call time
   printf '[[ "${1:-}" == "image" && "${2:-}" == "list" && -n "${FAKE_MSB_IMAGE_LIST_FILE:-}" ]] && cat "${FAKE_MSB_IMAGE_LIST_FILE}"\n' >> "${_bin}/msb"
+  # shellcheck disable=SC2016  # expanded by the fake at call time
+  printf '[[ "${1:-}" == "image" && "${2:-}" == "inspect" && -n "${FAKE_MSB_IMAGE_INSPECT_FILE:-}" && -e "${FAKE_MSB_IMAGE_INSPECT_FILE}" ]] && { cat "${FAKE_MSB_IMAGE_INSPECT_FILE}"; exit 0; }\n' >> "${_bin}/msb"
   # Lifecycle behaviours (rip-cage-jdl2.3.3), all read at call time, all unset =
   # exit 0 as before:
   #   FAKE_MSB_INIT_EXIT      exit code of `msb exec ... init-rip-cage.sh`

@@ -61,6 +61,16 @@ _docker_start_hint() {
   fi
 }
 
+# _docker_usable — exit 0 iff docker is installed and its daemon answers
+# `docker info` within RC_DOCKER_PREFLIGHT_TIMEOUT seconds. Silent, never
+# exits: `rc up` uses it to decide whether docker's image store can be read at
+# all, and boots msb's cached image without it (rip-cage-sygz.4). Where docker
+# is REQUIRED, call check_docker, which says why it is missing.
+_docker_usable() {
+  command -v docker &>/dev/null || return 1
+  _run_with_timeout "${RC_DOCKER_PREFLIGHT_TIMEOUT:-3}" docker info >/dev/null 2>&1
+}
+
 # check_docker — verifies docker is installed and the daemon is responsive.
 #
 # A wedged daemon (e.g. OrbStack VM stuck mid-boot — socket file present but

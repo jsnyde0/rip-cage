@@ -165,11 +165,8 @@ fi
 # `rc doctor --host` is the one exception: its job is to *diagnose* a wedged
 # daemon, so the preflight (which would itself fail loud) must be skipped.
 #
-# rip-cage-rj68 (S6, ADR-029 D1 hard cutover): `up` still needs docker for
-# its image-provisioning fallback (_pull_or_build/_image_is_current stay
-# docker-based — the image is built via docker then `msb load`-converted,
-# S1) but the cage lifecycle itself (create/resume/attach) is msb now, so
-# `up` needs BOTH preflights. `reload`/`doctor` were rewritten fully onto
+# rip-cage-rj68 (S6, ADR-029 D1 hard cutover): the cage lifecycle
+# (create/resume/attach) is msb. `reload`/`doctor` were rewritten fully onto
 # msb by S6 — check_docker dropped for them, check_msb added.
 #
 # rip-cage-tsf2.1: `destroy|test` drive a cage created by `rc up` (an msb
@@ -179,13 +176,19 @@ fi
 # image via the best-effort, self-skipping `msb load` step in
 # `_build_msb_load` — no hard check_msb needed there).
 #
+# rip-cage-sygz.4: `up` no longer runs check_docker here. The cage lifecycle
+# is msb, and an image msb already holds boots with no docker on the host
+# (a no-Docker facilitator, switch-desk sd-nh1m.40). Docker is checked inside
+# `rc up` only when it must provision the image (_up_provision_image and the
+# dry-run plan, cli/up.sh), so `build` is the one verb that always needs it.
+#
 # rip-cage-mssj: `up` alone also checks the msb version floor
 # (check_msb_floor, cli/lib/msb_runtime.sh); the other verbs stay usable on
 # an older msb so an operator can still inspect and remove cages.
 case "${1:-}" in
   build) check_docker ;;
   destroy|test) check_msb ;;
-  up) check_docker; check_msb; check_msb_floor ;;
+  up) check_msb; check_msb_floor ;;
   doctor)
     if [[ "${2:-}" != "--host" ]]; then
       check_msb

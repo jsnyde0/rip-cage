@@ -40,6 +40,8 @@ rc up [path] [--conf FILE] [--replace] [--no-reload] [--port PORT] [--env-file F
 
 `rc up` does the things no config file can hold: it reads the CCTOK setup-token from `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` and exports it for msb's `--secret`, runs the protected-paths check, and then calls `msb create --conf <file>` with the arguments listed in [What `rc up` adds to the `msb create` argv](config.md#what-rc-up-adds-to-the-msb-create-argv). Before any of that it refuses an msb older than 0.7.4, the floor `RC_MSB_MIN_VERSION` in `cli/lib/msb_runtime.sh` (see [auth.md](auth.md#msb-version-floor)); `rc doctor --host` reports the installed version against it.
 
+**`rc up` needs Docker only to provision the image.** It reads the image from msb's cache, which is what cages boot from. When msb holds the image (`RC_IMAGE`, default `rip-cage:latest`) at rc's version, `rc up` boots it with no `docker` installed or the daemon stopped. When msb lacks it, `rc up` pulls or builds through Docker and stops with Docker's prerequisite error if Docker is missing. With no Docker, the image's boot descriptor cannot be read, so a new cage's default multiplexer is `none` and an explicit `RC_MULTIPLEXER` is refused. `rc build` always needs Docker.
+
 | Flag | Description |
 |---|---|
 | `--conf FILE` | The native msb config to launch with. Default `~/.config/rip-cage/projects/<cage>.yaml`; `$RC_CAGE_CONF` sits between the two. Must resolve outside every mount the config declares. |

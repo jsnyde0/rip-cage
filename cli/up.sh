@@ -3312,10 +3312,22 @@ _up_image_sync() {
   # never `rc build`- or `rc up`-provisioned into msb (e.g. a stale
   # pre-cutover local image, or one built by a plain `docker build` outside
   # rc entirely) must still trigger provisioning.
-  _image_absent=false
-  if ! docker image inspect "$IMAGE" > /dev/null 2>&1 || ! _image_is_current \
-      || ! _msb_image_present "$IMAGE"; then
-    _image_absent=true
+  #
+  # rip-cage-sygz.4: PRESENCE IS READ FROM MSB, the store `msb create` boots
+  # from, so a host with no docker (or a stopped daemon) boots an image msb
+  # already holds. The image counts as present when msb lists it AND either
+  # msb's copy carries rc's version label or docker's copy does (the second
+  # leg keeps today's resync-from-docker below for an operator who ran a plain
+  # `docker build`). Docker is read only when its daemon answers; when the
+  # image is absent, _up_provision_image demands docker via check_docker.
+  local _docker_current=false
+  if _docker_usable && docker image inspect "$IMAGE" > /dev/null 2>&1 && _image_is_current; then
+    _docker_current=true
+  fi
+  _image_absent=true
+  if _msb_image_present "$IMAGE" \
+      && { _msb_image_is_current "$IMAGE" || [[ "$_docker_current" == true ]]; }; then
+    _image_absent=false
   fi
 
   # rip-cage-7bs3: image-present branch ONLY. This catches the bead's actual
@@ -3340,6 +3352,11 @@ _up_image_sync() {
   # runs none. (Host-side prep -- the
   # ~/.claude dir seeds, the worktree gitfile -- still runs under --dry-run;
   # docker's and msb's image stores are what stay untouched.)
+  #
+  # rip-cage-sygz.4: both branches need docker's copy to compare against and
+  # to resync from, so they run only when docker answers and its copy is at
+  # rc's version (a stale docker copy never overwrites a current msb one).
+  [[ "$_docker_current" == true ]] || return 0
   if [[ "$_image_absent" == false && "${DRY_RUN:-}" != "true" ]]; then
     # rip-cage-7yvy (RULING 2026-09-05, brain:rip-cage, option (a)): this
     # branch only reaches "present" because _image_absent's own probe above
@@ -3618,6 +3635,11 @@ _up_dry_run_plan_stopped() {
 # Called once, as a plain statement, so errexit stays on inside it. It shares
 # cmd_up's locals by dynamic scope.
 _up_dry_run_report() {
+    # rip-cage-sygz.4: a create that must provision the image needs docker;
+    # say so in the plan as the real run would (check_docker reads, never writes).
+    if [[ "$would_action" == "would_create" && "$_image_absent" == "true" ]]; then
+      check_docker
+    fi
     # A create or converge assembles the same argv the human dry-run does, so
     # the device ceiling refuses here too, before any JSON object is emitted.
     if [[ "$OUTPUT_FORMAT" == "json" ]] && [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
@@ -3922,6 +3944,10 @@ _up_provision_image() {
     if [[ -n "${_UP_CAGE_CONF:-}" ]]; then
       _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" quiet
     fi
+    # rip-cage-sygz.4: the one place `rc up` needs docker -- the image is not
+    # in msb, and pulling or building it is docker's job. check_docker exits
+    # with the same prerequisite message the old dispatcher preflight gave.
+    check_docker
     if ! _pull_or_build; then
       if [[ "$OUTPUT_FORMAT" == "json" ]]; then
         json_error "Image provisioning failed (pull and build both failed)" "BUILD_FAILED"
