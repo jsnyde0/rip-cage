@@ -19,6 +19,13 @@ set -uo pipefail
 #   B1  docker daemon down, image cached in msb -> cage created
 #   B2  negative control: docker daemon down, image absent from msb -> today's
 #       "Docker daemon is not reachable" message, no msb create
+#
+# rip-cage-hzod: the image's boot descriptor is read from msb's copy.
+#   C1  docker absent, RC_MULTIPLEXER=<declared> -> created with it, read via msb run
+#   C2  negative control: an undeclared name is refused, naming what is declared
+#   C3  RC_MULTIPLEXER unset -> the sole declared multiplexer is the default
+#   C4  negative control: msb's copy has no descriptor -> "could not be read"
+#   D1  docker info answers but docker run hangs -> bounded, falls back to msb
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -147,6 +154,66 @@ if [[ "$EX" -ne 0 ]] && grep -q "Docker daemon is not reachable" <<<"$OUT" && ! 
 else
   fail "B2: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
 fi
+
+echo "=== C: no docker, multiplexer read from msb's copy of the image (rip-cage-hzod) ==="
+# The descriptor declares one multiplexer. The name is a test fixture; rc
+# itself names none (ADR-005 D12).
+export FAKE_MSB_BOOT_DESCRIPTOR_FILE="$T/boot.json"
+printf '{"multiplexers":[{"name":"fakemux","start":"true","attach":"true"}]}\n' > "$FAKE_MSB_BOOT_DESCRIPTOR_FILE"
+mux_label() { grep '^msb create' "$LOG" | grep -o 'rc.session.multiplexer=[^ ]*' | head -1; }
+
+image_cached "$RC_VER"
+RC_MULTIPLEXER=fakemux run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -eq 0 ]] && created && [[ "$(mux_label)" == "rc.session.multiplexer=fakemux" ]] \
+    && grep -q '^msb run .*rip-cage:latest.*/etc/rip-cage/boot.json' "$LOG"; then
+  pass "C1: RC_MULTIPLEXER=fakemux honoured with no docker; descriptor read via msb run (exit ${EX})"
+else
+  fail "C1: exit ${EX}, created=$(created && echo yes || echo no), label='$(mux_label)'; out: ${OUT}"
+fi
+
+RC_MULTIPLEXER=undeclared run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && grep -q "does not declare it" <<<"$OUT" && grep -q "declares: fakemux" <<<"$OUT" && ! created; then
+  pass "C2: negative control: an undeclared name is refused naming what the image declares (exit ${EX}), no create"
+else
+  fail "C2: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+fi
+
+run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -eq 0 ]] && created && [[ "$(mux_label)" == "rc.session.multiplexer=fakemux" ]]; then
+  pass "C3: RC_MULTIPLEXER unset -> the image's sole declared multiplexer, read with no docker (exit ${EX})"
+else
+  fail "C3: exit ${EX}, created=$(created && echo yes || echo no), label='$(mux_label)'; out: ${OUT}"
+fi
+
+rm -f "$FAKE_MSB_BOOT_DESCRIPTOR_FILE"
+RC_MULTIPLEXER=fakemux run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && grep -q "could not be read" <<<"$OUT" && ! created; then
+  pass "C4: negative control: msb's copy has no descriptor -> 'could not be read' (exit ${EX}), no create"
+else
+  fail "C4: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+fi
+printf '{"multiplexers":[{"name":"fakemux","start":"true","attach":"true"}]}\n' > "$FAKE_MSB_BOOT_DESCRIPTOR_FILE"
+
+echo "=== D: docker daemon answers but its run hangs ==="
+# `docker info` answers, so rc tries docker first; `docker run` never returns.
+# The read must time out and fall back to msb's copy instead of hanging rc up.
+HANGBIN="${T}/hangbin"
+mkdir -p "$HANGBIN"
+# shellcheck disable=SC2016  # expanded by the fake at call time
+printf '#!/usr/bin/env bash\necho "docker $*" >> %q\n[[ "$1" == info ]] && exit 0\n[[ "$1" == run ]] && exec sleep 600\nexit 1\n' "$LOG" > "${HANGBIN}/docker"
+chmod +x "${HANGBIN}/docker"
+PATH_HANG="${FAKE_BIN}:${HANGBIN}:${NODOCKER}"
+image_cached "$RC_VER"
+_t0=$SECONDS
+RC_DOCKER_READ_TIMEOUT=2 RC_MULTIPLEXER=fakemux run_up "$PATH_HANG" -- up --conf "$CONF" "$T/ws"
+_dt=$(( SECONDS - _t0 ))
+if [[ "$EX" -eq 0 ]] && created && [[ "$(mux_label)" == "rc.session.multiplexer=fakemux" ]] && (( _dt < 30 )) \
+    && grep -q '^docker run' "$LOG"; then
+  pass "D1: a hung docker run times out and the descriptor comes from msb (exit ${EX}, ${_dt}s)"
+else
+  fail "D1: exit ${EX}, ${_dt}s, created=$(created && echo yes || echo no), label='$(mux_label)'; out: ${OUT}"
+fi
+unset FAKE_MSB_BOOT_DESCRIPTOR_FILE
 
 echo ""
 if [[ "$FAILURES" -eq 0 ]]; then echo "ALL PASS"; exit 0; fi

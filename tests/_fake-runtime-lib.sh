@@ -34,6 +34,13 @@
 #   `msb image inspect IMAGE --format json` prints $FAKE_MSB_IMAGE_INSPECT_FILE
 #   when set (rip-cage-sygz.4), so a case can give msb's cached image a
 #   config.labels version.
+#   `msb run ... IMAGE -- /etc/rip-cage/boot.json` (rc reading the boot
+#   descriptor from msb's copy, rip-cage-hzod) prints
+#   $FAKE_MSB_BOOT_DESCRIPTOR_FILE and exits 0 when that file exists; otherwise
+#   it prints nothing and exits 1, as an image without the file would.
+#   `msb exec CAGE -- cat /etc/rip-cage/boot.json` (attach reading the running
+#   cage's copy) prints the same file when it exists; otherwise it falls
+#   through to the default empty exit 0, as before.
 #
 # A case that needs a specific answer from docker or msb (an image present, a
 # drift state) writes its own fixture -- see tests/test-up-dry-run-pure.sh.
@@ -57,6 +64,10 @@ fake_runtime_bin() {
   printf '[[ "${1:-}" == "image" && "${2:-}" == "list" && -n "${FAKE_MSB_IMAGE_LIST_FILE:-}" ]] && cat "${FAKE_MSB_IMAGE_LIST_FILE}"\n' >> "${_bin}/msb"
   # shellcheck disable=SC2016  # expanded by the fake at call time
   printf '[[ "${1:-}" == "image" && "${2:-}" == "inspect" && -n "${FAKE_MSB_IMAGE_INSPECT_FILE:-}" && -e "${FAKE_MSB_IMAGE_INSPECT_FILE}" ]] && { cat "${FAKE_MSB_IMAGE_INSPECT_FILE}"; exit 0; }\n' >> "${_bin}/msb"
+  # shellcheck disable=SC2016  # expanded by the fake at call time
+  printf 'if [[ "${1:-}" == "run" && "${!#}" == /etc/rip-cage/boot.json ]]; then [[ -n "${FAKE_MSB_BOOT_DESCRIPTOR_FILE:-}" && -e "${FAKE_MSB_BOOT_DESCRIPTOR_FILE}" ]] && { cat "${FAKE_MSB_BOOT_DESCRIPTOR_FILE}"; exit 0; }; exit 1; fi\n' >> "${_bin}/msb"
+  # shellcheck disable=SC2016  # expanded by the fake at call time
+  printf '[[ "${1:-}" == "exec" && "${!#}" == /etc/rip-cage/boot.json && -n "${FAKE_MSB_BOOT_DESCRIPTOR_FILE:-}" && -e "${FAKE_MSB_BOOT_DESCRIPTOR_FILE}" ]] && { cat "${FAKE_MSB_BOOT_DESCRIPTOR_FILE}"; exit 0; }\n' >> "${_bin}/msb"
   # Lifecycle behaviours (rip-cage-jdl2.3.3), all read at call time, all unset =
   # exit 0 as before:
   #   FAKE_MSB_INIT_EXIT      exit code of `msb exec ... init-rip-cage.sh`

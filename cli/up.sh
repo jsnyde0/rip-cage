@@ -1279,14 +1279,43 @@ _up_conf_image() {
 # _up_read_boot_descriptor IMG [never] — print the image's /etc/rip-cage/boot.json;
 # non-zero when the image cannot be read. A throwaway container, not docker in
 # the runtime path (see _up_check_multiplexer_available).
+#
+# Two sources, first that answers wins:
+#   1. docker, when its daemon answers (_docker_usable). Kept first because a
+#      docker image newer than msb's copy is what _up_image_sync will load.
+#   2. msb's own cached copy, when msb lists IMG (rip-cage-hzod): a one-shot
+#      `msb run` that cats the file. This is the copy `msb create` boots, and
+#      the only one on a host with no docker.
+# Each read is bounded (RC_DOCKER_READ_TIMEOUT, RC_MSB_READ_TIMEOUT seconds),
+# so a wedged daemon or VM cannot hang rc up. Empty output counts as unreadable.
 _up_read_boot_descriptor() {
-  # rip-cage-47gy: this read runs under --dry-run too, where a plain
-  # `docker run` of an absent image would PULL it. Under --dry-run, or when the
-  # caller passes "never" as $2, --pull never makes absent read as "cannot
-  # read"; otherwise docker's default pull applies.
-  local -a _mux_pull=()
-  [[ "${DRY_RUN:-}" == "true" || "${2:-}" == "never" ]] && _mux_pull=(--pull never)
-  docker run --rm ${_mux_pull[@]+"${_mux_pull[@]}"} --entrypoint sh "$1" -c 'cat /etc/rip-cage/boot.json' 2>/dev/null
+  local _img="$1" _out=""
+  if _docker_usable; then
+    # rip-cage-47gy: this read runs under --dry-run too, where a plain
+    # `docker run` of an absent image would PULL it. Under --dry-run, or when
+    # the caller passes "never" as $2, --pull never makes absent read as
+    # "cannot read"; otherwise docker's default pull applies, inside the same
+    # timeout (a pull slower than it falls through to msb, then reads as
+    # unreadable).
+    local -a _mux_pull=()
+    [[ "${DRY_RUN:-}" == "true" || "${2:-}" == "never" ]] && _mux_pull=(--pull never)
+    if _out=$(_run_with_timeout "${RC_DOCKER_READ_TIMEOUT:-120}" \
+          docker run --rm ${_mux_pull[@]+"${_mux_pull[@]}"} --entrypoint sh "$_img" -c 'cat /etc/rip-cage/boot.json' 2>/dev/null) \
+        && [[ -n "$_out" ]]; then
+      printf '%s\n' "$_out"; return 0
+    fi
+  fi
+  # msb's copy: never pulled (only read when msb already lists it), no network,
+  # no stdin. An unnamed `msb run` removes its sandbox when the command exits.
+  if _msb_image_present "$_img"; then
+    if _out=$(_run_with_timeout "${RC_MSB_READ_TIMEOUT:-60}" \
+          msb run --quiet --no-net --no-stdin --pull never --timeout "${RC_MSB_READ_TIMEOUT:-60}s" \
+            --entrypoint cat "$_img" -- /etc/rip-cage/boot.json 2>/dev/null) \
+        && [[ -n "$_out" ]]; then
+      printf '%s\n' "$_out"; return 0
+    fi
+  fi
+  return 1
 }
 
 # _up_default_multiplexer CONF
@@ -1342,7 +1371,9 @@ _up_default_multiplexer() {
 # Reading a file out of an image means starting a throwaway container for it.
 # THIS IS NOT DOCKER BACK IN THE RUNTIME PATH (ADR-029 D1): the cage itself is
 # an msb microVM, created below and unaffected; this is an inspection of an
-# image rc built, on a branch almost no launch takes. The image reference comes
+# image rc built, on a branch almost no launch takes. With no docker, the
+# throwaway is a one-shot `msb run` on msb's cached copy (rip-cage-hzod; see
+# _up_read_boot_descriptor for the order). The image reference comes
 # from the cage config's own `image:` key, because that is what msb will boot
 # (ADR-031 D2: rc passes no image argument).
 #
