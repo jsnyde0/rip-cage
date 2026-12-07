@@ -109,8 +109,10 @@ fi
 # cannot see it: a refusal and a create-then-fail both exit non-zero. So each
 # case runs with a PATH shim in front of msb that RECORDS what it was asked to
 # do, drops a sentinel for any real subcommand, and answers only `--version`
-# (rc's own preflight legitimately calls that before dispatch). The assertion
-# is the sentinel's absence.
+# (rc's own preflight legitimately calls that before dispatch) and the
+# read-only `image list`/`image inspect` (rc-hzod: the descriptor read checks
+# msb's cache when docker cannot read the image). The assertion is the
+# sentinel's absence.
 # -----------------------------------------------
 echo ""
 echo "=== Test 2: RC_MULTIPLEXER naming a multiplexer the image lacks refuses pre-create ==="
@@ -132,6 +134,11 @@ printf '%s\n' "$*" >> "${T2_LOG}"
 case "${1:-}" in
   --version) echo "msb 0.7.4-test-shim"; exit 0 ;;
 esac
+# Read-only image-cache queries create nothing: rc reads msb's image list to
+# find a boot descriptor when docker cannot (rip-cage-hzod). Answer "no image".
+if [[ "${1:-}" == image && ( "${2:-}" == list || "${2:-}" == inspect ) ]]; then
+  echo '[]'; exit 0
+fi
 : > "${T2_SENTINEL}"
 echo "test shim: msb was invoked with: $*" >&2
 exit 1
