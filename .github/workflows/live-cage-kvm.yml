@@ -57,7 +57,7 @@ on:
 
 env:
   LIVE_SUBSET: >-
-    test-pi-install.sh,test-pi-auth-mount.sh,test-pi-cage-context.sh,test-claude-unattended-start-live.sh,test-init-mount-guard-live.sh,test-claude-preferences-live.sh,test-mise-cache-isolation-live.sh,test-git-config-cover-live.sh,test-provider-env-guest-absent.sh,test-claude-json-seed-synthesis.sh,test-session-persistence.sh,test-skills.sh,test-multiplexer-composable.sh,test-mount-mode-e2e.sh,test-msb-boot-smoke.sh,test-msb-lifecycle-graceful-stop.sh,test-e2e-lifecycle.sh,test-floor-probe.sh,test-boot-descriptor.sh,test-protected-paths-ro-mount-live.sh,test-security-model-injection.sh,test-secret-not-in-msb-logs-live.sh
+    test-pi-install.sh,test-image-waste.sh,test-pi-auth-mount.sh,test-pi-cage-context.sh,test-claude-unattended-start-live.sh,test-init-mount-guard-live.sh,test-claude-preferences-live.sh,test-mise-cache-isolation-live.sh,test-git-config-cover-live.sh,test-provider-env-guest-absent.sh,test-claude-json-seed-synthesis.sh,test-session-persistence.sh,test-skills.sh,test-multiplexer-composable.sh,test-mount-mode-e2e.sh,test-msb-boot-smoke.sh,test-msb-lifecycle-graceful-stop.sh,test-e2e-lifecycle.sh,test-floor-probe.sh,test-boot-descriptor.sh,test-protected-paths-ro-mount-live.sh,test-security-model-injection.sh,test-secret-not-in-msb-logs-live.sh
   # The scratch tag the RC_IMAGE-gated files boot (they refuse rip-cage:latest).
   SCRATCH_IMAGE: rip-cage-ci:live
 
