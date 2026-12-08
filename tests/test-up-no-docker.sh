@@ -26,6 +26,19 @@ set -uo pipefail
 #   C3  RC_MULTIPLEXER unset -> the sole declared multiplexer is the default
 #   C4  negative control: msb's copy has no descriptor -> "could not be read"
 #   D1  docker info answers but docker run hangs -> bounded, falls back to msb
+#
+# rip-cage-dgwm: presence is judged by the config's own image: key.
+#   E1  docker absent, config names an msb-only image under its own tag, msb
+#       holds no rip-cage:latest, the image's version label differs from rc's
+#       -> cage created, a version note only, no docker call
+#   E2  negative control: that image absent from msb and `msb pull` fails, no
+#       docker -> refused naming the image and how to load it, no docker
+#       prerequisite, no create
+#   E3  --dry-run, image absent -> the plan names an msb pull of that image,
+#       no docker prerequisite, no create
+#   E4  docker present, the config image absent, msb pull fails -> the same
+#       refusal, no docker pull or build
+#   E5  image absent, `msb pull` succeeds, no docker -> created
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -214,6 +227,76 @@ else
   fail "D1: exit ${EX}, ${_dt}s, created=$(created && echo yes || echo no), label='$(mux_label)'; out: ${OUT}"
 fi
 unset FAKE_MSB_BOOT_DESCRIPTOR_FILE
+
+echo "=== E: the config's image: is the image rc judges (rip-cage-dgwm) ==="
+# A tag rc build does not make. The name is a test fixture; rc names no image.
+CIMG="example-derived:5b05d741"
+CONF_E="$T/conf/e.yaml"
+sed "s|^image: .*|image: ${CIMG}|" "$CONF" > "$CONF_E"
+config_image_cached() { # VERSION -- msb lists only $CIMG, at that version label
+  printf '[{"reference":"%s","digest":"%s"}]\n' "$CIMG" "$DIGEST" > "$T/images.json"
+  jq -n --arg r "$CIMG" --arg v "$1" --arg dg "$DIGEST" \
+    '{reference: $r, digest: $dg, config: {labels: {"org.opencontainers.image.version": $v}}, layers: []}' \
+    > "$T/image-inspect.json"
+}
+
+config_image_cached "0.0.0-base-it-was-built-on"
+run_up "$PATH_NODOCKER" -- up --conf "$CONF_E" "$T/ws"
+if [[ "$EX" -eq 0 ]] && created && ! grep -q 'rip-cage:latest' "$LOG" \
+    && grep -q "'${CIMG}'.*0.0.0-base-it-was-built-on" <<<"$OUT"; then
+  pass "E1: msb-only config image booted with no docker and no rip-cage:latest; version mismatch is a note (exit ${EX})"
+else
+  fail "E1: exit ${EX}, created=$(created && echo yes || echo no); log: $(cat "$LOG"); out: ${OUT}"
+fi
+
+image_absent
+export FAKE_MSB_PULL_EXIT=1
+run_up "$PATH_NODOCKER" -- up --conf "$CONF_E" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && grep -q "^msb pull ${CIMG}" "$LOG" && grep -q "'${CIMG}'" <<<"$OUT" \
+    && grep -q "msb load --tag ${CIMG}" <<<"$OUT" && ! grep -q "docker' is required" <<<"$OUT"; then
+  pass "E2: negative control: config image absent, msb pull fails -> refused naming it and how to load it (exit ${EX}), no create"
+else
+  fail "E2: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+fi
+
+run_up "$PATH_NODOCKER" -- up --dry-run --conf "$CONF_E" "$T/ws"
+if [[ "$EX" -eq 0 ]] && ! created && ! grep -q '^msb pull' "$LOG" && grep -q "Would pull ${CIMG} with msb" <<<"$OUT" \
+    && ! grep -q "docker' is required" <<<"$OUT"; then
+  pass "E3: --dry-run plans an msb pull of the config image and pulls nothing (exit ${EX})"
+else
+  fail "E3: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+fi
+run_up "$PATH_NODOCKER" -- --output json up --dry-run --conf "$CONF_E" "$T/ws"
+if [[ "$EX" -eq 0 ]] && ! created \
+    && grep '^{' <<<"$OUT" | tail -1 | jq -e --arg i "$CIMG" '.would_pull == true and .would_build_on_fail == false and .image == $i' >/dev/null 2>&1; then
+  pass "E3b: --output json --dry-run plans an msb pull of the config image, no build fallback (exit ${EX})"
+else
+  fail "E3b: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+fi
+
+# A docker that answers and holds nothing: rc must not pull or build for a
+# config image it does not make.
+UPBIN="${T}/upbin"
+mkdir -p "$UPBIN"
+# shellcheck disable=SC2016  # expanded by the fake at call time
+printf '#!/usr/bin/env bash\necho "docker $*" >> %q\n[[ "$1" == info ]] && exit 0\nexit 1\n' "$LOG" > "${UPBIN}/docker"
+chmod +x "${UPBIN}/docker"
+run_up "${FAKE_BIN}:${UPBIN}:${NODOCKER}" -- up --conf "$CONF_E" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && grep -q "msb load --tag ${CIMG}" <<<"$OUT" \
+    && ! grep -qE '^docker (pull|build|buildx)' "$LOG"; then
+  pass "E4: docker present, config image absent -> the same refusal, no docker pull or build (exit ${EX})"
+else
+  fail "E4: exit ${EX}, created=$(created && echo yes || echo no); log: $(cat "$LOG"); out: ${OUT}"
+fi
+
+export FAKE_MSB_PULL_EXIT=0
+run_up "$PATH_NODOCKER" -- up --conf "$CONF_E" "$T/ws"
+if [[ "$EX" -eq 0 ]] && created && grep -q "^msb pull ${CIMG}" "$LOG"; then
+  pass "E5: config image absent, msb pull succeeds -> created with no docker (exit ${EX})"
+else
+  fail "E5: exit ${EX}, created=$(created && echo yes || echo no); log: $(cat "$LOG"); out: ${OUT}"
+fi
+unset FAKE_MSB_PULL_EXIT
 
 echo ""
 if [[ "$FAILURES" -eq 0 ]]; then echo "ALL PASS"; exit 0; fi

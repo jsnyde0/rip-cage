@@ -76,6 +76,7 @@ fake_runtime_bin() {
   #   FAKE_MSB_ATTACH_STARTED_FILE  written when the attach begins: the pid of
   #                           the process that called msb (rc itself)
   #   FAKE_MSB_CREATE_EXIT    exit code of `msb create`
+  #   FAKE_MSB_PULL_EXIT      exit code of `msb pull` (rip-cage-dgwm)
   #   FAKE_MSB_NO_VOLUMES     when set, `msb volume inspect` exits 1 (no volumes)
   #   FAKE_MSB_START_EXIT     exit code of `msb start`
   #   FAKE_MSB_INSPECT_FILE   (above) also makes `msb inspect` exit 1 when that
@@ -95,6 +96,7 @@ if [[ "${1:-}" == "exec" ]]; then
 fi
 [[ "${1:-}" == "start" ]] && exit "${FAKE_MSB_START_EXIT:-0}"
 [[ "${1:-}" == "create" ]] && exit "${FAKE_MSB_CREATE_EXIT:-0}"
+[[ "${1:-}" == "pull" ]] && exit "${FAKE_MSB_PULL_EXIT:-0}"
 [[ "${1:-}" == "volume" && "${2:-}" == "inspect" && -n "${FAKE_MSB_NO_VOLUMES:-}" ]] && exit 1
 if [[ "${1:-}" == "remove" && -n "${FAKE_MSB_REMOVE_PROBE_PIDFILE:-}" ]]; then
   if [[ -e "${FAKE_MSB_REMOVE_PROBE_PIDFILE}" ]]; then echo "probe: gatekeeper.pid present" >> "$FAKE_LOG"; else echo "probe: gatekeeper.pid absent" >> "$FAKE_LOG"; fi

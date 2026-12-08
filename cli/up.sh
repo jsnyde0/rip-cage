@@ -3327,6 +3327,49 @@ _up_preflight_workspace() {
   fi
 }
 
+# _up_image_sync_config (rip-cage-dgwm): _up_image_sync for a config image rc
+# does not make (_UP_BOOT_IMAGE != $IMAGE). Present means msb lists it; that
+# is the copy `msb create` boots, so docker is never read.
+#
+# VERSION: a derived image (FROM rip-cage) carries the version label of the
+# base it was built on, which can trail the running rc. That is a NOTE, never
+# a re-provision: rc cannot rebuild an operator's image, and docker may be
+# absent. Rebuilding on the current base is the operator's call.
+_up_image_sync_config() {
+  _image_absent=true
+  _msb_image_present "$_UP_BOOT_IMAGE" || return 0
+  _image_absent=false
+  [[ "${RC_VERSION:-unknown}" == "unknown" ]] && return 0
+  local _label
+  _label=$(msb image inspect "$_UP_BOOT_IMAGE" --format json 2>/dev/null \
+    | jq -r '.config.labels["org.opencontainers.image.version"] // ""' 2>/dev/null) || _label=""
+  if [[ -n "$_label" && "$_label" != "$RC_VERSION" ]]; then
+    echo "Note: image '${_UP_BOOT_IMAGE}' (this cage config's image:) was built on rip-cage ${_label}; this rc is ${RC_VERSION}. Booting it as is. To pick up the current base, rebuild it: RC_IMAGE=${_UP_BOOT_IMAGE} rc build --file <your Dockerfile>" >&2
+  fi
+  return 0
+}
+
+# _up_provision_config_image (rip-cage-dgwm): a new cage needs the config's
+# image, msb does not hold it, and it is not the image rc pulls or builds.
+# Provisioning is `msb pull` of that image, no docker: the pull `msb create`
+# would otherwise run itself, made explicit so a failure is named. A failed
+# pull refuses before any msb create, naming the image and how to load it.
+_up_provision_config_image() {
+  local _img="$_UP_BOOT_IMAGE"
+  log "Image '${_img}' (this cage config's image:) is not in msb's cache; pulling it with msb..."
+  if msb pull "$_img" >&2; then
+    return 0
+  fi
+  if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+    json_error "image '${_img}' (this cage config's image:) is not in msb's image cache and 'msb pull' failed; load it with 'docker save ${_img} | msb load --tag ${_img}'" "CONFIG_IMAGE_ABSENT"
+  fi
+  echo "Error: image '${_img}' (this cage config's image:) is not in msb's image cache, 'msb pull ${_img}' failed, and it is not the image rc pulls or builds (${IMAGE})." >&2
+  echo "  Load it into msb, then retry:" >&2
+  echo "    docker save ${_img} | msb load --tag ${_img}     # an image you built locally" >&2
+  echo "  Or build it: RC_IMAGE=${_img} rc build --file <your Dockerfile>" >&2
+  exit 1
+}
+
 # _up_image_sync: stage C of cmd_up (image probe, and resync of a present image).
 # Called once, as a plain statement, so errexit stays on inside it. It shares
 # cmd_up's locals by dynamic scope; cmd_up declares _image_absent for it.
@@ -3351,6 +3394,16 @@ _up_image_sync() {
   # leg keeps today's resync-from-docker below for an operator who ran a plain
   # `docker build`). Docker is read only when its daemon answers; when the
   # image is absent, _up_provision_image demands docker via check_docker.
+  #
+  # rip-cage-dgwm: the image judged is the one msb boots, the config's own
+  # image: key (ADR-031 D2). When that is not $IMAGE (the image rc build and
+  # the GHCR pull make), rc has nothing to pull or build: _up_image_sync_config
+  # judges it by msb's copy alone and never touches docker.
+  _UP_BOOT_IMAGE=$(_up_conf_image "${_UP_CAGE_CONF:-}")
+  if [[ "$_UP_BOOT_IMAGE" != "$IMAGE" ]]; then
+    _up_image_sync_config
+    return 0
+  fi
   local _docker_current=false
   if _docker_usable && docker image inspect "$IMAGE" > /dev/null 2>&1 && _image_is_current; then
     _docker_current=true
@@ -3668,7 +3721,12 @@ _up_dry_run_plan_stopped() {
 _up_dry_run_report() {
     # rip-cage-sygz.4: a create that must provision the image needs docker;
     # say so in the plan as the real run would (check_docker reads, never writes).
-    if [[ "$would_action" == "would_create" && "$_image_absent" == "true" ]]; then
+    # rip-cage-dgwm: an absent config image rc does not make is provisioned
+    # by `msb pull`, never docker; the plan names that pull instead.
+    local _cfg_pull=false
+    [[ "$would_action" == "would_create" && "$_image_absent" == "true" \
+      && "${_UP_BOOT_IMAGE:-$IMAGE}" != "$IMAGE" ]] && _cfg_pull=true
+    if [[ "$would_action" == "would_create" && "$_image_absent" == "true" && "$_cfg_pull" == false ]]; then
       check_docker
     fi
     # A create or converge assembles the same argv the human dry-run does, so
@@ -3681,9 +3739,13 @@ _up_dry_run_report() {
       if [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
         # Image absent on new-container path — emit pull/build intent in old format
         # so test-pull-first.sh assertions (would_pull / would_build fields) stay green.
-        if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
-          jq -nc --arg image "${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}" --argjson hidden_repos "$(_up_hidden_repos_json)" \
-            '{dry_run: true, would_pull: true, would_build_on_fail: true, image: $image, action: "would_pull_and_create", hidden_repos: $hidden_repos}'
+        # rip-cage-dgwm: a config image rc does not make is an msb pull of
+        # that image, with no build fallback.
+        if [[ "$_cfg_pull" == true || -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
+          local _pull_ref="${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}" _bof=true
+          [[ "$_cfg_pull" == true ]] && { _pull_ref="$_UP_BOOT_IMAGE"; _bof=false; }
+          jq -nc --arg image "$_pull_ref" --argjson bof "$_bof" --argjson hidden_repos "$(_up_hidden_repos_json)" \
+            '{dry_run: true, would_pull: true, would_build_on_fail: $bof, image: $image, action: "would_pull_and_create", hidden_repos: $hidden_repos}'
         else
           jq -nc --argjson hidden_repos "$(_up_hidden_repos_json)" \
             '{dry_run: true, would_build: true, action: "would_build_and_create", message: "would build rip-cage image, then create container", hidden_repos: $hidden_repos}'
@@ -3697,7 +3759,9 @@ _up_dry_run_report() {
       [[ "$would_action" == "would_converge" ]] && \
         echo "  (cold-recreate: guest scratch overlay discarded; host mounts + Claude sessions survive)"
       # Image absent on new-container path — surface pull/build intent (test-pull-first.sh Tests 3+4).
-      if [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
+      if [[ "$_cfg_pull" == true ]]; then
+        echo "Would pull ${_UP_BOOT_IMAGE} with msb (this cage config's image:, not in msb's cache) and create container"
+      elif [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
         if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
           echo "Would pull ${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION} (with local-build fallback) and create container"
         else
@@ -3974,6 +4038,12 @@ _up_provision_image() {
     # so an empty _UP_CAGE_CONF means a caller outside that flow (nothing to count).
     if [[ -n "${_UP_CAGE_CONF:-}" ]]; then
       _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" quiet
+    fi
+    # rip-cage-dgwm: a config image rc does not make is msb's to pull, never
+    # docker's to pull or build; the rest of this block is for $IMAGE.
+    if [[ "${_UP_BOOT_IMAGE:-$IMAGE}" != "$IMAGE" ]]; then
+      _up_provision_config_image
+      return 0
     fi
     # rip-cage-sygz.4: the one place `rc up` needs docker -- the image is not
     # in msb, and pulling or building it is docker's job. check_docker exits
@@ -4270,7 +4340,7 @@ cmd_up() {
 
   _up_preflight_workspace
 
-  local _image_absent
+  local _image_absent _UP_BOOT_IMAGE=""
   _up_image_sync
 
   local name_disambiguated name wt_detected wt_name wt_main_git wt_error git_hooks_ro state _inspect_exit
