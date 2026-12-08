@@ -1,10 +1,10 @@
-#RUN commit=618f2700e16f6eb34f2ae7c84f992a849e3cd94c image_digest=sha256:0370081112847b7e4bf6416f0b4ec54bec8fa82951eba648da7fb6aa635a29d3 rc_e2e=0 timestamp=2026-12-08T18:37:19Z
-test-auth-secret-live.sh|PASS|12||2026-12-08T18:37:31Z
-test-claude-headless-live.sh|FAIL|12||2026-12-08T18:37:43Z
-test-pi-e2e.sh|FAIL|9||2026-12-08T18:37:53Z
-test-doctor-runnability.sh|PASS|11||2026-12-08T18:38:07Z
-test-claude-concurrency.sh|PASS|11||2026-12-08T18:38:18Z
-test-cc-managed-settings-probe.sh|PASS|104||2026-12-08T18:40:02Z
-test-cc-dcg-managed-settings.sh|PASS|102||2026-12-08T18:41:44Z
-test-msb-lifecycle-cockpit-reregistration.sh|PASS|47||2026-12-08T18:42:31Z
-test-pi-no-extensions.sh|SKIP|2|self-skip|2026-12-08T18:42:33Z
+#RUN commit=25f3292c3e8d08bb6930299f5bfb310819a31754 image_digest=sha256:0370081112847b7e4bf6416f0b4ec54bec8fa82951eba648da7fb6aa635a29d3 rc_e2e=0 timestamp=2026-12-08T22:16:47Z
+test-auth-secret-live.sh|PASS|28||2026-12-08T22:17:15Z
+test-claude-headless-live.sh|FAIL|14||2026-12-08T22:17:29Z
+test-pi-e2e.sh|FAIL|12||2026-12-08T22:17:42Z
+test-doctor-runnability.sh|PASS|26||2026-12-08T22:18:11Z
+test-claude-concurrency.sh|PASS|13||2026-12-08T22:18:25Z
+test-cc-managed-settings-probe.sh|PASS|102||2026-12-08T22:20:08Z
+test-cc-dcg-managed-settings.sh|PASS|112||2026-12-08T22:22:00Z
+test-msb-lifecycle-cockpit-reregistration.sh|PASS|54||2026-12-08T22:22:54Z
+test-pi-no-extensions.sh|SKIP|1|self-skip|2026-12-08T22:22:56Z
