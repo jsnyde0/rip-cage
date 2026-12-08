@@ -372,19 +372,19 @@ dev_ok() { if jq -e "$2" >/dev/null 2>&1 <<<"$(jobj)"; then pass "$1"; else fail
 mk_conf "$C" "$AT104"
 _confn=$(grep -cE '^  - ("|named:)' "$C" || true)
 run_up -- up --dry-run --output json --conf "$C" "$T/ws"
-[[ "$EX" -eq 0 ]] && pass "D10a under the ceiling: exit 0" || fail "D10a exit ${EX}: ${OUT}"
+if [[ "$EX" -eq 0 ]]; then pass "D10a under the ceiling: exit 0"; else fail "D10a exit ${EX}: ${OUT}"; fi
 dev_ok "D10a under the ceiling: total 104, ceiling 104, Linux x86_64, over_ceiling false, no code" \
   '.devices.total == 104 and .devices.ceiling == 104 and .devices.platform == "Linux x86_64" and .devices.over_ceiling == false and (has("code") | not) and .dry_run == true'
 dev_ok "D10b the split: config is the test's own count of config lines (${_confn}), config + rc_added = total" \
   ".devices.config == ${_confn} and (.devices.config + .devices.rc_added) == .devices.total"
 mk_conf "$C" $((AT104 + 1))
 run_up -- up --dry-run --output json --conf "$C" "$T/ws"
-[[ "$EX" -ne 0 ]] && pass "D10c over the ceiling: exit non-zero" || fail "D10c exit 0: ${OUT}"
+if [[ "$EX" -ne 0 ]]; then pass "D10c over the ceiling: exit non-zero"; else fail "D10c exit 0: ${OUT}"; fi
 dev_ok "D10c over the ceiling: the plan object is still emitted with the devices, over_ceiling true, and code DEVICE_CEILING_EXCEEDED" \
   '.devices.total == 105 and .devices.ceiling == 104 and .devices.over_ceiling == true and .code == "DEVICE_CEILING_EXCEEDED" and (.error | test("105 devices")) and (.action | startswith("would_"))'
 if grep -Eq '^msb (create|stop|remove)' "$LOG"; then fail "D10c destructive msb call: $(grep -E '^msb (create|stop|remove)' "$LOG" | head -1)"; else pass "D10c no msb create, stop or remove"; fi
 run_up "${STUB[@]}" -- up --dry-run --output json --conf "$C" "$T/ws"
-[[ "$EX" -eq 0 ]] && pass "D10d unmeasured platform: exit 0" || fail "D10d exit ${EX}: ${OUT}"
+if [[ "$EX" -eq 0 ]]; then pass "D10d unmeasured platform: exit 0"; else fail "D10d exit ${EX}: ${OUT}"; fi
 dev_ok "D10d unmeasured platform: ceiling null, over_ceiling null, platform Darwin arm64, total 105" \
   '.devices.total == 105 and .devices.ceiling == null and .devices.over_ceiling == null and .devices.platform == "Darwin arm64"'
 # A converge (stopped cage, changed config) reports through the plan object
@@ -399,7 +399,7 @@ mk_conf "$C" $((AT104 + 1)); stale_inspect
 run_up -- up --dry-run --output json --conf "$C" "$T/ws"
 dev_ok "D10f converge dry-run over the ceiling: would_converge object, over_ceiling true, code" \
   '.action == "would_converge" and .devices.over_ceiling == true and .code == "DEVICE_CEILING_EXCEEDED"'
-[[ "$EX" -ne 0 ]] && pass "D10f exit non-zero" || fail "D10f exit 0"
+if [[ "$EX" -ne 0 ]]; then pass "D10f exit non-zero"; else fail "D10f exit 0"; fi
 for _st in Running Stopped; do
   mk_inspect "$_st"
   run_up -- up --dry-run --output json --conf "$C" "$T/ws"
