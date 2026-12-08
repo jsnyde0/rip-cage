@@ -1,1 +1,1 @@
-{"dry_run":true,"would_pull":true,"would_build_on_fail":true,"image":"ghcr.io/jsnyde0/rip-cage:0.13.1","action":"would_pull_and_create","hidden_repos":[]}
+{"dry_run":true,"would_pull":true,"would_build_on_fail":true,"image":"ghcr.io/jsnyde0/rip-cage:0.13.1","action":"would_pull_and_create","hidden_repos":[],"devices":{"total":3,"config":3,"rc_added":0,"ceiling":104,"platform":"Linux x86_64","over_ceiling":false}}

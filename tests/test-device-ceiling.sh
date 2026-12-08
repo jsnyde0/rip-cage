@@ -25,6 +25,10 @@ set -uo pipefail
 #       nested-repo hides and over 104 with them is refused -- the count
 #       includes the hide lines
 #   D9  a JSON dry-run performs no host write the human dry-run does not
+#   D10 rip-cage-jafw: --dry-run --output json carries a devices object
+#       (total, config, rc_added, ceiling, platform, over_ceiling): under the
+#       ceiling, over it (the plan object still emitted, plus code and exit 1),
+#       on an unmeasured platform (ceiling null), and null on attach/resume
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
@@ -358,6 +362,51 @@ export HOME="$HOME_SAVE" XDG_CONFIG_HOME="$HOME_SAVE/.config" XDG_STATE_HOME="$H
 if [[ "$HEX" -eq 0 && "$JEX" -eq 0 ]] && diff -q "$T/snap-human" "$T/snap-json" >/dev/null; then pass "D9a JSON dry-run leaves the same host tree as the human dry-run"; else fail "D9a (human ex=${HEX}, json ex=${JEX}): $(diff "$T/snap-human" "$T/snap-json" | head -5)"; fi
 if jq -e . >/dev/null 2>&1 <<<"$(grep -v '^Would\|^Warning\|^Dropped' <<<"$JOUT" | grep '^{' | head -1)"; then pass "D9b JSON dry-run still emits its JSON object"; else fail "D9b no JSON object: ${JOUT}"; fi
 rm -f "$T/conf/a.tools.yaml"
+
+# ============================================================================
+echo "=== D10: the JSON dry-run carries the device count and the ceiling (rip-cage-jafw) ==="
+# jobj -- the first JSON object line of the last run's output
+jobj() { grep '^{' <<<"$OUT" | head -1; }
+# dev_ok LABEL JQ-PREDICATE -- the object's predicate holds
+dev_ok() { if jq -e "$2" >/dev/null 2>&1 <<<"$(jobj)"; then pass "$1"; else fail "$1 (ex=${EX}): $(jobj) // ${OUT}"; fi; }
+mk_conf "$C" "$AT104"
+_confn=$(grep -cE '^  - ("|named:)' "$C" || true)
+run_up -- up --dry-run --output json --conf "$C" "$T/ws"
+[[ "$EX" -eq 0 ]] && pass "D10a under the ceiling: exit 0" || fail "D10a exit ${EX}: ${OUT}"
+dev_ok "D10a under the ceiling: total 104, ceiling 104, Linux x86_64, over_ceiling false, no code" \
+  '.devices.total == 104 and .devices.ceiling == 104 and .devices.platform == "Linux x86_64" and .devices.over_ceiling == false and (has("code") | not) and .dry_run == true'
+dev_ok "D10b the split: config is the test's own count of config lines (${_confn}), config + rc_added = total" \
+  ".devices.config == ${_confn} and (.devices.config + .devices.rc_added) == .devices.total"
+mk_conf "$C" $((AT104 + 1))
+run_up -- up --dry-run --output json --conf "$C" "$T/ws"
+[[ "$EX" -ne 0 ]] && pass "D10c over the ceiling: exit non-zero" || fail "D10c exit 0: ${OUT}"
+dev_ok "D10c over the ceiling: the plan object is still emitted with the devices, over_ceiling true, and code DEVICE_CEILING_EXCEEDED" \
+  '.devices.total == 105 and .devices.ceiling == 104 and .devices.over_ceiling == true and .code == "DEVICE_CEILING_EXCEEDED" and (.error | test("105 devices")) and (.action | startswith("would_"))'
+if grep -Eq '^msb (create|stop|remove)' "$LOG"; then fail "D10c destructive msb call: $(grep -E '^msb (create|stop|remove)' "$LOG" | head -1)"; else pass "D10c no msb create, stop or remove"; fi
+run_up "${STUB[@]}" -- up --dry-run --output json --conf "$C" "$T/ws"
+[[ "$EX" -eq 0 ]] && pass "D10d unmeasured platform: exit 0" || fail "D10d exit ${EX}: ${OUT}"
+dev_ok "D10d unmeasured platform: ceiling null, over_ceiling null, platform Darwin arm64, total 105" \
+  '.devices.total == 105 and .devices.ceiling == null and .devices.over_ceiling == null and .devices.platform == "Darwin arm64"'
+# A converge (stopped cage, changed config) reports through the plan object
+# _up_json_output builds, not the image-absent create objects above.
+export FAKE_MSB_INSPECT_FILE="$T/inspect.json" FAKE_MSB_IMAGE_LIST_FILE="$T/images.json"
+stale_inspect() { mk_inspect Stopped; jq '.config.labels["rc.cage-conf-sha"] = "stale"' "$T/inspect.json" > "$T/inspect.stale.json" && mv "$T/inspect.stale.json" "$T/inspect.json"; }
+mk_conf "$C" "$AT104"; stale_inspect
+run_up -- up --dry-run --output json --conf "$C" "$T/ws"
+dev_ok "D10e converge dry-run: devices counted on the would_converge object" \
+  '.action == "would_converge" and .devices.total == 104 and .devices.over_ceiling == false'
+mk_conf "$C" $((AT104 + 1)); stale_inspect
+run_up -- up --dry-run --output json --conf "$C" "$T/ws"
+dev_ok "D10f converge dry-run over the ceiling: would_converge object, over_ceiling true, code" \
+  '.action == "would_converge" and .devices.over_ceiling == true and .code == "DEVICE_CEILING_EXCEEDED"'
+[[ "$EX" -ne 0 ]] && pass "D10f exit non-zero" || fail "D10f exit 0"
+for _st in Running Stopped; do
+  mk_inspect "$_st"
+  run_up -- up --dry-run --output json --conf "$C" "$T/ws"
+  dev_ok "D10g ${_st} cage, nothing to create: devices is null" '(.devices == null) and has("devices") and (.action | test("would_(attach|resume)"))'
+done
+unset FAKE_MSB_INSPECT_FILE FAKE_MSB_IMAGE_LIST_FILE
+rm -f "$T/inspect.json" "$T/inspect.json.removed"
 
 # ============================================================================
 echo "=== D7: one definition site for the constant ==="

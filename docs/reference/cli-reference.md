@@ -79,6 +79,35 @@ If msb cannot express the cover for an entry, `rc up` refuses rather than procee
 
 With a multiplexer that supports sessions, `--new` skips the picker and creates an auto-named session; `--session NAME` attaches `NAME` or creates it. Non-TTY invocations skip the picker entirely.
 
+### `rc up --dry-run --output json` — the device count
+
+A cage has a **device ceiling**: past it, libkrun fails the boot. Each config bind mount and named volume is one device, and so is every share and vsock endpoint `rc up` adds ([config.md](config.md#what-rc-up-adds-to-the-msb-create-argv)); tmpfs lines cost none. A real create or converge past the ceiling refuses before any msb call ([ADR-002](../decisions/ADR-002-rip-cage-containers.md) D11). The JSON dry-run reports the count, so a caller can check a config before using it.
+
+The dry-run object carries a `devices` key. It is an object whenever the plan would create the cage (`action` is `would_create`, `would_converge`, `would_build_and_create` or `would_pull_and_create`), and `null` when nothing would be created (`would_attach`, `would_resume`). To count an existing cage against an edited config, add `--replace`: the plan is then a create.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `devices.total` | integer | Devices the cage would have: `config` + `rc_added`. |
+| `devices.config` | integer | The config file's bind mounts and named volumes. |
+| `devices.rc_added` | integer | Shares and vsock endpoints `rc up` adds to the `msb create` argv. |
+| `devices.ceiling` | integer or `null` | The most devices that boot on this platform; `null` where no ceiling is measured. |
+| `devices.platform` | string | The platform the ceiling is for: `uname -s` and `uname -m`, space-separated, e.g. `"Linux x86_64"`. |
+| `devices.over_ceiling` | boolean or `null` | `true` when `total` > `ceiling`; `null` when `ceiling` is `null`. |
+
+Over the ceiling, the dry-run still prints the whole plan object, with `devices.over_ceiling: true`, plus `error` (the refusal text) and `code: "DEVICE_CEILING_EXCEEDED"`, and exits 1. A real `rc up` in the same state refuses with the plain `{error, code}` object. On a platform with no measured ceiling, rc proceeds and the dry-run exits 0.
+
+Over the ceiling, a fresh create (the `error` text is cut short here):
+
+```json
+{"dry_run":true,"would_build":true,"action":"would_build_and_create","message":"would build rip-cage image, then create container","hidden_repos":[],"devices":{"total":105,"config":101,"rc_added":4,"ceiling":104,"platform":"Linux x86_64","over_ceiling":true},"error":"this cage would have 105 devices (101 from your config, 4 added by rc), past the ceiling of 104 on Linux x86_64: …","code":"DEVICE_CEILING_EXCEEDED"}
+```
+
+Under the ceiling, a stopped cage whose config changed (rc prints more keys before `devices`):
+
+```json
+{"name":"projects-app","action":"would_converge","dry_run":true,"devices":{"total":42,"config":30,"rc_added":12,"ceiling":104,"platform":"Linux x86_64","over_ceiling":false}}
+```
+
 ---
 
 ## `rc build`

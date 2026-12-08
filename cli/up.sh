@@ -2259,10 +2259,15 @@ _up_device_count() {
 # count as devices, the ceiling and the platform (and ADR-002 D11's two shapes),
 # keep it in _UP_DEVICE_CEILING_MSG for the JSON error, and return 1. On a
 # platform with no measured ceiling, print the count with "ceiling unmeasured
-# on <platform>" and return 0.
+# on <platform>" and return 0. Every count it makes is also kept in
+# _UP_DEVICES_JSON, the `devices` object of the JSON dry-run (rip-cage-jafw;
+# field names documented in docs/reference/cli-reference.md), and a refusal
+# past the ceiling sets _UP_DEVICE_OVER=true (an unreadable config does not).
 _up_device_ceiling_check() {
-  local _count _platform _ceiling="" _counts _conf_n _argv_n
+  local _count _platform _ceiling="" _counts _conf_n _argv_n _over=null
   _UP_DEVICE_CEILING_MSG=""
+  _UP_DEVICES_JSON=null
+  _UP_DEVICE_OVER=false
   if ! _counts=$(_up_device_count "$_UP_CAGE_CONF"); then
     _UP_DEVICE_CEILING_MSG="could not count the devices of ${_UP_CAGE_CONF}: its mounts list is unreadable"
     echo "Error: ${_UP_DEVICE_CEILING_MSG}" >&2
@@ -2274,11 +2279,19 @@ _up_device_ceiling_check() {
   case "$_platform" in
     "Linux x86_64") _ceiling="$_RC_DEVICE_CEILING_LINUX_X86_64" ;;
   esac
+  if [[ -n "$_ceiling" ]]; then
+    _over=false
+    [[ "$_count" -gt "$_ceiling" ]] && _over=true
+  fi
+  _UP_DEVICES_JSON=$(jq -nc --argjson total "$_count" --argjson conf "$_conf_n" --argjson added "$_argv_n" \
+    --argjson ceiling "${_ceiling:-null}" --arg platform "$_platform" --argjson over "$_over" \
+    '{total: $total, config: $conf, rc_added: $added, ceiling: $ceiling, platform: $platform, over_ceiling: $over}')
   if [[ -z "$_ceiling" ]]; then
     echo "Note: this cage has ${_count} devices; ceiling unmeasured on ${_platform}, proceeding." >&2
     return 0
   fi
   [[ "$_count" -le "$_ceiling" ]] && return 0
+  _UP_DEVICE_OVER=true
   _UP_DEVICE_CEILING_MSG="this cage would have ${_count} devices (${_conf_n} from your config, ${_argv_n} added by rc), past the ceiling of ${_ceiling} on ${_platform}: libkrun fails the boot (IrqsExhausted) past it. Each mount, named volume, hidden repo and the host-tool route is one device. Mount fewer folders. Pick one: mount the folder read-only (a read-only mount is not scanned for repos and costs one device, so add ':ro' to its config line); or mount only the wanted sub-folders, one line each; or mount the folder read-write and let rc hide each repo in it, whichever needs fewer lines (ADR-002 D11). To work on the repos themselves, clone them onto an agent-owned volume instead: see examples/workbench. The ${_argv_n} added by rc (projections, symlink parents, covers, hides) are listed in docs/reference/config.md; the cage-config skill says how to opt out of the projections."
   echo "Error: ${_UP_DEVICE_CEILING_MSG}" >&2
   return 1
@@ -2331,10 +2344,17 @@ _up_dry_run_argv() {
       exit 1
     fi
     # The device ceiling, on the same final argv (ADR-002 D11): a refusal
-    # exits here in every mode, before the JSON object or the "Would run:" line.
+    # exits here, before the "Would run:" line. One exception: the JSON
+    # dry-run past the ceiling returns, and _up_dry_run_report prints the plan
+    # object with its devices, the error and the code, then exits 1
+    # (rip-cage-jafw). The quiet preflight before a real recreate always exits.
     if ! _up_device_ceiling_check; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_UP_DEVICE_CEILING_MSG" "DEVICE_CEILING_EXCEEDED"
-      exit 1
+      if [[ "$OUTPUT_FORMAT" == "json" && "$_quiet" != "quiet" && "$_UP_DEVICE_OVER" == true ]]; then
+        :
+      else
+        [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_UP_DEVICE_CEILING_MSG" "DEVICE_CEILING_EXCEEDED"
+        exit 1
+      fi
     fi
     if [[ "$_quiet" != "quiet" ]]; then
       while IFS= read -r _dry_drop_line; do
@@ -3730,90 +3750,114 @@ _up_dry_run_report() {
       check_docker
     fi
     # A create or converge assembles the same argv the human dry-run does, so
-    # the device ceiling refuses here too, before any JSON object is emitted.
+    # it counts the devices here. Past the ceiling the plan object below
+    # still prints, carrying the devices, the error and the code, and the
+    # run exits 1 (rip-cage-jafw). Attach and resume count nothing: devices null.
+    _UP_DEVICES_JSON=null
+    _UP_DEVICE_OVER=false
     if [[ "$OUTPUT_FORMAT" == "json" ]] && [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
       _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
     fi
 
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      if [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
-        # Image absent on new-container path — emit pull/build intent in old format
-        # so test-pull-first.sh assertions (would_pull / would_build fields) stay green.
-        # rip-cage-dgwm: a config image rc does not make is an msb pull of
-        # that image, with no build fallback.
-        if [[ "$_cfg_pull" == true || -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
-          local _pull_ref="${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}" _bof=true
-          [[ "$_cfg_pull" == true ]] && { _pull_ref="$_UP_BOOT_IMAGE"; _bof=false; }
-          jq -nc --arg image "$_pull_ref" --argjson bof "$_bof" --argjson hidden_repos "$(_up_hidden_repos_json)" \
-            '{dry_run: true, would_pull: true, would_build_on_fail: $bof, image: $image, action: "would_pull_and_create", hidden_repos: $hidden_repos}'
-        else
-          jq -nc --argjson hidden_repos "$(_up_hidden_repos_json)" \
-            '{dry_run: true, would_build: true, action: "would_build_and_create", message: "would build rip-cage image, then create container", hidden_repos: $hidden_repos}'
-        fi
-      else
-        _up_json_output "$name" "$would_action" "$path" "" "" "true"
+      local _dry_obj
+      _dry_obj=$(_up_dry_run_json_plan)
+      if [[ "$_UP_DEVICE_OVER" == true ]]; then
+        jq -c --argjson devices "$_UP_DEVICES_JSON" --arg error "$_UP_DEVICE_CEILING_MSG" \
+          '. + {devices: $devices, error: $error, code: "DEVICE_CEILING_EXCEEDED"}' <<<"$_dry_obj"
+        exit 1
       fi
+      jq -c --argjson devices "$_UP_DEVICES_JSON" '. + {devices: $devices}' <<<"$_dry_obj"
     else
-      echo "Would ${would_action#would_} container $name for $path"
-      # rip-cage-tsf2.9: name the cold-recreate tradeoff in the converge preview.
-      [[ "$would_action" == "would_converge" ]] && \
-        echo "  (cold-recreate: guest scratch overlay discarded; host mounts + Claude sessions survive)"
-      # Image absent on new-container path — surface pull/build intent (test-pull-first.sh Tests 3+4).
-      if [[ "$_cfg_pull" == true ]]; then
-        echo "Would pull ${_UP_BOOT_IMAGE} with msb (this cage config's image:, not in msb's cache) and create container"
-      elif [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
-        if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
-          echo "Would pull ${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION} (with local-build fallback) and create container"
-        else
-          echo "Would build rip-cage image and create container"
-        fi
-      fi
-      echo "Would mount $path -> /workspace"
-      if [[ "$wt_detected" == "true" ]]; then
-        # Mirror of the skip in _up_prepare_docker_mounts (ADR-032 D2).
-        if ! _mount_src_authority_warn "worktree main .git mount" "$wt_main_git" "${_UP_CONF_DIR:-}" "$_UP_WT_SKIP_NOTE"; then
-          echo "Would mount worktree main .git/ ($wt_main_git) -> /workspace/.git-main (writable)"
-          echo "Would mount corrected .git pointer -> /workspace/.git:ro"
-          echo "Would mount hooks, config, info -> /workspace/.git-main/{hooks,config,info}:ro (D11)"
-        fi
-      fi
-      local _dry_gc
-      for _dry_gc in ${_UP_PROTECTED_COVERS[@]+"${_UP_PROTECTED_COVERS[@]}"}; do
-        case "$_dry_gc" in
-          *"/.git/config:ro"|*"/.git/info:ro"|*"/.git/hooks:ro") echo "Would mount ${_dry_gc} (D11)" ;;
-        esac
-      done
-      for _dry_gc in ${_UP_GUEST_FILE_COVERS[@]+"${_UP_GUEST_FILE_COVERS[@]}"}; do
-        echo "Would cover ${_dry_gc} in-guest before init (protected file inside a read-only mount, rip-cage-849o)"
-      done
-      local _dry_host_key
-      _dry_host_key=$(_rc_host_project_key "$path")
-      echo "Would set RC_HOST_PROJECT_KEY=${_dry_host_key} (unifies -workspace sessions with host project key)"
-      [[ "$would_action" != "would_attach" ]] && echo "Would run init script"
-
-      # THE ARGV IS THE LAUNCHER'S CONTRACT. The "Would mount" lines above are
-      # a readable summary; this is the exact command. It is assembled by the
-      # same _up_build_msb_create_argv the real create runs, so a dry-run that
-      # prints something the real launch would not do is not possible by
-      # construction — not a second rendering that can drift from the first.
-      #
-      # _UP_DRY_RUN_NO_SIDE_EFFECTS marks the mount preparation as a preview.
-      # It is not a full read-only guarantee: the host-side dir seeds and the
-      # worktree gitfile still get written (rip-cage-47gy review).
-      # STALE CLAIM FIXED (rip-cage-ely4.7.17 fix round 3, finding 4): this
-      # used to say "--dry-run must never reach the macOS keychain" -- that
-      # guard's subject, the keychain-extraction possession path, is deleted
-      # (rip-cage-ely4.7.17; see the retirement note in _up_prepare_docker_mounts
-      # above). This flag has no consumer left in this file for that reason,
-      # but stays set here so a future host-side side effect added to
-      # _up_prepare_docker_mounts / _up_prepare_environment must opt IN to
-      # running under --dry-run (fail-closed default) rather than silently
-      # start running under the dry-run preview.
-      if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
-        _up_print_hidden_repos would
-        _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
-      fi
+      _up_dry_run_report_human
     fi
+}
+
+# _up_dry_run_json_plan: the JSON dry-run's plan object, before _up_dry_run_report
+# adds its devices (and, past the ceiling, error and code). Shares cmd_up's
+# locals by dynamic scope.
+_up_dry_run_json_plan() {
+  if [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
+    # Image absent on new-container path — emit pull/build intent in old format
+    # so test-pull-first.sh assertions (would_pull / would_build fields) stay green.
+    # rip-cage-dgwm: a config image rc does not make is an msb pull of
+    # that image, with no build fallback.
+    if [[ "$_cfg_pull" == true || -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
+      local _pull_ref="${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}" _bof=true
+      [[ "$_cfg_pull" == true ]] && { _pull_ref="$_UP_BOOT_IMAGE"; _bof=false; }
+      jq -nc --arg image "$_pull_ref" --argjson bof "$_bof" --argjson hidden_repos "$(_up_hidden_repos_json)" \
+        '{dry_run: true, would_pull: true, would_build_on_fail: $bof, image: $image, action: "would_pull_and_create", hidden_repos: $hidden_repos}'
+    else
+      jq -nc --argjson hidden_repos "$(_up_hidden_repos_json)" \
+        '{dry_run: true, would_build: true, action: "would_build_and_create", message: "would build rip-cage image, then create container", hidden_repos: $hidden_repos}'
+    fi
+  else
+    _up_json_output "$name" "$would_action" "$path" "" "" "true"
+  fi
+}
+
+# _up_dry_run_report_human: the human dry-run's plan. Shares cmd_up's locals
+# by dynamic scope.
+_up_dry_run_report_human() {
+  echo "Would ${would_action#would_} container $name for $path"
+  # rip-cage-tsf2.9: name the cold-recreate tradeoff in the converge preview.
+  [[ "$would_action" == "would_converge" ]] && \
+    echo "  (cold-recreate: guest scratch overlay discarded; host mounts + Claude sessions survive)"
+  # Image absent on new-container path — surface pull/build intent (test-pull-first.sh Tests 3+4).
+  if [[ "$_cfg_pull" == true ]]; then
+    echo "Would pull ${_UP_BOOT_IMAGE} with msb (this cage config's image:, not in msb's cache) and create container"
+  elif [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
+    if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
+      echo "Would pull ${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION} (with local-build fallback) and create container"
+    else
+      echo "Would build rip-cage image and create container"
+    fi
+  fi
+  echo "Would mount $path -> /workspace"
+  if [[ "$wt_detected" == "true" ]]; then
+    # Mirror of the skip in _up_prepare_docker_mounts (ADR-032 D2).
+    if ! _mount_src_authority_warn "worktree main .git mount" "$wt_main_git" "${_UP_CONF_DIR:-}" "$_UP_WT_SKIP_NOTE"; then
+      echo "Would mount worktree main .git/ ($wt_main_git) -> /workspace/.git-main (writable)"
+      echo "Would mount corrected .git pointer -> /workspace/.git:ro"
+      echo "Would mount hooks, config, info -> /workspace/.git-main/{hooks,config,info}:ro (D11)"
+    fi
+  fi
+  local _dry_gc
+  for _dry_gc in ${_UP_PROTECTED_COVERS[@]+"${_UP_PROTECTED_COVERS[@]}"}; do
+    case "$_dry_gc" in
+      *"/.git/config:ro"|*"/.git/info:ro"|*"/.git/hooks:ro") echo "Would mount ${_dry_gc} (D11)" ;;
+    esac
+  done
+  for _dry_gc in ${_UP_GUEST_FILE_COVERS[@]+"${_UP_GUEST_FILE_COVERS[@]}"}; do
+    echo "Would cover ${_dry_gc} in-guest before init (protected file inside a read-only mount, rip-cage-849o)"
+  done
+  local _dry_host_key
+  _dry_host_key=$(_rc_host_project_key "$path")
+  echo "Would set RC_HOST_PROJECT_KEY=${_dry_host_key} (unifies -workspace sessions with host project key)"
+  [[ "$would_action" != "would_attach" ]] && echo "Would run init script"
+
+  # THE ARGV IS THE LAUNCHER'S CONTRACT. The "Would mount" lines above are
+  # a readable summary; this is the exact command. It is assembled by the
+  # same _up_build_msb_create_argv the real create runs, so a dry-run that
+  # prints something the real launch would not do is not possible by
+  # construction — not a second rendering that can drift from the first.
+  #
+  # _UP_DRY_RUN_NO_SIDE_EFFECTS marks the mount preparation as a preview.
+  # It is not a full read-only guarantee: the host-side dir seeds and the
+  # worktree gitfile still get written (rip-cage-47gy review).
+  # STALE CLAIM FIXED (rip-cage-ely4.7.17 fix round 3, finding 4): this
+  # used to say "--dry-run must never reach the macOS keychain" -- that
+  # guard's subject, the keychain-extraction possession path, is deleted
+  # (rip-cage-ely4.7.17; see the retirement note in _up_prepare_docker_mounts
+  # above). This flag has no consumer left in this file for that reason,
+  # but stays set here so a future host-side side effect added to
+  # _up_prepare_docker_mounts / _up_prepare_environment must opt IN to
+  # running under --dry-run (fail-closed default) rather than silently
+  # start running under the dry-run preview.
+  if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
+    _up_print_hidden_repos would
+    _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
+  fi
 }
 
 # _up_attach_running: stage F of cmd_up (running cage: checks, then attach).
