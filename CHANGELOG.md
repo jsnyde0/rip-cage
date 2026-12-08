@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **An idle cage holds about half the host memory it did** (rip-cage-ky99). After init, `rc up` drops the guest's clean page cache and compacts guest memory, as guest root; msb's balloon then hands the freed pages back to the host. Init's own `claude --version` and `pi --version` had left ~160 MB of binaries cached that nothing read again. Measured on the shipped template (4G, rip-cage-release image, two fresh boots each): idle after init **~540 MB → ~240-275 MB** host RSS; Claude Code waiting at its prompt **~810 MB → ~715 MB**. A failed drop is a one-line note, never a failed launch.
+
 ## [0.14.0] - 2026-12-08
 
 rip-cage is now an **opinionated distribution of microsandbox** ([ADR-031](docs/decisions/ADR-031-opinionated-distribution-of-microsandbox.md), rip-cage-ely4): msb provides the isolation (microVM, default-deny egress and DNS, `--secret` credential non-possession, read-only mounts) and rip-cage supplies the curated agent image, one native msb config file per project, a six-verb launcher (`rc up`, `auth`, `doctor`, `build`, `test`, `destroy`), three skills and a suite that proves the cage holds. **BREAKING for anyone coming from 0.13.1:** the rip-cage config schema and its layered merge, the tools manifest, the pass-through verbs (`ls`, `attach`, `exec`, `down`, `reload`, `allowlist`, `config`, `manifest`, `setup`, `install`, `schema`, `completions`, `generate-dockerfile`) and the possession-style Claude login are gone; each project now launches from `~/.config/rip-cage/projects/<cage>.yaml` (ask the `cage-config` skill to write it), and the Claude login is a `claude setup-token` value saved once at `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK`.
