@@ -51,10 +51,12 @@ RUN apt-get update && apt-get install -y \
     openssl procps xxd \
     && rm -rf /var/lib/apt/lists/*
 
-# uv (Python package manager)
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
-    && cp /root/.local/bin/uv /usr/local/bin/uv \
-    && cp /root/.local/bin/uvx /usr/local/bin/uvx
+# uv (Python package manager). Installed straight into /usr/local/bin: the
+# installer's default (/root/.local/bin) left a second 38 MB copy behind once
+# the binaries were copied onto PATH (rip-cage-pawn). No PATH edit to any rc file.
+RUN curl -LsSf https://astral.sh/uv/install.sh \
+      | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
+    && /usr/local/bin/uv --version && /usr/local/bin/uvx --version
 
 # Mise (project toolchain provisioner) — see ADR-015
 ARG MISE_VERSION=2026.4.5
@@ -71,13 +73,21 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
 # registry fails fast instead of hanging the build for ~80 min across many
 # transitive deps. Outer retry loops (below) absorb transient EIDLETIMEOUTs.
 # Written to /root/.npmrc — inherited by every npm install in this stage.
+# Every `npm install -g` RUN below ends by removing /root/.npm, npm's download
+# cache (~460 MB across the three installs). It must go in the SAME RUN: a later
+# layer's rm only hides bytes the earlier layer still ships (rip-cage-pawn;
+# tests/test-image-waste.sh checks both the path and the layer history).
 RUN npm config set fetch-timeout 90000 \
     && npm config set fetch-retries 1 \
     && npm config set fetch-retry-mintimeout 5000 \
     && npm config set fetch-retry-maxtimeout 20000
 
-# Bun
-RUN npm install -g bun@${BUN_VERSION}
+# Bun. npm installs every CPU build of bun as an optional @oven/* package;
+# bun's postinstall copies the one this machine runs into bun/bin, so the
+# packages are dead weight (~260 MB) and go in the same RUN (rip-cage-pawn).
+RUN npm install -g bun@${BUN_VERSION} \
+    && rm -rf "$(npm root -g)/bun/node_modules/@oven" /root/.npm \
+    && bun --version
 
 # gh CLI
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
@@ -107,14 +117,16 @@ RUN for i in 1 2 3; do \
       npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && break; \
       [ "$i" = 3 ] && exit 1; \
       echo "claude-code npm install failed (attempt $i/3); retrying in 10s" && sleep 10; \
-    done
+    done \
+    && rm -rf /root/.npm
 
 # Pi coding agent — bounded retry loop survives transient registry flakiness.
 RUN for i in 1 2 3; do \
       npm install -g @mariozechner/pi-coding-agent@${PI_VERSION} && break; \
       [ "$i" = 3 ] && exit 1; \
       echo "pi-coding-agent npm install failed (attempt $i/3); retrying in 10s" && sleep 10; \
-    done
+    done \
+    && rm -rf /root/.npm
 
 # Per-tool launch wrappers (ADR-027 D4, ADR-031 D4). The manifest's launch_args
 # codegen is gone; the wrapper is baked here for claude and pi instead, and an

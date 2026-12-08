@@ -207,6 +207,7 @@ NEEDS_CONTAINER=(
   # dropped without a home.
   "test-pi-e2e.sh"           # calls rc up; pi creds ride msb secrets copied from the host (secrets/OPENROUTER, host pi's openai-codex login); SKIPs per provider without one
   "test-pi-install.sh"       # runs docker run --rm rip-cage:latest; requires a pre-built rip-cage image
+  "test-image-waste.sh"      # rip-cage-pawn: docker run + history on a built image (RC_WASTE_IMAGE, default rip-cage:latest); SKIPs without it
   "test-pi-auth-mount.sh"    # calls rc up to create a live container; inspects container env + mounts
   "test-pi-cage-context.sh"  # calls rc up to create a live container; inspects CLAUDE.md inside cage
   "test-claude-concurrency.sh" # requires a live rip-cage container with Claude auth (ANTHROPIC_API_KEY or OAuth)
@@ -961,6 +962,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-git-config-cover-live.sh"   # rip-cage-rsh9.2: in a real cage, core.fsmonitor writes fail in the workspace and a second mounted repo, .git cannot be renamed away, push -u and a bare push still land (NEEDS_CONTAINER; SKIPs without a scratch RC_IMAGE)
   run_test "${SCRIPT_DIR}/test-provider-env-guest-absent.sh"   # rip-cage-565x: in a real cage, host-exported provider API keys never appear in the guest env or any process environ; the OPENROUTER secrets: placeholder does (NEEDS_CONTAINER; SKIPs without a scratch RC_IMAGE)
   run_test "${SCRIPT_DIR}/test-pi-install.sh"
+  run_test "${SCRIPT_DIR}/test-image-waste.sh"   # rip-cage-pawn: the built image carries no npm cache, unused bun builds or second uv, each removed in its install layer, and claude/pi/bun/uv/uvx answer (NEEDS_CONTAINER; RC_WASTE_IMAGE, default rip-cage:latest)
   run_test "${SCRIPT_DIR}/test-pi-auth-mount.sh"
   run_test "${SCRIPT_DIR}/test-pi-cage-context.sh"
   run_test "${SCRIPT_DIR}/test-pi-e2e.sh"
