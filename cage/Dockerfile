@@ -17,9 +17,11 @@ ARG BEADS_VERSION=v1.3.0
 RUN apt-get update && apt-get install -y libicu-dev libzstd-dev pkg-config git && rm -rf /var/lib/apt/lists/*
 # Clone + build (not `go install @latest`): upstream's go.mod carries a `replace`
 # directive, which `go install` rejects unless the module is the main module.
+# -s -w drops the symbol table and DWARF debug info (~54 MB of bd-real's 208 MB);
+# panics still print function names and lines (rip-cage-4bvb).
 RUN git clone --depth=1 --branch ${BEADS_VERSION} https://github.com/steveyegge/beads.git /src/beads \
  && cd /src/beads \
- && go build -o /go/bin/bd ./cmd/bd
+ && go build -ldflags='-s -w' -o /go/bin/bd ./cmd/bd
 
 # Stage 2: Runtime (previously Stage 3+4; rust-builder removed in rip-cage-wlwc.10 — dcg is opt-in via manifest ADR-025 D2/ADR-005 D12)
 # Stage 4: Runtime — sentinel for manifest from-source builder stage injection (rip-cage-buuo.2)
@@ -39,6 +41,21 @@ ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
 # builds from its synthesised seed (rip-cage-jimf.9); the host ~/.claude.json is never
 # mounted (rip-cage-p4ss.8). settings.json, projects/, sessions/ stay put.
 ENV CLAUDE_CONFIG_DIR=/home/agent/.claude
+
+# No package docs, man pages, info pages or translations (~130 MB across the
+# apt, nodejs and gh installs; rip-cage-4bvb). dpkg skips the paths at unpack,
+# so this must come BEFORE the first apt-get install: a later `rm` only hides
+# bytes an earlier layer still ships. Copyright files stay. A default, not
+# floor: an extending Dockerfile that wants docs for its own installs removes
+# this file first (`RUN rm /etc/dpkg/dpkg.cfg.d/rip-cage-nodoc`).
+RUN printf '%s\n' \
+      'path-exclude /usr/share/doc/*' \
+      'path-include /usr/share/doc/*/copyright' \
+      'path-exclude /usr/share/man/*' \
+      'path-exclude /usr/share/info/*' \
+      'path-exclude /usr/share/locale/*' \
+      'path-include /usr/share/locale/locale.alias' \
+      > /etc/dpkg/dpkg.cfg.d/rip-cage-nodoc
 
 # System packages
 # iptables/ip6tables-legacy + dnsutils were installed for the in-cage egress
@@ -121,11 +138,21 @@ RUN for i in 1 2 3; do \
     && rm -rf /root/.npm
 
 # Pi coding agent — bounded retry loop survives transient registry flakiness.
+# pi's koffi dependency ships a prebuild for ~17 OS/CPU pairs; only this
+# machine's linux_<arch> one loads, so the rest (~24 MB) go in the same RUN,
+# and the RUN fails if koffi then no longer loads (rip-cage-4bvb). An arch with
+# no matching directory keeps them all.
 RUN for i in 1 2 3; do \
       npm install -g @mariozechner/pi-coding-agent@${PI_VERSION} && break; \
       [ "$i" = 3 ] && exit 1; \
       echo "pi-coding-agent npm install failed (attempt $i/3); retrying in 10s" && sleep 10; \
     done \
+    && _k="$(npm root -g)/@mariozechner/pi-coding-agent/node_modules/koffi" \
+    && _keep="linux_$(node -p process.arch)" \
+    && if [ -d "${_k}/build/koffi/${_keep}" ]; then \
+         find "${_k}/build/koffi" -mindepth 1 -maxdepth 1 ! -name "${_keep}" -exec rm -rf {} +; \
+       fi \
+    && node -e "require('${_k}')" \
     && rm -rf /root/.npm
 
 # Per-tool launch wrappers (ADR-027 D4, ADR-031 D4). The manifest's launch_args

@@ -15,7 +15,19 @@
 # that deletes one of these paths and is not the install layer would still
 # pass W1-W3 while saving nothing.
 #
-# T1 is the other half: every tool the strip touches still answers --version.
+# A second pass (rip-cage-4bvb) adds three more classes:
+#
+#   W4  docs, man pages, info, translations   dpkg path-exclude config written
+#                                before the first apt-get install, so no package
+#                                lays them down (copyright files are kept)
+#   W5  bd-real's debug info     the go-builder links with -s -w
+#   (W6 left unused: libicu-dev/libzstd-dev stay until rip-cage-0xm8.1 rules
+#    on the C build toolchain, ADR-027 D5.)
+#   W7  koffi's prebuilds for other platforms   pi's koffi ships ~17 CPU/OS
+#                                builds; the pi RUN keeps this machine's one
+#
+# T1 is the other half: every tool the strip touches still answers --version,
+# and T2 loads koffi the way pi does.
 #
 # Tier: NEEDS_CONTAINER (needs a built image). RC_WASTE_IMAGE names the image
 # under test, default rip-cage:latest. Self-skips without docker or the image.
@@ -53,11 +65,49 @@ for spec in \
   fi
 done
 
+echo "=== W4: no package docs, man pages or translations beyond the debian base ==="
+# The base layer (debian:trixie) ships ~8M docs, ~5M man, ~32M locale we
+# cannot reclaim; the ceilings sit just above it. Before the strip: 69M/29M/77M.
+for spec in "/usr/share/doc:15" "/usr/share/man:8" "/usr/share/locale:40"; do
+  path="${spec%%:*}"; cap="${spec#*:}"
+  mb=$(_root "du -sm '$path' | cut -f1")
+  if [[ "$mb" =~ ^[0-9]+$ ]] && (( mb <= cap )); then
+    pass "W4 $path is ${mb}M (<= ${cap}M)"
+  else
+    fail "W4 $path is <= ${cap}M" "$mb"
+  fi
+done
+if out=$(_root "test -f /usr/share/doc/git/copyright && test -f /usr/share/doc/nodejs/copyright"); then
+  pass "W4 package copyright files are kept"
+else
+  fail "W4 package copyright files are kept" "$out"
+fi
+
+echo "=== W5: bd-real carries no debug info ==="
+out=$(_root "readelf -S /usr/local/bin/bd-real | grep -c '\.debug_' || true")
+if [[ "$out" == "0" ]]; then
+  pass "W5 bd-real has no .debug_* sections"
+else
+  fail "W5 bd-real has no .debug_* sections" "$out"
+fi
+
+echo "=== W7: koffi keeps only this platform's prebuild ==="
+KOFFI=/usr/lib/node_modules/@mariozechner/pi-coding-agent/node_modules/koffi
+out=$(_root "ls '$KOFFI/build/koffi'")
+n=$(printf '%s\n' "$out" | grep -c . || true)
+if [[ "$n" == "1" ]]; then
+  pass "W7 koffi ships one prebuild: $out"
+else
+  fail "W7 koffi ships one prebuild" "$n dirs: $(printf '%s' "$out" | tr '\n' ' ')"
+fi
+
 echo "=== L1: each removal rides its install layer ==="
 # A RUN that removes the npm cache or bun's @oven packages must also be the
 # RUN that installs with npm; otherwise the bytes sit in an earlier layer.
 hist=$(docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" 2>&1)
-stray=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*(/root/\.npm|@oven)' | grep -v 'npm install' || true)
+stray=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*(/root/\.npm|@oven|koffi)' | grep -v 'npm install' || true)
+# Docs, man pages and translations leave by dpkg config, never by a later rm.
+stray+=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*/usr/share/(doc|man|locale|info)' || true)
 if [[ -z "$stray" ]]; then
   pass "L1 no layer removes npm leftovers apart from its install"
 else
@@ -65,13 +115,20 @@ else
 fi
 
 echo "=== T1: every touched tool still answers ==="
-for tool in claude pi bun uv uvx; do
+for tool in claude pi bun uv uvx bd; do
   if out=$(docker run --rm --entrypoint "$tool" "$IMAGE" --version 2>&1) && [[ -n "$out" ]]; then
     pass "T1 $tool --version: $(printf '%s' "$out" | head -1)"
   else
     fail "T1 $tool --version exits 0" "$out"
   fi
 done
+
+echo "=== T2: koffi still loads the way pi loads it ==="
+if out=$(docker run --rm --entrypoint node "$IMAGE" -e "require('$KOFFI'); console.log('koffi ok')" 2>&1) && [[ "$out" == *"koffi ok"* ]]; then
+  pass "T2 koffi loads"
+else
+  fail "T2 koffi loads" "$(printf '%s' "$out" | tail -2)"
+fi
 
 echo
 if [[ "$FAILURES" -gt 0 ]]; then
