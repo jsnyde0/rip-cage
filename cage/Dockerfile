@@ -159,12 +159,14 @@ RUN mkdir -p /usr/local/lib/rip-cage/bin \
 # to the agent; the helper refuses a symlink anywhere in the path and skips
 # hardlinks, which a raw `chown` grant did not -- rip-cage-rsh9.1 round 2), and
 # one exact-argv sysctl that can only LOWER legacy_tiocsti (closes TIOCSTI
-# keystroke injection; init runs it each boot). No package manager: apt-get/dpkg
+# keystroke injection; init runs it each boot), and two exact-argv sysctls that
+# can only drop clean page cache and compact memory (init's drop-init-cache step
+# hands its leftover cache back to the host, rip-cage-ky99). No package manager: apt-get/dpkg
 # each run arbitrary code as root, so installs belong in the FROM-extension
 # Dockerfile at build time (ADR-031 D4, rip-cage-rsh9.1).
 RUN groupadd -g 1000 agent \
     && useradd -m -u 1000 -g agent -s /usr/bin/zsh agent \
-    && echo "agent ALL=(ALL) NOPASSWD: /usr/sbin/sysctl -w dev.tty.legacy_tiocsti\=0, /usr/local/lib/rip-cage/own-agent-dir claude, /usr/local/lib/rip-cage/own-agent-dir claude-state, /usr/local/lib/rip-cage/own-agent-dir pi-agent, /usr/local/lib/rip-cage/own-agent-dir mise" > /etc/sudoers.d/agent \
+    && echo "agent ALL=(ALL) NOPASSWD: /usr/sbin/sysctl -w dev.tty.legacy_tiocsti\=0, /usr/sbin/sysctl -w vm.drop_caches\=3, /usr/sbin/sysctl -w vm.compact_memory\=1,/usr/local/lib/rip-cage/own-agent-dir claude, /usr/local/lib/rip-cage/own-agent-dir claude-state, /usr/local/lib/rip-cage/own-agent-dir pi-agent, /usr/local/lib/rip-cage/own-agent-dir mise" > /etc/sudoers.d/agent \
     && chmod 0440 /etc/sudoers.d/agent
 
 # rip-proxy user + /opt/rip-cage-proxy venv (PyYAML/dnspython for the SNI
@@ -243,6 +245,9 @@ COPY --chmod=0555 cage/floor/floor-probe.sh /usr/local/lib/rip-cage/floor-probe.
 RUN chown root:root /usr/local/lib/rip-cage/floor-probe.sh \
     && chmod 0555 /usr/local/lib/rip-cage/floor-probe.sh
 COPY --chmod=0755 cage/init/init-rip-cage.sh /usr/local/bin/init-rip-cage.sh
+# init's last step (rip-cage-ky99): drops its leftover page cache. A default,
+# not floor -- an extending Dockerfile turns it off with `RUN rm` on this path.
+COPY --chmod=0755 cage/init/drop-init-cache /usr/local/lib/rip-cage/drop-init-cache
 # The host-tool line's in-cage client (ADR-032 D6): root-owned, 0555, probe-checked
 # (guard-file /usr/local/bin/host-tool) like the floor probe above.
 COPY cage/substrate/host-tool /usr/local/bin/host-tool

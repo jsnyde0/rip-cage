@@ -27,6 +27,7 @@ Go is build-stage only — it compiles `bd` and is not present at runtime.
 The cage runs as `agent` (uid 1000), never root. Sudo is restricted to exact command paths in `/etc/sudoers.d/agent`, with no wildcards:
 
 - `/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0` — init closes TIOCSTI keystroke injection each boot (the exact argv, so it can only lower the value)
+- `/usr/sbin/sysctl -w vm.drop_caches=3` and `/usr/sbin/sysctl -w vm.compact_memory=1` — init's last step, `/usr/local/lib/rip-cage/drop-init-cache`, hands the page cache init itself filled back to the host (an idle cage ~540 → ~250 MB host memory). A default, not floor: turn it off with `RUN rm /usr/local/lib/rip-cage/drop-init-cache` in your own Dockerfile
 - `/usr/local/lib/rip-cage/own-agent-dir` with one of four fixed targets — `claude`, `claude-state`, `pi-agent`, `mise` — so init can hand root-created mount dirs back to the agent. It refuses a symlink anywhere in the path and skips hardlinked files; a raw `chown` grant would follow a symlink to any root file
 
 There is no sudo for a package manager — no `apt-get`, `dpkg` or `npm -g`. Each runs arbitrary code as root, which would let a steered agent rewrite every root-owned guard ([ADR-002 D12](../decisions/ADR-002-rip-cage-containers.md)). System packages go in your `FROM rip-cage:latest` Dockerfile at build time; user-level installs (`mise`, `uv`, `npm` without `-g`, `cargo`) need no root. A caged agent that needs a missing package asks the host to add it, the same loop as a denied egress host.

@@ -92,8 +92,12 @@ echo "-- Test 7: sudoers pins sysctl to legacy_tiocsti=0 and init runs it --"
 INIT="${REPO_ROOT}/cage/init/init-rip-cage.sh"
 if ! echo "$DOCKERFILE_GRANT" | grep -qx '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0'; then
   fail "sudoers lacks the exact '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' grant"
-elif echo "$DOCKERFILE_GRANT" | grep 'sysctl' | grep -vqx '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0'; then
-  fail "sudoers grants sysctl beyond the one pinned argv"
+elif echo "$DOCKERFILE_GRANT" | grep 'sysctl' \
+    | grep -vxF -e '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' \
+      -e '/usr/sbin/sysctl -w vm.drop_caches=3' -e '/usr/sbin/sysctl -w vm.compact_memory=1' | grep -q .; then
+  # The two vm.* lines are init's drop-init-cache step (rip-cage-ky99,
+  # tests/test-guest-memory-reclaim.sh); each exact argv only frees memory.
+  fail "sudoers grants sysctl beyond the three pinned argvs"
 elif ! grep -q 'sudo -n /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' "$INIT"; then
   fail "init-rip-cage.sh does not run the pinned sysctl grant"
 else

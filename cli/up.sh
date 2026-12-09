@@ -2472,26 +2472,6 @@ _up_init_container() {
   else
     _rc_exec_sanitized _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false   # guest output, filtered (rip-cage-zpvb)
   fi
-  [[ "$_UP_INIT_OK" == "true" ]] && _up_reclaim_guest_memory "$_name"
-  return 0
-}
-
-
-# _up_reclaim_guest_memory NAME (rip-cage-ky99) — hand init's leftover guest
-# page cache back to the host. A cage costs the host every guest page it has
-# touched: init's `claude --version` and `pi --version` alone pull ~160 MB of
-# binaries into the guest page cache that nothing reads again until an agent
-# starts. msb's virtio-balloon reports free guest pages to the host, so syncing,
-# dropping the clean cache and compacting (page reporting only hands back whole
-# 2 MB blocks) returns them: an idle cage measured ~545 MB host RSS before,
-# ~320 MB after. Guest root, as _up_apply_guest_file_covers is; the agent holds
-# no such grant. Runs after every init (create and resume). An optimisation
-# only: a failure is a one-line note, never a failed launch.
-_up_reclaim_guest_memory() {
-  local _name="$1"
-  _msb_exec "$_name" -u root -- sh -c 'sync && sysctl -q -w vm.drop_caches=3 && sysctl -q -w vm.compact_memory=1' >/dev/null 2>&1 \
-    || log "Note: could not drop the guest page cache after init; the cage runs, it just holds more host memory."
-  return 0
 }
 
 

@@ -1,0 +1,26 @@
+#!/bin/sh
+# drop-init-cache — hand init's leftover page cache back to the host
+# (rip-cage-ky99). Installed at /usr/local/lib/rip-cage/drop-init-cache; init
+# runs it as its last step, only if the file is present.
+#
+# A cage costs the host every guest page it holds. Init's own checks
+# (`claude --version`, `pi --version`, the rest of init) leave ~240 MB of clean
+# page cache nothing reads again until an agent starts. msb's balloon reports
+# FREE guest pages back to the host, in whole 2 MB blocks, so: sync, drop the
+# clean cache, compact. Measured: an idle cage ~540 MB -> ~240-275 MB host RSS;
+# Claude at its prompt ~810 -> ~715 MB.
+#
+# A default, not floor (ADR-005 D12). To turn it off, add to your own
+# Dockerfile:   RUN rm /usr/local/lib/rip-cage/drop-init-cache
+# The two sudo lines it uses are exact argv (ADR-002 D12): they can only drop
+# clean cache and compact memory, never run code as root.
+#
+# An optimisation only: any failure is one WARN line and exit 0.
+sync
+if sudo -n /usr/sbin/sysctl -w vm.drop_caches=3 >/dev/null 2>&1 \
+  && sudo -n /usr/sbin/sysctl -w vm.compact_memory=1 >/dev/null 2>&1; then
+  :
+else
+  echo "[rip-cage] WARN: could not drop init's page cache — the cage runs, it just holds more host memory" >&2
+fi
+exit 0

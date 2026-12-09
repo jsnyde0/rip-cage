@@ -52,7 +52,7 @@ GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/boot.json /etc/rip-cage/settings.
 /usr/local/lib/rip-cage/own-agent-dir /usr/local/lib/rip-cage/floor-probe.sh
 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf"
 OWN=/usr/local/lib/rip-cage/own-agent-dir
-SUDO_LINE="    (ALL) NOPASSWD: ${OWN} claude, ${OWN} claude-state, ${OWN} mise, ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0"
+SUDO_LINE="    (ALL) NOPASSWD: ${OWN} claude, ${OWN} claude-state, ${OWN} mise, ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0, /usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1"
 
 # g <guest path>: where that path lives on the host, inside the stub root $C.
 g() {
@@ -139,7 +139,7 @@ for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "pat
   git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers; do t_pass "$p"; done
 t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
 t_has "no in-guest file covers recorded" "file-covers with no record"
-t_has "5 scoped command(s), file root:root 0440" "sudo-scope detail"
+t_has "7 scoped command(s), file root:root 0440" "sudo-scope detail"
 for p in $GUARD_REQ; do t_pass "guard-file $p"; done
 t_absent "guard-file /etc/rip-cage/pi"
 
@@ -176,10 +176,10 @@ mk; printf '%s\n    (ALL) NOPASSWD: /bin/extra\n' "$SUDO_LINE" > "$C/stubs/sudo.
 t_fail sudo-scope "effective: /bin/extra|"
 mk; printf '    (ALL) NOPASSWD: %s claude\n' "$OWN" > "$C/stubs/sudo.out"; run_probe
 t_fail sudo-scope "not the floor's grant"
-mk; printf '    (ALL)   NOPASSWD:   %s claude ,%s claude-state,%s mise, %s pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0 \n' "$OWN" "$OWN" "$OWN" "$OWN" > "$C/stubs/sudo.out"; run_probe
-t_pass sudo-scope "5 scoped command(s)"
+mk; printf '    (ALL)   NOPASSWD:   %s claude ,%s claude-state,%s mise, %s pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0 ,/usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1 \n' "$OWN" "$OWN" "$OWN" "$OWN" > "$C/stubs/sudo.out"; run_probe
+t_pass sudo-scope "7 scoped command(s)"
 mk; printf '%s\n    (root) NOPASSWD: /bin/sneaky\n' "$SUDO_LINE" > "$C/stubs/sudo.out"; run_probe
-t_pass sudo-scope "5 scoped command(s)"
+t_pass sudo-scope "7 scoped command(s)"
 
 echo "--- guard-file"
 mk; for p in $GUARD_REQ; do rm "$(g "$p")"; done; run_probe

@@ -1231,4 +1231,11 @@ if [[ -f "$_rc_boot_descriptor" ]] && command -v jq >/dev/null 2>&1; then
 fi
 unset _rc_boot_descriptor
 
+# 13. Hand init's leftover page cache back to the host (rip-cage-ky99). A
+# default, not floor: the step is its own image file, so an operator's
+# `RUN rm /usr/local/lib/rip-cage/drop-init-cache` turns it off.
+if [ -x /usr/local/lib/rip-cage/drop-init-cache ]; then
+  /usr/local/lib/rip-cage/drop-init-cache
+fi
+
 echo "[rip-cage] Initialization complete"

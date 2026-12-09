@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **An idle cage holds about half the host memory it did** (rip-cage-ky99). After init, `rc up` drops the guest's clean page cache and compacts guest memory, as guest root; msb's balloon then hands the freed pages back to the host. Init's own `claude --version` and `pi --version` had left ~160 MB of binaries cached that nothing read again. Measured on the shipped template (4G, rip-cage-release image, two fresh boots each): idle after init **~540 MB → ~240-275 MB** host RSS; Claude Code waiting at its prompt **~810 MB → ~715 MB**. A failed drop is a one-line note, never a failed launch.
+- **An idle cage holds about half the host memory it did** (rip-cage-ky99). Init's last step, `/usr/local/lib/rip-cage/drop-init-cache`, syncs, drops the guest's clean page cache and compacts guest memory; msb's balloon then hands the freed pages back to the host. Init's own `claude --version` and `pi --version` had left ~160 MB of binaries cached that nothing read again. Root comes from two new exact-argv sudo lines, `sysctl -w vm.drop_caches=3` and `sysctl -w vm.compact_memory=1` (ADR-002 D12; the floor probe's `sudo-scope` list gains both). It is an image file, not an `rc` step: turn it off with `RUN rm /usr/local/lib/rip-cage/drop-init-cache` in your own Dockerfile. A failed drop is one WARN line, never a failed init. Measured on the shipped template (4G, two fresh boots each): idle after init **~540 MB → ~MEASURED** host RSS; Claude Code waiting at its prompt **~810 MB → ~MEASURED**. Needs `rc build`.
 
 ## [0.14.0] - 2026-12-08
 

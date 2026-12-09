@@ -218,7 +218,9 @@ _rc_floor_sudo_expected='/usr/local/lib/rip-cage/own-agent-dir claude
 /usr/local/lib/rip-cage/own-agent-dir claude-state
 /usr/local/lib/rip-cage/own-agent-dir mise
 /usr/local/lib/rip-cage/own-agent-dir pi-agent
-/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0'
+/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0
+/usr/sbin/sysctl -w vm.compact_memory=1
+/usr/sbin/sysctl -w vm.drop_caches=3'
 _rc_floor_sudoers=/etc/sudoers.d/agent
 if [ ! -f "$_rc_floor_sudoers" ]; then
   check "sudo-scope" "fail" "${_rc_floor_sudoers} is missing — the agent's scoped grant is gone"
