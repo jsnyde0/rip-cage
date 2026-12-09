@@ -1,10 +1,10 @@
 class RipCage < Formula
   desc "Tested microsandbox (msb) distribution for running Claude Code with permissions off"
   homepage "https://github.com/jsnyde0/rip-cage"
-  url "https://github.com/jsnyde0/rip-cage/archive/refs/tags/v0.13.1.tar.gz"
+  url "https://github.com/jsnyde0/rip-cage/archive/refs/tags/v0.14.0.tar.gz"
   # PLACEHOLDER — updated post-tag by packaging/scripts/update-formula-sha.sh.
   # See "Release ceremony" in docs/decisions/ADR-008-open-source-publication.md D6/D8.
-  sha256 "7f3d8f49344050585d14f62414b25d8f97cf00c30f4bc8cad7ff699ff3b5e66f"
+  sha256 "3932ec9cdf1b61d6735d7f7fcc14c26ad19003ac3d097b2db2f84cfc32b433af"
   license "MIT"
 
   head "https://github.com/jsnyde0/rip-cage.git", branch: "main"
