@@ -28,8 +28,8 @@
 # msb only when you give them on the `rc up` command line, for that launch.
 # `memory:` is a ceiling, not a reservation: the host backs guest pages lazily
 # on first touch and takes back only what the guest frees, so a cage costs
-# what it holds, up to this number (rc up drops init's page cache for you).
-# Each GB here also costs ~50 MB of guest kernel overhead whether used or not.
+# what it holds, up to this number (the image's init drops its own page cache
+# for you). Each GB here also costs ~50 MB of guest kernel overhead, used or not.
 image: rip-cage:latest
 cpus: 2
 memory: 4G

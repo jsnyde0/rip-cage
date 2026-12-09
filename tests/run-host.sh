@@ -1100,8 +1100,8 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-image-drift-resume.sh"    # rip-cage-jnvb: rc up image-ID drift guard on resume — full-rc-through-fake-docker-shim T1-T6, host-only, no live container needed
   run_test "${SCRIPT_DIR}/test-resume-version-skew.sh"    # rip-cage-h2hl: warn-only version-skew line on resume (existing cage image label vs RC_VERSION), shimmed msb/docker
   run_test "${SCRIPT_DIR}/test-update-formula-sha.sh"    # rip-cage-jnxo.4: update-formula-sha.sh refuses to pin unless GitHub tarball == local tag git archive (local fixtures, no network)
+  run_test "${SCRIPT_DIR}/test-guest-memory-reclaim.sh"     # rip-cage-ky99: init's last step drops its page cache from a removable image file, via two exact-argv sysctl sudo lines; never fails init; rc has no guest-root step
   run_test "${SCRIPT_DIR}/test-guest-output-sanitize.sh"    # rip-cage-p4ss.4: guest-derived strings in human-mode output carry no control bytes; tmux recipe clipboard/passthrough/titles off
-  run_test "${SCRIPT_DIR}/test-guest-memory-reclaim.sh"     # rip-cage-ky99: after init, rc up drops the guest page cache as guest root; a failure never fails the launch
   run_test "${SCRIPT_DIR}/test-multiplexer-fixed-at-create.sh"    # rip-cage-1yqa: RC_MULTIPLEXER differing from an existing cage's stored multiplexer is refused with the --replace hint; --replace applies it
   run_test "${SCRIPT_DIR}/test-multiplexer-default-at-create.sh"  # rip-cage-sfo3: unset RC_MULTIPLEXER at create takes the image's sole declared multiplexer; zero/several -> none; converge keeps the stored value; a recreate that keeps a value other than the image's sole declared one logs a note (rip-cage-kaqe)
   run_test "${SCRIPT_DIR}/test-doctor-json-doc.sh"       # rip-cage-bbjn: rc doctor --output json top-level field set derived from cli/doctor.sh vs documented in docs/reference/cli-reference.md, both directions, host-only static check
