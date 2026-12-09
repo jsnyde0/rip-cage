@@ -46,6 +46,7 @@ fi
 # The call must come after the daemons start (their page cache counts too) and
 # be guarded by -x, so an image that removed the file boots silently.
 _call_line=$(grep -nF "$STEP_DST" "$INIT" | grep -v '^[0-9]*:[[:space:]]*#' | head -1 | cut -d: -f1)
+# shellcheck disable=SC2016  # literal $ — matching the source text of init, not expanding it
 _daemons_line=$(grep -n '_rc_start_daemons "\$_rc_boot_descriptor"' "$INIT" | head -1 | cut -d: -f1)
 _done_line=$(grep -n 'Initialization complete' "$INIT" | tail -1 | cut -d: -f1)
 if [[ -z "$_call_line" ]]; then
