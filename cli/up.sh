@@ -2437,6 +2437,21 @@ _up_start_container() {
       echo "Error: Container name $_name is already in use" >&2
       return 1
     fi
+    # rip-cage-i66t: msb >= 0.8.2 refuses to create a NEW sandbox from an image
+    # an older msb loaded (no load provenance recorded, so it asks a registry).
+    # Resumes are unaffected; one fresh `msb load` of the image clears it.
+    if [[ "$msb_stderr" == *"Not authorized"* ]]; then
+      local _img _hint
+      _img=$(_up_conf_image "${_UP_CAGE_CONF:-}")
+      _hint="msb refused '${_img}' from its image cache. An image loaded by msb older than 0.8.2 has no record of how it was loaded, so msb 0.8.2+ asks a registry for it. If you built it locally, reload it once: 'docker save ${_img} | msb load --tag ${_img}' (or re-run 'rc build'), then 'rc up' again."
+      if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+        json_error "Failed to create container $_name: ${msb_stderr}. ${_hint}" "IMAGE_RELOAD_NEEDED"
+      fi
+      echo "Error: failed to create container $_name" >&2
+      echo "$msb_stderr" >&2
+      echo "$_hint" >&2
+      return 1
+    fi
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
       json_error "Failed to create container $_name: ${msb_stderr}" "MSB_ERROR"
     fi

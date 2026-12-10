@@ -76,6 +76,7 @@ fake_runtime_bin() {
   #   FAKE_MSB_ATTACH_STARTED_FILE  written when the attach begins: the pid of
   #                           the process that called msb (rc itself)
   #   FAKE_MSB_CREATE_EXIT    exit code of `msb create`
+  #   FAKE_MSB_CREATE_STDERR  text `msb create` prints on stderr before it exits
   #   FAKE_MSB_PULL_EXIT      exit code of `msb pull` (rip-cage-dgwm)
   #   FAKE_MSB_NO_VOLUMES     when set, `msb volume inspect` exits 1 (no volumes)
   #   FAKE_MSB_START_EXIT     exit code of `msb start`
@@ -95,7 +96,7 @@ if [[ "${1:-}" == "exec" ]]; then
   fi
 fi
 [[ "${1:-}" == "start" ]] && exit "${FAKE_MSB_START_EXIT:-0}"
-[[ "${1:-}" == "create" ]] && exit "${FAKE_MSB_CREATE_EXIT:-0}"
+if [[ "${1:-}" == "create" ]]; then [[ -n "${FAKE_MSB_CREATE_STDERR:-}" ]] && printf '%s\n' "${FAKE_MSB_CREATE_STDERR}" >&2; exit "${FAKE_MSB_CREATE_EXIT:-0}"; fi
 [[ "${1:-}" == "pull" ]] && exit "${FAKE_MSB_PULL_EXIT:-0}"
 [[ "${1:-}" == "volume" && "${2:-}" == "inspect" && -n "${FAKE_MSB_NO_VOLUMES:-}" ]] && exit 1
 if [[ "${1:-}" == "remove" && -n "${FAKE_MSB_REMOVE_PROBE_PIDFILE:-}" ]]; then
