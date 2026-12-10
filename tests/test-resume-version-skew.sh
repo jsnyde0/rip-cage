@@ -38,7 +38,7 @@ cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 printf 'msb %s %s\n' "${1:-}" "${2:-}" >> "${SKEW_LOG}"
 case "${1:-}" in
-  --version) echo "microsandbox 0.7.8 (fake)"; exit 0 ;;
+  --version) echo "microsandbox 0.8.4 (fake)"; exit 0 ;;
   inspect)
     _status=Stopped; [[ "${SKEW_STATE}" == running ]] && _status=Running
     jq -nc --arg s "$_status" --arg d "$SKEW_IMG" --arg ws "$SKEW_WS" --arg sha "$SKEW_CONF_SHA" \

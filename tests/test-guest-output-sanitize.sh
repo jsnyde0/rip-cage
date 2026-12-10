@@ -58,7 +58,7 @@ cat > "$W/bin/msb" <<'SH'
 #!/usr/bin/env bash
 ESC=$'\x1b'; BEL=$'\x07'
 case "${1:-}" in
-  --version) echo "msb 0.7.8"; exit 0 ;;
+  --version) echo "msb 0.8.4"; exit 0 ;;
   inspect)
     jq -nc --arg ws "$SANI_WS" '{status:"Running", config:{labels:{"rc.source.path":$ws}, mounts:[]}}'; exit 0 ;;
   exec)

@@ -30,7 +30,7 @@ mkstub() { # DIR LOGTEXT
   cat > "$1/msb" <<STUB
 #!/usr/bin/env bash
 case "\${1:-}" in
-  --version) echo "msb 0.7.8-stub"; exit 0 ;;
+  --version) echo "msb 0.8.4-stub"; exit 0 ;;
   logs) cat <<'LOG'
 $2
 LOG

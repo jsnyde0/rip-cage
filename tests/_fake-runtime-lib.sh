@@ -53,7 +53,7 @@ fake_runtime_bin() {
     chmod +x "${_bin}/${_tool}"
   done
   # shellcheck disable=SC2016,SC2129  # SC2016: expanded by the fake at call time; SC2129: each append carries its own comment, a { } group would bury them
-  printf '[[ "${1:-}" == "--version" ]] && echo "msb ${FAKE_MSB_VERSION:-0.7.8}"\n' >> "${_bin}/msb"
+  printf '[[ "${1:-}" == "--version" ]] && echo "msb ${FAKE_MSB_VERSION:-0.8.4}"\n' >> "${_bin}/msb"
   # shellcheck disable=SC2016  # expanded by the fake at call time
   # `msb remove` marks the inspect file consumed ("<file>.removed"), so after a
   # converge's remove the cage reads absent and the recursive create is reached.

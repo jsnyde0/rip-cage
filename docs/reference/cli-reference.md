@@ -38,7 +38,7 @@ rc up [path] [--conf FILE] [--replace] [--no-reload] [--port PORT] [--env-file F
 
 `path` is the **project directory**, and defaults to `.` (the current directory). It is never a cage name: the cage name is derived from the directory (see [Cage names](#cage-names)).
 
-`rc up` does the things no config file can hold: it reads the CCTOK setup-token from `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` and exports it for msb's `--secret`, runs the protected-paths check, and then calls `msb create --conf <file>` with the arguments listed in [What `rc up` adds to the `msb create` argv](config.md#what-rc-up-adds-to-the-msb-create-argv). Before any of that it refuses an msb older than 0.7.8, the floor `RC_MSB_MIN_VERSION` in `cli/lib/msb_runtime.sh` (see [auth.md](auth.md#msb-version-floor)); `rc doctor --host` reports the installed version against it.
+`rc up` does the things no config file can hold: it reads the CCTOK setup-token from `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` and exports it for msb's `--secret`, runs the protected-paths check, and then calls `msb create --conf <file>` with the arguments listed in [What `rc up` adds to the `msb create` argv](config.md#what-rc-up-adds-to-the-msb-create-argv). Before any of that it refuses an msb older than 0.8.4, the floor `RC_MSB_MIN_VERSION` in `cli/lib/msb_runtime.sh` (see [auth.md](auth.md#msb-version-floor)); `rc doctor --host` reports the installed version against it.
 
 **`rc up` needs Docker only to provision the image.** It reads the image from msb's cache, which is what cages boot from. The image is the cage config's `image:` (else `RC_IMAGE`, default `rip-cage:latest`). When that is the image `rc build` makes (`RC_IMAGE`) and msb holds it at rc's version, `rc up` boots it with no `docker` installed or the daemon stopped; when msb lacks it, `rc up` pulls or builds through Docker and stops with Docker's prerequisite error if Docker is missing. When the config names any other image, msb's copy is all `rc up` reads: present, it boots, and a version label that differs from rc's is only a note; absent, `rc up` runs `msb pull` on it (never Docker), and if that fails refuses before creating anything (JSON code `CONFIG_IMAGE_ABSENT`), printing the `msb load` line that loads a locally built image. With no Docker, `rc up` reads the image's boot descriptor from msb's copy (a one-shot `msb run`), so `RC_MULTIPLEXER` and the default multiplexer work as they do with Docker. Each descriptor read is bounded: `RC_DOCKER_READ_TIMEOUT` (default 120s) for Docker, then `RC_MSB_READ_TIMEOUT` (default 60s) for msb. `rc build` always needs Docker.
 
@@ -199,7 +199,7 @@ A separate emitter with no overlapping keys.
 | `msb_rc` | number | Exit code of the `msb --version` probe. `0` means reachable. |
 | `msb_path` | string | Resolved path to `msb`; empty string if not installed. |
 | `msb_version` | string | The x.y.z read from `msb --version`; empty string if unreachable or unreadable. |
-| `msb_floor` | string | The minimum msb version `rc up` accepts (`0.7.8`). A `msb_version` below it makes the command exit non-zero. |
+| `msb_floor` | string | The minimum msb version `rc up` accepts (`0.8.4`). A `msb_version` below it makes the command exit non-zero. |
 | `yq` | string | `yq` prerequisite status — resolved path, or an install hint (mikefarah's `yq`, not apt's incompatible one). |
 | `global_config` | string | **Protected-paths list status**, despite the legacy key name: the resolved path, or an error saying every `rc up` will refuse to launch. |
 

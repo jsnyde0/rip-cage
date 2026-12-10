@@ -73,7 +73,7 @@ cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 case " $* " in
   *" --version"*)
-    echo "msb 0.7.8-stub"
+    echo "msb 0.8.4-stub"
     exit 0
     ;;
   *" inspect "*"--format json"*)

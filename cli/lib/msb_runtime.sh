@@ -51,16 +51,16 @@ check_msb() {
 
 
 # RC_MSB_MIN_VERSION -- the one msb version floor (rip-cage-mssj). Read by
-# check_msb_floor (the `rc up` preflight) and by `rc doctor --host`. The
-# shipped template scopes every secret to its auth header with
-# substitution.header_fields, which msb ships from 0.7.8
-# (superradcompany/microsandbox#1639); an older msb refuses that config or
-# substitutes into every header, where a host that echoes a header hands the
-# real token to the guest (rip-cage-2a7t). 0.7.8 also clears the earlier
-# floor's reason: 0.7.3 dropped any secret-substituted request whose body
-# held '%' (#1664, fixed in 0.7.4).
-RC_MSB_MIN_VERSION="0.7.8"
-RC_MSB_FLOOR_ISSUE="superradcompany/microsandbox#1639"
+# check_msb_floor (the `rc up` preflight) and by `rc doctor --host`. Before
+# 0.8.4, msb forwards non-HTTP bytes inside an intercepted TLS connection to a
+# name-allowed host and runs secret substitution on them
+# (superradcompany/microsandbox#2186, fixed by #2192). The shipped template
+# runs exactly that shape: strict on, CCTOK bound, so msb intercepts. 0.8.2
+# also stopped hostname-allowed UDP (QUIC) slipping past strict (#2164).
+# Raised from 0.7.8 by rip-cage-i66t; 0.7.8 was the header_fields floor
+# (#1639, rip-cage-2a7t), which 0.8.4 keeps.
+RC_MSB_MIN_VERSION="0.8.4"
+RC_MSB_FLOOR_ISSUE="superradcompany/microsandbox#2186"
 
 
 # _msb_version_verdict RAW -- compares the x.y.z in a `msb --version` string
@@ -87,8 +87,9 @@ _msb_version_verdict() {
 
 # check_msb_floor -- `rc up`'s version floor; runs after check_msb, reading
 # the version string check_msb captured. Below the floor it refuses: the
-# shipped template scopes CCTOK to its auth header, which such an msb cannot
-# honour (see RC_MSB_MIN_VERSION). One `msb update` clears it. A version string rc cannot parse warns
+# shipped template runs strict with CCTOK bound, where such an msb passes
+# non-HTTP bytes and substitutes secrets into them (see RC_MSB_MIN_VERSION).
+# One `msb update` clears it. A version string rc cannot parse warns
 # and proceeds — an unfamiliar format is not evidence of an old msb. Only
 # `rc up` checks the floor: destroy, test and doctor stay usable on any msb.
 check_msb_floor() {
@@ -102,7 +103,7 @@ check_msb_floor() {
       return 0
       ;;
   esac
-  local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: it cannot scope a secret to one header (substitution.header_fields, ${RC_MSB_FLOOR_ISSUE}), which the shipped config template needs so a host that echoes a header cannot hand the real token to the cage. Upgrade with 'msb update' (it restarts running cages)."
+  local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: inside an intercepted TLS connection it forwards non-HTTP bytes to an allowed host and substitutes bound secrets into them (${RC_MSB_FLOOR_ISSUE}), the exact shape the shipped config template runs (strict on, CCTOK bound). Upgrade with 'msb update' (it restarts running cages)."
   if [[ "${OUTPUT_FORMAT:-human}" == "json" ]]; then
     json_error "$_msg" "MSB_BELOW_FLOOR"
   fi

@@ -78,7 +78,7 @@ cat > "${FAKE_BIN}/msb" <<'FAKEEOF'
 #!/usr/bin/env bash
 case "${1:-}" in
   --version)
-    echo "msb 0.7.8-fake"
+    echo "msb 0.8.4-fake"
     exit 0
     ;;
   inspect)
