@@ -139,6 +139,45 @@ else
   fail "M2b: secret-violation miner does NOT leak the DNS-denied domain" "got: '$M2_OUT'"
 fi
 
+# M5 (rip-cage-i66t): msb 0.8.4's log shapes, verbatim from a live cage
+# (2026-12-10, hosts swapped for .invalid names). Modules moved under
+# `engine::`, and the secret-violation WARN now reads "placeholder detected
+# where substitution or passthrough is not permitted". A DEBUG "TLS proxy task
+# ended ... error=secret violation: request blocked by secret policy" line
+# (also what a non-HTTP stream blocked under strict logs) names no host= and
+# must not be mined.
+echo "-- M5: msb 0.8.4 log shapes --"
+# shellcheck disable=SC2016 # literal $MSB_CCTOK text from the real log line
+V084_LOG_JSON='{"d":"DEBUG microsandbox_network::engine::dns::forwarder: DNS query denied by network policy domain=denied-dns.example.invalid\n","e":null,"id":null,"s":"system","t":"2026-12-10T12:17:19.996Z"}
+{"d":"DEBUG microsandbox_network::engine::tls::proxy: TLS proxy task ended dst=20.208.89.80:443 guest_dst=20.208.89.80:443 error=secret violation: request blocked by secret policy\n","e":null,"id":null,"s":"system","t":"2026-12-10T12:17:09.520Z"}
+{"d":"WARN microsandbox_network::engine::secrets::handler: secret violation: placeholder detected where substitution or passthrough is not permitted action=block-and-log secret_env_var=CCTOK placeholder=$MSB_CCTOK protocol=http/1.1 sni=secret-violated.example.invalid host=secret-violated.example.invalid method=GET path=/ location=header match_form=raw guest_dst=140.82.121.5:443 http2_stream_id=\n","e":null,"id":null,"s":"system","t":"2026-12-10T12:17:31.490Z"}'
+V084_STUB_DIR="${DV_TMP}/v084-stub"
+mkdir -p "$V084_STUB_DIR"
+cat > "${V084_STUB_DIR}/msb" <<STUB
+#!/usr/bin/env bash
+case "\${1:-}" in
+  --version) echo "msb 0.8.4-stub"; exit 0 ;;
+  logs) cat <<'LOG'
+${V084_LOG_JSON}
+LOG
+    exit 0 ;;
+esac
+exit 1
+STUB
+chmod +x "${V084_STUB_DIR}/msb"
+M5_DNS=$(PATH="${V084_STUB_DIR}:$PATH" bash -c "source '$MSB_LIB'; _msb_denied_domains_from_trace_log 'dv-cage'")
+if [[ "$M5_DNS" == "denied-dns.example.invalid" ]]; then
+  pass "M5a: DNS miner reads 0.8.4's engine::dns line, and only it"
+else
+  fail "M5a: DNS miner reads 0.8.4's engine::dns line, and only it" "got: '$M5_DNS'"
+fi
+M5_SV=$(PATH="${V084_STUB_DIR}:$PATH" bash -c "source '$MSB_LIB'; _msb_secret_violations_from_trace_log 'dv-cage'")
+if [[ "$M5_SV" == "secret-violated.example.invalid" ]]; then
+  pass "M5b: secret-violation miner reads 0.8.4's WARN phrasing, skips the host-less DEBUG line"
+else
+  fail "M5b: secret-violation miner reads 0.8.4's WARN phrasing, skips the host-less DEBUG line" "got: '$M5_SV'"
+fi
+
 # M3: zero-violation log -- empty output, exit 0 under set -euo pipefail
 # (same contract as the DNS miner's rip-cage-5iti R7 regression guard).
 EMPTY_STUB_DIR="${DV_TMP}/empty-stub"

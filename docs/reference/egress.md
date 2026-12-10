@@ -61,6 +61,10 @@ From inside the cage it looks like the host is down, not like a clean refusal. M
 | An allowed domain, **no secret bound, `strict` unset** | TLS handshake cut — `curl: (35) TLS connect error` | Yes, at debug level (`denied by strict hostname policy`); see [strict](#strict-hostname-checking-msb-073) |
 | A denied **IP** | TCP connect fails within a couple of milliseconds — `curl: (7) Failed to connect` | No, at any verbosity |
 | An allowed domain on a **denied port** | Dropped at the NIC; connection refused | No, at any verbosity |
+| A bound secret's placeholder sent to an allowed host the secret is **not** for | `HTTP 403` with body `{"code":"secret_policy_denied","domain":"<host>",...}` (msb 0.7.9+; before, a dropped connection) | Yes, at warn level; `rc doctor` reports it as a SECRET-VIOLATION warning, never as a host to allow |
+| Non-HTTP bytes inside TLS to a name-allowed host, `strict` on | Connection closed after the handshake; nothing reaches the server (msb 0.8.4+) | At debug level only (`request blocked by secret policy`) |
+
+The last two rows were measured on msb 0.8.4 in a template-config cage (rip-cage-i66t).
 
 Both failures are immediate, which is a change: msb before 0.6.10 fake-accepted the connect on a full host denial and hung, delivering zero bytes.
 

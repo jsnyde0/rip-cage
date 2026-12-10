@@ -605,11 +605,18 @@ _msb_denied_domains_from_trace_log() {
 # egress denial: it is the secret-violation guard actively catching a
 # credential-misdirection / exfil attempt.
 #
+# msb 0.8.4 rewords the line (`microsandbox_network::engine::secrets::handler:
+# secret violation: placeholder detected where substitution or passthrough is
+# not permitted action=block-and-log ...`, measured live, rip-cage-i66t), so
+# the match takes any "placeholder detected ..." wording before the action. A
+# host-less DEBUG `error=secret violation: request blocked by secret policy`
+# line is not mined. Since msb 0.7.9 the guest also sees the block, as a JSON
+# 403 with code "secret_policy_denied", no longer a bare dropped connection.
+#
 # Kept as a SEPARATE, distinctly-named list -- NEVER merged into
 # _msb_denied_domains_from_trace_log's output -- precisely so a consumer
-# can't conflate the two. In-guest, a secret-violation failure is
-# observationally identical to an ordinary denied-host failure (spike S3's
-# nuance); a caller that naively added a mined
+# can't conflate the two. Before msb 0.7.9 the two failures looked the
+# same in the guest (spike S3's nuance); a caller that naively added a mined
 # secret-violation host to network.allow would CONVERT A CAUGHT EXFIL ATTEMPT INTO AN
 # ALLOWED ONE. Consumer (cli/doctor.sh's posture probe) MUST present this list as a
 # WARNING and MUST NEVER emit an allowlist suggestion for any host it contains.
@@ -624,7 +631,7 @@ _msb_denied_domains_from_trace_log() {
 _msb_secret_violations_from_trace_log() {
   local name="$1"
   msb logs "$name" --source system --json 2>/dev/null \
-    | { grep -o 'secret violation: placeholder detected for disallowed host action=block-and-log[^\\"]*' || true; } \
+    | { grep -oE 'secret violation: placeholder detected [^\\"]*action=block-and-log[^\\"]*' || true; } \
     | sed -E 's/.*[[:space:]]host=([^[:space:]]*).*/\1/' \
     | awk '!seen[$0]++'
 }
