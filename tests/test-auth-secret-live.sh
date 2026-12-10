@@ -220,7 +220,7 @@ if gexec 30 getent hosts example.com >/dev/null 2>&1; then fail "E2 example.com 
 # instead of init failing. Same cage name, recreated via --replace.
 LEGACY_CONF="${T}/legacy.yaml"
 sed -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
-    -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions"#d' \
+    -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions[":]#d' \
     -e '\#:/home/agent/.rc-context/skills:ro"#d' \
     -e "s#^  - \"${WS}:/workspace[^\"]*\"#&\\
   - \"${HOME}/.claude/skills:/home/agent/.claude/skills:ro\"#" \

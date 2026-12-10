@@ -145,7 +145,7 @@ ls -A "${HOME}/.claude/projects" > "${T}/projects.ls.orig"
 ls -A "${HOME}/.claude/sessions" > "${T}/sessions.ls.orig"
 WHOLE_CONF="${T}/whole-claude.yaml"
 sed -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
-    -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions"#d' \
+    -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions[":]#d' \
     -e "s#^  - \"${WS}:/workspace[^\"]*\"#&\\
   - \"${HOME}/.claude:/home/agent/.claude\"#" \
     "$CONF" > "$WHOLE_CONF"
