@@ -609,7 +609,7 @@ _msb_denied_domains_from_trace_log() {
 # secret violation: placeholder detected where substitution or passthrough is
 # not permitted action=block-and-log ...`, measured live, rip-cage-i66t), so
 # the match takes any "placeholder detected ..." wording before the action. A
-# host-less DEBUG `error=secret violation: request blocked by secret policy`
+# host-less DEBUG `error=secret violation: request blocked ...`
 # line is not mined. Since msb 0.7.9 the guest also sees the block, as a JSON
 # 403 with code "secret_policy_denied", no longer a bare dropped connection.
 #

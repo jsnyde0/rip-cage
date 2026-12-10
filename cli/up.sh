@@ -2227,7 +2227,7 @@ _up_build_msb_create_argv() {
 # msb 0.7.8: the last cage that boots has this many virtiofs devices, one more
 # fails libkrun's boot with IrqsExhausted. Source: the "Step 0 -- measured
 # device ceiling" note on rip-cage-rsh9.17.3.2 (`bd show` it). Re-measured
-# unchanged on msb 0.8.4 (rip-cage-i66t: 104 -v binds boot, 105 fail
+# unchanged on msb 0.8.4 (rip-cage-i66t: the same count of -v binds boots, one more fails
 # RegisterGenerationDevice(IrqsExhausted)). Other platforms
 # have no measured ceiling; rc prints the count and proceeds there.
 _RC_DEVICE_CEILING_LINUX_X86_64=104
