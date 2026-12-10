@@ -57,21 +57,23 @@ mounts:
   - "HOST_PATH:GUEST_PATH:ro"     # read-only
 ```
 
-`GUEST_PATH` is absolute. The options field after it is comma-separated: `ro`, `rw`, or `key=value` (`ro,uid=1000,gid=1000`). Neither path may contain `:` — msb rejects it in both forms and has no escape, so `rc up` refuses such a line before any msb call (`MOUNT_PATH_AMBIGUOUS`). Rename the directory, or mount a `:`-free parent or subdirectory.
+`GUEST_PATH` is absolute. The options field after it is comma-separated: `ro`, `rw`, `nosuid`, or `key=value` (`ro,uid=1000,gid=1000`). Neither path may contain `:` — msb rejects it in both forms and has no escape, so `rc up` refuses such a line before any msb call (`MOUNT_PATH_AMBIGUOUS`). Rename the directory, or mount a `:`-free parent or subdirectory.
 
 The set that earns its place in almost every cage:
 
 ```yaml
 mounts:
   # The project. Changes sync both ways, live.
-  - "/Users/you/code/my-app:/workspace"
+  - "/Users/you/code/my-app:/workspace:nosuid"  # msb #2121 workaround: drop with rip-cage-t4d9
 
   # THE TWO LINES THAT MAKE A CLAUDE SESSION SURVIVE A RECREATE.
   # Narrow on purpose: this project's own transcripts and a sessions dir of
   # this cage's own (ADR-027 D5).
-  - "/Users/you/.claude/projects/-Users-you-code-my-app:/home/agent/.claude/projects/-Users-you-code-my-app"
-  - "/Users/you/.claude/sessions/my-app:/home/agent/.claude/sessions"
+  - "/Users/you/.claude/projects/-Users-you-code-my-app:/home/agent/.claude/projects/-Users-you-code-my-app:nosuid"  # msb #2121 workaround: drop with rip-cage-t4d9
+  - "/Users/you/.claude/sessions/my-app:/home/agent/.claude/sessions:nosuid"  # msb #2121 workaround: drop with rip-cage-t4d9
 ```
+
+**`nosuid` on every writable row is a temporary workaround.** On msb 0.7.16 through 0.8.4 a program built or installed inside the cage onto a shared mount (bind or named volume) fails exec with Permission denied, exit 126 (upstream microsandbox#2121, fixed by #2125, not yet released). With `nosuid` the guest kernel skips the `security.capability` read that fails, and the program runs (measured on msb 0.8.4: a bare row 126, a `nosuid` row 0). String rows take it as an option, map rows as `nosuid: true`; a `:ro` row needs none. `rip-cage-t4d9` removes it once an msb release carries the fix.
 
 **The session mounts are not optional if you care about continuity.** Adding a host to the allowlist recreates the cage; without this project's transcripts and the cage's sessions on the host, the running conversation goes with it. The config owns these two lines; `rc` adds neither, and `rc up` warns when one is missing.
 
@@ -124,12 +126,15 @@ mounts:
   - named: "rc-state-<cage-name>"
     target: /home/agent/.claude-state
     create: ensure-exists
+    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
   - named: "rc-history-<cage-name>"
     target: /commandhistory
     create: ensure-exists
+    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
   - named: "rc-mise-cache-<cage-name>"
     target: /home/agent/.local/share/mise
     create: ensure-exists
+    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
 ```
 
 `create: ensure-exists` makes the volume during `msb create`, so a fresh machine needs no setup step. The map form also takes `uid:` and `gid:` (integers), the owner of the volume's root directory; `uid: 1000` / `gid: 1000` makes it writable by the agent user. All three volumes carry the cage name; no writable cache is shared between cages ([ADR-015](../decisions/ADR-015-mise-toolchain-provisioning.md) D2). They survive a recreate. `rc destroy` removes exactly these three, `rc-state-<cage-name>`, `rc-history-<cage-name>` and `rc-mise-cache-<cage-name>` (`msb remove` alone would orphan them); every other named volume your config adds outlives it: list with `msb volume list`, remove with `msb volume remove <name>`. An older config naming one shared `rc-mise-cache`: rename the line, then `msb volume remove rc-mise-cache`.

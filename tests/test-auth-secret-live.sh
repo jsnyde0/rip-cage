@@ -222,7 +222,7 @@ LEGACY_CONF="${T}/legacy.yaml"
 sed -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
     -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions"#d' \
     -e '\#:/home/agent/.rc-context/skills:ro"#d' \
-    -e "s#^  - \"${WS}:/workspace\"#&\\
+    -e "s#^  - \"${WS}:/workspace[^\"]*\"#&\\
   - \"${HOME}/.claude/skills:/home/agent/.claude/skills:ro\"#" \
     "$CONF" > "$LEGACY_CONF"
 if grep -qF "${HOME}/.claude/skills:/home/agent/.claude/skills:ro" "$LEGACY_CONF"; then

@@ -134,8 +134,8 @@ for _p in "/home/agent/.claude/projects/${KEY}" /home/agent/.claude/sessions; do
   n=$(_guest_paths "$CONF_A" | grep -cxF "$_p")
   if [[ "$n" -eq 1 ]]; then pass "(a) ${_p} mounted exactly once"; else fail "(a) ${_p} mounted ${n} times"; fi
 done
-if grep -qE '/\.claude/projects:|/\.claude/sessions:' "$CONF_A"; then
-  fail "(a) template mounts a whole ~/.claude/projects or sessions dir: $(grep -E '/\.claude/(projects|sessions):' "$CONF_A")"
+if grep -qE '/\.claude/projects:/|/\.claude/sessions:/' "$CONF_A"; then
+  fail "(a) template mounts a whole ~/.claude/projects or sessions dir: $(grep -E '/\.claude/(projects|sessions):/' "$CONF_A")"
 else
   pass "(a) template mounts no whole projects/sessions dir"
 fi
@@ -191,12 +191,12 @@ echo "=== (b) config missing the session lines ==="
 CONF_B="${T}/b.yaml"
 _conf_from_template "$CONF_B" \
   -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
-  -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions"#d'
+  -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions[":]#d'
 _dry_run "$CONF_B"
 if [[ $RCODE -eq 0 ]]; then pass "(b) rc up --dry-run still exits 0 (warn, never refuse)"; else fail "(b) exit ${RCODE}"; fi
 for _sub in projects sessions; do
-  if [[ "$_sub" == projects ]]; then _want="\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}\""
-  else _want="\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions\""; fi
+  if [[ "$_sub" == projects ]]; then _want="\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}:nosuid\""
+  else _want="\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions:nosuid\""; fi
   if grep -qF "does not mount ~/.claude/${_sub}" <<<"$OUT" \
       && grep -qE -- "$_want" <<<"$OUT"; then
     pass "(b) warning names the missing ~/.claude/${_sub} line"
@@ -217,7 +217,7 @@ echo ""
 echo "=== (c) config carrying the legacy skills line ==="
 CONF_C="${T}/c.yaml"
 _conf_from_template "$CONF_C" \
-  -e "s#^  - \"${WS}:/workspace\"#&\\
+  -e "s#^  - \"${WS}:/workspace[^\"]*\"#&\\
   - \"${H}/.claude/skills:/home/agent/.claude/skills:ro\"#"
 if ! grep -qF "${H}/.claude/skills:/home/agent/.claude/skills:ro" "$CONF_C"; then
   fail "(c) fixture: legacy skills line was not inserted"
@@ -285,11 +285,11 @@ echo "=== (g) whole ~/.claude mount (unsupported posture) ==="
 CONF_G="${T}/g.yaml"
 _conf_from_template "$CONF_G" \
   -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
-  -e "s#^  - \"[^\"]*/.claude/sessions/[^\"]*:/home/agent/.claude/sessions\"#  - \"${H}/.claude:/home/agent/.claude\"#"
+  -e "s#^  - \"[^\"]*/.claude/sessions/[^\"]*:/home/agent/.claude/sessions[^\"]*\"#  - \"${H}/.claude:/home/agent/.claude\"#"
 if ! grep -qF "\"${H}/.claude:/home/agent/.claude\"" "$CONF_G"; then fail "(g) fixture: whole-~/.claude line was not inserted"; fi
 CONF_G2="${T}/g2.yaml"   # whole mount PLUS the narrowed lines: still one warning
 _conf_from_template "$CONF_G2" \
-  -e "s#^  - \"${WS}:/workspace\"#&\\
+  -e "s#^  - \"${WS}:/workspace[^\"]*\"#&\\
   - \"${H}/.claude:/home/agent/.claude\"#"
 for _fx in "$CONF_G" "$CONF_G2"; do
   _tag="(g:$(basename "$_fx" .yaml))"
@@ -308,8 +308,8 @@ for _fx in "$CONF_G" "$CONF_G2"; do
     else
       fail "${_tag} ${_fmt}: want exactly one UNSUPPORTED warning, got ${nw}: $(grep '^Warning: cage config' <<<"$OUT" | cut -c1-120)"
     fi
-    if grep -qF "\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}\"" <<<"$OUT" \
-        && grep -qE -- "\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions\"" <<<"$OUT"; then
+    if grep -qF "\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}:nosuid\"" <<<"$OUT" \
+        && grep -qE -- "\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions:nosuid\"" <<<"$OUT"; then
       pass "${_tag} ${_fmt}: warning names both narrowed template lines"
     else
       fail "${_tag} ${_fmt}: narrowed lines not named: $(grep '^Warning: cage config' <<<"$OUT" | cut -c1-200)"

@@ -284,9 +284,11 @@ _protected_paths_conf_bind_mounts() {
   fi
 
   # A string form is unambiguous only as exactly HOST:/GUEST or
-  # HOST:/GUEST:OPTS, every comma-separated OPTS element "ro", "rw" or
-  # key=value -- msb's own rule; anything else may be a guest-path fragment
+  # HOST:/GUEST:OPTS, every comma-separated OPTS element "ro", "rw", "nosuid"
+  # or key=value -- msb's own rule; anything else may be a guest-path fragment
   # ("/x:/ref/a:b"), and rc could not classify the mount ro or rw from it.
+  # nosuid is the template's msb #2121 workaround (rip-cage-azco; drop it with
+  # rip-cage-t4d9 only if no config still carries it).
   local _bad
   _bad="$(printf '%s\n' "${_json}" | jq -r '
     .[]?
@@ -297,7 +299,7 @@ _protected_paths_conf_bind_mounts() {
                  or ($f | length) > 3
                  or ($f[1] | startswith("/") | not)
                  or (($f | length) == 3
-                     and ($f[2] | split(",") | any(. != "ro" and . != "rw" and (test("^[^=]+=") | not)))))
+                     and ($f[2] | split(",") | any(. != "ro" and . != "rw" and . != "nosuid" and (test("^[^=]+=") | not)))))
       elif type == "object" and (.bind // null) != null then
         select(((.bind | tostring) + "\n" + ((.target // "") | tostring)) | (contains(":") or contains("\\") or contains("\t") or contains("\r")))
         | "bind: \(.bind), target: \(.target // "")"

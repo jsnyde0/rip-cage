@@ -40,9 +40,17 @@ labels:
 
 # --- mounts -------------------------------------------------------------
 # Form: "HOST_PATH:GUEST_PATH[:ro]".
+#
+# nosuid ON EVERY WRITABLE ROW, for now. On msb 0.7.16 through 0.8.4 a program
+# built inside the cage onto a shared mount (cargo, go or gcc output in
+# /workspace, a mise toolchain in its volume) fails to run: Permission
+# denied, exit 126 (upstream microsandbox#2121, fixed by #2125, unreleased).
+# nosuid makes the guest kernel skip the read that fails, so it runs.
+# rip-cage-t4d9 removes these once an msb release carries the fix. A row
+# you add that the cage writes to wants nosuid too; a :ro row does not.
 mounts:
   # The project itself. File changes sync both ways, live.
-  - "<ABSOLUTE_PATH_TO_YOUR_PROJECT>:/workspace"
+  - "<ABSOLUTE_PATH_TO_YOUR_PROJECT>:/workspace:nosuid"  # msb #2121 workaround: drop with rip-cage-t4d9
 
   # THE TWO LINES THAT MAKE A CLAUDE SESSION SURVIVE A COLD RECREATE.
   # Adding a host to the allowlist below recreates the cage; without these
@@ -56,8 +64,8 @@ mounts:
   # `-` (the dir name under ~/.claude/projects); <CAGE-NAME> names this cage.
   # rc creates both host directories at `rc up`.
   #
-  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/projects/<HOST_PROJECT_KEY>:/home/agent/.claude/projects/<HOST_PROJECT_KEY>"
-  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/sessions/<CAGE-NAME>:/home/agent/.claude/sessions"
+  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/projects/<HOST_PROJECT_KEY>:/home/agent/.claude/projects/<HOST_PROJECT_KEY>:nosuid"  # msb #2121 workaround: drop with rip-cage-t4d9
+  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/sessions/<CAGE-NAME>:/home/agent/.claude/sessions:nosuid"  # msb #2121 workaround: drop with rip-cage-t4d9
 
   # --- named volumes (map form) ------------------------------------------
   # State msb owns rather than the host filesystem. `create: ensure-exists`
@@ -68,12 +76,15 @@ mounts:
   - named: "rc-state-<CAGE-NAME>"
     target: /home/agent/.claude-state
     create: ensure-exists
+    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
   - named: "rc-history-<CAGE-NAME>"
     target: /commandhistory
     create: ensure-exists
+    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
   - named: "rc-mise-cache-<CAGE-NAME>"
     target: /home/agent/.local/share/mise
     create: ensure-exists
+    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
 
   # pi on the OpenAI subscription only (see secrets: CODEX below): the
   # placeholder auth.json examples/pi-providers/codex-secret.sh writes. It

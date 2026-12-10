@@ -1227,6 +1227,7 @@ _mise_conf_for() {
       print "  - named: \"" vol "\""
       print "    target: /home/agent/.local/share/mise"
       print "    create: ensure-exists"
+      print "    nosuid: true"   # as the template (rip-cage-azco, msb #2121): without it mise node exits 126
       done = 1
     }
   ' "$_mc" > "${_mc}.mise" && mv "${_mc}.mise" "$_mc"

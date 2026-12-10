@@ -104,6 +104,20 @@ _rows=$(_protected_paths_conf_bind_mounts "$T/k1.yaml")
 _want="$T/plain"$'\t'"/w"$'\t'"rw"$'\n'"$T/plain"$'\t'"/r"$'\t'"ro"$'\n'"$T/plain"$'\t'"/v"$'\t'"rw"
 if [[ "$_rows" == "$_want" ]]; then pass "K1 plain host:/guest[:ro|rw] rows unchanged"; else fail "K1 rows changed: $_rows"; fi
 
+# N1-N3 (rip-cage-azco): nosuid is a bare msb mount option the shipped template
+# puts on every writable row (msb #2121 workaround, measured on msb 0.8.4). rc
+# reads it as an option, not a guest-path fragment; any other bare word still
+# fails closed.
+conf "$T/n1.yaml" "  - \"$T/plain:/w:nosuid\"
+  - \"$T/plain:/v:rw,nosuid\"
+  - \"$T/plain:/r:ro,nosuid\""
+_rows=$(_protected_paths_conf_bind_mounts "$T/n1.yaml" 2>"$T/n1.err"); _r=$?
+_want="$T/plain"$'\t'"/w"$'\t'"rw"$'\n'"$T/plain"$'\t'"/v"$'\t'"rw"$'\n'"$T/plain"$'\t'"/r"$'\t'"ro"
+if [[ $_r -eq 0 && "$_rows" == "$_want" ]]; then pass "N1 :nosuid, :rw,nosuid, :ro,nosuid read as rw/rw/ro"; else fail "N1 misread (rc $_r): $_rows / $(cat "$T/n1.err")"; fi
+run "$T/n1.yaml"
+if [[ $_rc -eq 0 ]]; then pass "N2 _protected_paths_enforce admits nosuid rows"; else fail "N2 enforce refused nosuid rows (rc $_rc, err: $_err)"; fi
+conf "$T/n3.yaml" "  - \"$T/plain:/ref:nosuidx\""; refused "N3 an unknown bare option still fails closed" "$T/n3.yaml"
+
 # --- E1: the reported repro, end to end ------------------------------------
 # rc --output json up --dry-run on the reported config: refused with its own
 # code before any msb create, never action would_create. Fake docker + msb

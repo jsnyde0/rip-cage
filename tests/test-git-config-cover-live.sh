@@ -110,7 +110,7 @@ sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${HOME}#g" \
     -e "s#<CAGE-NAME>#${NAME}#g" \
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
-    -e "s#^  - \"${WS}:/workspace\"#&\\
+    -e "s#^  - \"${WS}:/workspace[^\"]*\"#&\\
   - \"${OTHER}:/other\"\\
   - \"${TREE}:/tree\"\\
   - \"${REMOTE}:/remote\"#" \

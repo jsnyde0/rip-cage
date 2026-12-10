@@ -182,7 +182,8 @@ cage_conf_install() {
   # They moved from generated rc flags into the config with rip-cage-ely4.9, so
   # a fixture config without them produces a cage with no persistent state and
   # the survival property becomes untestable — which is exactly how a real
-  # operator config composed without these lines would behave.
+  # operator config composed without these lines would behave. nosuid as the
+  # shipped template carries it (rip-cage-azco, msb #2121, rip-cage-t4d9).
   cat > "$_conf" <<CAGE_CONF
 image: ${_image}
 workdir: /workspace
@@ -191,9 +192,11 @@ mounts:
   - named: "rc-state-${_name}"
     target: /home/agent/.claude-state
     create: ensure-exists
+    nosuid: true
   - named: "rc-history-${_name}"
     target: /commandhistory
     create: ensure-exists
+    nosuid: true
 $(_cage_conf_claude_session_lines "$_proj" "$_name")
 network:
   policy: none

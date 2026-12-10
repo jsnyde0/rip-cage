@@ -127,7 +127,7 @@ CONF="${T}/cage.yaml"
 sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${H}#g" \
     -e "s#<CAGE-NAME>#rsh92-test#g" \
-    -e "s#^  - \"${WS}:/workspace\"#&\\
+    -e "s#^  - \"${WS}:/workspace[^\"]*\"#&\\
   - \"${OTHER}:/other\"\\
   - \"${TREE}:/tree\"\\
   - \"${TREE}/ropkg:/tree/ropkg:ro\"\\
@@ -203,7 +203,7 @@ if [[ -n "$P_PIN" && -n "$P_CFG" && "$P_PIN" -lt "$P_CFG" ]]; then pass "G7 the 
 # argument is a repo the config does not mount; the tree it does mount at
 # /workspace is the one covered.
 CONF_OTHER="${T}/cage-other.yaml"
-sed -e "s#^  - \"${WS}:/workspace\"#  - \"${OTHER}:/workspace\"#" -e "\#^  - \"${OTHER}:/other\"#d" "$CONF" > "$CONF_OTHER"
+sed -e "s#^  - \"${WS}:/workspace[^\"]*\"#  - \"${OTHER}:/workspace\"#" -e "\#^  - \"${OTHER}:/other\"#d" "$CONF" > "$CONF_OTHER"
 _dry_run "$CONF_OTHER" "$WS"
 ARGV=$(grep '^Would run: ' <<<"$OUT" | head -1)
 if [[ -n "$ARGV" ]] && _has "${OTHER}/.git/config:/workspace/.git/config:ro" && ! grep -qF "${WS}/.git" <<<"$ARGV"; then
@@ -220,7 +220,7 @@ fi
 REF="${T}/refrepo"
 mkdir -p "$REF" && git -C "$REF" init -q && git -C "$REF" config extensions.worktreeConfig true
 CONF_REF="${T}/cage-ref.yaml"
-sed -e "s#^  - \"${WS}:/workspace\"#  - \"${REF}:/workspace\"#" "$CONF" > "$CONF_REF"
+sed -e "s#^  - \"${WS}:/workspace[^\"]*\"#  - \"${REF}:/workspace\"#" "$CONF" > "$CONF_REF"
 _dry_run "$CONF_REF" "$WS"
 ARGV=$(grep '^Would run: ' <<<"$OUT" | head -1)
 if [[ $RCODE -eq 0 && ! -e "${REF}/.git/config.worktree" && ! -L "${REF}/.git/config.worktree" ]] \
@@ -254,7 +254,7 @@ REF3="${T}/refrepo3"
 mkdir -p "$REF3" && git -C "$REF3" init -q && git -C "$REF3" config extensions.worktreeConfig true
 chmod a-w "${REF3}/.git"
 CONF_REF3="${T}/cage-ref3.yaml"
-sed -e "s#^  - \"${WS}:/workspace\"#  - \"${REF3}:/workspace\"#" "$CONF" > "$CONF_REF3"
+sed -e "s#^  - \"${WS}:/workspace[^\"]*\"#  - \"${REF3}:/workspace\"#" "$CONF" > "$CONF_REF3"
 _dry_run "$CONF_REF3" "$WS"
 chmod u+w "${REF3}/.git"
 if [[ $RCODE -ne 0 ]] && grep -qF "touch ${REF3}/.git/config.worktree" <<<"$OUT" && ! grep -q '^Would run: ' <<<"$OUT"; then
@@ -267,7 +267,7 @@ fi
 # at /workspace/.git-main itself, so its config sources are covered there; the
 # host's /workspace/.git gitfile cover gives way to rc's own corrected one.
 CONF_WT="${T}/cage-wt.yaml"
-sed -e "s#^  - \"${WS}:/workspace\"#  - \"${T}/wt-out:/workspace\"#" "$CONF" > "$CONF_WT"
+sed -e "s#^  - \"${WS}:/workspace[^\"]*\"#  - \"${T}/wt-out:/workspace\"#" "$CONF" > "$CONF_WT"
 _dry_run "$CONF_WT" "${T}/wt-out"
 ARGV=$(grep '^Would run: ' <<<"$OUT" | head -1)
 _miss=""
@@ -291,7 +291,7 @@ mkdir -p "$REF2" && git -C "$REF2" init -q && _git -C "$REF2" commit -q --allow-
 _git -C "$REF2" worktree add -q "${T}/ref2-wt" -b r2
 git -C "$REF2" config extensions.worktreeConfig true
 CONF_WT2="${T}/cage-wt2.yaml"
-sed -e "s#^  - \"${WS}:/workspace\"#  - \"${T}/ref2-wt:/workspace\"#" "$CONF" > "$CONF_WT2"
+sed -e "s#^  - \"${WS}:/workspace[^\"]*\"#  - \"${T}/ref2-wt:/workspace\"#" "$CONF" > "$CONF_WT2"
 _dry_run "$CONF_WT2" "${T}/ref2-wt"
 ARGV=$(grep '^Would run: ' <<<"$OUT" | head -1)
 if [[ $RCODE -eq 0 && ! -e "${REF2}/.git/config.worktree" && ! -e "${REF2}/.git/worktrees/ref2-wt/config.worktree" ]] \
@@ -405,7 +405,7 @@ _mkconf() {  # <out> <mount>... -- the template plus extra mount lines after the
   sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
       -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${H}#g" \
       -e "s#<CAGE-NAME>#rsh9173-test#g" \
-      -e "s#^  - \"${WS}:/workspace\"#&${_ins}#" \
+      -e "s#^  - \"${WS}:/workspace[^\"]*\"#&${_ins}#" \
       "$TEMPLATE" > "$_out"
 }
 _run() {  # <conf name> <mount>... -- dry-run, unlimited scan; sets OUT RCODE ARGV
