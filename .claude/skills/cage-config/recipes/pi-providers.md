@@ -11,6 +11,11 @@ provider rides CCTOK. Every block below already sits commented out in the
 shipped template; this recipe says which lines to uncomment and what to save
 host-side.
 
+Keep each entry's `header_fields` line: pi sends both credentials as
+`Authorization: Bearer`, and **an entry without `header_fields` lets msb put
+the real value in every header**, where a host that echoes headers hands it
+back ([secret-posture.md](../../../../docs/reference/secret-posture.md#the-header-echo-leak)).
+
 ## OpenRouter (API key)
 
 1. Save the key host-side, one line, mode 0600:
@@ -22,6 +27,9 @@ host-side.
      OPENROUTER:
        allow:
          - "openrouter.ai"
+       substitution:
+         headers: true
+         header_fields: ["authorization"]
    env:
      OPENROUTER_API_KEY: "\x24MSB_OPENROUTER"   # "\x24" is YAML for "$"
    network:
@@ -59,6 +67,9 @@ that id, and the guest gets an auth.json holding it.
      CODEX:
        allow:
          - "chatgpt.com"
+       substitution:
+         headers: true
+         header_fields: ["authorization"]
        placeholder: "<the line codex-secret.sh printed>"
    network:
      allow:

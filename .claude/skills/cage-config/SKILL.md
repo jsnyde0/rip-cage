@@ -312,6 +312,26 @@ to avoid.
 `~/.config/rip-cage/secrets/<NAME>` when that file exists. Otherwise export it
 yourself before `rc up`, or msb fails loud naming it.
 
+**Every entry names the one header its tool sends the credential in:**
+
+```yaml
+secrets:
+  CCTOK:
+    allow:
+      - "api.anthropic.com"
+    substitution:
+      headers: true
+      header_fields: ["authorization"]
+```
+
+Claude Code, OpenAI-style keys (OpenRouter, the OpenAI subscription) and
+`gh`/git send `Authorization`; an Anthropic API key goes in `x-api-key`. For any
+other tool, measure: point it at a local listener with a fake value and read
+which header carries it. **Never leave `header_fields` out or empty:** msb then
+swaps the real value into every header toward the host, and a host that echoes
+a header back hands the real token to the guest
+([secret-posture.md](../../../docs/reference/secret-posture.md#the-header-echo-leak)).
+
 **pi's model credential rides this same shape**; rc never mounts the host's
 `~/.pi/agent/auth.json`. OpenRouter (API key) and openai-codex (OpenAI
 subscription) are proven, and pi never uses the Anthropic subscription — see

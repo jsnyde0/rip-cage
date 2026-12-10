@@ -62,6 +62,9 @@ read differently shaped `auth.json` files carrying the same placeholder.
      CODEX:
        allow:
          - "chatgpt.com"
+       substitution:
+         headers: true
+         header_fields: ["authorization"]
        placeholder: "<the line codex-secret.sh printed>"
    network:
      allow:

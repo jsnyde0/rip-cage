@@ -779,7 +779,7 @@ _g2_proj="${_unrelated_cwd}/proj"
 mkdir -p "$_g2_proj" "${_unrelated_cwd}/bin"
 cat > "${_unrelated_cwd}/bin/msb" <<'G2_SHIM'
 #!/usr/bin/env bash
-case "${1:-}" in --version) echo "msb 0.7.4-test-shim"; exit 0 ;; esac
+case "${1:-}" in --version) echo "msb 0.7.8-test-shim"; exit 0 ;; esac
 exit 1
 G2_SHIM
 chmod +x "${_unrelated_cwd}/bin/msb"

@@ -132,7 +132,7 @@ cat > "${T2_BIN}/msb" <<'T2_SHIM'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${T2_LOG}"
 case "${1:-}" in
-  --version) echo "msb 0.7.4-test-shim"; exit 0 ;;
+  --version) echo "msb 0.7.8-test-shim"; exit 0 ;;
 esac
 # Read-only image-cache queries create nothing: rc reads msb's image list to
 # find a boot descriptor when docker cannot (rip-cage-hzod). Answer "no image".

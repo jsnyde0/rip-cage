@@ -40,6 +40,9 @@ secrets:
   CCTOK_WORK:
     allow:
       - "api.anthropic.com"
+    substitution:
+      headers: true
+      header_fields: ["authorization"]
 
 env:
   CLAUDE_CODE_OAUTH_TOKEN: "\x24MSB_CCTOK_WORK"   # \x24 is "$" (double quotes only)

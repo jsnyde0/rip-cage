@@ -51,12 +51,16 @@ check_msb() {
 
 
 # RC_MSB_MIN_VERSION -- the one msb version floor (rip-cage-mssj). Read by
-# check_msb_floor (the `rc up` preflight) and by `rc doctor --host`. msb 0.7.3's
-# --secret substitution drops any TLS request whose body contains '%'
-# (superradcompany/microsandbox#1664, fixed in 0.7.4), and claude's real
-# requests always carry one, so a CCTOK-bound cage cannot make model calls.
-RC_MSB_MIN_VERSION="0.7.4"
-RC_MSB_FLOOR_ISSUE="superradcompany/microsandbox#1664"
+# check_msb_floor (the `rc up` preflight) and by `rc doctor --host`. The
+# shipped template scopes every secret to its auth header with
+# substitution.header_fields, which msb ships from 0.7.8
+# (superradcompany/microsandbox#1639); an older msb refuses that config or
+# substitutes into every header, where a host that echoes a header hands the
+# real token to the guest (rip-cage-2a7t). 0.7.8 also clears the earlier
+# floor's reason: 0.7.3 dropped any secret-substituted request whose body
+# held '%' (#1664, fixed in 0.7.4).
+RC_MSB_MIN_VERSION="0.7.8"
+RC_MSB_FLOOR_ISSUE="superradcompany/microsandbox#1639"
 
 
 # _msb_version_verdict RAW -- compares the x.y.z in a `msb --version` string
@@ -83,9 +87,8 @@ _msb_version_verdict() {
 
 # check_msb_floor -- `rc up`'s version floor; runs after check_msb, reading
 # the version string check_msb captured. Below the floor it refuses: the
-# shipped template binds CCTOK, and on such an msb every claude model call
-# dies mid-session as a bare connection reset, long after the operator walked
-# away. One `msb update` clears it. A version string rc cannot parse warns
+# shipped template scopes CCTOK to its auth header, which such an msb cannot
+# honour (see RC_MSB_MIN_VERSION). One `msb update` clears it. A version string rc cannot parse warns
 # and proceeds — an unfamiliar format is not evidence of an old msb. Only
 # `rc up` checks the floor: destroy, test and doctor stay usable on any msb.
 check_msb_floor() {
@@ -99,7 +102,7 @@ check_msb_floor() {
       return 0
       ;;
   esac
-  local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: its secret substitution drops any request whose body contains '%', so in-cage claude cannot make model calls (${RC_MSB_FLOOR_ISSUE}). Upgrade with 'msb update' (it restarts running cages)."
+  local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: it cannot scope a secret to one header (substitution.header_fields, ${RC_MSB_FLOOR_ISSUE}), which the shipped config template needs so a host that echoes a header cannot hand the real token to the cage. Upgrade with 'msb update' (it restarts running cages)."
   if [[ "${OUTPUT_FORMAT:-human}" == "json" ]]; then
     json_error "$_msg" "MSB_BELOW_FLOOR"
   fi

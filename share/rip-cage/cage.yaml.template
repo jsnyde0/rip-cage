@@ -147,10 +147,19 @@ mounts:
 #
 # The `env:` line below is what makes the binding reach the tool: Claude Code
 # reads a fixed variable, so it gets the placeholder under that name.
+#
+# Every entry names the ONE header its tool sends the credential in
+# (`header_fields`). Left out, msb swaps the real value into every header
+# toward the allowed host, and a host that echoes a header back (GitHub does,
+# in error text) hands the real token to the guest. Claude Code sends its
+# OAuth token as `Authorization: Bearer` (measured, Claude Code 2.1.341).
 secrets:
   CCTOK:
     allow:
       - "api.anthropic.com"
+    substitution:
+      headers: true
+      header_fields: ["authorization"]
 
   # pi on an API-key provider, e.g. OpenRouter. Save the key at
   # ~/.config/rip-cage/secrets/OPENROUTER, uncomment this entry, its env line
@@ -159,6 +168,9 @@ secrets:
   # OPENROUTER:
   #   allow:
   #     - "openrouter.ai"
+  #   substitution:
+  #     headers: true
+  #     header_fields: ["authorization"]
 
   # pi on the OpenAI (ChatGPT) subscription, provider openai-codex. pi decodes
   # its token in the guest, so the placeholder must be a token too: run the
@@ -170,6 +182,9 @@ secrets:
   # CODEX:
   #   allow:
   #     - "chatgpt.com"
+  #   substitution:
+  #     headers: true
+  #     header_fields: ["authorization"]
   #   placeholder: "<PRINTED_BY_codex-secret.sh>"
   #
   # Never pi on the Anthropic subscription: no pi provider rides CCTOK.

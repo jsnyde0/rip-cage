@@ -19,6 +19,9 @@ secrets:
   GH_TOKEN:
     allow:
       - "github.com"
+    substitution:
+      headers: true
+      header_fields: ["authorization"]
 
 # --- merges into the top-level `env:` map ----------------------------------
 # GH_TOKEN hands the placeholder to gh ("\x24" is YAML for the dollar sign,
