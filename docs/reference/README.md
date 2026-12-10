@@ -61,6 +61,7 @@ Worked recipes live in [`examples/`](../../examples/README.md), outside the bina
 | File | What it covers |
 |---|---|
 | [release-ceremony.md](release-ceremony.md) | Tag → GHCR publish → Homebrew formula pin, the pre-tag gates, the two-repo tap sync |
+| [msb-local-build.md](msb-local-build.md) | Building msb from a release tag plus one cherry-picked upstream fix: tools, build, verify without touching ~/.microsandbox, install marker, undo |
 
 ---
 
