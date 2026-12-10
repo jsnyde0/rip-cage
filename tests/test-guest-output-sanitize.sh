@@ -113,7 +113,7 @@ else fail G6 "stream filter" "$(printf %q "$g6")"; fi
 # through the filter; the host-tool --list failure line is sanitized.
 g7=$(bash -c 'source "$1" >/dev/null 2>&1; ESC=$'"'"'\x1b'"'"' BEL=$'"'"'\x07'"'"'
   OUTPUT_FORMAT=human
-  _msb_exec() { printf "init%s]52;c;ZXZpbA==%s\n" "$ESC" "$BEL"; printf "e%s[1A\n" "$ESC" >&2; return 5; }
+  _msb_exec() { [ "$2" = "-u" ] && return 0; printf "init%s]52;c;ZXZpbA==%s\n" "$ESC" "$BEL"; printf "e%s[1A\n" "$ESC" >&2; return 5; }
   _up_apply_guest_file_covers() { return 0; }
   log() { :; }
   _up_init_container cage; echo "init_ok=$_UP_INIT_OK"
