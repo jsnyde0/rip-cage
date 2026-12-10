@@ -200,16 +200,18 @@ RUN groupadd -g 1000 agent \
 # router + DNS resolver sidecar) and /etc/rip-cage/ca (the deleted
 # init-mediator.sh's MITM CA install target) retired with the in-cage egress
 # engine (ADR-029 D2).
-# cage-env is populated at container start by the ADR-016 D2 preflight probe.
-# Pre-create it as agent-writable so the probe doesn't need a sudoers entry.
+# cage-env carries CAGE_HOST_ADDR (ADR-016 D2) and every shell sources it, so it
+# is root:root 0444: an agent-writable copy let a prompt-injected agent plant
+# code into the next launch (rip-cage-73qm). rc rewrites it as guest root before
+# init each boot (share/rip-cage/guest-cage-env.sh); the floor probe's
+# guard-file check fails the boot if it is ever agent-writable.
 RUN mkdir -p /etc/rip-cage \
     && : > /etc/rip-cage/cage-env \
-    && chown agent:agent /etc/rip-cage/cage-env \
-    && chmod 0644 /etc/rip-cage/cage-env
+    && chown root:root /etc/rip-cage/cage-env \
+    && chmod 0444 /etc/rip-cage/cage-env
 
 # Canonical in-guest "inside the cage" marker (ADR-002 D14, rip-cage-r5f9):
-# root-owned, root:root 0444 — deliberately NOT agent-writable like cage-env
-# above. The whole point is injection-resistance: the agent's sudo grant is
+# root-owned, root:root 0444, like cage-env above. The whole point is injection-resistance: the agent's sudo grant is
 # scoped (see the sudoers.d/agent line below) and cannot touch a root-owned
 # /etc/ file, so this is unforgeable by a prompt-injected agent trying to
 # convince a tool it's on the host. Replaces the retired /.dockerenv check

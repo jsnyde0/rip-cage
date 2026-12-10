@@ -2483,6 +2483,15 @@ _up_init_container() {
   local _name="$1"
   _UP_INIT_OK=true
   _up_apply_guest_file_covers "$_name" || { _UP_INIT_OK=false; return 0; }
+  # cage-env as guest root (rip-cage-73qm): every shell sources it, so it is
+  # root:root 0444 and the floor probe fails an agent-writable one. Host-side
+  # text, like the covers above; a failed write stops init (fail closed).
+  local _cage_env_text
+  if ! _cage_env_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-cage-env.sh" 2>/dev/null) \
+     || ! _msb_exec "$_name" -u root -- bash -c "$_cage_env_text" rc-cage-env; then
+    echo "Error: could not write /etc/rip-cage/cage-env as guest root (share/rip-cage/guest-cage-env.sh). Refusing to run init." >&2
+    _UP_INIT_OK=false; return 0
+  fi
   log "Running init script..."
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh >/dev/null 2>&1 || _UP_INIT_OK=false

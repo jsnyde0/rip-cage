@@ -115,9 +115,6 @@
 #
 # DELIBERATELY NOT CHECKED, so a later reader does not "fix" the omission:
 #
-#   /etc/rip-cage/cage-env   Agent-writable BY DESIGN (the `: > /etc/rip-cage/cage-env` RUN in cage/Dockerfile)
-#                            — the ADR-016 D2 preflight probe writes it without
-#                            a sudoers entry. It is not a guard file.
 #   ~/.claude/settings.json  The RUNTIME copy init lays down each boot. The
 #                            probe checks the baked TEMPLATE instead (see
 #                            git-hooks-deny) — a different artifact, not a
@@ -259,6 +256,7 @@ fi
 #
 # Paths present in every cage (with the cage/Dockerfile construct each guards):
 #   /etc/rip-cage/release            `: > /etc/rip-cage/release` RUN: the unforgeable "inside a cage" marker
+#   /etc/rip-cage/cage-env           `: > /etc/rip-cage/cage-env` RUN: sourced by every shell; rc writes it as root before init (rip-cage-73qm)
 #   /etc/rip-cage/boot.json          `COPY cage/boot/boot.json`: declares what STARTS inside the cage
 #   /etc/rip-cage/settings.json      `COPY cage/agent/settings.json`: the settings template init copies each boot
 #   /etc/rip-cage/preference-keys    `COPY cage/agent/preference-keys`: the allowlist of operator taste keys init may copy into settings (ADR-027 D5)
@@ -275,6 +273,7 @@ fi
 # this loop is what adds the mode-bit half for them.
 _rc_floor_guard_paths=(
   /etc/rip-cage/release
+  /etc/rip-cage/cage-env
   /etc/rip-cage/boot.json
   /etc/rip-cage/settings.json
   /etc/rip-cage/preference-keys

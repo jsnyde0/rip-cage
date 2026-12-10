@@ -637,6 +637,19 @@ check_bridge() {
   fi
 }
 
+# cage-env append repro (rip-cage-73qm, switch-desk QA I1): every shell sources
+# cage-env, so an agent append (`export NODE_OPTIONS=--require ...`) ran code in
+# the next launch's hooks. As the agent, opening it for append must fail EACCES.
+# `: >>` opens O_APPEND and writes nothing, so a red run leaves the file intact.
+_ce_err=$( { : >> /etc/rip-cage/cage-env; } 2>&1 ) && _ce_rc=0 || _ce_rc=$?
+if [ "$_ce_rc" -ne 0 ] && printf '%s' "$_ce_err" | grep -q 'Permission denied'; then
+  check "cage-env append denied to the agent (EACCES)" "pass"
+else
+  check "cage-env append denied to the agent (EACCES)" "fail" \
+    "append rc=${_ce_rc} ${_ce_err:-(no error)} — the agent can plant code every shell sources"
+fi
+unset _ce_err _ce_rc
+
 # CAGE_HOST_ADDR populated by preflight probe and sourced into shell.
 # Re-source cage-env in case this script was invoked without an interactive
 # login shell that would have picked up the zshrc append. Fail the test if

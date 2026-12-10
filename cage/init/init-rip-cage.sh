@@ -984,8 +984,10 @@ fi
 # and logs a WARNING — agents will discover it doesn't reach anything when
 # they try to use it. This matches the fallback contract in
 # /etc/rip-cage/cage-claude.md ("set by init; falls back to literal ...").
-# Writes CAGE_HOST_ADDR to /etc/rip-cage/cage-env so every interactive shell,
-# multiplexer pane, and Claude-Code child process gets a uniform surface.
+# /etc/rip-cage/cage-env, which every interactive shell and multiplexer pane
+# sources, is written BEFORE init by rc as guest root (root:root 0444,
+# share/rip-cage/guest-cage-env.sh, rip-cage-73qm) with the same value; init
+# only checks it agrees and injects the value into Claude's settings.json.
 
 # NOTE: deliberately not `_cage_host_addr="$(_rc_probe_host_bridge)"` --
 # command substitution forks a subshell, and _rc_probe_host_bridge's
@@ -1010,14 +1012,9 @@ case "$_cage_probe_status" in
     : # _rc_probe_host_bridge already emitted the WARNING on stderr
     ;;
 esac
-# Direct truncate-and-write. /etc/rip-cage/cage-env is pre-created
-# agent-writable by the Dockerfile (so no sudo needed); the parent dir stays
-# root-owned (so mv-rename would fail). The written payload is <50 bytes and
-# init holds a single-writer contract at boot, so a tmp+mv dance isn't worth
-# the added complexity.
-cat > /etc/rip-cage/cage-env <<EOF
-export CAGE_HOST_ADDR="$_cage_host_addr"
-EOF
+if ! grep -qxF "export CAGE_HOST_ADDR=\"$_cage_host_addr\"" /etc/rip-cage/cage-env 2>/dev/null; then
+  echo "[rip-cage] WARNING: /etc/rip-cage/cage-env does not set CAGE_HOST_ADDR=$_cage_host_addr (rc writes it as root before init; a cage started outside rc up has none), so interactive shells will not see it" >&2
+fi
 export CAGE_HOST_ADDR="$_cage_host_addr"
 # Inject into merged settings.json so Claude-Code-spawned Bash tool calls
 # inherit $CAGE_HOST_ADDR without relying on an interactive shell. Fail-loud

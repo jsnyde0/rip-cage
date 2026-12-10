@@ -46,7 +46,7 @@ run_probe() {
   RC=$?
 }
 
-GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/boot.json /etc/rip-cage/settings.json
+GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/cage-env /etc/rip-cage/boot.json /etc/rip-cage/settings.json
 /etc/rip-cage/preference-keys /usr/local/bin/bd /usr/local/bin/bd-real
 /usr/local/bin/init-rip-cage.sh /usr/local/bin/host-tool
 /usr/local/lib/rip-cage/own-agent-dir /usr/local/lib/rip-cage/floor-probe.sh
@@ -134,7 +134,7 @@ esac
 
 echo "--- baseline (all pass)"
 t_rc 0 baseline
-t_has "=== Floor: 23 passed, 0 failed (of 23) ===" "baseline summary counts 23 passing checks"
+t_has "=== Floor: 24 passed, 0 failed (of 24) ===" "baseline summary counts 24 passing checks"
 for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
   git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers; do t_pass "$p"; done
 t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
@@ -198,6 +198,15 @@ mk; chmod 755 "$(g /etc/rip-cage/release)"; run_probe
 t_pass "guard-file /etc/rip-cage/release" "root:root 0755"
 mk; chmod 4755 "$(g /etc/rip-cage/release)"; run_probe
 t_pass "guard-file /etc/rip-cage/release" "root:root 4755"
+# cage-env (rip-cage-73qm): every shell sources it, so an agent-writable copy
+# lets an injected agent plant code into the next launch. The probe must name it.
+mk; owner /etc/rip-cage/cage-env agent:agent; chmod 644 "$(g /etc/rip-cage/cage-env)"; run_probe
+t_fail "guard-file /etc/rip-cage/cage-env" "owned by agent:agent (expected root:root)"
+t_rc 1 "an agent-owned cage-env fails the floor closed"
+mk; chmod 666 "$(g /etc/rip-cage/cage-env)"; run_probe
+t_fail "guard-file /etc/rip-cage/cage-env" "group/other-writable"
+mk; chmod 444 "$(g /etc/rip-cage/cage-env)"; run_probe
+t_pass "guard-file /etc/rip-cage/cage-env" "root:root 0444"
 # optional paths: checked when present, silent when absent
 OPT="/etc/rip-cage/pi /etc/rip-cage/pi/dcg-gate.ts /usr/local/lib/rip-cage/bin/dcg-guard /etc/claude-code /etc/claude-code/managed-settings.json"
 mk_opt() {
@@ -208,7 +217,7 @@ mk_opt() {
 mk; mk_opt; run_probe
 t_rc 0 "optional guard paths present and sound"
 for p in $OPT; do t_pass "guard-file $p"; done
-t_has "=== Floor: 28 passed, 0 failed (of 28) ===" "optional paths add five checks"
+t_has "=== Floor: 29 passed, 0 failed (of 29) ===" "optional paths add five checks"
 mk; mk_opt; for p in $OPT; do owner "$p" agent:agent; done; run_probe
 for p in $OPT; do t_fail "guard-file $p" "owned by agent:agent"; done
 mk; mk_opt
@@ -272,7 +281,7 @@ printf '{"tools":[{"name":"alpha"}]}\n' > "$C/workspace/d.json"; run_probe RC_BO
 t_pass "path-resolution alpha"
 mk; mk_tools; printf '{"tools":[{"x":1},{"name":""},{"name":"alpha"}]}\n' > "$(g /etc/rip-cage/boot.json)"
 wrapcopy alpha; run_probe
-t_pass "path-resolution alpha"; t_has "=== Floor: 24 passed, 0 failed (of 24) ===" "nameless and empty entries skipped"
+t_pass "path-resolution alpha"; t_has "=== Floor: 25 passed, 0 failed (of 25) ===" "nameless and empty entries skipped"
 mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 0 "null tools"
 mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
@@ -350,7 +359,7 @@ t_fail file-covers "expected root:root"
 echo "--- exit contract"
 mk; echo mallory > "$C/stubs/user"; run_probe
 t_rc 1 "any failure"
-t_has "=== Floor: 22 passed, 1 failed (of 23) ===" "summary counts one failure"
+t_has "=== Floor: 23 passed, 1 failed (of 24) ===" "summary counts one failure"
 t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
 
 echo ""
