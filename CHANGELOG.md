@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-11
+
+A patch release: two security fixes, and **rip-cage now needs msb 0.8.4**. After upgrading msb, run `rc build` once; add `nosuid` to the writable rows of your own cage configs.
+
+### Changed
+
+- **BREAKING: `rc up` refuses msb older than 0.8.4, and CI pins 0.8.4** (rip-cage-i66t). msb 0.8.4 stops forwarding, and secret-substituting, non-HTTP bytes inside intercepted TLS (upstream #2186, #2192), and 0.8.2 stops hostname-allowed UDP getting past `strict` (#2164); the shipped template's egress posture relies on both. Upgrade with msb's pinned installer; `msb update` tracks the latest release, which may be past 0.8.4. The floor passed through 0.7.8 for the header scoping below (rip-cage-2a7t).
+- **BREAKING: after upgrading msb, reload the image once.** msb 0.8.2+ will not create a new sandbox from an image an older msb loaded (`registry error: Not authorized`); existing cages still resume. `rc up` now names the fix (`rc build`, or `docker save <image> | msb load`), JSON code `IMAGE_RELOAD_NEEDED` (rip-cage-i66t).
+- **Programs built inside a cage run again on msb 0.8.4** (rip-cage-azco). msb 0.7.16+ refuses to run a binary built in the guest on a bind mount or named volume (`Permission denied`, exit 126; upstream #2121, fix #2125 in no release yet). The workaround: every writable mount in the shipped template carries `nosuid` (`"SRC:DEST:nosuid"` for a bind, `nosuid: true` for a named volume), each line marked `# msb #2121 workaround: drop with rip-cage-t4d9`. rc's mount reader accepts the `nosuid` option, and the lines `rc up` suggests carry it. **Add `:nosuid` (or `nosuid: true`) to the writable rows of your own config.** The workaround comes out once an msb release carries the fix (tracker rip-cage-t4d9). New: `docs/reference/msb-local-build.md`, building msb from a release tag plus one upstream fix.
+- **`rc doctor` reads msb 0.8.4's reworded secret-violation line** (rip-cage-i66t). It had silently dropped the SECRET-VIOLATION warning on 0.8.4. `docs/reference/egress.md` names the JSON 403 `secret_policy_denied` an in-guest request now gets.
+
+### Security
+
+- **Every shipped secret is scoped to its auth header** (rip-cage-2a7t). msb substitutes a secret into every header by default, so a host that echoes request headers back could hand the real value to the guest. The template's `CCTOK` entry and the commented OpenRouter and Codex entries now set `substitution: {headers: true, header_fields: ["authorization"]}`; the `cage-config` skill, recipes, examples and docs carry the same shape, and `tests/test-template-secret-header-scope.sh` pins it. **Copy `header_fields: ["authorization"]` into the `secrets:` entries of your own configs.** An empty or missing list permits every header.
+- **The agent can no longer write `/etc/rip-cage/cage-env`** (rip-cage-73qm). The file is sourced at every launch, so an agent steered by injected text could persist code into the next session. `rc up` now writes it as guest root before init (`share/rip-cage/guest-cage-env.sh`), root-owned, mode 0444, value charset-checked; a failed write stops init. No new sudo grant. The floor probe checks the file's owner and mode. The meta-skill MCP shim now runs `python3 -I`, so an inherited `PYTHONPATH` cannot load planted modules into it. Needs `rc build`.
+
 ## [0.14.1] - 2026-12-09
 
 A patch release: an idle cage holds about half the host memory, and the base image is ~300 MB smaller. Both need `rc build`.
