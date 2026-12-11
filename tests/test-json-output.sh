@@ -77,7 +77,7 @@ exit 0
 FAKE
 cat > "${_T7_FAKE_RT}/msb" <<'FAKE'
 #!/usr/bin/env bash
-[[ "${1:-}" == "--version" ]] && echo "msb ${FAKE_MSB_VERSION:-0.8.4}"
+[[ "${1:-}" == "--version" ]] && echo "msb ${FAKE_MSB_VERSION:-0.8.5}"
 [[ "${1:-}" == "image" && "${2:-}" == "list" ]] && echo '[{"reference":"rip-cage:latest"}]'
 exit 0
 FAKE

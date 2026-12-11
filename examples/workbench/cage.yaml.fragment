@@ -9,7 +9,6 @@ mounts:
   - named: "<VOLUME_NAME>"
     target: "<VOLUME_PATH>"
     create: ensure-exists
-    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
     uid: 1000
     gid: 1000
 

@@ -57,10 +57,13 @@ check_msb() {
 # (superradcompany/microsandbox#2186, fixed by #2192). The shipped template
 # runs exactly that shape: strict on, CCTOK bound, so msb intercepts. 0.8.2
 # also stopped hostname-allowed UDP (QUIC) slipping past strict (#2164).
-# Raised from 0.7.8 by rip-cage-i66t; 0.7.8 was the header_fields floor
-# (#1639, rip-cage-2a7t), which 0.8.4 keeps.
-RC_MSB_MIN_VERSION="0.8.4"
-RC_MSB_FLOOR_ISSUE="superradcompany/microsandbox#2186"
+# Before 0.8.5 (0.7.16 onward), a program built in the guest onto a shared
+# mount (bind or named volume) fails exec with EACCES (#2121, fixed by #2125):
+# mise toolchains on rc-mise-cache and anything compiled into /workspace.
+# Raised from 0.7.8 by rip-cage-i66t, to 0.8.5 by rip-cage-t4d9; 0.7.8 was the
+# header_fields floor (#1639, rip-cage-2a7t), which 0.8.5 keeps.
+RC_MSB_MIN_VERSION="0.8.5"
+RC_MSB_FLOOR_ISSUE="superradcompany/microsandbox#2186, #2121"
 
 
 # _msb_version_verdict RAW -- compares the x.y.z in a `msb --version` string
@@ -88,7 +91,8 @@ _msb_version_verdict() {
 # check_msb_floor -- `rc up`'s version floor; runs after check_msb, reading
 # the version string check_msb captured. Below the floor it refuses: the
 # shipped template runs strict with CCTOK bound, where such an msb passes
-# non-HTTP bytes and substitutes secrets into them (see RC_MSB_MIN_VERSION).
+# non-HTTP bytes and substitutes secrets into them, and a program built in
+# the cage onto a mount does not run (see RC_MSB_MIN_VERSION).
 # One `msb update` clears it. A version string rc cannot parse warns
 # and proceeds — an unfamiliar format is not evidence of an old msb. Only
 # `rc up` checks the floor: destroy, test and doctor stay usable on any msb.
@@ -103,7 +107,7 @@ check_msb_floor() {
       return 0
       ;;
   esac
-  local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: inside an intercepted TLS connection it forwards non-HTTP bytes to an allowed host and substitutes bound secrets into them (${RC_MSB_FLOOR_ISSUE}), the exact shape the shipped config template runs (strict on, CCTOK bound). Upgrade with 'msb update' (it restarts running cages)."
+  local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: below 0.8.4, inside an intercepted TLS connection it forwards non-HTTP bytes to an allowed host and substitutes bound secrets into them (superradcompany/microsandbox#2186), the exact shape the shipped config template runs (strict on, CCTOK bound); below 0.8.5, a program built in the cage onto a mount fails with Permission denied (#2121). Upgrade with 'msb update' (it restarts running cages)."
   if [[ "${OUTPUT_FORMAT:-human}" == "json" ]]; then
     json_error "$_msg" "MSB_BELOW_FLOOR"
   fi

@@ -195,8 +195,8 @@ _conf_from_template "$CONF_B" \
 _dry_run "$CONF_B"
 if [[ $RCODE -eq 0 ]]; then pass "(b) rc up --dry-run still exits 0 (warn, never refuse)"; else fail "(b) exit ${RCODE}"; fi
 for _sub in projects sessions; do
-  if [[ "$_sub" == projects ]]; then _want="\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}:nosuid\""
-  else _want="\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions:nosuid\""; fi
+  if [[ "$_sub" == projects ]]; then _want="\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}\""
+  else _want="\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions\""; fi
   if grep -qF "does not mount ~/.claude/${_sub}" <<<"$OUT" \
       && grep -qE -- "$_want" <<<"$OUT"; then
     pass "(b) warning names the missing ~/.claude/${_sub} line"
@@ -308,8 +308,8 @@ for _fx in "$CONF_G" "$CONF_G2"; do
     else
       fail "${_tag} ${_fmt}: want exactly one UNSUPPORTED warning, got ${nw}: $(grep '^Warning: cage config' <<<"$OUT" | cut -c1-120)"
     fi
-    if grep -qF "\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}:nosuid\"" <<<"$OUT" \
-        && grep -qE -- "\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions:nosuid\"" <<<"$OUT"; then
+    if grep -qF "\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}\"" <<<"$OUT" \
+        && grep -qE -- "\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions\"" <<<"$OUT"; then
       pass "${_tag} ${_fmt}: warning names both narrowed template lines"
     else
       fail "${_tag} ${_fmt}: narrowed lines not named: $(grep '^Warning: cage config' <<<"$OUT" | cut -c1-200)"

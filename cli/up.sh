@@ -1593,8 +1593,8 @@ _up_warn_claude_home_mounts() {
       echo "  and the cage can write every project's transcripts and memory."
       echo "  Sessions do persist; rc changes nothing."
       echo "  To fix: in that config, replace the ~/.claude mount line with these two lines:"
-      echo "    - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}:nosuid\""
-      echo "    - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions:nosuid\""
+      echo "    - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\""
+      echo "    - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\""
       echo "  Then run 'rc up --replace <project>': a running cage keeps its old mounts until it is recreated (ADR-027 D5)."
     } >&2
     return 0
@@ -1617,17 +1617,15 @@ _up_warn_claude_home_mounts() {
       fi
     else
       if [[ "$_sub" == projects ]]; then
-        # :nosuid as the template carries it (msb #2121 workaround, rip-cage-azco;
-        # rip-cage-t4d9 drops it).
-        _hint="${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}:nosuid"
+        _hint="${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}"
       else
-        _hint="${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions:nosuid"
+        _hint="${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions"
       fi
       echo "Warning: cage config ${_conf} does not mount ~/.claude/${_sub}$([[ "$_sub" == projects ]] && echo "/${_key} (this project's key)"), so Claude sessions will not survive a cage recreate. Add this line to its mounts: (the shipped template carries it, with placeholders): - \"${_hint}\"" >&2
     fi
   done
   if [[ ${#_legacy[@]} -gt 0 ]]; then
-    echo "Warning: cage config ${_conf} mounts the whole ~/.claude/${_legacy[*]// /, ~/.claude/} dir, so every project's transcripts and memory (and every cage's session files) are readable and writable from inside this cage. Sessions still persist; to narrow, replace the line(s) with: - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}:nosuid\" and - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions:nosuid\" (ADR-027 D5)." >&2
+    echo "Warning: cage config ${_conf} mounts the whole ~/.claude/${_legacy[*]// /, ~/.claude/} dir, so every project's transcripts and memory (and every cage's session files) are readable and writable from inside this cage. Sessions still persist; to narrow, replace the line(s) with: - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\" and - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\" (ADR-027 D5)." >&2
   fi
   return 0
 }

@@ -49,7 +49,7 @@ cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 case " $* " in
   *" --version"*)
-    echo "msb 0.8.4-stub"; exit 0 ;;
+    echo "msb 0.8.5-stub"; exit 0 ;;
   *" inspect "*"--format json"*)
     cat <<JSON
 {"status":"Running","config":{"labels":{"rc.source.path":"${WS_SOURCE_PATH}"}}}

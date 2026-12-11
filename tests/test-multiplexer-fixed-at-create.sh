@@ -59,7 +59,7 @@ cat > "${STUB_DIR}/msb" <<'STUB'
 set -u
 printf '%s\n' "$*" >> "${MUX_LOG}"
 case "${1:-}" in
-  --version) echo "microsandbox 0.8.4 (fake)"; exit 0 ;;
+  --version) echo "microsandbox 0.8.5 (fake)"; exit 0 ;;
   inspect)
     if [[ "${MUX_STATE:-}" == "absent" || -f "${MUX_LOG}.removed" ]]; then
       echo "Error: no such sandbox: ${2:-}" >&2; exit 1

@@ -90,7 +90,7 @@ mkdir -p "$MIXED_STUB_DIR"
 cat > "${MIXED_STUB_DIR}/msb" <<STUB
 #!/usr/bin/env bash
 case "\${1:-}" in
-  --version) echo "msb 0.8.4-stub"; exit 0 ;;
+  --version) echo "msb 0.8.5-stub"; exit 0 ;;
   logs) cat <<'LOG'
 ${MIXED_LOG_JSON}
 LOG
@@ -156,7 +156,7 @@ mkdir -p "$V084_STUB_DIR"
 cat > "${V084_STUB_DIR}/msb" <<STUB
 #!/usr/bin/env bash
 case "\${1:-}" in
-  --version) echo "msb 0.8.4-stub"; exit 0 ;;
+  --version) echo "msb 0.8.5-stub"; exit 0 ;;
   logs) cat <<'LOG'
 ${V084_LOG_JSON}
 LOG
@@ -185,7 +185,7 @@ mkdir -p "$EMPTY_STUB_DIR"
 cat > "${EMPTY_STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-}" in
-  --version) echo "msb 0.8.4-stub"; exit 0 ;;
+  --version) echo "msb 0.8.5-stub"; exit 0 ;;
   logs) exit 0 ;;
 esac
 echo "stub: unhandled msb args: $*" >&2
@@ -214,7 +214,7 @@ mkdir -p "$SFX_STUB_DIR"
 cat > "${SFX_STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-}" in
-  --version) echo "msb 0.8.4-stub"; exit 0 ;;
+  --version) echo "msb 0.8.5-stub"; exit 0 ;;
   logs) cat <<'LOG'
 {"d":"DEBUG microsandbox_network::dns::forwarder: DNS query denied by network policy domain=example.com\n", "s":"system", "t":"2026-07-26T00:00:00.000Z"}
 {"d":"DEBUG microsandbox_network::dns::forwarder: DNS query denied by network policy domain=example.com.dv-cage\n", "s":"system", "t":"2026-07-26T00:00:00.100Z"}

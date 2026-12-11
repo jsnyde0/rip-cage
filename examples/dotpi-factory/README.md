@@ -96,23 +96,18 @@ mounts:
   - named: "dotpi-grants-<CAGE-NAME>"
     target: /home/agent/.grants
     create: ensure-exists
-    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
   - named: "dotpi-mail-<CAGE-NAME>"
     target: /home/agent/.dotpi-mail
     create: ensure-exists
-    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
   - named: "dotpi-pacemaker-<CAGE-NAME>"
     target: /home/agent/.pacemaker
     create: ensure-exists
-    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
   - named: "dotpi-timer-<CAGE-NAME>"
     target: /home/agent/.timer
     create: ensure-exists
-    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
   - named: "dotpi-home-<CAGE-NAME>"
     target: /home/agent/.dotpi
     create: ensure-exists
-    nosuid: true  # msb #2121 workaround: drop with rip-cage-t4d9
 ```
 
 **Mount only `scripts/` and `agent/`, never the whole checkout.** The cage

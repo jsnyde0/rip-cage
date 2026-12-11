@@ -104,8 +104,9 @@ _rows=$(_protected_paths_conf_bind_mounts "$T/k1.yaml")
 _want="$T/plain"$'\t'"/w"$'\t'"rw"$'\n'"$T/plain"$'\t'"/r"$'\t'"ro"$'\n'"$T/plain"$'\t'"/v"$'\t'"rw"
 if [[ "$_rows" == "$_want" ]]; then pass "K1 plain host:/guest[:ro|rw] rows unchanged"; else fail "K1 rows changed: $_rows"; fi
 
-# N1-N3 (rip-cage-azco): nosuid is a bare msb mount option the shipped template
-# puts on every writable row (msb #2121 workaround, measured on msb 0.8.4). rc
+# N1-N3 (rip-cage-azco): nosuid is a bare msb mount option operator configs may
+# carry (the msb #2121 workaround through msb 0.8.4; the template dropped it in
+# rip-cage-t4d9). rc
 # reads it as an option, not a guest-path fragment; any other bare word still
 # fails closed.
 conf "$T/n1.yaml" "  - \"$T/plain:/w:nosuid\"

@@ -10,9 +10,9 @@ then refuses it (rip-cage-i66t, 2026-12-10).
 the host no longer matches CI (CI installs a pinned release), and `msb update`
 overwrites it silently. Installing one needs the human's word. The first case,
 msb 0.8.4 plus fix #2125 for exec on mounts (#2121), was ruled the other way:
-rip-cage ships the `nosuid` mount workaround instead
-([config.md](config.md#host-paths), rip-cage-azco), and this recipe was proven
-by a build that was never installed.
+rip-cage carried a `nosuid` mount workaround instead (rip-cage-azco) until msb
+0.8.5 shipped the fix (rip-cage-t4d9). This recipe was proven by a build that
+was never installed; it stays as the recipe for the next such bug.
 
 Every command below runs in a scratch directory. `SCRATCH`, `TAG` and `FIX`
 are yours to set; the values shown are the proven case.

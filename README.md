@@ -29,7 +29,7 @@ Rip cage is the **virtual machine** row: a full operating system with its own ke
 
 ## Quick start
 
-**1. Install.** macOS or Linux. You need Docker (to build the image) and msb 0.8.4 or newer (to run it; `rc up` refuses an older msb, which forwards non-HTTP bytes inside an intercepted TLS connection and substitutes secrets into them — upgrade with `msb update`). Once, save a long-lived Claude token for the cage: run `claude setup-token`, put the printed token in `~/.config/rip-cage/secrets/CCTOK`, `chmod 600` it. `rc auth` checks it; [Auth](docs/reference/auth.md) has the detail.
+**1. Install.** macOS or Linux. You need Docker (to build the image) and msb 0.8.5 or newer (to run it; `rc up` refuses an older msb, which forwards non-HTTP bytes inside an intercepted TLS connection and substitutes secrets into them, and cannot run a program built in the cage onto a mount — upgrade with `msb update`). Once, save a long-lived Claude token for the cage: run `claude setup-token`, put the printed token in `~/.config/rip-cage/secrets/CCTOK`, `chmod 600` it. `rc auth` checks it; [Auth](docs/reference/auth.md) has the detail.
 
 ```bash
 brew install jsnyde0/rip-cage/rip-cage

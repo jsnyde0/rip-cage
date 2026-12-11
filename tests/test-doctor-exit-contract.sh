@@ -26,7 +26,7 @@ FAKE_BIN="${T}/bin"; mkdir -p "$FAKE_BIN" "${T}/home/.config/rip-cage"
 cat > "${FAKE_BIN}/msb" <<'FAKEEOF'
 #!/usr/bin/env bash
 case "${1:-}" in
-  --version) echo "msb 0.8.4-fake"; exit 0 ;;
+  --version) echo "msb 0.8.5-fake"; exit 0 ;;
   inspect)
     jq -nc '{status: "Running", updated_at: null, config: {manifest_digest: "sha256:fake", labels: {"rc.source.path": "'"${FAKE_WS}"'"}, mounts: []}}'
     exit 0 ;;

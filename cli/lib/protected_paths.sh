@@ -287,8 +287,9 @@ _protected_paths_conf_bind_mounts() {
   # HOST:/GUEST:OPTS, every comma-separated OPTS element "ro", "rw", "nosuid"
   # or key=value -- msb's own rule; anything else may be a guest-path fragment
   # ("/x:/ref/a:b"), and rc could not classify the mount ro or rw from it.
-  # nosuid is the template's msb #2121 workaround (rip-cage-azco; drop it with
-  # rip-cage-t4d9 only if no config still carries it).
+  # nosuid is a real msb option an operator may still carry (it was the msb
+  # #2121 workaround through msb 0.8.4; rip-cage-azco, removed by
+  # rip-cage-t4d9), so rc keeps reading it rather than refusing those configs.
   local _bad
   _bad="$(printf '%s\n' "${_json}" | jq -r '
     .[]?

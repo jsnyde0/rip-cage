@@ -62,18 +62,8 @@ Read the template for the syntax; this is what each section is FOR.
 declared by the image's boot descriptor and picked at create by
 `RC_MULTIPLEXER`. For that, read [`cage-image`](../cage-image/SKILL.md).
 
-Four mount rules bite in practice, all worth repeating because they surface
+Three mount rules bite in practice, all worth repeating because they surface
 only when you launch, not when you write the file:
-
-- **Every writable row carries `nosuid`, for now.** On msb 0.7.16 through
-  0.8.4 a program built or installed inside the cage onto a shared mount
-  (`/workspace` build output, a mise toolchain in its volume, an npm native
-  binary) fails to run: Permission denied, exit 126 (upstream
-  microsandbox#2121, fix #2125 unreleased). Write a string row as
-  `"HOST:GUEST:nosuid"` and a map row (named volume or `bind:`) with
-  `nosuid: true`, each with the template's trailing comment
-  `# msb #2121 workaround: drop with rip-cage-t4d9`. A `:ro` row needs none.
-  rip-cage-t4d9 removes the rule once an msb release carries the fix.
 
 - **Absolute paths only, with no symlink in them.** msb does not follow a
   host-side symlink in a bind source. On macOS `/tmp` and `/var` are symlinks —
@@ -106,9 +96,9 @@ own project's transcripts and memory, never another project's):
   Two cages must not share one.
 
 `rc up` creates both host directories. *Done when:* the projects line reads
-`<absolute home>/.claude/projects/<key>:/home/agent/.claude/projects/<key>:nosuid` with the
+`<absolute home>/.claude/projects/<key>:/home/agent/.claude/projects/<key>` with the
 same key on both sides, the sessions line ends in
-`/home/agent/.claude/sessions:nosuid`, and `rc up --dry-run <project>` prints no
+`/home/agent/.claude/sessions`, and `rc up --dry-run <project>` prints no
 "does not mount" warning. Never write the whole `projects` or `sessions`
 directory as the host side. Named volumes (`rc-state-*`,
 `rc-history-*`, `rc-mise-cache-*`) survive too. The guest's own scratch does not.
