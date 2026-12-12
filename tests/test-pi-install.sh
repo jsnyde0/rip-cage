@@ -71,13 +71,15 @@ source "${SCRIPT_DIR}/_cage-lookup-lib.sh"
 source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 
 CONTAINER="${RC_TEST_CONTAINER:-}"
+if [[ -n "$CONTAINER" ]] && ! cage_require_pinned "$CONTAINER"; then  # rip-cage-n7kw.14: a pin is not trusted
+  exit 1
+fi
 if [[ -z "$CONTAINER" ]]; then
   _registry=$(_scratch_cage_registry_path)
   if [[ -f "$_registry" ]]; then
-    _running=$(cage_names_running)
     while IFS= read -r _candidate; do
       [[ -z "$_candidate" ]] && continue
-      if echo "$_running" | grep -qxF "$_candidate"; then
+      if cage_is_running "$_candidate"; then
         CONTAINER="$_candidate"
         break
       fi

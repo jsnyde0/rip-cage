@@ -232,7 +232,11 @@ cat > "${FAKE_BIN}/msb" <<'MSBSTUBEOF'
 echo "msb $*" >> "$RC_STUB_LOG"
 case "${1:-}" in
   list)
-    printf '[{"name":"%s","status":"Running"}]\n' "$RC_STUB_RUNNING"
+    # image + inspect label: the lookup lib accepts only a rip-cage cage (rip-cage-n7kw.14)
+    printf '[{"name":"%s","image":"rip-cage:latest","status":"Running"}]\n' "$RC_STUB_RUNNING"
+    exit 0 ;;
+  inspect)
+    echo '{"config":{"labels":{"rc.source.path":"/stub/ws"}}}'
     exit 0 ;;
   exec)
     echo "agent:agent"

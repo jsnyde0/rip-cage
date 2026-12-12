@@ -30,7 +30,6 @@
 #   name=$(cage_name_for_source "$TEST_WS")   # "" when no cage matches
 #   cage_exists "$name"                        # exit 0 / 1
 #   cage_is_running "$name"                    # exit 0 / 1
-#   for n in $(cage_names_running); do ...; done
 
 # cage_exists <name>
 #
@@ -58,13 +57,42 @@ cage_is_running() {
     >/dev/null 2>&1
 }
 
-# cage_names_running
+# cage_is_rip_cage <name>
 #
-# Print every running sandbox's name, one per line.
-cage_names_running() {
-  msb list --format json 2>/dev/null \
-    | jq -r '.[] | select((.status | ascii_downcase) == "running") | .name' 2>/dev/null \
-    || true
+# Exit 0 iff the sandbox is unmistakably a rip-cage cage: its image is a
+# rip-cage image (repository basename starts with `rip-cage`: rip-cage:latest,
+# rip-cage-release:live, ghcr.io/x/rip-cage:1.2) AND it carries the
+# `rc.source.path` label (rip-cage-n7kw.14).
+#
+# WHY THESE TWO, not `rc.managed` or the label alone. Every `rc up` stamps
+# `rc.source.path`, but so does any tool that drives `rc up` over its own image:
+# switch-desk's `desk-*` sandboxes carry every rc.* label, `rc.managed`
+# included (rc itself never writes `rc.managed`, so it is no marker rc
+# controls). The IMAGE tells a rip-cage cage from a foreign one; the label
+# proves rc created it rather than a bare `msb create` on a rip-cage image.
+# Live tests exec and `rm -rf` inside the cage they resolve, so this fails
+# closed: no image, no label or an unanswering msb is "not ours".
+cage_is_rip_cage() {
+  local _n="${1:-}" _img _label
+  [[ -n "$_n" ]] || return 1
+  _img=$(msb list --format json 2>/dev/null \
+    | jq -r --arg n "$_n" '.[] | select(.name == $n) | .image // empty' 2>/dev/null | head -1)
+  [[ "$_img" =~ ^([^/:@]+/)*rip-cage[^/:@]*([:@].*)?$ ]] || return 1
+  _label=$(msb inspect "$_n" --format json 2>/dev/null \
+    | jq -r '.config.labels["rc.source.path"] // empty' 2>/dev/null || true)
+  [[ -n "$_label" ]]
+}
+
+# cage_require_pinned <name>
+#
+# For an operator-pinned name (RC_TEST_CONTAINER and kin): exit 0 iff it is a
+# rip-cage cage; otherwise say why on stderr and exit 1. A pin is not trusted:
+# naming a desk-* sandbox must not make a suite exec into it.
+cage_require_pinned() {
+  local _n="${1:-}"
+  if cage_is_rip_cage "$_n"; then return 0; fi
+  echo "REFUSED: '${_n}' is not a rip-cage cage (needs a rip-cage* image and an rc.source.path label); live tests exec and delete inside their cage, so a foreign sandbox is never used." >&2
+  return 1
 }
 
 # cage_name_for_source <host-dir>

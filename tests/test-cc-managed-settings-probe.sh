@@ -46,7 +46,7 @@
 #
 # Usage:
 #   RC_TEST_CONTAINER=<name> ./tests/test-cc-managed-settings-probe.sh
-#   # auto-detects a running rip-cage:latest container if RC_TEST_CONTAINER is unset
+#   # unset RC_TEST_CONTAINER -> SKIP; a running cage is never auto-picked (rip-cage-n7kw.14)
 #
 # Wired into run-host.sh as NEEDS_CONTAINER (auth-gated).
 
@@ -215,16 +215,15 @@ if ! docker image inspect rip-cage:latest >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------------------
-# Resolve test container: prefer explicit RC_TEST_CONTAINER; else find running
+# Resolve test container: explicit RC_TEST_CONTAINER only
 # (msb-native: cages are invisible to docker ps/exec)
 # ---------------------------------------------------------------------------
 CONTAINER="${RC_TEST_CONTAINER:-}"
 if [[ -z "$CONTAINER" ]]; then
-  CONTAINER=$(cage_names_running | head -1)
-fi
-if [[ -z "$CONTAINER" ]]; then
-  echo "SKIP: no running rip-cage container found; pass RC_TEST_CONTAINER=<name> or start one with rc up"
+  echo "SKIP: no cage pinned; set RC_TEST_CONTAINER=<name> (a running rip-cage cage). Suites never auto-pick a running sandbox (rip-cage-n7kw.14)"
   exit 0
+elif ! cage_require_pinned "$CONTAINER"; then  # rip-cage-n7kw.14: a pin is not trusted
+  exit 1
 fi
 echo "Container: $CONTAINER"
 echo ""

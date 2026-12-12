@@ -40,7 +40,7 @@
 #
 # Usage (host-side):
 #   RC_TEST_CONTAINER=<container-name> bash tests/test-pi-no-extensions.sh
-#   # Or with a running cage: auto-detected via the first `rc ls` running cage
+#   # Unset RC_TEST_CONTAINER -> SKIP; a running cage is never auto-picked (rip-cage-n7kw.14)
 #
 # Classification: NEEDS_CONTAINER (runs rc exec / msb exec, requires a running rip-cage cage)
 
@@ -112,21 +112,10 @@ fi
 # ---------------------------------------------------------------------------
 CONTAINER="${RC_TEST_CONTAINER:-}"
 if [[ -z "$CONTAINER" ]]; then
-  # Section E writes /workspace/.pi/extensions/evil.ts into the cage, so never
-  # guess between cages: on a shared host the first one may be another seat's.
-  _running=$(cage_names_running)
-  _running_count=$(printf '%s' "$_running" | grep -c . || true)
-  if [[ "$_running_count" -gt 1 ]]; then
-    echo "SKIP: ${_running_count} sandboxes are running and this probe writes into the cage's /workspace;"
-    echo "      pin the target with RC_TEST_CONTAINER=<name>"
-    exit 0
-  fi
-  CONTAINER="$_running"
-  unset _running _running_count
-fi
-if [[ -z "$CONTAINER" ]]; then
-  echo "SKIP: no running rip-cage container found; pass RC_TEST_CONTAINER=<name> or start one with rc up"
+  echo "SKIP: no cage pinned; set RC_TEST_CONTAINER=<name> (a running rip-cage cage). Suites never auto-pick a running sandbox (rip-cage-n7kw.14)"
   exit 0
+elif ! cage_require_pinned "$CONTAINER"; then  # rip-cage-n7kw.14: a pin is not trusted
+  exit 1
 fi
 echo "Container: $CONTAINER"
 echo ""

@@ -10,6 +10,8 @@ REPO_ROOT="${SCRIPT_DIR}/.."
 RC="${REPO_ROOT}/rc"
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}/_cage-conf-lib.sh"
+# shellcheck source=tests/_cage-lookup-lib.sh
+source "${SCRIPT_DIR}/_cage-lookup-lib.sh"
 
 
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
@@ -117,8 +119,8 @@ fi
 
 # --- Test 5: Runtime sudoers verification (requires a running cage) ---
 # Cages are msb sandboxes: find one with msb and drive it with `msb exec`.
-# RC_TEST_CAGE pins the cage; otherwise the first RUNNING sandbox carrying
-# rc's rc.source.path label is used. Skipped under --host-only (RC_HOST_ONLY),
+# RC_TEST_CAGE pins the cage; unset SKIPs, a running sandbox is never auto-picked
+# and a non-rip-cage pin is refused (rip-cage-n7kw.14). Skipped under --host-only (RC_HOST_ONLY),
 # which must not exec into whatever cage happens to be up on the host.
 echo ""
 echo "-- Test 5: runtime sudoers denies unsafe chown (skip if no running cage) --"
@@ -126,15 +128,6 @@ if [[ -n "${RC_HOST_ONLY:-}" ]]; then
   echo "  SKIP (host-only): runtime sudoers check needs a live cage"
 else
   CONTAINER="${RC_TEST_CAGE:-}"
-  if [[ -z "$CONTAINER" ]] && command -v msb >/dev/null 2>&1; then
-    while IFS= read -r _sbx; do
-      [[ -z "$_sbx" ]] && continue
-      if [[ -n "$(msb inspect "$_sbx" --format json 2>/dev/null | jq -r '.config.labels["rc.source.path"] // empty' 2>/dev/null)" ]]; then
-        CONTAINER="$_sbx"
-        break
-      fi
-    done < <(msb list --format json 2>/dev/null | jq -r '.[] | select(.status == "Running") | .name' 2>/dev/null)
-  fi
   # A pinned cage is the operator asserting it is the subject: every reason
   # the runtime assertions cannot run is a FAIL naming the cage. Unpinned, every
   # not-run reason is a SKIP: no running cage, exec failure, no sudo, stale
@@ -143,10 +136,12 @@ else
   if [[ -n "${RC_TEST_CAGE:-}" ]]; then
     _pinned_status=$(msb inspect "$CONTAINER" --format json 2>/dev/null | jq -r '.status // empty' 2>/dev/null || true)
   fi
-  if [[ -n "${RC_TEST_CAGE:-}" && "$_pinned_status" != "Running" ]]; then
+  if [[ -n "${RC_TEST_CAGE:-}" ]] && ! cage_is_rip_cage "$CONTAINER"; then  # rip-cage-n7kw.14
+    _not_run_reason="is not a rip-cage cage (needs a rip-cage* image and an rc.source.path label); refused"
+  elif [[ -n "${RC_TEST_CAGE:-}" && "$_pinned_status" != "Running" ]]; then
     _not_run_reason="is ${_pinned_status:-absent (msb inspect failed)}, not Running"
   elif [[ -z "$CONTAINER" ]]; then
-    echo "  SKIP: no running rip-cage container"
+    echo "  SKIP: no cage pinned; set RC_TEST_CAGE=<name> (a running rip-cage cage)"
   else
     _sudo_path=$(msb exec "$CONTAINER" -- which sudo </dev/null 2>/dev/null) && _sudo_rc=0 || _sudo_rc=$?
     CONTAINER_IMAGE=$(msb inspect "$CONTAINER" --format json 2>/dev/null | jq -r '.config.manifest_digest // empty' 2>/dev/null)
