@@ -99,7 +99,7 @@ mkdir -p "$LOG_DIR"
 
 export HOME="${T}/home"
 export XDG_CONFIG_HOME="${T}/xdg"
-export MSB_HOME="${REAL_HOME}/.microsandbox"
+export MSB_HOME="${MSB_HOME:-${REAL_HOME}/.microsandbox}"
 mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions" "$HOME/.claude/skills"
 # A host file the cage must never see (marker key planted for U11).
 echo '{"hasCompletedOnboarding_hostfixture": true, "theme": "dark", "projects": {"/workspace": {"hasTrustDialogAccepted": true}}}' > "$HOME/.claude.json"

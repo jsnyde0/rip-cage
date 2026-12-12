@@ -106,7 +106,7 @@ fi
 REAL_HOME="$HOME"
 REAL_HOME_PI_AGENT="${REAL_HOME}/.pi/agent"
 BEFORE_REAL_HOME_SNAPSHOT=$(_pi_agent_identity_snapshot "$REAL_HOME_PI_AGENT")
-REAL_MSB_HOME="${REAL_HOME}/.microsandbox"
+REAL_MSB_HOME="${MSB_HOME:-${REAL_HOME}/.microsandbox}"
 TEST_HOME_SANDBOX=$(mktemp -d)
 export HOME="$TEST_HOME_SANDBOX"
 # Exported (not just per-call) since every rc/msb invocation below (rc ls,

@@ -345,7 +345,7 @@ _rh_resolve_image_digest() {
   fi
   local digest="unavailable" _rc=0
   if command -v docker >/dev/null 2>&1; then
-    digest="$(_run_with_timeout "$RH_DAEMON_TIMEOUT" docker image inspect --format '{{.Id}}' rip-cage:latest 2>/dev/null)" || _rc=$?
+    digest="$(_run_with_timeout "$RH_DAEMON_TIMEOUT" docker image inspect --format '{{.Id}}' rip-cage:latest 2>/dev/null 9>&-)" || _rc=$?
     [[ "$_rc" -eq 124 ]] && echo "WARNING: docker did not answer within ${RH_DAEMON_TIMEOUT}s (docker image inspect); image digest recorded as 'unavailable' -- the docker daemon may be wedged." >&2
     [[ "$_rc" -ne 0 || -z "$digest" ]] && digest="unavailable"
   fi
@@ -365,7 +365,7 @@ _rh_resolve_msb_image_digest() {
   fi
   local digest="unavailable"
   if command -v msb >/dev/null 2>&1; then
-    digest="$(_run_with_timeout "$RH_DAEMON_TIMEOUT" msb image inspect rip-cage:latest --format json 2>/dev/null \
+    digest="$(_run_with_timeout "$RH_DAEMON_TIMEOUT" msb image inspect rip-cage:latest --format json 2>/dev/null 9>&- \
       | jq -r '.config.digest // empty' 2>/dev/null || true)"
     [[ -z "$digest" ]] && digest="unavailable"
   fi
@@ -643,7 +643,10 @@ _rh_run_bounded() {
   local out_file="$1"; shift
   local pid deadline status=0
   set -m
-  { "$@" | tee "$out_file"; } </dev/null &
+  # 9>&-: the test body never inherits the suite-lock fd (rip-cage-uljh). A VM
+  # or daemon it leaks would otherwise hold the lock forever and deadlock
+  # every later gate; bash cannot open an fd close-on-exec, so close it here.
+  { "$@" | tee "$out_file"; } </dev/null 9>&- &
   pid=$!
   set +m
   # shellcheck disable=SC2064 # pid is expanded now, on purpose
@@ -982,6 +985,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-cage-host-bridge-probe.sh"       # rip-cage-woox: _rc_probe_host_bridge preset-honoring + msb-first probe order, stubbed getent via RC_INIT_LIB_ONLY-guarded sourcing, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-live-scratch-leak-report.sh"
   run_test "${SCRIPT_DIR}/test-host-scratch-root.sh"            # rip-cage-6v34.6: the suite's own scratch root stays short enough for msb's 104-byte socket budget and symlink-free; host-only, no live cage needed
+  run_test "${SCRIPT_DIR}/test-msb-home-not-pinned.sh"          # rip-cage-uljh: no test pins MSB_HOME to a .microsandbox home unconditionally -- each takes the caller's MSB_HOME first, so a side-by-side run never drives the host's real msb store; host-only static grep
   run_test "${SCRIPT_DIR}/test-rc-test-suite-continuation.sh" # rip-cage-83y6: rc test runs all six in-cage suites (floor-probe, test-safety-stack, test-skills, test-bd-roundtrip, run-recipe-smokes, test-host-tool) even when an earlier one fails; rip-cage-1as6.13/.23: the JSON arm, a zero-check suite and a crashed host preflight each fail it — stubbed msb, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-rc-test-baked-staleness.sh" # rip-cage-1as6.11: rc test WARNs once per baked suite whose sha256 differs from the checkout's copy, exit status unchanged; an install without tests/ stays quiet — stubbed msb, host-only
   run_test "${SCRIPT_DIR}/test-dark-test-guard.sh" # rip-cage-1as6.10: every tests/test-*.sh is run by a runner, marked manual-only-probe with a reason, or pending on a bead; self-checks with a planted dark file — host-only, <2s

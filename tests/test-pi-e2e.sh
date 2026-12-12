@@ -71,7 +71,7 @@ trap 'rm -rf "$T"' EXIT
 
 export HOME="${T}/home"
 export XDG_CONFIG_HOME="${T}/xdg"
-export MSB_HOME="${REAL_HOME}/.microsandbox"
+export MSB_HOME="${MSB_HOME:-${REAL_HOME}/.microsandbox}"
 mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions" "$HOME/.claude/skills" "$HOME/.pi/agent"
 echo '{"hasCompletedOnboarding": true}' > "$HOME/.claude.json"
 printf '{"anthropic":{"type":"oauth","access":"%s","refresh":"%s","expires":0}}' \

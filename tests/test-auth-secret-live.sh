@@ -92,7 +92,7 @@ export HOME="${T}/home"
 export XDG_CONFIG_HOME="${T}/xdg"
 # Same pins test-e2e-lifecycle.sh uses under a scratch HOME: the real msb home
 # (image cache) and the real docker context, and nothing else from the real HOME.
-export MSB_HOME="${REAL_HOME}/.microsandbox"
+export MSB_HOME="${MSB_HOME:-${REAL_HOME}/.microsandbox}"
 mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions" "$HOME/.claude/skills"
 echo '{}' > "$HOME/.claude.json"
 [[ -e "${REAL_HOME}/.docker" ]] && ln -sfn "${REAL_HOME}/.docker" "${HOME}/.docker"

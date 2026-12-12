@@ -66,7 +66,7 @@ WRAPPER_SRC="${REPO_ROOT}/examples/claude/claude-session-wrapper.sh"
 # socket path is too long"), and `rc up` fails to create the container
 # outright (verified live during this port). Pinning MSB_HOME to the real,
 # unmodified microsandbox home for every `rc up` call below sidesteps it.
-REAL_MSB_HOME="${HOME}/.microsandbox"
+REAL_MSB_HOME="${MSB_HOME:-${HOME}/.microsandbox}"
 
 FAILURES=0
 pass() { printf 'PASS: %s\n' "$1"; }

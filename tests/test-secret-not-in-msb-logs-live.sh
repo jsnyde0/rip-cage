@@ -55,7 +55,7 @@ trap 'rm -rf "$T"' EXIT
 
 export HOME="${T}/home"
 export XDG_CONFIG_HOME="${T}/xdg"
-export MSB_HOME="${REAL_HOME}/.microsandbox"
+export MSB_HOME="${MSB_HOME:-${REAL_HOME}/.microsandbox}"
 mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions" "$HOME/.claude/skills"
 echo '{}' > "$HOME/.claude.json"
 [[ -e "${REAL_HOME}/.docker" ]] && ln -sfn "${REAL_HOME}/.docker" "${HOME}/.docker"

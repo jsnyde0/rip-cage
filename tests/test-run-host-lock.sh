@@ -27,6 +27,9 @@
 #   K5  no holder        + full run       -> exit 0, lock file names this run
 #   K6  exclusive holder + --list         -> exit 0 (no lock taken)
 #   K7  bash tests/run-one.sh tests/run-host.sh -> exit 2, refusal names the driver
+#   K8  a test body that leaves a detached daemon behind (as a leaked msb VM
+#       does) -> after the driver exits the daemon is alive but holds no fd on
+#       the lock, and a fresh exclusive flock succeeds (rip-cage-uljh)
 
 set -uo pipefail
 
@@ -46,11 +49,12 @@ fi
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/rc-rh-lock-XXXXXX")"
 LOCK="${WORKDIR}/run-host.lock"
 HOLDER_PID=""
+K8_DAEMON_PID=""
 _stop_holder() {
   if [[ -n "$HOLDER_PID" ]]; then kill "$HOLDER_PID" 2>/dev/null; wait "$HOLDER_PID" 2>/dev/null; fi
   HOLDER_PID=""
 }
-trap '_stop_holder; rm -rf "$WORKDIR"' EXIT
+trap '_stop_holder; [[ -n "$K8_DAEMON_PID" ]] && kill "$K8_DAEMON_PID" 2>/dev/null; rm -rf "$WORKDIR"' EXIT
 
 MOCK_BIN="${WORKDIR}/bin"
 mkdir -p "$MOCK_BIN"
@@ -132,6 +136,39 @@ if [[ "$RC" -eq 2 && "$OUT" == *"not the suite driver"* ]]; then
   pass "K7: run-one.sh refuses tests/run-host.sh (exit 2)"
 else
   fail "K7: run-one.sh given tests/run-host.sh" "rc=${RC}; out: ${OUT}"
+fi
+
+# K8 (rip-cage-uljh): a scratch copy of the driver whose only registered-name
+# fixture leaves a detached daemon behind. The driver's own SCRIPT_DIR is the
+# scratch dir, so its libs are symlinked in beside it; the fixture replaces
+# test-rh-expected-skip-fixture.sh (an --only-selectable host-only name).
+DRV="${WORKDIR}/drv"
+mkdir -p "${DRV}/tests"
+cp "$RUN_HOST" "${DRV}/tests/run-host.sh"
+for _lib in "${SCRIPT_DIR}"/_*.sh; do ln -s "$_lib" "${DRV}/tests/$(basename "$_lib")"; done
+ln -s "${SCRIPT_DIR}/../cli" "${DRV}/cli"
+cat > "${DRV}/tests/test-rh-expected-skip-fixture.sh" <<'FIXEOF'
+#!/usr/bin/env bash
+# Stand-in for a leaked msb VM: detached, outlives the test body, keeps
+# every fd it inherited except stdio.
+setsid sleep 60 </dev/null >/dev/null 2>&1 &
+echo "$!" > "$K8_PID_FILE"
+echo "SKIP: K8 daemon fixture"
+FIXEOF
+RC=0
+OUT=$(PATH="${MOCK_BIN}:${PATH}" RC_RUN_HOST_LOCK="$LOCK" K8_PID_FILE="${WORKDIR}/k8.pid" \
+  bash "${DRV}/tests/run-host.sh" --host-only --only 'test-rh-expected-skip-fixture.sh' 2>&1 </dev/null) || RC=$?
+K8_DAEMON_PID="$(cat "${WORKDIR}/k8.pid" 2>/dev/null || true)"
+_k8_lock_fds=""
+if [[ -n "$K8_DAEMON_PID" && -d "/proc/${K8_DAEMON_PID}/fd" ]]; then
+  _k8_lock_fds="$(find "/proc/${K8_DAEMON_PID}/fd" -lname "$LOCK" 2>/dev/null || true)"
+fi
+_k8_free=no
+flock -n -x "$LOCK" true && _k8_free=yes
+if [[ -n "$K8_DAEMON_PID" ]] && kill -0 "$K8_DAEMON_PID" 2>/dev/null && [[ -z "$_k8_lock_fds" && "$_k8_free" == yes ]]; then
+  pass "K8: a daemon left by a test body holds no lock fd; the lock is free after the driver exits"
+else
+  fail "K8: daemon left by a test body" "rc=${RC}; daemon=${K8_DAEMON_PID:-none}; lock fds=${_k8_lock_fds:-none}; lock free=${_k8_free}; out tail: $(printf '%s' "$OUT" | tail -3)"
 fi
 
 echo ""

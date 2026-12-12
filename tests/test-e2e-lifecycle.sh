@@ -149,7 +149,7 @@ fi
 # path msb already defaults to when $HOME is untouched, so this is not a
 # second/divergent msb state, just an explicit pin decoupled from the
 # credential-hiding $HOME override.
-REAL_MSB_HOME="${HOME}/.microsandbox"
+REAL_MSB_HOME="${MSB_HOME:-${HOME}/.microsandbox}"
 
 # Same problem, same shape, for DOCKER (rip-cage-ely4.7.11, measured 2026-09-17).
 # `rc up` preflights the docker daemon, and docker resolves its context -- on

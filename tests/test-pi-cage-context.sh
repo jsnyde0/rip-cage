@@ -87,7 +87,7 @@ _resolve_container() { cage_name_for_source "${1:-$TEST_WS}"; }
 # rip-cage:latest. Pointing MSB_HOME at the real, unmodified microsandbox
 # home sidesteps both (mirrors test-pi-auth-mount.sh / test-e2e-lifecycle.sh).
 REAL_HOME="$HOME"
-REAL_MSB_HOME="${REAL_HOME}/.microsandbox"
+REAL_MSB_HOME="${MSB_HOME:-${REAL_HOME}/.microsandbox}"
 REAL_HOME_PI_AGENT="${REAL_HOME}/.pi/agent"
 
 # _pi_agent_identity_snapshot <dir> -- top-level entry names, types
