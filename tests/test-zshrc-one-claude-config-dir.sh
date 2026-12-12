@@ -4,7 +4,7 @@
 # every multiplexer (rip-cage-r0jh).
 #
 # WHY: the base image has ONE claude config dir, /home/agent/.claude (image ENV,
-# seeded by init every boot with the workspace trust and hasSeenAutoDefaultNudge;
+# copied by init from the seed every boot (the two startup-dialog answers are the claude recipe's, rip-cage-n7kw.5);
 # rip-cage-jimf.9). The zshrc used to repoint CLAUDE_CONFIG_DIR at
 # ~/.claude-sessions/<handle> whenever $TMUX or $HERDR_SESSION was set, a dir
 # nothing on the base image seeds -- so a zsh pane under tmux or a named herdr

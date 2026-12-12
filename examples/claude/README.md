@@ -5,6 +5,11 @@ under different multiplexer panes never clobber each other's `.claude.json`),
 and pre-accepts the bypass-permissions dialog the cage already declares as
 policy.
 
+This recipe is also the only thing that answers Claude's auto-mode nudge and
+its `/workspace` workspace-trust dialog: the base image's init answers neither
+(rip-cage-n7kw.5). Drop the recipe and both dialogs come back on the first
+launch.
+
 Not floor, never on by default (ADR-005 D12 FIRM). rip-cage's own code names no
 agent recipe; this directory is a recipe you compose, and nothing in `rc` knows
 it exists. The `claude` binary itself ships in the base image (`npm install`) —
@@ -86,6 +91,11 @@ entry to PATH ahead of this one.
   (`permissions.defaultMode=bypassPermissions` in `cage/agent/settings.json`),
   not a new grant — the dialog would otherwise block every restored/spawned
   pane on every cold boot.
+- **The auto-mode nudge and the `/workspace` trust dialog are answered here and
+  nowhere else.** The wrapper sets `hasSeenAutoDefaultNudge` and
+  `projects["/workspace"].hasTrustDialogAccepted` in the session's `.claude.json`
+  on every launch, including a session dir that predates this. Init does not, so
+  without this recipe both dialogs return.
 
 ## Destructive-command guard
 

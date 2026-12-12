@@ -1070,16 +1070,14 @@ fi
 
 # R4b: writable global config for claude (rip-cage-jimf.9). The image sets
 # CLAUDE_CONFIG_DIR=/home/agent/.claude, so claude reads ~/.claude/.claude.json,
-# a writable copy built here (the host ~/.claude.json is never mounted,
-# rip-cage-p4ss.8). Build it from the synthesised seed plus two startup answers:
-# hasSeenAutoDefaultNudge:true (the "Make auto mode your default
-# permission mode?" nudge) and projects["/workspace"].hasTrustDialogAccepted:true
-# (the workspace-trust dialog, which a host seed without that key would otherwise
-# show on every boot; rip-cage-7812, ADR-024 accepts the /workspace key collapse).
+# a writable copy of the synthesised seed built here (the host ~/.claude.json is
+# never mounted, rip-cage-p4ss.8). Init answers NO startup dialog: the auto-mode
+# nudge and the /workspace trust dialog are the claude recipe's to answer
+# (examples/claude/claude-session-wrapper.sh, every launch; ADR-027 D3 evolved
+# 2026-12-09, rip-cage-n7kw.5), so a base image with no recipe shows them.
 # Rewritten on EVERY boot (create and resume), which also replaces any content a
 # pre-p4ss.8 cage held here. Must precede the first `claude` call below.
-# jq or mktemp failure must not break boot or drop onboarding: fall back to the
-# seed verbatim, or leave the file as it is.
+# A cp or mktemp failure must not break boot: leave the file as it is.
 if _rc_leave_mounted /home/agent/.claude/.claude.json; then
   # ~/.claude is the operator's own mount (or holds this file): init writes nothing
   # there (ADR-019 D3). The image points claude at this dir, so an absent
@@ -1090,17 +1088,14 @@ if _rc_leave_mounted /home/agent/.claude/.claude.json; then
   fi
 elif [ -s ~/.claude/.claude.json.seed ]; then
   if _rc_cj_tmp="$(mktemp ~/.claude/.claude.json.XXXXXX)"; then
-    if jq '.hasSeenAutoDefaultNudge = true | .projects["/workspace"].hasTrustDialogAccepted = true' ~/.claude/.claude.json.seed > "$_rc_cj_tmp" 2>/dev/null && [ -s "$_rc_cj_tmp" ]; then
-      mv -f "$_rc_cj_tmp" ~/.claude/.claude.json
-      echo "[rip-cage] Wrote ~/.claude/.claude.json from the seed + hasSeenAutoDefaultNudge + /workspace trust (claude's config, rip-cage-jimf.9, rip-cage-7812)"
+    if cp ~/.claude/.claude.json.seed "$_rc_cj_tmp" && mv -f "$_rc_cj_tmp" ~/.claude/.claude.json; then
+      echo "[rip-cage] Wrote ~/.claude/.claude.json from the seed (claude's config, rip-cage-jimf.9)"
     else
-      echo "[rip-cage] WARNING: could not add hasSeenAutoDefaultNudge and the /workspace trust to the seed (jq failed); copying the seed verbatim -- the auto-mode nudge and the workspace-trust dialog may show" >&2
-      if ! { cp ~/.claude/.claude.json.seed "$_rc_cj_tmp" && mv -f "$_rc_cj_tmp" ~/.claude/.claude.json; }; then
-        rm -f "$_rc_cj_tmp"
-      fi
+      rm -f "$_rc_cj_tmp"
+      echo "[rip-cage] WARNING: could not copy the seed to ~/.claude/.claude.json; left as it was" >&2
     fi
   else
-    echo "[rip-cage] WARNING: mktemp failed in ~/.claude; ~/.claude/.claude.json not rewritten this boot -- the auto-mode nudge and the workspace-trust dialog may show" >&2
+    echo "[rip-cage] WARNING: mktemp failed in ~/.claude; ~/.claude/.claude.json not rewritten this boot" >&2
   fi
   unset _rc_cj_tmp
 fi

@@ -138,9 +138,10 @@ fi
 #      seeded here (zkwx spike, brain:rip-cage mail 2026-09-29: with both,
 #      an agent-start in a multiplexer pane reached the prompt unattended);
 #   3. the workspace-trust dialog for /workspace -- answered HERE too, by
-#      projects["/workspace"].hasTrustDialogAccepted:true, the same key init
-#      seeds on the base image (rip-cage-7812). A seed without
-#      it would otherwise stop every session here (rip-cage-ik49).
+#      projects["/workspace"].hasTrustDialogAccepted:true (rip-cage-7812,
+#      rip-cage-ik49). This file is the ONE copy: init answers neither dialog
+#      (rip-cage-n7kw.5), so every `claude` launch, which the image's tool-launch
+#      wrapper routes here, answers both.
 # Runs every invocation (OUTSIDE the seed-once block above) so an already-seeded
 # session dir that survives a resume is retrofitted too. Fully guarded: a
 # jq/write failure must never block the claude launch -- worst case degrades to
