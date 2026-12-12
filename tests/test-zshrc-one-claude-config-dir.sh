@@ -16,12 +16,14 @@
 # Method: source the real cage/agent/zshrc in `zsh -f` under a temp HOME, with
 # the image's CLAUDE_CONFIG_DIR and the multiplexer identity env set, and a
 # stub `tmux` on PATH that answers `display-message -p '#S'`.
-#   Z1  herdr named session ($HERDR_SESSION)   -> CLAUDE_CONFIG_DIR unchanged
-#   Z2  tmux ($TMUX + session name)            -> CLAUDE_CONFIG_DIR unchanged
+#   Z1  RC_SESSION_NAME set                    -> CLAUDE_CONFIG_DIR unchanged
+#   Z2  RC_SESSION_NAME + tmux/herdr env       -> CLAUDE_CONFIG_DIR unchanged
 #   Z3  no multiplexer                         -> CLAUDE_CONFIG_DIR unchanged,
 #                                                 git author/committer unset
-#   Z4  herdr: GIT_AUTHOR_NAME and GIT_COMMITTER_NAME = $HERDR_SESSION
-#   Z5  tmux:  GIT_AUTHOR_NAME and GIT_COMMITTER_NAME = tmux session name
+#   Z4  RC_SESSION_NAME=x: GIT_AUTHOR_NAME and GIT_COMMITTER_NAME = x
+#   Z5  same with TMUX/HERDR_SESSION also set: still x
+#   Z6  only TMUX/HERDR_SESSION set: author unset (rip-cage-n7kw.15; the
+#       zshrc reads RC_SESSION_NAME, which multiplexer recipes export)
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -61,9 +63,11 @@ check_case() {
   if [[ "$_git" == "${_want}|${_want}" ]]; then pass "${_idg} ${_label}: GIT_AUTHOR_NAME and GIT_COMMITTER_NAME = ${_want}"; else fail "${_idg} ${_label}: git author/committer" "want '${_want}|${_want}', got '${_git}'"; fi
 }
 
-check_case Z1 Z4 "herdr named session" herdr-sess HERDR_SESSION=herdr-sess
-check_case Z2 Z5 "tmux" tmux-sess TMUX=/tmp/tmux-1000/default,1,0
-check_case Z3 Z3 "no multiplexer" UNSET
+check_case Z1 Z4 "RC_SESSION_NAME set" rc-sess RC_SESSION_NAME=rc-sess
+check_case Z2 Z5 "RC_SESSION_NAME set, tmux/herdr env ignored" rc-sess RC_SESSION_NAME=rc-sess TMUX=/tmp/tmux-1000/default,1,0 HERDR_SESSION=herdr-sess
+check_case Z3 Z3 "RC_SESSION_NAME unset" UNSET
+# Z6: the base image names no multiplexer; tmux/herdr env alone changes nothing.
+check_case Z6 Z6 "TMUX/HERDR_SESSION only (not read)" UNSET TMUX=/tmp/tmux-1000/default,1,0 HERDR_SESSION=herdr-sess
 
 echo "=== test-zshrc-one-claude-config-dir.sh: ${FAILS} failure(s) ==="
 [[ "$FAILS" -eq 0 ]]
