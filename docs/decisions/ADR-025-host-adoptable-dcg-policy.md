@@ -176,7 +176,7 @@ A fully-empty DCG config still denies Critical patterns (DCG falls through to `s
 
 ## Implementation notes
 
-- **Wrapper** (`/usr/local/lib/rip-cage/bin/dcg-guard`, root-owned, mode 0755): `cd /usr/local/lib/rip-cage` (root-owned, `.git`-free) → set `DCG_CONFIG=<cage RO config path>` → `unset DCG_PACKS DCG_DISABLE DCG_POLICY_DEFAULT_MODE DCG_CUSTOM_PATHS` → `exec /usr/local/bin/dcg "$@"` (stdin passes through). Confirm at cage init that the wrapper + config file exist and the config parses (fail-loud, mirror init-rip-cage.sh's existing guard-presence check).
+- **Wrapper** (`/usr/local/lib/rip-cage/bin/dcg-guard`, root-owned, mode 0755): `cd /usr/local/lib/rip-cage` (root-owned, `.git`-free) → set `DCG_CONFIG=<cage RO config path>` → `unset DCG_PACKS DCG_DISABLE DCG_POLICY_DEFAULT_MODE DCG_CUSTOM_PATHS` → `exec /usr/local/bin/dcg "$@"` (stdin passes through). Confirm at cage init that the wrapper + config file exist and the config parses (fail-loud, done by the dcg recipe's init hook `80-dcg-guard`, which replaced init-rip-cage.sh's guard-presence check (moved 2026-12-12, `rip-cage-n7kw.12.6`)).
 - **Claude Code wiring:** change settings.json:92 hook command from `/usr/local/bin/dcg` to the wrapper.
 - **pi wiring (rip-cage-bl1):** `dcg-gate.ts` calls the wrapper, not raw dcg. Cross-bead — see bl1.
 - **Default baked config:** a minimal valid DCG config file (enabling the core packs explicitly is unnecessary since `core` is force-enabled, but the file must parse). Baked into the image at a cage-owned path.

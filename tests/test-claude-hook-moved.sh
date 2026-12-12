@@ -52,8 +52,8 @@ grep -q 'claude setup-token' "$HOOK" && grep -q 'secrets/CCTOK' "$HOOK" && ! gre
 # an ERR trap alone misses (exit 1). Fail-warn steps keep `||` and must exit 0.
 PRO="$(mktemp "${TMPDIR:-/tmp}/rc-hook-prologue-XXXXXX")"
 trap 'rm -f "$PRO" "$PRO.run"' EXIT
-{ echo '#!/usr/bin/env bash'; grep -E "^(set -Eeuo pipefail|trap 'rc=)" "$HOOK"; } > "$PRO"
-[[ "$(grep -c . "$PRO")" -eq 3 ]] && pass "P0 prologue extracted (shebang + set + trap)" || fail "P0 prologue" "expected 3 lines: $(cat "$PRO")"
+{ echo '#!/usr/bin/env bash'; grep -E "^(set -Eeuo pipefail|trap 'rc=|trap 'exit 100')" "$HOOK"; } > "$PRO"
+[[ "$(grep -c . "$PRO")" -eq 4 ]] && pass "P0 prologue extracted (shebang + set + EXIT trap + signal trap)" || fail "P0 prologue" "expected 4 lines: $(cat "$PRO")"
 _run() { # WANT NAME BODY
   local _got=0
   { cat "$PRO"; printf '%s\n' "$3"; } > "$PRO.run"
@@ -67,6 +67,10 @@ _run 100 "failure inside a pipeline" 'true | false'
 _run 100 "explicit exit 100 stays 100" 'exit 100'
 _run 100 "any other non-zero exit becomes 100" 'exit 3'
 _run 0 "fail-warn step with || stays 0" 'false || echo warned'
+# Signals: TERM / INT / HUP / PIPE would end the hook 143/130/129/141, a WARNING to init's runner.
+for _sig in TERM INT HUP PIPE; do
+  _run 100 "SIG${_sig} sent to the hook" "kill -${_sig} \$\$; sleep 1"
+done
 _run 0 "clean run stays 0" 'true'
 
 # ADR-027 D3 records CAGE_HOST_ADDR as a shared variable.

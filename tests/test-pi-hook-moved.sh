@@ -33,7 +33,7 @@ for f in "$SNIPPET" "$DOCKERFILE"; do
     && pass "I1 ${f##*/} installs 20-pi 0555" || fail "I1 ${f##*/}" "no COPY --chmod=0555 ... /etc/rip-cage/init.d/20-pi"
 done
 
-# Moved out of init (acceptance 1); section 5b (the dcg/pi guard verify) stays for child D.
+# Moved out of init (acceptance 1).
 # shellcheck disable=SC2016  # literal markers, not expansions
 for m in 'own-agent-dir pi-agent' 'Cage-pi topology available' 'for _pi_substrate in' \
          'pi not found in image' '_rc_mount_holding' 'pi ${_pi_substrate' 'rc-pi-ext'; do
@@ -44,16 +44,11 @@ for m in 'own-agent-dir pi-agent' 'Cage-pi topology available' 'for _pi_substrat
          'pi not found in image' '_rc_mount_holding()' 'rc-pi-ext-mkdir-err' 'pi --version'; do
   grep -qF -- "$m" "$HOOK" && pass "M2 hook has '$m'" || fail "M2 hook has '$m'" "absent"
 done
-# Only section 5b (rows 13-14, child D's) may name pi / PI_CODING_AGENT_DIR in init.
-_5b_start=$(grep -n '^# 5b\.' "$INIT" | head -1 | cut -d: -f1)
-_5b_end=$(grep -n '^# 6\. ' "$INIT" | head -1 | cut -d: -f1)
-if [[ -n "$_5b_start" && -n "$_5b_end" ]]; then
-  _outside=$(awk -v s="$_5b_start" -v e="$_5b_end" 'NR < s || NR >= e' "$INIT" | grep -n -E '\bpi\b|PI_CODING_AGENT_DIR' | grep -v -E '^\s*[0-9]+:\s*#' || true)
-  [[ -z "$_outside" ]] && pass "S1 init names no pi / PI_CODING_AGENT_DIR as code outside section 5b" \
-    || fail "S1 init pi strings outside 5b (code lines)" "$_outside"
-else
-  fail "S1 section 5b bounds" "could not find '# 5b.' / '# 6. ' markers in init"
-fi
+# Section 5b moved to examples/dcg/init.d/80-dcg-guard (rip-cage-n7kw.12.6): init names no
+# pi / PI_CODING_AGENT_DIR as code anywhere now.
+_outside=$(grep -n -E '\bpi\b|PI_CODING_AGENT_DIR' "$INIT" | grep -v -E '^[0-9]+:\s*#' || true)
+[[ -z "$_outside" ]] && pass "S1 init names no pi / PI_CODING_AGENT_DIR as code" \
+  || fail "S1 init pi strings (code lines)" "$_outside"
 
 # The pi boot fragment's init field is gone, and with it the fragment (nothing else in it).
 [[ ! -e "$FRAGMENT" ]] && pass "F1 examples/pi/boot-fragment.json removed (init field was its only content)" || fail "F1 fragment" "still present: $FRAGMENT"
@@ -64,8 +59,8 @@ grep -v '^#' "$SNIPPET" | grep -q 'boot-fragment.json\|rc-boot-merge' && fail "F
 # alone misses (exit 1). Fail-warn steps keep `||` and must exit 0.
 PRO="$(mktemp "${TMPDIR:-/tmp}/rc-hook-prologue-XXXXXX")"
 trap 'rm -f "$PRO" "$PRO.run"' EXIT
-{ echo '#!/usr/bin/env bash'; grep -E "^(set -Eeuo pipefail|trap 'rc=)" "$HOOK"; } > "$PRO"
-[[ "$(grep -c . "$PRO")" -eq 3 ]] && pass "P0 prologue extracted (shebang + set + trap)" || fail "P0 prologue" "expected 3 lines: $(cat "$PRO")"
+{ echo '#!/usr/bin/env bash'; grep -E "^(set -Eeuo pipefail|trap 'rc=|trap 'exit 100')" "$HOOK"; } > "$PRO"
+[[ "$(grep -c . "$PRO")" -eq 4 ]] && pass "P0 prologue extracted (shebang + set + EXIT trap + signal trap)" || fail "P0 prologue" "expected 4 lines: $(cat "$PRO")"
 _run() { # WANT NAME BODY
   local _got=0
   { cat "$PRO"; printf '%s\n' "$3"; } > "$PRO.run"
@@ -79,6 +74,10 @@ _run 100 "failure inside a pipeline" 'true | false'
 _run 100 "explicit exit 100 stays 100" 'exit 100'
 _run 100 "any other non-zero exit becomes 100" 'exit 3'
 _run 0 "fail-warn step with || stays 0" 'false || echo warned'
+# Signals: TERM / INT / HUP / PIPE would end the hook 143/130/129/141, a WARNING to init's runner.
+for _sig in TERM INT HUP PIPE; do
+  _run 100 "SIG${_sig} sent to the hook" "kill -${_sig} \$\$; sleep 1"
+done
 _run 0 "clean run stays 0" 'true'
 
 echo "--- Results: ${FAILURES} failure(s) ---"

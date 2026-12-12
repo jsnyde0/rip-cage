@@ -269,7 +269,7 @@ fi
 #
 # Paths a composed recipe provisions — checked only when present, because a
 # minimal cage has none of them and that is a valid cage, not a broken one.
-# These are the paths init section 5b asserts ownership on (ADR-027 D1/D3);
+# These are the paths the dcg recipe's init hook 80-dcg-guard asserts ownership on (ADR-027 D1/D3);
 # this loop is what adds the mode-bit half for them.
 _rc_floor_guard_paths=(
   /etc/rip-cage/release

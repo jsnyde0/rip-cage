@@ -19,6 +19,9 @@
 set -Eeuo pipefail
 # shellcheck disable=SC2154  # rc is assigned inside the trap string, when it fires
 trap 'rc=$?; [ "$rc" -eq 0 ] || { echo "[rip-cage] ERROR: init hook 10-claude failed (exit $rc); refusing the boot" >&2; exit 100; }' EXIT
+# A signal ends a shell with 128+N (143 for TERM, 141 for PIPE), which init's runner treats as a
+# WARNING; turn each into exit 100 (the EXIT trap above then prints the refusal line).
+trap 'exit 100' TERM INT HUP PIPE
 
 # CAGE_HOST_ADDR is a shared hook variable (ADR-027 D3): init's section 7a exports it
 # to every hook. Unset is a floor bug, so refuse the boot (set -u does it, loudly).

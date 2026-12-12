@@ -55,6 +55,15 @@ COPY smoke.sh /usr/local/lib/rip-cage/recipe-tests/dcg-smoke.sh
 RUN chown root:root /usr/local/lib/rip-cage/recipe-tests/dcg-smoke.sh \
     && chmod 0755 /usr/local/lib/rip-cage/recipe-tests/dcg-smoke.sh
 
+# The init hook that verifies all of the above at every boot and REFUSES the boot (exit 100)
+# when the wrapper, config, pi guard file, its ownership or the pi launch line is wrong
+# (rip-cage-n7kw.12.6). Only this snippet installs it: dcg is not in the default image, so a
+# stock cage has no dcg check and prints neither a "DCG binary not found" nor a "Hooks
+# verified" line. COPY files are root-owned whatever USER is; 0555 keeps it unwritable by
+# the agent (the floor probe checks the folder). Remove this line and only the boot-time
+# check is off; dcg and its guard stay installed.
+COPY --chmod=0555 init.d/80-dcg-guard /etc/rip-cage/init.d/80-dcg-guard
+
 # Claude Code floor-lock. /etc/claude-code/managed-settings.json is Claude Code's
 # managed-settings path — hooks here merge un-suppressibly with user/project
 # hooks, and PreToolUse is deny-wins. The PreToolUse hook calls dcg-guard above

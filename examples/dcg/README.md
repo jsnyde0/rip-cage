@@ -32,6 +32,7 @@ Nothing in `rc` names it; this directory is a recipe you compose.
 | `ripcage-testsentinel-rule.yaml` | a sentinel fixture used by the recipe's own smoke test |
 | `dcg-gate.ts` | the pi-agent guard extension — a TypeScript pi extension that shells out to `dcg-guard` |
 | `smoke.sh` | the recipe's behavioral test, run by `rc test` |
+| `init.d/80-dcg-guard` | the init hook that verifies the wrapper, config and pi guard at every boot and refuses the boot (exit 100) when one is wrong; copy the `init.d/` directory next to your Dockerfile |
 
 ## Use it
 
@@ -53,7 +54,7 @@ Nothing in `rc` names it; this directory is a recipe you compose.
    USER agent
    ```
 
-   Copy every other file in this directory next to your Dockerfile — the
+   Copy every other file in this directory (the `init.d/` folder too) next to your Dockerfile — the
    `COPY` lines read from the build context, which is that Dockerfile's own
    directory.
 
@@ -162,3 +163,26 @@ combine two fragments' `launch` values for the same tool. If you also want
 herdr's semantic-status pi extension loaded, read
 [`examples/herdr-pi/README.md`](../herdr-pi/README.md): it is the worked
 example of hand-combining two `-e` contributions into one `launch` string.
+
+## Boot-time verification (init hook `80-dcg-guard`)
+
+The snippet installs `/etc/rip-cage/init.d/80-dcg-guard`, root-owned 0555. At every boot it
+checks the `dcg` binary, the `dcg-guard` wrapper, the pinned `config.toml` (must parse), and,
+for pi with `dcg-gate.ts` present, that the gate file and `/etc/rip-cage/pi` are root-owned,
+`pi` is the root-owned launch wrapper, and `tools[pi].launch` carries
+`-e /etc/rip-cage/pi/dcg-gate.ts`. Any failed check, unexpected error, or TERM/INT/HUP/PIPE signal exits 100
+(only SIGKILL escapes), which refuses the boot and names the hook. A healthy composition prints
+`dcg-guard wrapper verified ...` (and `pi-cage guard verified ...` with pi).
+
+Behaviour change from the checks living in init: a stock image (no dcg recipe) has no hook, so
+two log lines are gone: `INFO: DCG binary not found at /usr/local/bin/dcg ...` and
+`Hooks verified`. A composed image whose `dcg` binary is missing now refuses the boot; init
+used to log the INFO line and go on. Remove the `COPY ... 80-dcg-guard` line from your
+Dockerfile to drop this boot-time check; the guard itself (dcg, wrapper, config) stays installed.
+
+**Upgrade note: already composed this recipe before the hook existed?** An image built
+from the old snippet keeps its working guard, but init no longer verifies it, and nothing
+refuses a broken guard at boot, until you re-paste the snippet with the hook line. Fix: copy
+the `init.d/` folder next to your Dockerfile and add the snippet's line
+`COPY --chmod=0555 init.d/80-dcg-guard /etc/rip-cage/init.d/80-dcg-guard` (in the root block,
+before `USER agent`), then `rc build`.

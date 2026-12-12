@@ -19,6 +19,9 @@
 set -Eeuo pipefail
 # shellcheck disable=SC2154  # rc is assigned inside the trap string, when it fires
 trap 'rc=$?; [ "$rc" -eq 0 ] || { echo "[rip-cage] ERROR: init hook 20-pi failed (exit $rc); refusing the boot" >&2; exit 100; }' EXIT
+# A signal ends a shell with 128+N (143 for TERM, 141 for PIPE), which init's runner treats as a
+# WARNING; turn each into exit 100 (the EXIT trap above then prints the refusal line).
+trap 'exit 100' TERM INT HUP PIPE
 
 # debt: _rc_mount_holding is a copy of the helper in examples/claude/init.d/10-claude (each
 # hook is its own process and may not source another). Ceiling: two copies to keep in step.
