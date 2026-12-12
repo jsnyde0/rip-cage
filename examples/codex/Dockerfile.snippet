@@ -1,8 +1,8 @@
 # Codex CLI on the ChatGPT subscription — paste into your own Dockerfile,
-# between FROM and USER agent. Copy boot-fragment.json next to it.
+# between FROM and USER agent. Copy boot-fragment.json and init.d/ next to it.
 #
-# Installs the `codex` npm package and merges one boot-time hook that copies the
-# host-written PLACEHOLDER auth.json into CODEX_HOME. The real token never
+# Installs the `codex` npm package and an init hook (init.d/50-codex) that copies the
+# host-written PLACEHOLDER auth.json into CODEX_HOME at every boot. The real token never
 # enters the image or the guest: msb injects it on the wire toward chatgpt.com.
 # The config lines and the host helper step live in this directory's README.
 #
@@ -34,6 +34,15 @@ RUN _p="$(command -v codex)" || { echo "codex not on PATH after install" >&2; ex
     && cp /usr/local/lib/rip-cage/tool-launch-wrapper "${_p}" \
     && chmod 0755 "${_p}"
 
+# The init hook: copies the placeholder auth.json into CODEX_HOME (mode 0600) at every boot
+# (rip-cage-n7kw.12.7). Only this snippet installs it: codex is not in the default image.
+# COPY files are root-owned whatever USER is; 0555 keeps it unwritable by the agent (the floor
+# probe checks the folder). Copy init.d/ next to your Dockerfile. Remove this line and only the
+# boot-time copy is off.
+COPY --chmod=0555 init.d/50-codex /etc/rip-cage/init.d/50-codex
+
+# The boot descriptor entry the floor probe requires (every tools[] name resolves to the
+# launch wrapper). It carries no `init`: rc-boot-merge refuses one.
 COPY boot-fragment.json /tmp/codex-boot.json
 RUN rc-boot-merge /tmp/codex-boot.json && rm -f /tmp/codex-boot.json
 

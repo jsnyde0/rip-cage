@@ -18,8 +18,9 @@ read differently shaped `auth.json` files carrying the same placeholder.
 
 | file | what it is |
 |---|---|
-| `Dockerfile.snippet` | installs `codex` (pinned), puts the base image's launch wrapper at `codex`, merges the boot fragment |
-| `boot-fragment.json` | a `tools[]` entry named `codex` whose `init` copies the placeholder `auth.json` into `CODEX_HOME` at every boot |
+| `Dockerfile.snippet` | installs `codex` (pinned), puts the base image's launch wrapper at `codex`, installs the init hook, merges the boot fragment |
+| `boot-fragment.json` | a bare `tools[]` entry named `codex` (the floor probe needs it) |
+| `init.d/50-codex` | the init hook that copies the placeholder `auth.json` into `CODEX_HOME` at every boot, mode 0600; copy `init.d/` next to your Dockerfile |
 
 ## Use it
 
@@ -40,7 +41,7 @@ read differently shaped `auth.json` files carrying the same placeholder.
 
 3. **Build the image.** Paste `Dockerfile.snippet` into your own Dockerfile,
    outside every directory a cage mounts (`~/.config/rip-cage/images/` is a
-   good home), and copy `boot-fragment.json` next to it:
+   good home), and copy `boot-fragment.json` and the `init.d/` folder next to it (the snippet `COPY`s both):
 
    ```dockerfile
    FROM ghcr.io/jsnyde0/rip-cage:latest
@@ -73,7 +74,7 @@ read differently shaped `auth.json` files carrying the same placeholder.
 
    - **Mount the directory, at that neutral path.** Do not mount the file at
      `~/.codex/auth.json`: the mount makes `~/.codex` root-owned and codex then
-     fails with `Permission denied (os error 13)`. The boot hook copies the
+     fails with `Permission denied (os error 13)`. The init hook copies the
      file into `~/.codex/` (or `$CODEX_HOME` when the cage env sets it), mode
      0600, owned by `agent`.
    - **The placeholder** only changes if your ChatGPT account changes; paste it
@@ -110,7 +111,7 @@ codex exec \
 
 | input | why |
 |---|---|
-| `CODEX_HOME` | Optional. Unset, codex uses `~/.codex`, which the boot hook already filled. A launcher that wants a separate home per run copies the placeholder in first and makes it 0600, as the boot hook does (the mounted file is 0444): `mkdir -p "$D" && cp ~/rc-codex-placeholder/auth.json "$D/" && chmod 0600 "$D/auth.json"`. The directory must be writable by `agent`. This per-run path was not exercised live; the boot-hook path was. |
+| `CODEX_HOME` | Optional. Unset, codex uses `~/.codex`, which the init hook already filled. A launcher that wants a separate home per run copies the placeholder in first and makes it 0600, as the init hook does (the mounted file is 0444): `mkdir -p "$D" && cp ~/rc-codex-placeholder/auth.json "$D/" && chmod 0600 "$D/auth.json"`. The directory must be writable by `agent`. This per-run path was not exercised live; the init-hook path was. |
 | `--dangerously-bypass-approvals-and-sandbox` | No approval prompts, no codex sandbox. Codex's help calls it "intended solely for running in environments that are externally sandboxed" — the cage is that sandbox. |
 | `--disable plugins --disable remote_plugin --disable apps` and `-c analytics.enabled=false` | With all four, codex talks only to `chatgpt.com`. Without them it also calls `ab.chatgpt.com` (telemetry) and `*.oaiusercontent.com` (plugin bundles). Those calls are denied and cost nothing, but they fill the denial log `rc doctor` reads. |
 | `</dev/null` | With a non-TTY stdin, codex waits to read more prompt from stdin. Close it, or pass the prompt as `-` on stdin. |

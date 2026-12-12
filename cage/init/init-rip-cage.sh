@@ -446,37 +446,22 @@ if [ -f "$_rc_boot_descriptor" ] && ! jq -e . "$_rc_boot_descriptor" >/dev/null 
   exit 1
 fi
 
-# 1b. Per-tool agent-context init hooks (rip-cage-p35a.2, ADR-005 D7; re-homed
-# onto the boot descriptor by rip-cage-ely4.11).
-# Reads tools[].init from the boot descriptor. Each declared 'init' command runs
-# ONCE at cage boot, in agent context (no sudo) — the generic per-recipe
-# agent-context boot-contribution seam: a recipe can run boot-time setup here
-# without rc or init-rip-cage.sh naming it (ADR-005 D12 — descriptor DATA only,
-# no tool-name literal gates this loop). Distinct from a daemon 'start'
-# (section 12), which launches a long-lived service, not a one-shot hook.
-# FAIL-WARN on a failing init hook — cage still starts (ADR-005 D10 / ADR-001
-# asymmetry: safety floor fails-closed, user tool contribution fails-warn).
+# 1b. A tools[].init field is retired (rip-cage-n7kw.12.7; ADR-027 D3): one-shot boot steps are
+# hook files in /etc/rip-cage/init.d (run by _rc_run_init_hooks below). rc-boot-merge refuses a fragment that carries
+# the field at image build time; an image built before that still may, so warn and ignore it.
 if [[ -f "$_rc_boot_descriptor" ]] && command -v jq >/dev/null 2>&1; then
-  _rc_tool_init_count=$(jq '(.tools // []) | length' "$_rc_boot_descriptor" 2>/dev/null || echo "0")
-  for (( _rc_tii=0; _rc_tii<_rc_tool_init_count; _rc_tii++ )); do
-    _rc_tool_init_entry=$(jq -c ".tools[${_rc_tii}]" "$_rc_boot_descriptor" 2>/dev/null)
-    _rc_tool_init_name=$(_rc_boot_require "$_rc_tool_init_entry" "name" "tools" "$_rc_tii") || exit 1
-    _rc_tool_init_cmd=$(jq -r '.init // ""' <<<"$_rc_tool_init_entry" 2>/dev/null)
-
-    if [[ -z "$_rc_tool_init_cmd" ]]; then
-      unset _rc_tool_init_entry _rc_tool_init_name _rc_tool_init_cmd
-      continue
+  # Every tools[] entry needs a name (ADR-001 fail-loud; boot.json _readme): a nameless or
+  # non-object entry fails the boot, as it did when this loop ran init commands.
+  _rc_tool_count=$(jq '(.tools // []) | length' "$_rc_boot_descriptor" 2>/dev/null || echo "0")
+  for (( _rc_tii=0; _rc_tii<_rc_tool_count; _rc_tii++ )); do
+    _rc_tool_entry=$(jq -c ".tools[${_rc_tii}]" "$_rc_boot_descriptor" 2>/dev/null)
+    _rc_tool_name=$(_rc_boot_require "$_rc_tool_entry" "name" "tools" "$_rc_tii") || exit 1
+    if jq -e 'type == "object" and has("init")' <<<"$_rc_tool_entry" >/dev/null 2>&1; then
+      echo "[rip-cage] WARNING: the boot descriptor's tools[].init for '${_rc_tool_name}' is ignored; a one-shot boot step is a hook file in /etc/rip-cage/init.d (rebuild the image with the step as a hook)." >&2
     fi
-
-    echo "[rip-cage] TOOL '${_rc_tool_init_name}' init hook: running..."
-    if eval "$_rc_tool_init_cmd"; then
-      echo "[rip-cage] TOOL '${_rc_tool_init_name}' init hook: completed"
-    else
-      echo "[rip-cage] WARNING: TOOL '${_rc_tool_init_name}' init hook FAILED — cage continues without it." >&2
-    fi
-    unset _rc_tool_init_entry _rc_tool_init_name _rc_tool_init_cmd
+    unset _rc_tool_entry _rc_tool_name
   done
-  unset _rc_tii _rc_tool_init_count
+  unset _rc_tii _rc_tool_count
 fi
 
 # ssh-agent forwarding + key-filter socket wiring (ADR-017/018/022) retired

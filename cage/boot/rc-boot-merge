@@ -40,6 +40,13 @@ for _frag in "$@"; do
     exit 1
   fi
 
+  # tools[].init is retired (rip-cage-n7kw.12.7, ADR-027 D3): a boot step is a hook file in
+  # /etc/rip-cage/init.d. Refuse loudly at build time rather than ship a step that never runs.
+  if jq -e '(.tools // []) | any(has("init"))' "$_frag" >/dev/null 2>&1; then
+    echo "rc-boot-merge: ERROR: fragment '$_frag' has a tools[].init field, which is retired and would never run. Put the step in an executable hook file instead: COPY --chmod=0555 <file> /etc/rip-cage/init.d/<NN-name> (see the cage-image skill)." >&2
+    exit 1
+  fi
+
   _out="${DESC}.merging.$$"
   # daemons/multiplexers append; tools replace-by-name (so an extension can give
   # an existing tool a launch wrapper without duplicating its entry).

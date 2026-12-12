@@ -287,6 +287,64 @@ else
   drop_cage
 fi
 
+# --------------------------------------------------------------------------
+echo ""
+echo "=== H4: a descriptor still carrying tools[].init (retired, rip-cage-n7kw.12.7) ==="
+# Build time: rc-boot-merge refuses a fragment carrying init, pointing to the hook folder.
+D="$WORK/stray"
+mkdir -p "$D"
+echo '{"tools":[{"name":"strayinit","init":"echo stray-init-ran >> '"${HOOKLOG}"'"}]}' > "$D/frag.json"
+cat > "$D/Dockerfile.merge" <<DOCKER
+FROM ${BASE_TAG}
+USER root
+COPY frag.json /tmp/frag.json
+RUN rc-boot-merge /tmp/frag.json
+DOCKER
+if docker build --progress=plain -f "$D/Dockerfile.merge" -t rip-cage-x-inithooks-merge:1 "$D" >"$WORK/stray-merge.log" 2>&1; then
+  docker image rm -f rip-cage-x-inithooks-merge:1 >/dev/null 2>&1
+  fail "rc-boot-merge accepted a fragment carrying tools[].init at build time"
+else
+  if grep -q '/etc/rip-cage/init.d' "$WORK/stray-merge.log"; then
+    pass "rc-boot-merge refused the fragment at image build, pointing to /etc/rip-cage/init.d"
+  else
+    fail "the build failed but the message did not point to /etc/rip-cage/init.d"
+    tail -8 "$WORK/stray-merge.log" >&2
+  fi
+fi
+# Boot time: an image built before the refusal (the descriptor written directly) boots; init
+# ignores the field with one WARNING and never runs it.
+cat > "$D/Dockerfile" <<DOCKER
+FROM ${BASE_TAG}
+USER root
+RUN jq '.tools += [{"name":"strayinit","init":"echo stray-init-ran >> ${HOOKLOG}"}]' /etc/rip-cage/boot.json > /tmp/b.json \\
+    && cat /tmp/b.json > /etc/rip-cage/boot.json && rm -f /tmp/b.json
+USER agent
+DOCKER
+STRAY_TAG="rip-cage-x-inithooks-stray:1"
+if ! build_extension stray "$STRAY_TAG"; then
+  fail "building/loading the stray-init image failed"
+  tail -20 "$WORK/stray-build.log" >&2
+else
+  boot_cage stray "$STRAY_TAG"
+  if grep -q "Initialization complete" "$WORK/stray-up.log"; then
+    pass "init booted past a stray tools[].init"
+  else
+    fail "init did not complete with a stray tools[].init (rc up exit ${UP_RC})"
+    tail -15 "$WORK/stray-up.log" >&2
+  fi
+  if grep -q "WARNING: the boot descriptor's tools\[\].init for 'strayinit' is ignored" "$WORK/stray-up.log"; then
+    pass "init printed the WARNING naming the tool"
+  else
+    fail "no stray-init WARNING in the boot transcript"
+  fi
+  if ! msb exec "$LIVE_CAGE" -- cat "$HOOKLOG" 2>/dev/null | grep -q stray-init-ran; then
+    pass "the stray init command never ran"
+  else
+    fail "the stray init command ran"
+  fi
+  drop_cage
+fi
+
 echo ""
 echo "=== test-init-hooks.sh: ${FAILURES} failure(s) ==="
 [[ "$FAILURES" -eq 0 ]]

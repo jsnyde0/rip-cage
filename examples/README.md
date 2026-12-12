@@ -120,13 +120,13 @@ Config-only recipes: no Dockerfile, no image change.
 
 Recipes that harden how an agent binary itself launches — session isolation,
 a floor-lock hook registration, a cage-topology doc. Each declares a
-`tools[].launch` and/or `tools[].init` boot-descriptor entry for an agent the
-base image already installs (`claude`, `pi`).
+`tools[].launch` boot-descriptor entry and/or an init hook file for an agent the
+base image already installs (`claude`, `pi`) or one the recipe installs (`codex`).
 
 | Recipe | What it provides |
 |---|---|
 | [examples/claude/](claude/) | Claude Code session-isolation wrapper. See [claude/README.md](claude/README.md). |
-| [examples/pi/](pi/) | pi cage-topology doc + the extensions-dir boot hook herdr's integration install needs. Running pi with no guard and no launch wrapping needs nothing composed at all — see [pi/README.md](pi/README.md). |
+| [examples/pi/](pi/) | pi cage-topology doc + the extensions-dir init hook herdr's integration install needs. Running pi with no guard and no launch wrapping needs nothing composed at all — see [pi/README.md](pi/README.md). |
 | [examples/pi-providers/](pi-providers/) | Host helper for in-cage pi on the OpenAI (ChatGPT) subscription: copies the host pi's openai-codex token into an msb secret and writes the guest's placeholder auth.json. Steps live in the cage-config skill's pi-providers recipe. See [pi-providers/README.md](pi-providers/README.md). |
 | [examples/codex/](codex/) | The Codex CLI on the ChatGPT subscription, placeholder-only: installs `codex`, wraps it, and copies the helper's placeholder auth.json into `CODEX_HOME` at boot. Reuses the pi-providers helper and its `CODEX` secret. Names the exact flags a non-interactive launcher passes. See [codex/README.md](codex/README.md). |
 

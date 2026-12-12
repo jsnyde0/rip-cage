@@ -16,7 +16,7 @@ the declaration.
 |---|---|---|
 | `daemons[]` | a server runs for the cage's life | `name`, `start`, `health` |
 | `multiplexers[]` | `rc up` should attach to a session surface | `name`, `start`, `attach` |
-| `tools[]` | an agent binary needs a launch wrapper or a one-shot boot hook | `name` |
+| `tools[]` | an agent binary needs a launch wrapper (a one-shot boot step is a file in `/etc/rip-cage/init.d`, not a `tools[]` field) | `name` |
 
 Read the schema in the descriptor itself —
 [`cage/boot/boot.json`](../../../../cage/boot/boot.json), the `_readme` key.

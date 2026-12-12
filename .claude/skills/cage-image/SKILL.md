@@ -88,7 +88,7 @@ Three kinds of declaration, and the schema for each:
 |---|---|---|
 | `daemons[]` | a server that runs for the cage's life | `name`, `start`, `health` |
 | `multiplexers[]` | a session surface `rc up` attaches to | `name`, `start`, `attach` |
-| `tools[]` | how an agent binary launches (its `init` field is folded into the hook folder below; do not use it for new steps) | `name` |
+| `tools[]` | how an agent binary launches (no `init` field: `rc-boot-merge` refuses one; a boot step is a hook file, below) | `name` |
 
 The authoritative schema is the `_readme` key inside the descriptor itself:
 [`cage/boot/boot.json`](../../../cage/boot/boot.json). Read it there — it is

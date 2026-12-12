@@ -98,18 +98,17 @@ requested, or `attach` failed. Run the `attach` command by hand inside the cage
 
 ---
 
-## `tools[]` — how an agent binary launches, plus a boot hook
+## `tools[]` — how an agent binary launches
 
-`launch` wraps how the tool STARTS. The base image bakes one generic wrapper per
-agent binary; the entry supplies the command it runs.
+An entry is a `name` (required) and an optional `launch`. `launch` wraps how the
+tool STARTS: the base image bakes one generic wrapper per agent binary; the entry
+supplies the command it runs.
 
-`init` is a one-shot agent-context hook, run once at boot: no sudo, and
-fail-WARN rather than fail-loud — a broken `init` hook degrades the cage's
-context, it does not strand the boot. **Folded into the init hook folder**
+There is no boot-step field. `tools[].init` is retired: `rc-boot-merge` refuses a
+fragment that carries it, and init on an older image prints a WARNING and ignores
+it. A one-shot boot step is an executable file in the init hook folder
 (`/etc/rip-cage/init.d`, the SKILL's "When you need a step to run at every
-boot"): write a new step as a hook file, not an `init` field. Existing `init`
-fields still run until `rip-cage-n7kw.12` moves the pi and codex recipes off
-them and the field retires.
+boot"), the only boot-step seam.
 
 `rc-boot-merge` **replaces** a `tools[]` entry of the same name (unlike daemons
 and multiplexers, which append). That is what lets a recipe override how an
@@ -121,7 +120,8 @@ agent launches without ending up with two entries fighting.
 
 | What you see | Why | Where to look |
 |---|---|---|
-| build aborts inside `rc-boot-merge` | fragment missing, unparseable, or descriptor unwritable | `jq . <fragment>`; is the image `FROM` the rip-cage base? |
+| build aborts inside `rc-boot-merge` | fragment missing, unparseable, descriptor unwritable, or a `tools[]` entry carries the retired `init` | `jq . <fragment>`; is the image `FROM` the rip-cage base? Move an `init` command into a hook file |
+| init prints "tools[].init ... is ignored" | an image built before the refusal still carries `init` | rebuild with the step as a hook file in `/etc/rip-cage/init.d` |
 | init exits non-zero naming a field and an entry | a required field is missing or empty (fail-loud, ADR-001) | the `_readme`'s per-array required list |
 | init restarts a daemon whose pid exists | recorded pid is the wrapper's, or the daemon is wedged | add `exec` in `start` |
 | daemon looks alive, service refuses connections | `health` checks a pid; the pid is a zombie | make `health` ask the service |

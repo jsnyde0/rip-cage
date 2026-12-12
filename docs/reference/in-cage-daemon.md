@@ -32,7 +32,7 @@ by init at boot (ADR-031 D4). Three optional top-level arrays; a required field
 missing makes init exit non-zero naming the field and the entry:
 `daemons[]` (`name`, `start`, `health` required, `state_dir`/`restart`/`health_timeout` optional),
 `multiplexers[]` (`name`, `start`, `attach` required, `exec`/`new_session`/`teardown` optional),
-`tools[]` (`name` required, `launch`/`init` optional). Every value is a shell
+`tools[]` (`name` required, `launch` optional; the old `init` field is retired, `rc-boot-merge` refuses it, and the hook folder `/etc/rip-cage/init.d` is the only boot-step seam). Every value is a shell
 command string run with `sh -c`. The file's own `_readme` key is the schema's
 other home; there is no third copy to drift.
 
@@ -174,7 +174,7 @@ The lifecycle decides it, not the tool's size:
 | Your tool… | What it is |
 |---|---|
 | A binary the agent invokes per call; no resident process | just a `RUN` line in your Dockerfile — nothing to declare |
-| Needs a one-shot setup at cage boot, then just gets invoked | a `tools[]` entry with an `init` command (one-shot, agent context, no sudo, fail-warn) |
+| Needs a one-shot setup at cage boot, then just gets invoked | an init hook file in `/etc/rip-cage/init.d` (one-shot, agent context, no sudo; exit 100 refuses the boot) |
 | Runs continuously and answers requests over localhost | a `daemons[]` entry (this doc) |
 | A terminal session the agent's session runs *inside* | a `multiplexers[]` entry — see [`examples/tmux/`](../../examples/tmux/) |
 

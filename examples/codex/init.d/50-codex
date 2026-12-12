@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# 50-codex -- the codex recipe's init hook (rip-cage-n7kw.12.7; contract: ADR-027 D3 "Evolved in
+# place 2026-12-09", how-to in the cage-image skill). Installed root-owned 0555 at
+# /etc/rip-cage/init.d/50-codex by this recipe's Dockerfile.snippet ONLY: codex is not in the
+# default image.
+#
+# It is what the codex boot fragment's tools[].init one-liner used to do: copy the host-written
+# PLACEHOLDER auth.json (mounted :ro at ~/rc-codex-placeholder, mode 0444) into CODEX_HOME
+# (default ~/.codex) as mode 0600, through a temp file and an atomic mv. The mount makes
+# ~/.codex root-owned, so codex cannot create the file itself. Every boot, so a changed
+# placeholder lands and a second run changes nothing.
+#
+# FAIL-WARN, as the one-liner was: a missing placeholder or a failed copy prints a WARNING and
+# the boot goes on (codex then fails to log in). Anything unexpected (an unbound variable, a
+# failure inside a function) still maps to exit 100, which refuses the boot: a hook's exit
+# other than 100 is only a WARNING to init's runner.
+set -Eeuo pipefail
+# shellcheck disable=SC2154  # rc is assigned inside the trap string, when it fires
+trap 'rc=$?; [ "$rc" -eq 0 ] || { echo "[rip-cage] ERROR: init hook 50-codex failed (exit $rc); refusing the boot" >&2; exit 100; }' EXIT
+# A signal ends a shell with 128+N (143 for TERM, 141 for PIPE), which init's runner treats as a
+# WARNING; turn each into exit 100 (the EXIT trap above then prints the refusal line).
+trap 'exit 100' TERM INT HUP PIPE
+
+_src="${HOME}/rc-codex-placeholder/auth.json"
+_home="${CODEX_HOME:-${HOME}/.codex}"
+
+if [ -r "$_src" ]; then
+  if mkdir -p "$_home" \
+    && cp "$_src" "$_home/auth.json.tmp" \
+    && chmod 0600 "$_home/auth.json.tmp" \
+    && mv -f "$_home/auth.json.tmp" "$_home/auth.json"; then
+    :
+  else
+    echo "[rip-cage] WARNING: could not copy the codex placeholder auth.json into ${_home} (codex will fail to log in)" >&2
+  fi
+else
+  echo "[rip-cage] WARNING: no codex placeholder at ${_src} — mount the directory codex-secret.sh writes there :ro (examples/codex/README.md)" >&2
+fi
