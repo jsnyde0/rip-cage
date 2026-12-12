@@ -174,16 +174,25 @@ case_doctor_host() { gm_capture doctor --host; }
 # host-side stat + shape check can reach: absent (the fresh sandbox's
 # default) and a well-shaped 0600 file. -----------------------------------
 
-case_auth_missing_human() { gm_capture auth; }
-case_auth_missing_json() { gm_capture --output json auth; }
+# rc auth checks the secrets the cage config declares, resolved from the cwd,
+# so these cases run from the fixture workspace and append a declaration.
+_gm_auth_conf() {
+  cat >> "${GM_XDG}/rip-cage/projects/$(basename "$GM_ROOT")-workspace.yaml" <<YAML
+secrets:
+  GM_SECRET:
+    allow:
+      - "api.example.com"
+YAML
+}
+_gm_auth_run() { pushd "$GM_WS" >/dev/null || return 1; gm_capture "$@"; popd >/dev/null || return 1; }
+case_auth_missing_human() { _gm_auth_conf; _gm_auth_run auth; }
+case_auth_missing_json() { _gm_auth_conf; _gm_auth_run --output json auth; }
 
 case_auth_ok_human() {
-  # A dummy setup-token-shaped value -- never a real token (this harness
-  # never reads one; see RULING 2026-09-28 point 4 on rip-cage-ely4.7.17).
-  # 110 chars total ("sk-ant-oat" + 100), comfortably above
-  # _AUTH_CCTOK_MIN_LEN (80, cli/auth.sh, fix round 1 finding 2).
+  # A dummy value for the declared secret -- never a real one.
+  _gm_auth_conf
   mkdir -p "${GM_XDG}/rip-cage/secrets"
-  printf '%s' "sk-ant-oat0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" > "${GM_XDG}/rip-cage/secrets/CCTOK"
-  chmod 600 "${GM_XDG}/rip-cage/secrets/CCTOK"
-  gm_capture auth
+  printf '%s' "dummy-secret-value" > "${GM_XDG}/rip-cage/secrets/GM_SECRET"
+  chmod 600 "${GM_XDG}/rip-cage/secrets/GM_SECRET"
+  _gm_auth_run auth
 }

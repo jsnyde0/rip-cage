@@ -248,7 +248,7 @@ _up_detect_worktree() {
   # read-write, so `gitdir: ~/.ssh/worktrees/x` used to hand the cage a
   # writable ~/.ssh. The allowed-roots containment that once gated this
   # retired with ADR-031 D2. The main .git dir is mounted only when ALL hold:
-  #   1. it does not contain the CCTOK secrets dir (rip-cage-ely4.7.17);
+  #   1. it does not contain the secrets dir (rip-cage-ely4.7.17);
   #   2. it is not a protected path (share/rip-cage/protected-paths);
   #   3. it is a git dir: HEAD, objects/ and refs/;
   #   4. it is not the workspace itself or inside it: the workspace is
@@ -263,7 +263,7 @@ _up_detect_worktree() {
   local _wt_reason="" _pp_match _backlink _backlink_resolved _own_git _ws_resolved
   _ws_resolved=$(realpath "$_path" 2>/dev/null) || _ws_resolved="$_path"
   if _mount_src_exposes_secrets_dir "$resolved_git_dir"; then
-    _wt_reason="it contains $(_protected_paths_secrets_dir) (the host CCTOK secrets dir never rides into a cage)"
+    _wt_reason="it contains $(_protected_paths_secrets_dir) (the host secrets directory never rides into a cage)"
   elif _pp_match=$(_protected_paths_path_match "$resolved_git_dir"); then
     _wt_reason="it matches protected path '${_pp_match}'"
   elif [[ ! -f "${resolved_git_dir}/HEAD" || ! -d "${resolved_git_dir}/objects" || ! -d "${resolved_git_dir}/refs" ]]; then
@@ -515,7 +515,7 @@ _up_prepare_docker_mounts() {
   # rip-cage-ely4.7.17: the OAuth credential-file health check and the
   # read-write Claude credentials-file mount that used to live here are
   # DELETED, no fallback (ADR-031 D1/D5(a)). The Claude login now reaches the
-  # guest only as a placeholder (`$` then `MSB_CCTOK`) that msb substitutes on the wire
+  # guest only as a placeholder (`$` then `MSB_<NAME>`) that msb substitutes on the wire
   # toward api.anthropic.com -- there is no file to health-check or mount.
   # The host Claude config file (~/.claude.json) never reaches the guest
   # either: it is on share/rip-cage/protected-paths, so rc up refuses any
@@ -751,7 +751,7 @@ _up_prepare_environment() {
       # redirect branch above; this branch's own posture is warn-and-skip
       # (main_beads_dir is derived from the main repo's own git structure,
       # not raw workspace content), so it stays a warning, not exit 1.
-      log "Warning: worktree auto-redirect — main repo .beads/ at $resolved_main_beads contains $(_protected_paths_secrets_dir), the CCTOK secrets directory; refusing to mount"
+      log "Warning: worktree auto-redirect — main repo .beads/ at $resolved_main_beads contains $(_protected_paths_secrets_dir), the secrets directory; refusing to mount"
     elif _mount_src_overlaps_authority_dir "$resolved_main_beads" "${_UP_CONF_DIR:-}"; then
       # ADR-032 D2: same warn-and-skip posture as the secrets branch above.
       echo "Warning: worktree auto-redirect — main repo .beads/ at $resolved_main_beads equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory}; refusing to mount" >&2
@@ -1462,7 +1462,7 @@ _up_check_network_policy() {
     # rip-cage-q146: msb 0.7.3 flipped network.strict's default to true.
     # Strict mode checks a hostname-allowed HTTPS request's real authority,
     # which needs TLS interception; msb intercepts while a secret is bound.
-    # Measured on 0.7.3: the template (CCTOK bound) works under strict, and
+    # Measured on 0.7.3: the template (a secret bound) works under strict, and
     # the same config with no secrets loses every allowed HTTPS host at the
     # handshake. Warn on that shape only, naming the line; msb 0.6.18+
     # accepts the key.
@@ -1490,45 +1490,33 @@ _up_check_network_policy() {
 }
 
 
-# _up_check_cctok_secret CONF
+# _up_check_conf_secrets CONF
 #
-# rip-cage-ely4.7.17: when CONF declares the `secrets: CCTOK` binding (the
-# msb --secret non-possession bridge for the Claude login, ADR-031 D1/D5(a)),
-# refuse before any msb call unless CCTOK is already resolvable -- either the
-# operator exported the host env var CCTOK themselves, or
-# _auth_cctok_check (cli/auth.sh) finds a valid secrets/CCTOK file. Reuses
-# that ONE check and its ONE fail message (_auth_cctok_fail_message) so `rc
-# auth` and `rc up` never disagree about what "valid" means or how to fix it.
+# Refuse before any msb call unless every secret CONF declares is resolvable:
+# exported in the host shell, or a valid file under the secrets dir
+# (_auth_check_conf_secrets, cli/auth.sh -- the ONE check `rc auth` and
+# `rc doctor` share, so they never disagree about what "valid" means). rc
+# names no secret itself (ADR-031 D3).
 #
-# Runs under --dry-run too, deliberately: this check is a host-side file stat
-# plus a shape check on bytes rc already owns -- unlike the deleted keychain
-# extraction, it is not a side effect, so skipping it under --dry-run would
-# make the preview lie about a launch that is about to fail loud (same
-# argv-fidelity guarantee _up_build_msb_create_argv documents for the create
-# command itself).
+# Runs under --dry-run too, deliberately: this is a host-side file stat on
+# bytes rc already owns, not a side effect, so skipping it would make the
+# preview lie about a launch that is about to fail loud.
 #
-# A cage config that does not declare the CCTOK secret at all (no `secrets:`
-# block, or one that omits CCTOK) is unaffected -- this check only fires for
-# the one binding this bead's bridge is about.
-_up_check_cctok_secret() {
-  local _conf="$1"
+# A config with no `secrets:` block is unaffected.
+_up_check_conf_secrets() {
+  local _conf="$1" _rc=0
   [[ -n "$_conf" && -r "$_conf" ]] || return 0
-  command -v yq &>/dev/null || return 0
+  _auth_check_conf_secrets "$_conf" || _rc=$?
+  [[ $_rc -eq 0 ]] && return 0
+  # 2 = the config's YAML does not parse, 3 = yq is missing: both fail closed,
+  # because the gate cannot tell whether a declared secret is available.
 
-  local _declares_cctok
-  _declares_cctok=$(yq -r '.secrets // {} | has("CCTOK")' "$_conf" 2>/dev/null) || _declares_cctok="false"
-  [[ "$_declares_cctok" == "true" ]] || return 0
-
-  # Operator already exported it (same precedence _up_prepare_conf_secret_env
-  # honors below): leave it alone, msb will read the live env var at boot.
-  [[ -n "${CCTOK:-}" ]] && return 0
-
-  if _auth_cctok_check; then
-    return 0
+  echo "Error: cage config ${_conf} declares a secret that is not available." >&2
+  if [[ $_rc -eq 2 || $_rc -eq 3 ]]; then
+    _auth_conf_unreadable_message "$_conf" "$_rc" | sed 's/^/       /' >&2
+  else
+    _auth_secret_fail_message "$_AUTH_BAD_NAME" "$_AUTH_SECRET_REASON" | sed 's/^/       /' >&2
   fi
-
-  echo "Error: cage config ${_conf} declares the CCTOK secret, but no valid token is available." >&2
-  _auth_cctok_fail_message "$_AUTH_CCTOK_REASON" | sed 's/^/       /' >&2
   echo "       Refusing before any msb call, so no cage is created (ADR-001 fail-loud)." >&2
   return 1
 }
@@ -1752,7 +1740,7 @@ _up_check_mount_sources() {
 # symlink itself is named with the line that replaces it.
 #
 # QA fold-in: a piece whose resolved source rc up would refuse (inside the
-# CCTOK secrets dir, a protected path, ...) is named, never suggested. When
+# secrets dir, a protected path, ...) is named, never suggested. When
 # every piece the host has is mentioned only as a COMMENTED row (a pristine
 # template, the skill not run) one note says the cage will have none of them.
 _up_warn_missing_projection_rows() {
@@ -1866,7 +1854,7 @@ _up_agent_state_forbidden() {
 # would pass rc's checks at the next launch: HOST has no ':', backslash, tab,
 # newline or CR (a mount row cannot carry them; the config check fails
 # closed), is not a protected path (ADR-023), is not, inside, or containing the
-# CCTOK secrets dir (ADR-031 D5(a)), not an authority dir (ADR-032 D2), not
+# secrets dir (ADR-031 D5(a)), not an authority dir (ADR-032 D2), not
 # pi's credential or the Claude transcript stores, not inside a hidden repo,
 # and GUEST not at or inside a hidden repo (ADR-002 D11). The printed
 # suggestion must be a line rc up accepts. On 1 the reason is in _UP_ROW_WHY.
@@ -1886,7 +1874,7 @@ _up_row_suggestable() {
     _UP_ROW_WHY="a protected path (the protected-paths list)"; return 1
   fi
   if _mount_src_exposes_secrets_dir "$1"; then
-    _UP_ROW_WHY="the CCTOK secrets dir, inside it or containing it (ADR-031 D5a)"; return 1
+    _UP_ROW_WHY="the secrets dir, inside it or containing it (ADR-031 D5a)"; return 1
   fi
   if _mount_src_overlaps_authority_dir "$1" "${_UP_CONF_DIR:-}"; then
     _UP_ROW_WHY="an rc authority directory (ADR-032 D2)"; return 1
@@ -2104,36 +2092,29 @@ _up_prepare_conf_secret_env() {
   local _conf="$1"
   local _secret_dir
   _secret_dir="$(_protected_paths_secrets_dir)"
-  local _sname _sfile _svalue _smode _suid _sdirmode _dir_bad=""
+  local _sname _sfile _svalue _smode _suid _dir_bad=""
 
   command -v yq &>/dev/null || return 0
   [[ -r "$_conf" ]] || return 0
 
-  # rip-cage-rsh9.13: the file checks `rc auth` runs for CCTOK hold for every
+  # rip-cage-rsh9.13: the file checks `rc auth` runs hold for every
   # secret name. A file that fails one is not exported (msb then fails loud
   # naming the unset variable), never read. A secrets dir another user owns or
   # can write into lets that user swap a file, so no file under it is read.
   # The dir's read bits are NOT required closed (0700): a 0755 dir is what
   # `mkdir -p` makes, the files are 0600, and refusing it would break every
   # existing operator for a names-only exposure. Deferred, not forgotten.
-  if [[ -d "$_secret_dir" ]]; then
-    _suid=$(stat -c '%u' "$_secret_dir" 2>/dev/null || stat -f '%u' "$_secret_dir" 2>/dev/null || echo "")
-    _sdirmode=$(_auth_file_mode "$_secret_dir" 2>/dev/null || echo "")
-    if [[ "$_suid" != "$(id -u)" ]]; then
-      _dir_bad="is not owned by you"
-    elif [[ -n "$_sdirmode" && "${_sdirmode: -2}" =~ [2367] ]]; then
-      _dir_bad="is writable by group or others (mode ${_sdirmode}); use chmod 700"
-    fi
-  fi
+  # One predicate with the gate (_auth_secrets_dir_problem, cli/auth.sh).
+  _dir_bad=$(_auth_secrets_dir_problem) || _dir_bad=""
 
   while IFS= read -r _sname; do
     [[ -z "$_sname" ]] && continue
     # Already exported by the operator: leave it alone.
-    [[ -n "${!_sname:-}" ]] && continue
+    [[ -n "$(printenv "$_sname" 2>/dev/null)" ]] && continue
     _sfile="${_secret_dir}/${_sname}"
     [[ -f "$_sfile" || -L "$_sfile" ]] || continue
     if [[ -n "$_dir_bad" ]]; then
-      echo "Warning: ${_secret_dir} ${_dir_bad}; secret '${_sname}' was not read — msb will fail loud unless ${_sname} is exported." >&2
+      echo "Warning: ${_dir_bad}; secret '${_sname}' was not read — msb will fail loud unless ${_sname} is exported." >&2
       continue
     fi
     if [[ -L "$_sfile" ]]; then
@@ -2938,7 +2919,7 @@ _up_translate_docker_args_to_msb() {
 # This export step checks nothing: a conf secret with no host variable and no
 # secrets file fails loud at msb boot, naming it (see
 # _up_prepare_conf_secret_env). The one secret preflight on this path is
-# _up_check_cctok_secret, which cmd_up runs earlier for CCTOK alone.
+# _up_check_conf_secrets, which cmd_up runs earlier.
 # MUST run in the caller's shell, never via $(...), or the exports are lost.
 # Always returns 0: an unexportable secret is msb's to report, not rc's.
 _up_prepare_secret_env() {
@@ -3177,14 +3158,14 @@ _up_preflight_config() {
   # (fix round 3) sharing CAGE_CONFIG_INSIDE_MOUNT for two different
   # refusals; split back into two calls with their own JSON error codes so a
   # caller can tell "the config sits inside its own mount" apart from "a
-  # mount exposes the CCTOK secrets dir".
+  # mount exposes the secrets dir".
   if ! _protected_paths_conf_outside_mounts "$_UP_CAGE_CONF" "$_up_mount_rows"; then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} sits inside a location it mounts into the cage (see stderr)" "CAGE_CONFIG_INSIDE_MOUNT"
     exit 1
   fi
 
   if ! _protected_paths_conf_secrets_dir_mount "$_UP_CAGE_CONF" "$_up_mount_rows"; then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} mounts the CCTOK secrets directory (see stderr)" "SECRETS_DIR_INSIDE_MOUNT"
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} mounts the secrets directory (see stderr)" "SECRETS_DIR_INSIDE_MOUNT"
     exit 1
   fi
 
@@ -3245,12 +3226,11 @@ _up_preflight_config() {
     fi
   fi
 
-  # rip-cage-ely4.7.17: the CCTOK non-possession bridge -- refused here, same
-  # before-any-msb-call floor, when the config declares the secret and no
-  # valid token is available yet (see _up_check_cctok_secret for why this
-  # runs under --dry-run too).
-  if ! _up_check_cctok_secret "$_UP_CAGE_CONF"; then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} declares the CCTOK secret but no valid token is available -- run 'rc auth'" "AUTH_CCTOK_INVALID"
+  # The secret gate -- refused here, same before-any-msb-call floor, when the
+  # config declares a secret that is not available (see _up_check_conf_secrets
+  # for why this runs under --dry-run too).
+  if ! _up_check_conf_secrets "$_UP_CAGE_CONF"; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} declares a secret that is not available -- run 'rc auth'" "AUTH_SECRET_INVALID"
     exit 1
   fi
 

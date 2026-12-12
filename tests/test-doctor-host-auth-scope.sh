@@ -10,8 +10,8 @@
 # idiom as tests/test-doctor-transcript-persistence.sh /
 # tests/test-doctor-dead-mount.sh. This file's subshell sources
 # cli/lib/msb_runtime.sh (defines _msb_label, which the probe reads the
-# `rc.cage-conf` label through) and cli/auth.sh (defines _auth_cctok_check /
-# _auth_cctok_file / _auth_cctok_fail_message, which the probe falls through
+# `rc.cage-conf` label through) and cli/auth.sh (defines _auth_check_conf_secrets /
+# _auth_secret_check / _auth_secret_fail_message, which the probe falls through
 # to once a CCTOK declaration is confirmed) directly, and awk-extracts just
 # _doctor_format_host_auth_probe from cli/doctor.sh.
 #
@@ -218,6 +218,68 @@ else
   fail "H4 no rc.cage-conf label -> n/a" "got: $H4_OUT"
 fi
 rm -rf "$H4_STUB_DIR"
+
+# ---------------------------------------------------------------------------
+# H5: two secrets declared, first fine, second at 0644 -> FAIL naming the
+# second (the probe loops every secret and names none itself).
+# ---------------------------------------------------------------------------
+echo ""
+echo "-- H5: two secrets, the second at 0644 -- FAIL names it --"
+H5_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-dhas-h5-home-XXXXXX")
+H5_XDG="${H5_HOME}/.config"
+mkdir -p "${H5_XDG}/rip-cage/secrets"
+printf '%s' "alpha" > "${H5_XDG}/rip-cage/secrets/ALPHA_KEY"; chmod 600 "${H5_XDG}/rip-cage/secrets/ALPHA_KEY"
+printf '%s' "beta" > "${H5_XDG}/rip-cage/secrets/BETA_KEY"; chmod 644 "${H5_XDG}/rip-cage/secrets/BETA_KEY"
+H5_CONF="${H5_HOME}/cage.yaml"
+cat > "$H5_CONF" <<CONF
+image: rip-cage:latest
+secrets:
+  ALPHA_KEY:
+    allow: ["api.example.com"]
+  BETA_KEY:
+    allow: ["api.example.org"]
+CONF
+H5_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dhas-h5-stub-XXXXXX")
+_stub_msb_for_label "$H5_STUB_DIR" "{\"status\":\"Running\",\"config\":{\"labels\":{\"rc.cage-conf\":\"${H5_CONF}\"}}}"
+_h5_probe() {
+  HOME="$H5_HOME" XDG_CONFIG_HOME="$H5_XDG" PATH="${H5_STUB_DIR}:$PATH" bash -c "
+    source '$MSB_LIB'
+    source '${REPO_ROOT}/cli/lib/protected_paths.sh'
+    source '$AUTH_LIB'
+    $(extract_probe)
+    _doctor_format_host_auth_probe 'h5-cage'
+  "
+}
+H5_OUT=$(_h5_probe)
+if [[ "$H5_OUT" == FAIL* && "$H5_OUT" == *BETA_KEY* && "$H5_OUT" != *ALPHA_KEY* ]]; then
+  pass "H5 FAIL names the bad second secret, not the good first"
+else
+  fail "H5 FAIL names the bad second secret" "got: $H5_OUT"
+fi
+chmod 600 "${H5_XDG}/rip-cage/secrets/BETA_KEY"
+H5_OUT2=$(_h5_probe)
+if [[ "$H5_OUT2" == OK* ]]; then
+  pass "H5 both secrets 0600 -> OK"
+else
+  fail "H5 both secrets 0600 -> OK" "got: $H5_OUT2"
+fi
+rm -rf "$H5_HOME" "$H5_STUB_DIR"
+
+# H6: a secrets block yq cannot read as a map -> FAIL "cannot read secrets", never n/a.
+echo ""
+echo "-- H6: unreadable secrets block -- FAIL, not n/a --"
+H6_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-dhas-h6-home-XXXXXX")
+H6_CONF="${H6_HOME}/cage.yaml"
+printf 'image: rip-cage:latest\nsecrets: 5\n' > "$H6_CONF"
+H5_HOME="$H6_HOME"; H5_XDG="${H6_HOME}/.config"; H5_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dhas-h6-stub-XXXXXX")
+_stub_msb_for_label "$H5_STUB_DIR" "{\"status\":\"Running\",\"config\":{\"labels\":{\"rc.cage-conf\":\"${H6_CONF}\"}}}"
+H6_OUT=$(_h5_probe)
+if [[ "$H6_OUT" == FAIL*"cannot read secrets"* ]]; then
+  pass "H6 unreadable secrets block -> FAIL cannot read secrets"
+else
+  fail "H6 unreadable secrets block -> FAIL" "got: $H6_OUT"
+fi
+rm -rf "$H6_HOME" "$H5_STUB_DIR"
 
 echo ""
 echo "======================================"

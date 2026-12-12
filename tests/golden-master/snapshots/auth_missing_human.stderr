@@ -1,7 +1,3 @@
-Error: Claude auth check failed.
-No Claude auth token found at <GM_ROOT>/home/.config/rip-cage/secrets/CCTOK.
-One-time human step:
-  1. Run 'claude setup-token' in a terminal (prints a long-lived OAuth token).
-  2. Save the printed token to <GM_ROOT>/home/.config/rip-cage/secrets/CCTOK
-  3. chmod 600 <GM_ROOT>/home/.config/rip-cage/secrets/CCTOK
-To use ANTHROPIC_API_KEY instead, put it in a file and pass it with 'rc up --env-file <path>' (a key exported in your shell does not reach the cage), and delete the secrets: CCTOK block and the CLAUDE_CODE_OAUTH_TOKEN env line from this cage's config.
+Error: secret check failed for <GM_ROOT>/home/.config/rip-cage/projects/rc-golden-master-root-workspace.yaml.
+Secret GM_SECRET: no file at <GM_ROOT>/home/.config/rip-cage/secrets/GM_SECRET.
+Save the value to <GM_ROOT>/home/.config/rip-cage/secrets/GM_SECRET and chmod 600 it, or export GM_SECRET in your shell.

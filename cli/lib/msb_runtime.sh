@@ -55,7 +55,7 @@ check_msb() {
 # 0.8.4, msb forwards non-HTTP bytes inside an intercepted TLS connection to a
 # name-allowed host and runs secret substitution on them
 # (superradcompany/microsandbox#2186, fixed by #2192). The shipped template
-# runs exactly that shape: strict on, CCTOK bound, so msb intercepts. 0.8.2
+# runs exactly that shape: strict on, a secret bound, so msb intercepts. 0.8.2
 # also stopped hostname-allowed UDP (QUIC) slipping past strict (#2164).
 # Before 0.8.5 (0.7.16 onward), a program built in the guest onto a shared
 # mount (bind or named volume) fails exec with EACCES (#2121, fixed by #2125):
@@ -90,7 +90,7 @@ _msb_version_verdict() {
 
 # check_msb_floor -- `rc up`'s version floor; runs after check_msb, reading
 # the version string check_msb captured. Below the floor it refuses: the
-# shipped template runs strict with CCTOK bound, where such an msb passes
+# shipped template runs strict with a secret bound, where such an msb passes
 # non-HTTP bytes and substitutes secrets into them, and a program built in
 # the cage onto a mount does not run (see RC_MSB_MIN_VERSION).
 # One `msb update` clears it. A version string rc cannot parse warns
@@ -107,7 +107,7 @@ check_msb_floor() {
       return 0
       ;;
   esac
-  local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: below 0.8.4, inside an intercepted TLS connection it forwards non-HTTP bytes to an allowed host and substitutes bound secrets into them (superradcompany/microsandbox#2186), the exact shape the shipped config template runs (strict on, CCTOK bound); below 0.8.5, a program built in the cage onto a mount fails with Permission denied (#2121). Upgrade with 'msb update' (it restarts running cages)."
+  local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: below 0.8.4, inside an intercepted TLS connection it forwards non-HTTP bytes to an allowed host and substitutes bound secrets into them (superradcompany/microsandbox#2186), the exact shape the shipped config template runs (strict on, a secret bound); below 0.8.5, a program built in the cage onto a mount fails with Permission denied (#2121). Upgrade with 'msb update' (it restarts running cages)."
   if [[ "${OUTPUT_FORMAT:-human}" == "json" ]]; then
     json_error "$_msg" "MSB_BELOW_FLOOR"
   fi

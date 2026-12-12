@@ -2,46 +2,31 @@
 # cli/auth.sh -- extracted from rc (behavior-preserving decomposition, rip-cage-gto1).
 # NOTE: sourced by the rc shim; must NOT set -euo pipefail (shim owns strict mode once).
 #
-# rip-cage-ely4.7.17: the keychain -> mounted-credentials-file possession
-# path (extract, mount read-write) is RETIRED, no fallback. The Claude login
-# reaches the guest only via msb `--secret` non-possession (ADR-031 D1/D5(a)):
-# the shipped template declares `secrets: CCTOK` bound to api.anthropic.com,
-# `env: CLAUDE_CODE_OAUTH_TOKEN: "\x24MSB_CCTOK"`, and `_up_prepare_conf_secret_env`
-# (cli/up.sh) reads the real value from
-# $XDG_CONFIG_HOME/rip-cage/secrets/CCTOK. rip-cage-cmqb (closed, July)
-# measured that the long-lived `claude setup-token` value is the only shape
-# that survives a static --secret header swap -- a short-lived keychain
-# access token cannot, because it depends on a refresh flow a placeholder
-# cannot carry.
+# The host-side secret gate (rip-cage-n7kw.12.2). A cage config's `secrets:`
+# block binds each credential to its allowed hosts (msb --secret, ADR-031
+# D1/D5(a)); `_up_prepare_conf_secret_env` (cli/up.sh) reads each real value
+# from $XDG_CONFIG_HOME/rip-cage/secrets/<NAME>. `rc auth`, `rc up` and
+# `rc doctor` check every declared secret the same way and name none of them:
+# present, a regular file (never a symlink), owned by you, mode 0600,
+# readable, non-empty. A name already exported in the host shell passes.
 #
-# `rc auth` therefore does ONE thing: check that the operator has already put
-# a well-shaped token at that file. It never reads a keychain, never runs
-# `claude setup-token` itself, and never prompts -- CLAUDE.md philosophy is
-# agent-first / no human-in-the-loop prompts, and the one-time browser flow
-# `claude setup-token` drives is exactly that kind of prompt. `rc auth
-# refresh` is retired with the possession path it used to refresh (a
-# short-lived token needed hot-swapping; a long-lived setup-token does not).
+# `rc auth` never reads a keychain, never runs a login flow and never
+# prompts -- it is a no-prompt check (agent-first: no human in the loop).
 
 # Setup-token shape floor. `claude setup-token` prints a long-lived OAuth
 # token with an "sk-ant-oat" prefix followed by ~108 characters drawn only
 # from [A-Za-z0-9_-] (observed shape); real tokens run to ~118 characters
-# total. 80 is chosen well below that observed length while staying far
-# above anything a truncated paste, an accidental short string, or an empty
-# placeholder would produce. Never used to validate anything but SHAPE --
-# the actual value is never printed, logged, or compared against a
-# known-good corpus (that would require reading a real token into a
-# log/diff surface).
-_AUTH_CCTOK_MIN_LEN=80
+# total. 80 is well below that while far above a truncated paste. Used only
+# for SHAPE; the value is never printed, logged, or compared.
+_AUTH_SHAPE_MIN_LEN=80
 
-# _auth_cctok_file — echo the resolved host-side secret file path for the
-# CCTOK secret (ADR-031 D5(a): host-side, outside every cage mount, never a
-# path the cage config can point at). The directory comes from
-# _protected_paths_secrets_dir (cli/lib/protected_paths.sh), the one place
-# that derives it.
-_auth_cctok_file() {
+# _auth_secret_file NAME — echo the host-side file for secret NAME: the
+# directory comes from _protected_paths_secrets_dir (cli/lib/protected_paths.sh),
+# the one place that derives it (ADR-031 D5(a): outside every cage mount).
+_auth_secret_file() {
   local _dir
   _dir="$(_protected_paths_secrets_dir)" || return 1
-  echo "${_dir}/CCTOK"
+  echo "${_dir}/$1"
 }
 
 # _auth_file_mode FILE — echo FILE's permission bits as a bare octal string
@@ -75,119 +60,211 @@ _auth_file_mode() {
   return 1
 }
 
-# _auth_cctok_check — verify the CCTOK secret file: exists, is a regular
-# file, mode EXACTLY 0600, readable, and holds a setup-token-shaped value:
-# "sk-ant-oat" prefix, every character after it drawn only from
-# [A-Za-z0-9_-] (rejects a pasted URL, quoted value, or "key=value" line --
-# '.', '/', ':', '"', "'", '=' are all outside that charset), and total
-# length >= _AUTH_CCTOK_MIN_LEN. A single trailing newline is tolerated --
-# $(cat FILE) already strips exactly one before this function ever sees the
-# value, matching how an operator's editor or `>` redirect would save it; a
-# remaining embedded newline is a genuine second line and still malformed.
-#
-# NEVER prints, logs, or echoes the token value or any substring of it --
-# existence/mode/shape verdict only, everywhere this function or its callers
-# touch stdout/stderr.
-#
-# Sets _AUTH_CCTOK_REASON on failure to one of:
-#   missing | not_regular_file | bad_mode | not_readable | empty | malformed
-# Returns 0 (valid) or 1 (invalid, reason in _AUTH_CCTOK_REASON).
-_auth_cctok_check() {
-  local _file
-  _file=$(_auth_cctok_file)
-  _AUTH_CCTOK_REASON=""
+# _auth_setup_token_shape_ok VALUE — PENDING EXCEPTION, NOT GENERIC.
+# debt: the setup-token shape check (ADR-031 D3) stays exactly as it was
+# until the human rules on it (rip-cage-n7kw.12.2 notes). It is the ONE
+# place cli/ names a secret: `_auth_secret_check` applies it to the Claude
+# login secret alone (named at its one call site). Rules: "sk-ant-oat" prefix,
+# only [A-Za-z0-9_-] after
+# it, total length >= _AUTH_SHAPE_MIN_LEN, single line. Delete this function
+# and its one call site when the ruling lands.
+_auth_setup_token_shape_ok() {
+  local _value="$1"
+  [[ "$_value" == *$'\n'* ]] && return 1
+  [[ "$_value" =~ ^sk-ant-oat[A-Za-z0-9_-]*$ ]] || return 1
+  [[ "${#_value}" -ge "$_AUTH_SHAPE_MIN_LEN" ]] || return 1
+  return 0
+}
+
+# _auth_secrets_dir_problem — the ONE predicate for the secrets directory's
+# posture, shared by this gate and `_up_prepare_conf_secret_env` (cli/up.sh),
+# which will not read a file under a directory another user owns or can write
+# into (that user could swap a file). Echoes the problem and returns 0 when
+# the directory is bad; returns 1 (silent) when it is fine or absent. The
+# dir's read bits are NOT required closed: `mkdir -p` makes 0755 and the
+# files are 0600 (deferred, not forgotten).
+_auth_secrets_dir_problem() {
+  local _dir _mode
+  _dir="$(_protected_paths_secrets_dir)" || return 1
+  [[ -d "$_dir" ]] || return 1
+  if [[ ! -O "$_dir" ]]; then
+    echo "${_dir} is not owned by you"
+    return 0
+  fi
+  _mode=$(_auth_file_mode "$_dir" 2>/dev/null || echo "")
+  if [[ -n "$_mode" && "${_mode: -2}" =~ [2367] ]]; then
+    echo "${_dir} is writable by group or others (mode ${_mode}); use chmod 700"
+    return 0
+  fi
+  return 1
+}
+
+# _auth_secret_check NAME — verify secret NAME's host file. A name already
+# exported in the host environment passes (msb reads the live variable).
+# NEVER prints the value. Sets _AUTH_SECRET_REASON on failure to one of:
+#   bad_name | dir_bad | missing | not_regular_file | not_owner | bad_mode |
+#   not_readable | empty | malformed
+# Returns 0 (valid) or 1 (invalid, reason set).
+_auth_secret_check() {
+  local _name="$1" _file _mode _value
+  _AUTH_SECRET_REASON=""
+  # A name becomes a path component and a variable name: trust boundary.
+  if [[ ! "$_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    _AUTH_SECRET_REASON="bad_name"
+    return 1
+  fi
+  # Exported means in the ENVIRONMENT msb inherits: a shell variable that is
+  # merely set (rc's own SCRIPT_DIR, a caller's local) is not exported.
+  [[ -n "$(printenv "$_name" 2>/dev/null)" ]] && return 0
+  if _auth_secrets_dir_problem >/dev/null; then
+    _AUTH_SECRET_REASON="dir_bad"
+    return 1
+  fi
+  _file=$(_auth_secret_file "$_name")
+  if [[ -L "$_file" ]]; then
+    _AUTH_SECRET_REASON="not_regular_file"
+    return 1
+  fi
   if [[ ! -e "$_file" ]]; then
-    _AUTH_CCTOK_REASON="missing"
+    _AUTH_SECRET_REASON="missing"
     return 1
   fi
   if [[ ! -f "$_file" ]]; then
-    _AUTH_CCTOK_REASON="not_regular_file"
+    _AUTH_SECRET_REASON="not_regular_file"
     return 1
   fi
-  local _mode
+  if [[ ! -O "$_file" ]]; then
+    _AUTH_SECRET_REASON="not_owner"
+    return 1
+  fi
   _mode=$(_auth_file_mode "$_file")
   if [[ "$_mode" != "600" ]]; then
-    _AUTH_CCTOK_REASON="bad_mode"
+    _AUTH_SECRET_REASON="bad_mode"
     return 1
   fi
   if [[ ! -r "$_file" ]]; then
-    _AUTH_CCTOK_REASON="not_readable"
+    _AUTH_SECRET_REASON="not_readable"
     return 1
   fi
-  local _value
   _value="$(cat "$_file" 2>/dev/null)"
   if [[ -z "$_value" ]]; then
-    _AUTH_CCTOK_REASON="empty"
+    _AUTH_SECRET_REASON="empty"
     return 1
   fi
-  # $(...) already stripped a trailing newline; a REMAINING embedded newline
-  # means a genuine second line, which is malformed for a one-line token file.
-  if [[ "$_value" == *$'\n'* ]]; then
-    _AUTH_CCTOK_REASON="malformed"
-    return 1
-  fi
-  if [[ ! "$_value" =~ ^sk-ant-oat[A-Za-z0-9_-]*$ ]]; then
-    _AUTH_CCTOK_REASON="malformed"
-    return 1
-  fi
-  if [[ "${#_value}" -lt "$_AUTH_CCTOK_MIN_LEN" ]]; then
-    _AUTH_CCTOK_REASON="malformed"
+  if [[ "$_name" == "CCTOK" ]] && ! _auth_setup_token_shape_ok "$_value"; then
+    _AUTH_SECRET_REASON="malformed"
     return 1
   fi
   return 0
 }
 
-# _auth_cctok_fail_message REASON — the operator-facing remediation text for
-# a _auth_cctok_check failure. Names the exact file path and the one-time
-# human step; never the token value. One message home: shared verbatim by
-# `rc auth` and the `rc up` pre-check (_up_check_cctok_secret, cli/up.sh) so
-# the operator sees identical text no matter which command caught it.
-_auth_cctok_fail_message() {
-  local _reason="$1" _file
-  _file=$(_auth_cctok_file)
+# _auth_secret_fail_message NAME REASON — the operator-facing text for a
+# _auth_secret_check failure: line 1 names the secret, the file and the
+# problem; line 2 says what to do. Never the value. The one message home,
+# shared by `rc auth`, the `rc up` gate and `rc doctor`.
+_auth_secret_fail_message() {
+  local _name="$1" _reason="$2" _file
+  _file=$(_auth_secret_file "$_name" 2>/dev/null || echo "<secrets dir>/${_name}")
   case "$_reason" in
-    missing) echo "No Claude auth token found at ${_file}." ;;
-    not_regular_file) echo "${_file} exists but is not a regular file." ;;
-    bad_mode) echo "${_file} exists but is not mode 0600 (found $(_auth_file_mode "$_file" 2>/dev/null || echo '?'))." ;;
-    not_readable) echo "${_file} exists but rc cannot read it." ;;
-    empty) echo "${_file} exists but is empty." ;;
-    malformed) echo "${_file} exists but does not hold a setup-token-shaped value ('sk-ant-oat' prefix, only [A-Za-z0-9_-] after it, at least ${_AUTH_CCTOK_MIN_LEN} characters total)." ;;
-    *) echo "${_file}: auth check failed." ;;
+    bad_name) echo "Secret '${_name}' is not a valid name (letters, digits and underscore only; it becomes a file name and a variable name)."; return ;;
+    missing) echo "Secret ${_name}: no file at ${_file}." ;;
+    not_regular_file) echo "Secret ${_name}: ${_file} is not a regular file (a symlink is refused)." ;;
+    not_owner) echo "Secret ${_name}: ${_file} is not owned by you." ;;
+    bad_mode) echo "Secret ${_name}: ${_file} is mode $(printf '%04d' "$(_auth_file_mode "$_file" 2>/dev/null || echo 0)"), not 0600." ;;
+    dir_bad) echo "Secret ${_name}: the secrets directory is unsafe: $(_auth_secrets_dir_problem)."; echo "Fix the directory (chown/chmod 700) before rc reads any secret under it."; return ;;
+    not_readable) echo "Secret ${_name}: ${_file} exists but rc cannot read it." ;;
+    empty) echo "Secret ${_name}: ${_file} is empty." ;;
+    malformed) echo "Secret ${_name}: ${_file} does not hold a setup-token-shaped value ('sk-ant-oat' prefix, only [A-Za-z0-9_-] after it, at least ${_AUTH_SHAPE_MIN_LEN} characters total)." ;;
+    *) echo "Secret ${_name}: ${_file}: check failed." ;;
   esac
-  echo "One-time human step:"
-  echo "  1. Run 'claude setup-token' in a terminal (prints a long-lived OAuth token)."
-  echo "  2. Save the printed token to ${_file}"
-  echo "  3. chmod 600 ${_file}"
-  echo "To use ANTHROPIC_API_KEY instead, put it in a file and pass it with 'rc up --env-file <path>' (a key exported in your shell does not reach the cage), and delete the secrets: CCTOK block and the CLAUDE_CODE_OAUTH_TOKEN env line from this cage's config."
+  echo "Save the value to ${_file} and chmod 600 it, or export ${_name} in your shell."
 }
 
-# cmd_auth — bare `rc auth` only; any subcommand/arg is a usage error. The
-# old hot-swap subcommand is retired with the possession path it served (a
-# short-lived keychain token needed hot-swapping; the long-lived
-# claude-setup-token value this checks does not).
-cmd_auth() {
-  if [[ $# -gt 0 ]]; then
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      json_error "Usage: rc auth (takes no subcommand or argument; it only checks the host CCTOK secrets file)" "AUTH_USAGE"
+# _auth_check_conf_secrets CONF — check every secret CONF declares, in order.
+# On the first bad one sets _AUTH_BAD_NAME and _AUTH_SECRET_REASON, returns 1.
+# On success sets _AUTH_CHECKED_NAMES (space-separated), returns 0. Returns 2
+# when CONF is unreadable or its YAML cannot be parsed (nothing was checked;
+# callers fail closed), 3 when yq is not installed.
+_auth_check_conf_secrets() {
+  local _conf="$1" _n _names
+  _AUTH_BAD_NAME=""
+  _AUTH_CHECKED_NAMES=""
+  command -v yq &>/dev/null || return 3
+  [[ -r "$_conf" ]] || return 2
+  _names=$(yq -r '.secrets // {} | keys | .[]' "$_conf" 2>/dev/null) || return 2
+  while IFS= read -r _n; do
+    [[ -z "$_n" ]] && continue
+    if ! _auth_secret_check "$_n"; then
+      _AUTH_BAD_NAME="$_n"
+      return 1
     fi
-    echo "Usage: rc auth" >&2
-    echo "  rc auth takes no subcommand or argument; it only checks the host CCTOK secrets file (ADR-031 D1/D5(a))." >&2
+    _AUTH_CHECKED_NAMES+="${_AUTH_CHECKED_NAMES:+ }${_n}"
+  done <<< "$_names"
+  return 0
+}
+
+# _auth_conf_unreadable_message CONF RC — text for _auth_check_conf_secrets
+# returning 2 (unreadable or unparseable config) or 3 (no yq).
+_auth_conf_unreadable_message() {
+  if [[ "$2" -eq 3 ]]; then
+    echo "Cannot read secrets from $1: yq is not installed."
+  else
+    echo "Cannot read secrets from $1: the file is unreadable or its YAML does not parse."
+  fi
+}
+
+# cmd_auth [--conf FILE] [PATH] — check every secret the cage config declares.
+# Config resolution is `rc up`'s own: PATH (default ".") goes through
+# validate_path, then _up_resolve_conf (--conf, else RC_CAGE_CONF, else
+# projects/<cage>.yaml). Onboarding: with none of those set and no project
+# config yet, the shipped template's secrets are checked, and one line says so.
+cmd_auth() {
+  local _path="" _UP_CONF_FLAG=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
+      -*)
+        [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc auth: unknown flag '$1'" "UNKNOWN_FLAG"
+        echo "Error: rc auth: unknown flag '$1'. Usage: rc auth [--conf FILE] [PATH]" >&2
+        exit 2 ;;
+      *) _path="$1"; shift ;;
+    esac
+  done
+  [[ -n "$_path" ]] || _path="."
+  validate_path "$_path"
+  _path="$VALIDATED_PATH"
+
+  local _conf _cname _rc=0 _template=false
+  _cname=$(container_name "$_path")
+  if [[ -z "$_UP_CONF_FLAG" && -z "${RC_CAGE_CONF:-}" && ! -e "${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects/${_cname}.yaml" ]]; then
+    _conf="${SCRIPT_DIR}/share/rip-cage/cage.yaml.template"
+    _template=true
+    [[ "$OUTPUT_FORMAT" == "json" ]] || echo "no project config yet; checking the shipped template's secrets"
+  elif ! _conf=$(_up_resolve_conf "$_path" "$_cname"); then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "No readable cage config for $_path" "CAGE_CONFIG_MISSING"
     exit 1
   fi
-  if _auth_cctok_check; then
+  _auth_check_conf_secrets "$_conf" || _rc=$?
+  if [[ $_rc -eq 0 ]]; then
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      jq -nc --arg file "$(_auth_cctok_file)" '{"status": "ok", "file": $file}'
+      jq -nc --arg conf "$_conf" --arg names "$_AUTH_CHECKED_NAMES" --argjson tpl "$_template" '{"status": "ok", "config": $conf, "template": $tpl, "secrets": ($names | split(" ") | map(select(. != "")))}'
+    elif [[ -z "$_AUTH_CHECKED_NAMES" ]]; then
+      echo "OK — ${_conf} declares no secrets"
     else
-      echo "OK — $(_auth_cctok_file) (0600, setup-token-shaped)"
+      echo "OK — ${_AUTH_CHECKED_NAMES} (0600 files or exported)"
     fi
     return 0
   fi
   local _msg
-  _msg=$(_auth_cctok_fail_message "$_AUTH_CCTOK_REASON")
-  if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    json_error "$_msg" "AUTH_CCTOK_INVALID"
+  if [[ $_rc -ge 2 ]]; then
+    _msg=$(_auth_conf_unreadable_message "$_conf" "$_rc")
   else
-    echo "Error: Claude auth check failed." >&2
+    _msg=$(_auth_secret_fail_message "$_AUTH_BAD_NAME" "$_AUTH_SECRET_REASON")
+  fi
+  if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+    json_error "$_msg" "AUTH_SECRET_INVALID"
+  else
+    echo "Error: secret check failed for ${_conf}." >&2
     echo "$_msg" >&2
     exit 1
   fi

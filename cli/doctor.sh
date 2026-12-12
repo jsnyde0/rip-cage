@@ -392,7 +392,7 @@ _doctor_format_dead_mounts() {
 # credentials file left to probe and no "none" posture left to distinguish
 # from a healthy default. In-cage auth is exactly one of two env vars:
 #   1. CLAUDE_CODE_OAUTH_TOKEN — the msb --secret-injected placeholder for the
-#      CCTOK binding (the same check tests/test-safety-stack.sh makes).
+#      Claude login binding (the same check tests/test-safety-stack.sh makes).
 #   2. ANTHROPIC_API_KEY — the alternate API-key flow.
 # A cage with neither set FAILs. Kept as its own pure/testable helper (same
 # idiom as _doctor_format_dead_mounts) so it's unit-testable without a live
@@ -413,36 +413,32 @@ _doctor_format_auth_probe() {
 }
 
 # _doctor_format_host_auth_probe NAME — the host-side counterpart to
-# _doctor_format_auth_probe: what would `rc auth` say right now? Reuses
-# _auth_cctok_check (cli/auth.sh) directly rather than shelling out to `rc
-# auth`, so doctor's probe and the live verb never drift. Never prints the
-# token value — same guardrail _auth_cctok_check itself carries.
+# _doctor_format_auth_probe: what would `rc auth` say right now? Loops every
+# secret NAME's config declares through _auth_check_conf_secrets (cli/auth.sh),
+# the same check `rc auth` and `rc up` run, so the probe and the live verb never
+# drift. Never prints a secret value.
 #
-# rip-cage-ely4.7.17 fix round 3, finding 3: computed ONLY when NAME's own
-# cage config declares the CCTOK secret. An ANTHROPIC_API_KEY cage has no
-# reason to ever hold a secrets/CCTOK file, so probing the host file
-# unconditionally reported FAIL for every one of them — a false positive on a
-# cage that is working exactly as configured. The config path comes from the
-# `rc.cage-conf` label `rc up` stamps at create time (the `--label rc.cage-conf=` line in cli/up.sh); a cage
-# predating that label, or one whose config no longer resolves, can't be
-# affirmatively shown to declare CCTOK, so it reads n/a rather than guessing.
+# n/a when the config declares no secrets (an API-key cage has no secret file
+# by design, so it never reads FAIL), or when the config cannot be resolved:
+# the `rc.cage-conf` label `rc up` stamps at create time (cli/up.sh) is
+# missing, or the file is gone. FAIL names the first bad secret.
 _doctor_format_host_auth_probe() {
   local name="$1"
-  local _conf _declares
+  local _conf _rc=0
   _conf=$(_msb_label "$name" "rc.cage-conf" 2>/dev/null || true)
   if [[ -z "${_conf}" || ! -r "${_conf}" ]] || ! command -v yq &>/dev/null; then
-    echo "n/a — config declares no CCTOK secret"
+    echo "n/a — config declares no secrets"
     return
   fi
-  _declares=$(yq -r '.secrets // {} | has("CCTOK")' "${_conf}" 2>/dev/null) || _declares="false"
-  if [[ "${_declares}" != "true" ]]; then
-    echo "n/a — config declares no CCTOK secret"
-    return
-  fi
-  if _auth_cctok_check; then
-    echo "OK — $(_auth_cctok_file) (0600, setup-token-shaped)"
+  _auth_check_conf_secrets "${_conf}" || _rc=$?
+  if [[ $_rc -eq 2 ]]; then
+    echo "FAIL — cannot read secrets: ${_conf} is unreadable or its YAML does not parse"
+  elif [[ $_rc -eq 0 && -z "$_AUTH_CHECKED_NAMES" ]] || [[ $_rc -eq 3 ]]; then
+    echo "n/a — config declares no secrets"
+  elif [[ $_rc -eq 0 ]]; then
+    echo "OK — ${_AUTH_CHECKED_NAMES} (0600 files or exported)"
   else
-    echo "FAIL — $(_auth_cctok_fail_message "$_AUTH_CCTOK_REASON" | head -1)"
+    echo "FAIL — $(_auth_secret_fail_message "$_AUTH_BAD_NAME" "$_AUTH_SECRET_REASON" | head -1)"
   fi
 }
 

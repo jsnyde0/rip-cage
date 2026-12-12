@@ -64,11 +64,11 @@ Host-side, one file per name:
 `$` + `MSB_CCTOK_WORK` — a placeholder — and nothing about the other account exists
 in its environment, on its disk, or in `/proc`.
 
-**`rc auth` and the `rc up` pre-check only ever check the literal secret name
-`CCTOK`** — a renamed secret like `CCTOK_WORK` gets neither the host-side
-shape check nor the before-any-msb-call refusal; a bad or missing token
-under a renamed secret is caught later, by msb's own native validation at
-create time instead.
+**`rc auth` and the `rc up` pre-check check every secret the config declares**,
+so a renamed secret like `CCTOK_WORK` gets the same before-any-msb-call refusal
+(file present, regular, mode 0600, owned by you, non-empty). Only the
+setup-token shape check (`sk-ant-oat` prefix, length) is pending a ruling and
+still applies to the literal name `CCTOK` alone.
 
 *Done when:* each config names exactly one secret, each secret file exists
 host-side mode 600, and neither config mentions the other's name.

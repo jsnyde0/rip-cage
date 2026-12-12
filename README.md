@@ -82,7 +82,7 @@ Six verbs. Each does something plain shell cannot do identically every run.
 | `rc build [--file PATH]` | Build the image from one host-side Dockerfile, then load it into msb |
 | `rc doctor [name]` | Diagnose a cage — including which host it was just denied |
 | `rc test [name]` | Run the proving suite against your composed image |
-| `rc auth` | No-prompt check that your CCTOK setup-token file is present and well-shaped |
+| `rc auth` | No-prompt check that every secret your cage config declares has a usable file (before you have a config, the shipped template's) |
 | `rc destroy <name>` | Remove the cage and the volumes `rc` created for it |
 
 Everything else is an msb one-liner or a file edit; the [`cage-ops`](.claude/skills/cage-ops/SKILL.md) skill is the sole home of the table that says which. Every flag and JSON output: [CLI reference](docs/reference/cli-reference.md).

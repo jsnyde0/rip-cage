@@ -20,7 +20,7 @@ set -uo pipefail
 #       refs/, a backlink)                                  -> skipped, reason
 #   U   a genuine worktree whose backlink file is unreadable -> skipped, not
 #       an rc abort (set -e)
-#   S   a genuine worktree whose main .git holds the CCTOK secrets dir
+#   S   a genuine worktree whose main .git holds the secrets dir
 #                                                           -> skipped, reason
 #
 # Every `rc up` is --dry-run behind fake docker + msb PATH shims under a temp
@@ -186,9 +186,9 @@ _dry_run "$WS_U"
 chmod 644 "$MAIN/.git/worktrees/wt-unreadable/gitdir"
 _expect_skip "U" "gitdir is empty or unreadable"
 
-# --- S: main .git holds the CCTOK secrets dir ---------------------------------
+# --- S: main .git holds the secrets dir ---------------------------------
 echo ""
-echo "=== S: main .git contains the CCTOK secrets dir ==="
+echo "=== S: main .git contains the secrets dir ==="
 MAIN_S="${T}/main-secrets"
 mkdir -p "$MAIN_S"
 _git -C "$MAIN_S" init
@@ -221,7 +221,7 @@ CONF
   ARGV=$(grep '^Would run: msb create' <<<"$OUT")
 }
 _dry_run_xdg "$WS_S"
-_expect_skip "S" "CCTOK secrets dir"
+_expect_skip "S" "secrets dir"
 
 echo ""
 echo "--- Results: ${FAILURES} failure(s) ---"

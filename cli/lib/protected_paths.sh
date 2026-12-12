@@ -356,7 +356,7 @@ _protected_paths_conf_rows() {
 # --------------------------------------------------------------------------
 # _protected_paths_secrets_dir
 #
-# Echo the CCTOK secrets directory path ($XDG_CONFIG_HOME/rip-cage/secrets),
+# Echo the secrets directory path ($XDG_CONFIG_HOME/rip-cage/secrets),
 # unresolved. The single source of that expression: every refusal/warning
 # message that names the directory, and _mount_src_exposes_secrets_dir below,
 # all call this rather than repeating the expression, so the path a message
@@ -369,10 +369,10 @@ _protected_paths_secrets_dir() {
 # --------------------------------------------------------------------------
 # _mount_src_exposes_secrets_dir HOST_SRC
 #
-# ONE predicate for "does mounting HOST_SRC into a cage expose the CCTOK
+# ONE predicate for "does mounting HOST_SRC into a cage expose the
 # secrets directory" ($XDG_CONFIG_HOME/rip-cage/secrets -- the host file msb
-# --secret reads the real CCTOK value from, cli/up.sh:_up_prepare_conf_secret_env
-# / cli/auth.sh:_auth_cctok_file). True (exit 0) only when BOTH hold:
+# --secret reads the real secret value from, cli/up.sh:_up_prepare_conf_secret_env
+# / cli/auth.sh:_auth_secret_file). True (exit 0) only when BOTH hold:
 #   1. The secrets directory EXISTS. A nonexistent directory is always
 #      false -- an unresolved fallback path would otherwise prefix-match
 #      every ancestor of a directory that has never been created (e.g.
@@ -622,7 +622,7 @@ EOF_DIRS
 #   2. it is a beads dir: named .beads and holding metadata.json;
 #   3. it is not inside a $HOME dotdir, and no ancestor of ~/.claude or ~/.pi;
 #   4. no component matches the protected-paths list;
-#   5. it does not expose the CCTOK secrets dir (ADR-031 D5(a));
+#   5. it does not expose the secrets dir (ADR-031 D5(a));
 #   6. it does not equal or contain an rc authority directory, nor lie inside
 #      the projects dir or the state root (the --conf dir leg is
 #      equals-or-contains only; ADR-032 D2; _UP_CONF_DIR, exported by rc up,
@@ -657,7 +657,7 @@ _beads_redirect_refusal() {
     echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there; otherwise point the redirect at a .beads outside every protected path, or delete it"
     return 2
   elif _mount_src_exposes_secrets_dir "$_target"; then
-    echo "${_target} is or contains $(_protected_paths_secrets_dir) -- the CCTOK secrets directory msb --secret reads the real token value from, which no cage mount may expose (ADR-031 D5(a)). Point the redirect at a .beads that does not contain it, or delete it"
+    echo "${_target} is or contains $(_protected_paths_secrets_dir) -- the secrets directory msb --secret reads the real token value from, which no cage mount may expose (ADR-031 D5(a)). Point the redirect at a .beads that does not contain it, or delete it"
     return 2
   elif _mount_src_overlaps_authority_dir "$_target" "${_UP_CONF_DIR:-}"; then
     echo "${_target} equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory} (rc's authority directories are the projects directory, the config's directory and the state directory root), which no cage mount may reach (ADR-032 D2). Point the redirect at a .beads outside it, or delete it"
@@ -685,7 +685,7 @@ _beads_redirect_refusal() {
 # ever looks at rc's own install directory or the operator's host config
 # directory, never at a path derived from the cage config.
 #
-# rip-cage-ely4.7.17 fix round 4: the CCTOK secrets directory (the fifth D5(a)
+# rip-cage-ely4.7.17 fix round 4: the secrets directory (the fifth D5(a)
 # input) moved OUT of this function into its own
 # _protected_paths_conf_secrets_dir_mount below, with its own JSON error code
 # (SECRETS_DIR_INSIDE_MOUNT, cli/up.sh) -- fix round 3 folded it in here under
@@ -738,7 +738,7 @@ _protected_paths_conf_outside_mounts() {
 # _protected_paths_conf_secrets_dir_mount CONF_FILE [ROWS]
 #
 # Refuse (non-zero, reason on stderr) when a mount declared in the cage
-# config equals, lies inside, or contains the CCTOK secrets directory
+# config equals, lies inside, or contains the secrets directory
 # ($XDG_CONFIG_HOME/rip-cage/secrets) -- the fifth D5(a) composition input
 # (ADR-031 D5(a); see _mount_src_exposes_secrets_dir above for the predicate
 # and the over-broad/too-narrow history it replaces). Own JSON error code
@@ -764,7 +764,7 @@ _protected_paths_conf_secrets_dir_mount() {
   while IFS=$'\t' read -r _host _guest _mode; do
     [[ -z "${_host}" ]] && continue
     if _mount_src_exposes_secrets_dir "${_host}"; then
-      echo "Error: the cage config ${_conf} mounts ${_host}, which is, is inside, or contains ${_secrets_dir} -- the CCTOK secrets directory msb --secret reads the real token value from. Refusing to launch before any msb call: mounting it into the cage would hand the guest the same value msb --secret exists to keep non-possessed (ADR-031 D5(a)). Remove that mount line from ${_conf}." >&2
+      echo "Error: the cage config ${_conf} mounts ${_host}, which is, is inside, or contains ${_secrets_dir} -- the secrets directory msb --secret reads the real token value from. Refusing to launch before any msb call: mounting it into the cage would hand the guest the same value msb --secret exists to keep non-possessed (ADR-031 D5(a)). Remove that mount line from ${_conf}." >&2
       return 1
     fi
   done <<< "${_mounts}"
@@ -911,7 +911,7 @@ _protected_paths_conf_host_srcs() {
 #       case-insensitively, matches a list entry -- _protected_paths_path_match;
 #   (b) a directory src that CONTAINS a listed name anywhere below it is refused
 #       (the mount walk's find expression, prune: lines honoured);
-#   (c) the path equals, lies inside, or contains the CCTOK secrets directory.
+#   (c) the path equals, lies inside, or contains the secrets directory.
 # A src that does not exist is not refused here: msb fails on it itself.
 # --------------------------------------------------------------------------
 _protected_paths_conf_host_src_refuse() {
@@ -968,7 +968,7 @@ _protected_paths_conf_host_src_scan() {
       return 1
     fi
     if [[ -n "${_secrets_real}" && ( "${_resolved}" == "${_secrets_real}" || "${_resolved}" == "${_secrets_real}"/* || "${_secrets_real}" == "${_resolved}"/* ) ]]; then
-      echo "Error: the cage config ${_conf} key ${_key} names ${_path}, which is or contains $(_protected_paths_secrets_dir) -- the CCTOK secrets directory msb --secret reads the real token value from. Refusing to launch before any msb call (ADR-031 D5(a)). Remove that entry from ${_conf}." >&2
+      echo "Error: the cage config ${_conf} key ${_key} names ${_path}, which is or contains $(_protected_paths_secrets_dir) -- the secrets directory msb --secret reads the real token value from. Refusing to launch before any msb call (ADR-031 D5(a)). Remove that entry from ${_conf}." >&2
       return 1
     fi
     [[ -d "${_resolved}" && ${#_find_expr[@]} -gt 0 ]] || continue

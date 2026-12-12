@@ -59,9 +59,11 @@ A cage config mount that equals, lies inside, or contains `$XDG_CONFIG_HOME/rip-
 rc auth
 ```
 
-A no-prompt check: the file exists, is `0600`, and holds a setup-token-shaped value. It never prompts, never opens a browser, never reads a keychain. On failure it exits non-zero, names the file, and prints the one-time human step: run `claude setup-token` in a terminal, save the token to that file, `chmod 600`.
+A no-prompt check of **every secret the cage config declares**. `rc auth [--conf FILE] [path]` resolves the config exactly as `rc up` does (`path` defaults to `.` and goes through the same validation; then `--conf`, else `RC_CAGE_CONF`, else `projects/<cage>.yaml`). With none of those set and no project config yet (onboarding, right after saving the token), it checks the secrets the shipped template declares and prints `no project config yet; checking the shipped template's secrets`. rc names no secret itself. The secrets directory must be owned by you and not group/other-writable (the same rule `rc up` applies before reading any file). Each secret passes when its name is exported in your environment (a plain shell variable does not count), or when `$XDG_CONFIG_HOME/rip-cage/secrets/<NAME>` is a regular file (a symlink is refused) that you own, mode `0600`, readable and non-empty. It never prompts, never opens a browser, never reads a keychain. On failure it exits non-zero and names the first bad secret, its file and the problem (`--output json`: code `AUTH_SECRET_INVALID`, formerly `AUTH_CCTOK_INVALID`). A config with no `secrets:` block passes; one whose secrets block cannot be read fails closed. JSON on success: `{"status":"ok","config":<file>,"template":<bool>,"secrets":[<names>]}` (before rip-cage-n7kw.12.2 it was `{"status":"ok","file":<file>}`).
 
-`rc up` runs the same check when the config declares `CCTOK`, and fails loud before booting rather than handing an unauthenticated cage to a walk-away run.
+The Claude login's value must also look like a `claude setup-token` value (`sk-ant-oat` prefix, at least 80 characters of `[A-Za-z0-9_-]`); that one shape check is pending a ruling and applies to the secret named `CCTOK` only.
+
+`rc up` runs the same check on every declared secret before any msb call (`--dry-run` included), and fails loud rather than handing an unauthenticated cage to a walk-away run.
 
 ### Switching accounts
 
@@ -77,10 +79,10 @@ A cage already running does not pick this up live — the value is read once, at
 
 ```
   auth           : OK — CLAUDE_CODE_OAUTH_TOKEN present (msb --secret-injected, non-possession)
-  auth (host)    : OK — /path/to/secrets/CCTOK (0600, setup-token-shaped)
+  auth (host)    : OK — CCTOK (0600 files or exported)
 ```
 
-`auth` is the in-cage probe: OK when `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` is present in-cage, FAIL otherwise (needs a live cage). `auth (host)` is the host-side counterpart: the same check `rc auth` runs, reported only when the cage's config declares a `CCTOK` secret (`n/a` otherwise, so an API-key cage never shows FAIL). JSON: `probes.host_auth`, next to `probes.auth`. `rc doctor` needs an existing cage; before anything boots, run `rc auth` directly.
+`auth` is the in-cage probe: OK when `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` is present in-cage, FAIL otherwise (needs a live cage). `auth (host)` is the host-side counterpart: the same check `rc auth` runs, looping every secret the cage's config declares (`n/a` when it declares none, so an API-key cage never shows FAIL; FAIL names the first bad one). JSON: `probes.host_auth`, next to `probes.auth`. `rc doctor` needs an existing cage; before anything boots, run `rc auth` directly.
 
 ---
 
@@ -88,7 +90,7 @@ A cage already running does not pick this up live — the value is read once, at
 
 `rc up --env-file <path>` with `ANTHROPIC_API_KEY` set in that file works, and reaches the guest as a real value — this one **is** possession, not the `--secret` mechanism above. Use it if you'd rather authenticate with a plain API key than a Claude login.
 
-The shipped template always declares `secrets: CCTOK`, so `rc auth` and the `rc up` pre-check refuse by default — to use `ANTHROPIC_API_KEY` instead, pass it with `rc up --env-file <path>` and delete the `secrets: CCTOK` block and the `CLAUDE_CODE_OAUTH_TOKEN` env line from this cage's config (`rc auth`'s failure message says the same). A key exported in your shell does not reach the cage.
+The shipped template always declares `secrets: CCTOK`, so `rc auth` and the `rc up` pre-check refuse by default until the file exists — to use `ANTHROPIC_API_KEY` instead, pass it with `rc up --env-file <path>` and delete the `secrets: CCTOK` block and the `CLAUDE_CODE_OAUTH_TOKEN` env line from this cage's config (the template's comment above `CCTOK` says the same). A key exported in your shell does not reach the cage.
 
 Full model for credentials you nominate yourself, including the shapes `--secret` does not protect: [secret-posture.md](secret-posture.md).
 

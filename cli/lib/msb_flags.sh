@@ -32,7 +32,7 @@
 #   "allowed_hosts": ["github.com", "api.anthropic.com"],
 #   "credentials": [
 #     {"source_env": "GH_TOKEN", "hosts": ["github.com", "api.github.com"]},
-#     {"source_env": "CCTOK", "source_file": "/abs/host/token-file",
+#     {"source_env": "<NAME>", "source_file": "/abs/host/token-file",
 #      "hosts": ["api.anthropic.com"],
 #      "target_env": ["CLAUDE_CODE_OAUTH_TOKEN"]}
 #   ],
@@ -259,7 +259,7 @@ _msb_flags_generate() {
   # on the wire toward the bound host (msb's placeholder for a --secret NAME is
   # the literal string (a `$` then `MSB_<NAME>`) -- proven end-to-end in rip-cage-cmqb,
   # docs/2026-07-09-msb-spike-claude-nonpossession.md, where the guest var held
-  # exactly `$` then `MSB_CCTOK`). Single-host is guaranteed by the validation pass
+  # exactly `$` then `MSB_<NAME>`). Single-host is guaranteed by the validation pass
   # above, so hosts[0]'s synth is the one unambiguous placeholder. NO tool name
   # is hardcoded here -- the operator's config names the target var (ADR-005
   # D12). The placeholder value is emitted literally (never shell-expanded here):

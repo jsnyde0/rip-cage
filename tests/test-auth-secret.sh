@@ -50,7 +50,7 @@ pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 
 # A dummy setup-token-shaped value: "sk-ant-oat" + 100 chars from
-# [A-Za-z0-9_-] = 110 total, comfortably above _AUTH_CCTOK_MIN_LEN (80,
+# [A-Za-z0-9_-] = 110 total, comfortably above _AUTH_SHAPE_MIN_LEN (80,
 # cli/auth.sh) and below a real token's observed ~118. Never a real token --
 # this repo never reads a real one but for a human-seeded file outside every
 # test tree (RULING 2026-09-28 point 4 on the parent bead).
@@ -142,7 +142,7 @@ CONF
 # =============================================================================
 echo "=== Test (a): rc auth with no CCTOK file ==="
 HOME_A=$(_fresh_home)
-out_a=$(HOME="$HOME_A" XDG_CONFIG_HOME="${HOME_A}/.config" bash "$RC" auth 2>&1)
+out_a=$(HOME="$HOME_A" XDG_CONFIG_HOME="${HOME_A}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_A" "$HOME_A/proj")" bash "$RC" auth 2>&1)
 rc_a=$?
 if [[ $rc_a -ne 0 ]]; then
   pass "(a) rc auth exits non-zero with no CCTOK file"
@@ -154,17 +154,10 @@ if echo "$out_a" | grep -qF "$(_cctok_file "$HOME_A")"; then
 else
   fail "(a) stderr did not name the CCTOK file path: $out_a"
 fi
-if echo "$out_a" | grep -q "claude setup-token"; then
-  pass "(a) stderr names the one-time 'claude setup-token' step"
+if echo "$out_a" | grep -q "Save the value to" && ! echo "$out_a" | grep -q "claude setup-token"; then
+  pass "(a) stderr says where to save the value, with no claude-specific hint"
 else
-  fail "(a) stderr did not mention 'claude setup-token': $out_a"
-fi
-# rip-cage-ely4.7.17 fix round 1, finding 3: an ANTHROPIC_API_KEY user gets
-# told how to opt out of the CCTOK gate entirely, not just how to satisfy it.
-if echo "$out_a" | grep -q "ANTHROPIC_API_KEY" && echo "$out_a" | grep -q "secrets: CCTOK"; then
-  pass "(a) stderr tells an ANTHROPIC_API_KEY user how to delete the CCTOK block instead"
-else
-  fail "(a) stderr did not mention the ANTHROPIC_API_KEY escape hatch: $out_a"
+  fail "(a) stderr did not carry the generic save hint (or carried the claude hint): $out_a"
 fi
 rm -rf "$HOME_A"
 
@@ -175,7 +168,7 @@ echo ""
 echo "=== Test (b): rc auth with a 0644 CCTOK file ==="
 HOME_B=$(_fresh_home)
 _write_cctok "$HOME_B" 644 "$DUMMY_TOKEN"
-out_b=$(HOME="$HOME_B" XDG_CONFIG_HOME="${HOME_B}/.config" bash "$RC" auth 2>&1)
+out_b=$(HOME="$HOME_B" XDG_CONFIG_HOME="${HOME_B}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_B" "$HOME_B/proj")" bash "$RC" auth 2>&1)
 rc_b=$?
 if [[ $rc_b -ne 0 ]]; then
   pass "(b) rc auth exits non-zero on a 0644 file"
@@ -201,7 +194,7 @@ echo ""
 echo "=== Test (c): rc auth with a malformed 0600 CCTOK value ==="
 HOME_C=$(_fresh_home)
 _write_cctok "$HOME_C" 600 "not-a-real-token"
-out_c=$(HOME="$HOME_C" XDG_CONFIG_HOME="${HOME_C}/.config" bash "$RC" auth 2>&1)
+out_c=$(HOME="$HOME_C" XDG_CONFIG_HOME="${HOME_C}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C" "$HOME_C/proj")" bash "$RC" auth 2>&1)
 rc_c=$?
 if [[ $rc_c -ne 0 ]]; then
   pass "(c) rc auth exits non-zero on a malformed value"
@@ -222,7 +215,7 @@ echo "=== Test (c2): rc auth with a multi-line CCTOK value ==="
 HOME_C2=$(_fresh_home)
 _write_cctok "$HOME_C2" 600 "${DUMMY_TOKEN}
 second-line"
-HOME="$HOME_C2" XDG_CONFIG_HOME="${HOME_C2}/.config" bash "$RC" auth >/dev/null 2>&1
+HOME="$HOME_C2" XDG_CONFIG_HOME="${HOME_C2}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C2" "$HOME_C2/proj")" bash "$RC" auth >/dev/null 2>&1
 rc_c2=$?
 if [[ $rc_c2 -ne 0 ]]; then
   pass "(c2) rc auth exits non-zero on a multi-line value"
@@ -234,7 +227,7 @@ rm -rf "$HOME_C2"
 # =============================================================================
 # (c3)-(c6) shape-check mutation coverage (rip-cage-ely4.7.17 fix round 1,
 # finding 2): each of (c3)-(c5) breaks exactly ONE of the three shape rules
-# in cli/auth.sh:_auth_cctok_check (prefix / charset / length floor) while
+# in cli/auth.sh:_auth_secret_check (prefix / charset / length floor) while
 # holding the other two valid, so each test is falsified by exactly one
 # rule. (c6) is the positive control for the fourth clause -- a trailing
 # newline is TOLERATED, not a shape violation.
@@ -246,7 +239,7 @@ echo ""
 echo "=== Test (c3): right charset and length, WRONG prefix -> malformed ==="
 HOME_C3=$(_fresh_home)
 _write_cctok "$HOME_C3" 600 "sk-ant-xatPtYgjmUhBel31iEl2hpChYgCfrL1spNxnyVmihA-2O76UMFxFkM-R5Kjp1vRt_1fjORS-6ilI8ihN5KXSc7Tvo-hBKqFYY-kv5ZJ"
-out_c3=$(HOME="$HOME_C3" XDG_CONFIG_HOME="${HOME_C3}/.config" bash "$RC" auth 2>&1)
+out_c3=$(HOME="$HOME_C3" XDG_CONFIG_HOME="${HOME_C3}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C3" "$HOME_C3/proj")" bash "$RC" auth 2>&1)
 rc_c3=$?
 if [[ $rc_c3 -ne 0 ]]; then
   pass "(c3) rc auth exits non-zero on a wrong-prefix value"
@@ -261,12 +254,12 @@ fi
 rm -rf "$HOME_C3"
 
 # (c4) right prefix, valid charset, but only 40 characters total -- breaks
-# ONLY the length-floor rule (_AUTH_CCTOK_MIN_LEN=80, cli/auth.sh).
+# ONLY the length-floor rule (_AUTH_SHAPE_MIN_LEN=80, cli/auth.sh).
 echo ""
 echo "=== Test (c4): right prefix and charset, TOO SHORT -> malformed ==="
 HOME_C4=$(_fresh_home)
 _write_cctok "$HOME_C4" 600 "sk-ant-oatPtYgjmUhBel31iEl2hpChYgCfrL1sp"
-out_c4=$(HOME="$HOME_C4" XDG_CONFIG_HOME="${HOME_C4}/.config" bash "$RC" auth 2>&1)
+out_c4=$(HOME="$HOME_C4" XDG_CONFIG_HOME="${HOME_C4}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C4" "$HOME_C4/proj")" bash "$RC" auth 2>&1)
 rc_c4=$?
 if [[ $rc_c4 -ne 0 ]]; then
   pass "(c4) rc auth exits non-zero on a too-short value"
@@ -286,7 +279,7 @@ echo ""
 echo "=== Test (c5): right prefix and length, contains '/' and ':' -> malformed ==="
 HOME_C5=$(_fresh_home)
 _write_cctok "$HOME_C5" 600 "sk-ant-oathttps://example.com/path:1234/PtYgjmUhBel31iEl2hpChYgCfrL1spNxnyVmihA-2O76UMFxFkM-R5Kjp1vR"
-out_c5=$(HOME="$HOME_C5" XDG_CONFIG_HOME="${HOME_C5}/.config" bash "$RC" auth 2>&1)
+out_c5=$(HOME="$HOME_C5" XDG_CONFIG_HOME="${HOME_C5}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C5" "$HOME_C5/proj")" bash "$RC" auth 2>&1)
 rc_c5=$?
 if [[ $rc_c5 -ne 0 ]]; then
   pass "(c5) rc auth exits non-zero on a value containing '/' and ':'"
@@ -303,7 +296,7 @@ rm -rf "$HOME_C5"
 # (c6) positive control: a WELL-SHAPED value with one trailing newline byte
 # in the file (e.g. `echo "$TOKEN" > file` instead of `printf '%s'`) is
 # TOLERATED, not malformed -- $(cat) already strips exactly one trailing
-# newline before _auth_cctok_check ever sees the value.
+# newline before _auth_secret_check ever sees the value.
 echo ""
 echo "=== Test (c6): well-shaped value with a trailing newline -> still valid ==="
 HOME_C6=$(_fresh_home)
@@ -311,7 +304,7 @@ CCTOK_C6=$(_cctok_file "$HOME_C6")
 mkdir -p "$(dirname "$CCTOK_C6")"
 printf '%s\n' "$DUMMY_TOKEN" > "$CCTOK_C6"
 chmod 600 "$CCTOK_C6"
-out_c6=$(HOME="$HOME_C6" XDG_CONFIG_HOME="${HOME_C6}/.config" bash "$RC" auth 2>&1)
+out_c6=$(HOME="$HOME_C6" XDG_CONFIG_HOME="${HOME_C6}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C6" "$HOME_C6/proj")" bash "$RC" auth 2>&1)
 rc_c6=$?
 if [[ $rc_c6 -eq 0 ]]; then
   pass "(c6) rc auth exits 0 on a well-shaped value with a trailing newline"
@@ -327,7 +320,7 @@ echo ""
 echo "=== Test (d): rc auth with a well-shaped 0600 CCTOK file ==="
 HOME_D=$(_fresh_home)
 _write_cctok "$HOME_D" 600 "$DUMMY_TOKEN"
-out_d=$(HOME="$HOME_D" XDG_CONFIG_HOME="${HOME_D}/.config" bash "$RC" auth 2>&1)
+out_d=$(HOME="$HOME_D" XDG_CONFIG_HOME="${HOME_D}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_D" "$HOME_D/proj")" bash "$RC" auth 2>&1)
 rc_d=$?
 if [[ $rc_d -eq 0 ]]; then
   pass "(d) rc auth exits 0 on a well-shaped 0600 file"
@@ -340,7 +333,7 @@ else
   pass "(d) the token value never appears in stdout/stderr"
 fi
 # --output json: same verdict, still never the token value.
-out_d_json=$(HOME="$HOME_D" XDG_CONFIG_HOME="${HOME_D}/.config" bash "$RC" --output json auth 2>&1)
+out_d_json=$(HOME="$HOME_D" XDG_CONFIG_HOME="${HOME_D}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_D" "$HOME_D/proj")" bash "$RC" --output json auth 2>&1)
 rc_d_json=$?
 if [[ $rc_d_json -eq 0 ]] && echo "$out_d_json" | jq -e '.status == "ok"' >/dev/null 2>&1; then
   pass "(d) --output json reports status ok"
@@ -357,7 +350,7 @@ rm -rf "$HOME_D"
 # 'rc auth refresh' (or any other subcommand/arg) is a usage error pointing
 # at bare 'rc auth' -- the possession-era refresh verb is retired.
 echo ""
-echo "=== Test (d2): rc auth refresh is a retired-usage error ==="
+echo "=== Test (d2): rc auth refresh is just a missing PATH argument ==="
 HOME_D2=$(_fresh_home)
 out_d2=$(HOME="$HOME_D2" XDG_CONFIG_HOME="${HOME_D2}/.config" bash "$RC" auth refresh 2>&1)
 rc_d2=$?
@@ -366,10 +359,10 @@ if [[ $rc_d2 -ne 0 ]]; then
 else
   fail "(d2) rc auth refresh exited 0 (should be a usage error)"
 fi
-if echo "$out_d2" | grep -qi "usage: rc auth$" ; then
-  pass "(d2) stderr points at bare 'rc auth'"
+if echo "$out_d2" | grep -qi "refresh does not exist"; then
+  pass "(d2) 'refresh' is read as a PATH argument (rc up's grammar) and refused as absent"
 else
-  fail "(d2) stderr did not point at bare 'rc auth': $out_d2"
+  fail "(d2) 'refresh' was not refused as a missing path: $out_d2"
 fi
 rm -rf "$HOME_D2"
 
@@ -430,8 +423,8 @@ if [[ $rc_f -ne 0 ]]; then
 else
   fail "(f) rc up exited 0 despite the declared CCTOK secret having no valid token"
 fi
-if echo "$out_f" | grep -qF "$(_cctok_file "$HOME_F")" && echo "$out_f" | grep -q "claude setup-token"; then
-  pass "(f) rc up's failure names the same file + one-time step as rc auth"
+if echo "$out_f" | grep -qF "$(_cctok_file "$HOME_F")" && echo "$out_f" | grep -q "Save the value to"; then
+  pass "(f) rc up's failure names the same file + save step as rc auth"
 else
   fail "(f) rc up's failure message did not match rc auth's: $out_f"
 fi
@@ -479,6 +472,124 @@ else
   pass "(f2) the call log holds no docker pull/tag/save or msb load/create call"
 fi
 rm -rf "$HOME_F2" "$FAKE_BIN_F2" "$CALL_LOG_F2"
+
+# =============================================================================
+# (x1) rip-cage-n7kw.12.2: the gate is generic. It checks EVERY secret the
+# config declares and names none. Two secrets, one good and one at 0644: the
+# bad one is named with its mode, the good one is not blamed. Driven through
+# ./rc auth and ./rc up --dry-run (gate order: before any msb call).
+# =============================================================================
+_two_secret_conf() {
+  local _home="$1" _proj="$2" _conf="${1}/cage.yaml"
+  cat > "$_conf" <<CONF
+image: rip-cage:latest
+workdir: /workspace
+mounts:
+  - "${_proj}:/workspace"
+secrets:
+  ALPHA_KEY:
+    allow:
+      - "api.example.com"
+  BETA_KEY:
+    allow:
+      - "api.example.org"
+network:
+  policy: none
+  strict: false
+  allow:
+    - "api.example.com:tcp:443"
+CONF
+  printf '%s\n' "$_conf"
+}
+_write_secret() {
+  local _home="$1" _name="$2" _mode="$3" _value="$4" _f="${1}/.config/rip-cage/secrets/${2}"
+  mkdir -p "$(dirname "$_f")"
+  printf '%s' "$_value" > "$_f"
+  chmod "$_mode" "$_f"
+}
+
+echo ""
+echo "=== Test (x1): two secrets, one at 0644 -- rc auth and rc up --dry-run name it, not the good one ==="
+HOME_M=$(_fresh_home)
+PROJ_M="${HOME_M}/proj"
+mkdir -p "$PROJ_M"
+git -C "$PROJ_M" init -q >/dev/null 2>&1
+CONF_M=$(_two_secret_conf "$HOME_M" "$PROJ_M")
+_write_secret "$HOME_M" ALPHA_KEY 600 "alpha-value"
+_write_secret "$HOME_M" BETA_KEY 644 "beta-value"
+out_m=$(HOME="$HOME_M" XDG_CONFIG_HOME="${HOME_M}/.config" RC_CAGE_CONF="$CONF_M" bash "$RC" auth 2>&1)
+rc_m=$?
+if [[ $rc_m -ne 0 ]] && echo "$out_m" | grep -q "BETA_KEY" && echo "$out_m" | grep -q "0644" && ! echo "$out_m" | grep -q "ALPHA_KEY"; then
+  pass "(x1) rc auth refuses, naming BETA_KEY and mode 0644, not blaming ALPHA_KEY"
+else
+  fail "(x1) rc auth (exit=$rc_m) did not name only BETA_KEY at 0644: $out_m"
+fi
+CALL_LOG_M=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
+FAKE_BIN_M=$(fake_runtime_bin "$CALL_LOG_M")
+out_m2=$(HOME="$HOME_M" XDG_CONFIG_HOME="${HOME_M}/.config" RC_CAGE_CONF="$CONF_M" PATH="${FAKE_BIN_M}:${PATH}" bash "$RC" up --dry-run "$PROJ_M" 2>&1)
+rc_m2=$?
+if [[ $rc_m2 -ne 0 ]] && echo "$out_m2" | grep -q "BETA_KEY" && echo "$out_m2" | grep -q "0644" && ! echo "$out_m2" | grep -q "ALPHA_KEY" && ! echo "$out_m2" | grep -q '^Would run: msb create'; then
+  pass "(x1) rc up --dry-run refuses, naming BETA_KEY and mode 0644, not blaming ALPHA_KEY"
+else
+  fail "(x1) rc up --dry-run (exit=$rc_m2) did not name only BETA_KEY at 0644: $out_m2"
+fi
+if [[ -s "$CALL_LOG_M" ]] && grep -Eq '^(docker (pull|tag|save)|msb (load|create))\b' "$CALL_LOG_M"; then
+  fail "(x1) the call log shows a provisioning call despite the refusal: $(cat "$CALL_LOG_M")"
+else
+  pass "(x1) the call log holds no provisioning call"
+fi
+# JSON: the renamed error code.
+out_m3=$(HOME="$HOME_M" XDG_CONFIG_HOME="${HOME_M}/.config" RC_CAGE_CONF="$CONF_M" bash "$RC" --output json auth 2>&1)
+if echo "$out_m3" | jq -e '.code == "AUTH_SECRET_INVALID"' >/dev/null 2>&1; then
+  pass "(x1) rc auth --output json carries AUTH_SECRET_INVALID"
+else
+  fail "(x1) rc auth --output json lacks AUTH_SECRET_INVALID: $out_m3"
+fi
+# Fixing the mode turns both green (negative control).
+chmod 600 "${HOME_M}/.config/rip-cage/secrets/BETA_KEY"
+if HOME="$HOME_M" XDG_CONFIG_HOME="${HOME_M}/.config" RC_CAGE_CONF="$CONF_M" bash "$RC" auth >/dev/null 2>&1; then
+  pass "(x1) both secrets 0600 -> rc auth exits 0"
+else
+  fail "(x1) both secrets 0600 but rc auth still refused"
+fi
+rm -rf "$HOME_M" "$FAKE_BIN_M" "$CALL_LOG_M"
+
+echo ""
+echo "=== Test (x2): an exported secret passes with no file; a symlinked secret file is refused ==="
+HOME_N=$(_fresh_home)
+PROJ_N="${HOME_N}/proj"
+mkdir -p "$PROJ_N"
+CONF_N=$(_two_secret_conf "$HOME_N" "$PROJ_N")
+_write_secret "$HOME_N" ALPHA_KEY 600 "alpha-value"
+if HOME="$HOME_N" XDG_CONFIG_HOME="${HOME_N}/.config" RC_CAGE_CONF="$CONF_N" BETA_KEY="from-the-shell" bash "$RC" auth >/dev/null 2>&1; then
+  pass "(x2) a secret exported in the host shell passes with no file"
+else
+  fail "(x2) an exported secret was refused"
+fi
+printf '%s' "real-value" > "${HOME_N}/real-beta"
+chmod 600 "${HOME_N}/real-beta"
+ln -s "${HOME_N}/real-beta" "${HOME_N}/.config/rip-cage/secrets/BETA_KEY"
+out_n=$(HOME="$HOME_N" XDG_CONFIG_HOME="${HOME_N}/.config" RC_CAGE_CONF="$CONF_N" bash "$RC" auth 2>&1)
+rc_n=$?
+if [[ $rc_n -ne 0 ]] && echo "$out_n" | grep -q "BETA_KEY" && echo "$out_n" | grep -q "symlink"; then
+  pass "(x2) a symlinked secret file is refused, naming the secret"
+else
+  fail "(x2) symlinked secret file (exit=$rc_n): $out_n"
+fi
+rm -rf "$HOME_N"
+
+echo ""
+echo "=== Test (x3): a config with no secrets passes rc auth ==="
+HOME_O=$(_fresh_home)
+PROJ_O="${HOME_O}/proj"
+mkdir -p "$PROJ_O"
+CONF_O=$(_plain_conf "$HOME_O" "$PROJ_O")
+if HOME="$HOME_O" XDG_CONFIG_HOME="${HOME_O}/.config" RC_CAGE_CONF="$CONF_O" bash "$RC" auth >/dev/null 2>&1; then
+  pass "(x3) no declared secrets -> rc auth exits 0"
+else
+  fail "(x3) no declared secrets but rc auth refused"
+fi
+rm -rf "$HOME_O"
 
 # =============================================================================
 # (h)/(i) rip-cage-ely4.7.17 fix round 3, finding 1: _auth_file_mode
@@ -535,13 +646,192 @@ STUBEOF
   chmod +x "${1}/stat"
 }
 
+# =============================================================================
+# (y) rip-cage-n7kw.12.2 revision: gate hardening.
+# =============================================================================
+_one_secret_conf() { # <home> <proj> <secret-name>
+  local _conf="${1}/cage.yaml"
+  cat > "$_conf" <<CONF
+image: rip-cage:latest
+workdir: /workspace
+mounts:
+  - "${2}:/workspace"
+secrets:
+  ${3}:
+    allow:
+      - "api.example.com"
+network:
+  policy: none
+  strict: false
+  allow:
+    - "api.example.com:tcp:443"
+CONF
+  printf '%s\n' "$_conf"
+}
+
+echo ""
+echo "=== Test (y1): a secret named like an rc internal variable is NOT bypassed by it ==="
+HOME_Y1=$(_fresh_home)
+PROJ_Y1="${HOME_Y1}/proj"
+mkdir -p "$PROJ_Y1"
+git -C "$PROJ_Y1" init -q >/dev/null 2>&1
+for _n in SCRIPT_DIR OUTPUT_FORMAT path; do
+  CONF_Y1=$(_one_secret_conf "$HOME_Y1" "$PROJ_Y1" "$_n")
+  out_y1=$(HOME="$HOME_Y1" XDG_CONFIG_HOME="${HOME_Y1}/.config" RC_CAGE_CONF="$CONF_Y1" bash "$RC" auth 2>&1)
+  rc_y1=$?
+  if [[ $rc_y1 -ne 0 ]] && echo "$out_y1" | grep -q "Secret ${_n}: no file"; then
+    pass "(y1) rc auth refuses secret ${_n} with no file and no exported variable"
+  else
+    fail "(y1) rc auth bypassed or mis-reported secret ${_n} (exit=$rc_y1): $out_y1"
+  fi
+  CALL_LOG_Y1=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
+  FAKE_BIN_Y1=$(fake_runtime_bin "$CALL_LOG_Y1")
+  out_y1u=$(HOME="$HOME_Y1" XDG_CONFIG_HOME="${HOME_Y1}/.config" RC_CAGE_CONF="$CONF_Y1" PATH="${FAKE_BIN_Y1}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y1" 2>&1)
+  rc_y1u=$?
+  if [[ $rc_y1u -ne 0 ]] && echo "$out_y1u" | grep -q "Secret ${_n}: no file"; then
+    pass "(y1) rc up --dry-run refuses secret ${_n} too (cmd_up locals do not leak in)"
+  else
+    fail "(y1) rc up --dry-run bypassed secret ${_n} (exit=$rc_y1u): $out_y1u"
+  fi
+  rm -rf "$FAKE_BIN_Y1" "$CALL_LOG_Y1"
+done
+# Control: genuinely exported in the environment still passes.
+if HOME="$HOME_Y1" XDG_CONFIG_HOME="${HOME_Y1}/.config" RC_CAGE_CONF="$CONF_Y1" path="/x" bash "$RC" auth >/dev/null 2>&1; then
+  pass "(y1) a secret exported in the environment still passes"
+else
+  fail "(y1) an exported secret was refused"
+fi
+rm -rf "$HOME_Y1"
+
+echo ""
+echo "=== Test (y2): the secrets DIRECTORY posture is part of the gate ==="
+HOME_Y2=$(_fresh_home)
+PROJ_Y2="${HOME_Y2}/proj"
+mkdir -p "$PROJ_Y2"
+git -C "$PROJ_Y2" init -q >/dev/null 2>&1
+CONF_Y2=$(_one_secret_conf "$HOME_Y2" "$PROJ_Y2" ALPHA_KEY)
+_write_secret "$HOME_Y2" ALPHA_KEY 600 "alpha-value"
+chmod 777 "${HOME_Y2}/.config/rip-cage/secrets"
+out_y2=$(HOME="$HOME_Y2" XDG_CONFIG_HOME="${HOME_Y2}/.config" RC_CAGE_CONF="$CONF_Y2" bash "$RC" auth 2>&1)
+rc_y2=$?
+if [[ $rc_y2 -ne 0 ]] && echo "$out_y2" | grep -q "writable by group or others" && echo "$out_y2" | grep -q "ALPHA_KEY"; then
+  pass "(y2) rc auth refuses a 0777 secrets dir, naming the dir problem and the secret"
+else
+  fail "(y2) rc auth (exit=$rc_y2) did not refuse a 0777 secrets dir: $out_y2"
+fi
+CALL_LOG_Y2=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
+FAKE_BIN_Y2=$(fake_runtime_bin "$CALL_LOG_Y2")
+out_y2u=$(HOME="$HOME_Y2" XDG_CONFIG_HOME="${HOME_Y2}/.config" RC_CAGE_CONF="$CONF_Y2" PATH="${FAKE_BIN_Y2}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y2" 2>&1)
+rc_y2u=$?
+if [[ $rc_y2u -ne 0 ]] && echo "$out_y2u" | grep -q "writable by group or others"; then
+  pass "(y2) rc up --dry-run refuses it too"
+else
+  fail "(y2) rc up --dry-run (exit=$rc_y2u) did not refuse a 0777 secrets dir: $out_y2u"
+fi
+chmod 700 "${HOME_Y2}/.config/rip-cage/secrets"
+if HOME="$HOME_Y2" XDG_CONFIG_HOME="${HOME_Y2}/.config" RC_CAGE_CONF="$CONF_Y2" bash "$RC" auth >/dev/null 2>&1; then
+  pass "(y2) the same secret passes once the directory is 0700"
+else
+  fail "(y2) still refused after chmod 700"
+fi
+rm -rf "$HOME_Y2" "$FAKE_BIN_Y2" "$CALL_LOG_Y2"
+
+echo ""
+echo "=== Test (y3): a secrets block that does not parse fails closed; mode 000 prints as 0000 ==="
+HOME_Y3=$(_fresh_home)
+PROJ_Y3="${HOME_Y3}/proj"
+mkdir -p "$PROJ_Y3"
+git -C "$PROJ_Y3" init -q >/dev/null 2>&1
+CONF_Y3=$(_one_secret_conf "$HOME_Y3" "$PROJ_Y3" ALPHA_KEY)
+sed -i.bak 's/^secrets:$/secrets: 5/; /^  ALPHA_KEY:$/,/^      - "api.example.com"$/d' "$CONF_Y3"
+rm -f "${CONF_Y3}.bak"
+out_y3=$(HOME="$HOME_Y3" XDG_CONFIG_HOME="${HOME_Y3}/.config" RC_CAGE_CONF="$CONF_Y3" bash "$RC" auth 2>&1)
+rc_y3=$?
+if [[ $rc_y3 -ne 0 ]] && echo "$out_y3" | grep -q "Cannot read secrets"; then
+  pass "(y3) rc auth fails closed on an unusable secrets block"
+else
+  fail "(y3) rc auth (exit=$rc_y3) did not fail closed: $out_y3"
+fi
+CALL_LOG_Y3=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
+FAKE_BIN_Y3=$(fake_runtime_bin "$CALL_LOG_Y3")
+out_y3u=$(HOME="$HOME_Y3" XDG_CONFIG_HOME="${HOME_Y3}/.config" RC_CAGE_CONF="$CONF_Y3" PATH="${FAKE_BIN_Y3}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y3" 2>&1)
+rc_y3u=$?
+if [[ $rc_y3u -ne 0 ]] && echo "$out_y3u" | grep -q "Cannot read secrets" && ! echo "$out_y3u" | grep -q '^Would run: msb create'; then
+  pass "(y3) rc up --dry-run fails closed on it too"
+else
+  fail "(y3) rc up --dry-run (exit=$rc_y3u) did not fail closed: $out_y3u"
+fi
+CONF_Y3B=$(_one_secret_conf "$HOME_Y3" "$PROJ_Y3" ALPHA_KEY)
+_write_secret "$HOME_Y3" ALPHA_KEY 000 "alpha-value"
+out_y3b=$(HOME="$HOME_Y3" XDG_CONFIG_HOME="${HOME_Y3}/.config" RC_CAGE_CONF="$CONF_Y3B" bash "$RC" auth 2>&1)
+if echo "$out_y3b" | grep -q "is mode 0000, not 0600"; then
+  pass "(y3) mode 000 is printed as 0000"
+else
+  fail "(y3) mode 000 not formatted as 0000: $out_y3b"
+fi
+rm -rf "$HOME_Y3" "$FAKE_BIN_Y3" "$CALL_LOG_Y3"
+
+echo ""
+echo "=== Test (y4): rc auth resolves its config like rc up (PATH, --conf, symlinked cwd) and falls back to the template ==="
+HOME_Y4=$(_fresh_home)
+PROJ_Y4="${HOME_Y4}/proj"
+mkdir -p "$PROJ_Y4" "${HOME_Y4}/.config/rip-cage/projects"
+git -C "$PROJ_Y4" init -q >/dev/null 2>&1
+ln -s "$PROJ_Y4" "${HOME_Y4}/link"
+NAME_Y4=$(bash -c "source '${RC}' 2>/dev/null; container_name '$PROJ_Y4'")
+_one_secret_conf "$HOME_Y4" "$PROJ_Y4" ALPHA_KEY >/dev/null
+mv "${HOME_Y4}/cage.yaml" "${HOME_Y4}/.config/rip-cage/projects/${NAME_Y4}.yaml"
+# No ALPHA_KEY file: a hit on the project config is a refusal naming ALPHA_KEY.
+out_y4=$(cd "$HOME_Y4" && HOME="$HOME_Y4" XDG_CONFIG_HOME="${HOME_Y4}/.config" bash "$RC" auth link 2>&1)
+if echo "$out_y4" | grep -q "Secret ALPHA_KEY" && ! echo "$out_y4" | grep -q "no project config yet"; then
+  pass "(y4) rc auth <symlink-to-project> resolves the project's config by its real path"
+else
+  fail "(y4) rc auth <symlink> did not resolve the project config: $out_y4"
+fi
+mkdir -p "${PROJ_Y4}/sub"
+out_y4s=$(cd "${PROJ_Y4}/sub" && HOME="$HOME_Y4" XDG_CONFIG_HOME="${HOME_Y4}/.config" bash "$RC" auth 2>&1)
+if echo "$out_y4s" | grep -q "no project config yet"; then
+  pass "(y4) from a subdirectory the cage name differs, exactly as rc up derives it (no project config -> template)"
+else
+  fail "(y4) subdirectory did not behave like rc up: $out_y4s"
+fi
+out_y4c=$(cd "$HOME_Y4" && HOME="$HOME_Y4" XDG_CONFIG_HOME="${HOME_Y4}/.config" bash "$RC" auth --conf "${HOME_Y4}/.config/rip-cage/projects/${NAME_Y4}.yaml" 2>&1)
+if echo "$out_y4c" | grep -q "Secret ALPHA_KEY"; then
+  pass "(y4) rc auth --conf FILE reads that file"
+else
+  fail "(y4) --conf not honoured: $out_y4c"
+fi
+out_y4m=$(HOME="$HOME_Y4" XDG_CONFIG_HOME="${HOME_Y4}/.config" bash "$RC" auth --conf "${HOME_Y4}/nope.yaml" 2>&1)
+rc_y4m=$?
+if [[ $rc_y4m -ne 0 ]] && echo "$out_y4m" | grep -q "no cage config at" && ! echo "$out_y4m" | grep -q "no project config yet"; then
+  pass "(y4) an explicit --conf that is missing is an error, never the template fallback"
+else
+  fail "(y4) missing --conf (exit=$rc_y4m): $out_y4m"
+fi
+# Onboarding: no project config at all -> the shipped template's secrets, one line saying so.
+HOME_Y5=$(_fresh_home)
+out_y5=$(HOME="$HOME_Y5" XDG_CONFIG_HOME="${HOME_Y5}/.config" bash "$RC" auth 2>&1)
+rc_y5=$?
+if [[ $rc_y5 -ne 0 ]] && [[ "$(echo "$out_y5" | grep -c "no project config yet; checking the shipped template's secrets")" == "1" ]] && echo "$out_y5" | grep -q "Secret CCTOK: no file"; then
+  pass "(y4) no project config: checks the shipped template's secrets and says so once"
+else
+  fail "(y4) template fallback (exit=$rc_y5): $out_y5"
+fi
+_write_cctok "$HOME_Y5" 600 "$DUMMY_TOKEN"
+if HOME="$HOME_Y5" XDG_CONFIG_HOME="${HOME_Y5}/.config" bash "$RC" auth >/dev/null 2>&1; then
+  pass "(y4) template fallback passes once the token is saved (onboarding step 1)"
+else
+  fail "(y4) template fallback still refused with a valid token"
+fi
+rm -rf "$HOME_Y4" "$HOME_Y5"
+
 echo ""
 echo "=== Test (h): rc auth passes on a 0600 file under a GNU-shaped fake stat ==="
 HOME_H=$(_fresh_home)
 _write_cctok "$HOME_H" 600 "$DUMMY_TOKEN"
 STAT_BIN_H=$(mktemp -d /tmp/rc-auth-secret-fakestat-XXXXXX)
 _fake_stat_gnu "$STAT_BIN_H"
-out_h=$(HOME="$HOME_H" XDG_CONFIG_HOME="${HOME_H}/.config" PATH="${STAT_BIN_H}:${PATH}" bash "$RC" auth 2>&1)
+out_h=$(HOME="$HOME_H" XDG_CONFIG_HOME="${HOME_H}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_H" "$HOME_H/proj")" PATH="${STAT_BIN_H}:${PATH}" bash "$RC" auth 2>&1)
 rc_h=$?
 if [[ $rc_h -eq 0 ]]; then
   pass "(h) rc auth exits 0 on a 0600 file under a GNU-shaped fake stat"
@@ -556,7 +846,7 @@ HOME_I=$(_fresh_home)
 _write_cctok "$HOME_I" 600 "$DUMMY_TOKEN"
 STAT_BIN_I=$(mktemp -d /tmp/rc-auth-secret-fakestat-XXXXXX)
 _fake_stat_bsd "$STAT_BIN_I"
-out_i=$(HOME="$HOME_I" XDG_CONFIG_HOME="${HOME_I}/.config" PATH="${STAT_BIN_I}:${PATH}" bash "$RC" auth 2>&1)
+out_i=$(HOME="$HOME_I" XDG_CONFIG_HOME="${HOME_I}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_I" "$HOME_I/proj")" PATH="${STAT_BIN_I}:${PATH}" bash "$RC" auth 2>&1)
 rc_i=$?
 if [[ $rc_i -eq 0 ]]; then
   pass "(i) rc auth exits 0 on a 0600 file under a BSD-shaped fake stat"

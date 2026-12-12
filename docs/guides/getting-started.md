@@ -91,7 +91,7 @@ This runs against **your** image, not a reference image someone else built. The 
 | Recreate a running cage against the current config | `rc up --replace <path>` |
 | Find out why something is blocked | `rc doctor <cage>` |
 | Prove the cage holds | `rc test <cage>` |
-| Check auth is set up | `rc auth` |
+| Check your secrets are in place (every secret the config declares; before a project config exists, the shipped template's) | `rc auth` |
 | Remove a cage and its volumes | `rc destroy <cage>` |
 
 That is the whole daily loop. To shell into a running cage, list what is running, or stop one, use msb directly — the [`cage-ops`](../../.claude/skills/cage-ops/SKILL.md) skill has the one-liners.

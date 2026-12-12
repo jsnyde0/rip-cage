@@ -167,10 +167,14 @@ a paused container.
 rc auth
 ```
 
-A no-prompt check that the CCTOK setup-token file exists, is 0600, and is
-well-shaped. It never prompts, never reads a keychain, never mounts a
-credentials file. On failure it names the file and prints the one-time human
-step: `claude setup-token`, save the value, `chmod 600`. Full diagnosis:
+A no-prompt check of every secret the cage config declares: each file under
+`~/.config/rip-cage/secrets/` is a regular 0600 file you own and non-empty (or
+the name is exported), and the directory is not group/other-writable. It takes
+`rc up`'s `[PATH]` and `--conf FILE`; with no project config yet it checks the
+shipped template's secrets and says so. It never prompts, never reads a
+keychain, never mounts a credentials file. On failure it names the secret and
+file. For the Claude login the one-time step is `claude setup-token`, save the
+value at `~/.config/rip-cage/secrets/CCTOK`, `chmod 600`. Full diagnosis:
 [`recipes/auth-trouble.md`](recipes/auth-trouble.md).
 
 Claude's login rides msb `--secret` — the guest holds only the placeholder

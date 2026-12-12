@@ -130,7 +130,7 @@ echo "cage=${NAME} image=${IMAGE}"
 echo "conf=${CONF} (shipped template, placeholders filled)"
 
 # rc auth must accept the copied file (host tier covers the failure cases).
-if "$RC" auth >/dev/null 2>&1; then pass "rc auth accepts the 0600 setup-token file"; else fail "rc auth rejected the copied token file"; fi
+if RC_CAGE_CONF="$CONF" "$RC" auth >/dev/null 2>&1; then pass "rc auth accepts the 0600 setup-token file"; else fail "rc auth rejected the copied token file"; fi
 
 # gexec SECS CMD... -- one guest command, stdin closed and time-bounded.
 # macOS has no timeout(1); perl alarm SIGALRMs the exec'd msb (exit 142).

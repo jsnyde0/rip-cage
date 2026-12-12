@@ -40,11 +40,13 @@ be wrong is host-side.
 rc auth
 ```
 
-This is the same no-prompt check `rc up` runs before booting a cage whose
-config declares `CCTOK`.
+This is the same no-prompt check `rc up` runs before booting, on every secret
+the config declares (it takes `rc up`'s `[PATH]` and `--conf FILE`).
 
-- **`rc auth` fails, naming the file** → it is missing, not 0600, or not
-  setup-token-shaped. Run `claude setup-token`, save the printed value to
+- **`rc auth` fails, naming a secret and its file** → the file is missing, a
+  symlink, not owned by you, not 0600, empty, or the secrets directory is
+  group/other-writable. For the Claude login (`CCTOK`) it may also not be
+  setup-token-shaped: run `claude setup-token`, save the printed value to
   `~/.config/rip-cage/secrets/CCTOK`, `chmod 600`.
 - **`rc auth` passes but requests are rejected** → the value is stale or
   belongs to a different account. Get a fresh `claude setup-token`, overwrite

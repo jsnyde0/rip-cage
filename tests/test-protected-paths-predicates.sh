@@ -138,7 +138,7 @@ else
   chmod 755 "$SEC"
 fi
 _protected_paths_conf_secrets_dir_mount "$CONF" "${XDG_CONFIG_HOME}"$'\t'"/cfg"$'\t'"ro" >"$OUT" 2>"$ERR"; rc=$?
-expect_refusal "secrets_dir_mount refuses a mount containing the secrets dir" "the CCTOK secrets directory"
+expect_refusal "secrets_dir_mount refuses a mount containing the secrets dir" "the secrets directory"
 
 echo "--- authority-dir predicate ---"
 _mount_src_overlaps_authority_dir "" "" >"$OUT" 2>"$ERR"; rc=$?
@@ -220,7 +220,7 @@ _protected_paths_conf_host_src_refuse "${CONF_DIR}/slash.yaml" >"$OUT" 2>"$ERR";
 expect_refusal "a trailing-slash src is named without the slash" "names ${HOME}/.ssh, which is a protected path"
 printf 'patches:\n  - copy_dir: {src: %s, dst: /s}\n' "$SEC" > "${CONF_DIR}/sec.yaml"
 _protected_paths_conf_host_src_refuse "${CONF_DIR}/sec.yaml" >"$OUT" 2>"$ERR"; rc=$?
-expect_refusal "copy of the secrets dir refused" "the CCTOK secrets directory"
+expect_refusal "copy of the secrets dir refused" "the secrets directory"
 printf 'patches:\n  - copy_file: {src: %s/other/f, dst: /f}\n' "$T" > "${CONF_DIR}/plain.yaml"
 _protected_paths_conf_host_src_refuse "${CONF_DIR}/plain.yaml" >"$OUT" 2>"$ERR"; rc=$?
 expect_rc "an unrelated copy src passes with the secrets dir present" 0

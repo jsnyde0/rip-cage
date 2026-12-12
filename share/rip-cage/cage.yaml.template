@@ -154,6 +154,12 @@ mounts:
 # in error text) hands the real token to the guest. Claude Code sends its
 # OAuth token as `Authorization: Bearer` (measured, Claude Code 2.1.341).
 secrets:
+  # The Claude login. Run `claude setup-token` once on the host, save the
+  # printed value at ~/.config/rip-cage/secrets/CCTOK (chmod 600). `rc up` and
+  # `rc auth` refuse a declared secret whose file is missing, not 0600, a
+  # symlink or empty. To use ANTHROPIC_API_KEY instead, delete this entry and
+  # the CLAUDE_CODE_OAUTH_TOKEN env line below and pass the key with
+  # `rc up --env-file <path>`.
   CCTOK:
     allow:
       - "api.anthropic.com"

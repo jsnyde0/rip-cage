@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`rc up` and `rc auth` check every secret the cage config declares, and name none** (rip-cage-n7kw.12.2). Each declared secret must be exported in your shell or be a regular `0600` file you own, non-empty, at `$XDG_CONFIG_HOME/rip-cage/secrets/<NAME>`; a symlinked file is refused. `rc auth` now reads the cage config (`RC_CAGE_CONF`, else `projects/<cage>.yaml` for the current directory), and a config with no `secrets:` passes. `rc doctor`'s host auth probe loops every secret. **BREAKING for JSON consumers: `rc auth --output json` and `rc up --output json` failures carry code `AUTH_SECRET_INVALID`; the old code was `AUTH_CCTOK_INVALID`. The `rc auth --output json` success payload also changed from `{"status":"ok","file":...}` to `{"status":"ok","config":...,"template":...,"secrets":[...]}`.** `rc auth` now takes `rc up`'s `[path]` and `--conf FILE`, resolves the config as `rc up` does, and before any project config exists checks the shipped template's secrets. The secrets directory posture (owner, group/other-writable) is part of the gate, and a secrets block that cannot be read fails closed. The failure text no longer carries the `claude setup-token` hint; the template's comment above `CCTOK` does.
+
 ### Added
 
 - **Init hook folder: a recipe adds a boot step with one `COPY`** (rip-cage-n7kw.3). Init runs every executable file in `/etc/rip-cage/init.d` in name order, as the agent, on every boot, before the multiplexer and daemons start. Exit 100 refuses the boot; any other failure is one WARNING. Hooks see `RC_WORKSPACE`, `RC_BOOT_DESCRIPTOR` and `RC_MULTIPLEXER`. The floor probe refuses an image whose hook folder or hooks the agent could write. The boot descriptor's `tools[].init` is folded into it: use a hook file for new steps. Contract: ADR-027 D3; how-to: the `cage-image` skill. Rebuild with `rc build` to get the folder.
