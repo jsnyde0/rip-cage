@@ -11,7 +11,7 @@ set -euo pipefail
 # above the RC_INIT_LIB_ONLY guard (these two, plus the daemon block, which
 # also precedes it) and unit-test the resolution order with a stubbed
 # resolver -- without executing the rest
-# of this script (bind-mount chowns, mise install, Claude Code bootstrap,
+# of this script (bind-mount chowns, mise install, agent-tool bootstrap,
 # etc.) on the bare host. Real invocation is unchanged in place further down
 # (originally ADR-016 D2's "7a. Host-bridge preflight probe").
 #
@@ -380,7 +380,7 @@ echo "[rip-cage] Initializing..."
 #
 # FIRST on purpose, before any side-effecting step (the recipe hooks chown their
 # own bind-mounted dirs later). The probe deliberately stats nothing under the mounted home — it reads the baked
-# settings TEMPLATE at /etc/rip-cage/settings.json, never ~/.claude/settings.json
+# settings TEMPLATE at /etc/rip-cage/settings.json, never a settings file under the mounted home
 # — so it needs no chown to have run and can be the first thing that happens.
 #
 # NO ESCAPE HATCH. No env var, no flag, no skip file: a probe an operator (or a
@@ -521,7 +521,7 @@ fi
 # names; if none resolve, falls back to the literal `host.microsandbox.internal`
 # and logs a WARNING — agents will discover it doesn't reach anything when
 # they try to use it. This matches the fallback contract in
-# /etc/rip-cage/cage-claude.md ("set by init; falls back to literal ...").
+# the baked cage-context file under /etc/rip-cage ("set by init; falls back to literal ...").
 # /etc/rip-cage/cage-env, which every interactive shell and multiplexer pane
 # sources, is written BEFORE init by rc as guest root (root:root 0444,
 # share/rip-cage/guest-cage-env.sh, rip-cage-73qm) with the same value; init

@@ -36,8 +36,10 @@ Host (macOS/Linux)
 ├── cage/Dockerfile             The base image, built via `docker build`, loaded into msb
 ├── cage/floor/floor-probe.sh   Fail-closed containment check ON THE BUILT IMAGE
 ├── cage/boot/boot.json         Boot descriptor — daemons + multiplexers; schema in its _readme key
-├── cage/init/init-rip-cage.sh  Runs in the sandbox at start: floor probe first, then auth,
-│                               settings, git identity, beads
+├── cage/init/init-rip-cage.sh  Runs in the sandbox at start: floor probe first, then generic steps
+│                               (git identity, beads, mise), then the hook folder; names no agent
+├── examples/<recipe>/init.d/   A recipe's boot step (10-claude, 20-pi, 50-codex, 80-dcg-guard),
+│                               installed to /etc/rip-cage/init.d; runs as agent, exit 100 refuses boot
 ├── cage/agent/settings.json    Claude Code config — bypassPermissions, deny rules
 ├── cage/substrate/host-tool    In-cage client: one JSON line over AF_VSOCK CID 2 port 7700;
 │                               baked root-owned, guarded by the floor probe
@@ -53,7 +55,7 @@ Three skills are the front door, and the only home for their how-to: [`cage-conf
 
 ## Auth flow (for contributors)
 
-One mechanism: msb `--secret`. A `secrets:` entry in the cage config binds a credential to its allowed hosts; msb injects the value on the wire and the guest holds only `$` then `MSB_<NAME>`. The Claude login rides this same path, under the shipped name `CCTOK`, scoped to `api.anthropic.com` — the operator saves a `claude setup-token` value at `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` once, `rc up` reads and exports it. `rc up` and `rc auth` check every secret the config declares, naming none themselves: a no-prompt check that each file is a regular 0600 file you own and non-empty (or its name is already exported). The Claude token's setup-token shape check is the one pending exception. There is no possession fallback: no credentials-file mount, no keychain read, no hot-swap verb. `init-rip-cage.sh` reads only what the config mounted; it never touches a keychain. Full detail: [docs/reference/auth.md](docs/reference/auth.md).
+One mechanism: msb `--secret`. A `secrets:` entry in the cage config binds a credential to its allowed hosts; msb injects the value on the wire and the guest holds only `$` then `MSB_<NAME>`. The Claude login rides this same path, under the shipped name `CCTOK`, scoped to `api.anthropic.com` — the operator saves a `claude setup-token` value at `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` once, `rc up` reads and exports it. `rc up` and `rc auth` check every secret the config declares, naming none themselves: a no-prompt check that each file is a regular 0600 file you own and non-empty (or its name is already exported). The Claude token's setup-token shape check is the one pending exception. There is no possession fallback: no credentials-file mount, no keychain read, no hot-swap verb. Init and its hooks read only what the config mounted (the claude recipe's `10-claude` hook sets up the Claude session); nothing touches a keychain. Full detail: [docs/reference/auth.md](docs/reference/auth.md).
 
 ## Skills in containers
 
@@ -65,7 +67,8 @@ Upgrade path: when `ms` publishes Linux binaries, swap `command`/`args` in `sett
 
 ## Key gotchas
 
-- Mounts get their parent dirs created as root, which is why `init-rip-cage.sh` starts with `sudo own-agent-dir claude` (the agent's only ownership grant; a raw `chown` grant follows symlinks, ADR-002 D12).
+- Mounts get their parent dirs created as root, so init and the recipe hooks hand them back with `sudo own-agent-dir <target>` (`mise` in init, `claude` in `10-claude`, `pi-agent` in `20-pi`): the agent's only ownership grant; a raw `chown` grant follows symlinks, ADR-002 D12.
+- Init hooks (`/etc/rip-cage/init.d`, ADR-027 D3) hold all claude, pi, codex and dcg boot wiring; `tests/test-init-names-no-agent.sh` keeps init free of agent names. Until rip-cage-n7kw.11 the base `cage/Dockerfile` also COPYs `10-claude` and `20-pi`, so stock `rip-cage:latest` carries them.
 - `container_name()` (`cli/lib/container.sh`) derives cage names from the last two path components; collisions get a 4-char hash suffix.
 - Every resume is a fresh kernel boot under msb — processes die between stop and start, so `rc` re-runs init on each resume.
 - msb does not follow a host-side symlink in a mount source; since msb 0.7.x it refuses at validation (use the resolved path, or msb's `follow-root-symlinks`). On macOS write `/private/tmp/...`, never `/tmp/...`.
