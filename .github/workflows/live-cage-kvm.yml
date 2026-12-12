@@ -20,6 +20,7 @@ name: Live-cage tier (Linux x86_64 / KVM)
 #     test-cc-managed-settings-probe.sh  authed cage with the claude recipe composed; real claude -p
 #     test-cc-dcg-managed-settings.sh    authed cage with the claude + dcg recipes composed; real claude -p
 #   Not credentialed, but need something this runner does not have:
+#     test-claude-recipe-dialogs-live.sh              a pre-running cage with the claude recipe composed (RC_TEST_CONTAINER)
 #     test-claude-concurrency.sh                      a pre-running cage; its live legs need the claude recipe
 #     test-pi-no-extensions.sh                        a LOCKED pi variant; self-skips under the shipped OPEN default
 #     test-doctor-runnability.sh                      host `bd` on PATH

@@ -20,6 +20,7 @@
 # ROOT=<tree> points the test at another checkout (red-run against a HEAD export).
 # Hard rules: FAILURES counter + exit $FAILURES; absences gated on a sentinel.
 
+# shellcheck disable=SC2015  # pass/fail lines use A && pass || fail; pass never fails
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${ROOT:-${SCRIPT_DIR}/..}"

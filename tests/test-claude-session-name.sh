@@ -38,6 +38,7 @@ mkdir -p "$WORK/.claude"
 
 STUB="$WORK/stub-claude"
 ENVDUMP="$WORK/env-dump.txt"
+# shellcheck disable=SC2016  # the stub script must expand CLAUDE_CONFIG_DIR at its own run time
 printf '#!/usr/bin/env bash\nprintf "%%s" "${CLAUDE_CONFIG_DIR:-UNSET}" > "%s"\n' "$ENVDUMP" > "$STUB"
 chmod +x "$STUB"
 W="$WORK/wrapper.sh"

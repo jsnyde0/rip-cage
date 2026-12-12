@@ -54,8 +54,8 @@ else
     local sess="$1" tgt="$2" out="$WORK/probe-${1}-${3:-0}"
     rm -f "$out"
     tmux send-keys -t "${sess}${tgt}" "printf '%s' \"\$RC_SESSION_NAME\" > '$out'" Enter
-    local i
-    for i in $(seq 1 40); do [[ -s "$out" ]] && break; sleep 0.1; done
+    local _try
+    for _try in $(seq 1 40); do [[ -s "$out" ]] && break; sleep 0.1; done
     cat "$out" 2>/dev/null || printf 'NO-OUTPUT'
   }
 
@@ -153,6 +153,7 @@ else
       else
         "${hx[@]}" herdr workspace create --cwd "$WORK/ws" >/dev/null 2>&1
         pane=$("${hx[@]}" herdr pane list 2>/dev/null | jq -r '.result.panes[0].pane_id' 2>/dev/null)
+      # shellcheck disable=SC2016  # expands in the herdr pane, not here
         "${hx[@]}" herdr pane run "$pane" 'echo "M7[$RC_SESSION_NAME]"' >/dev/null 2>&1
         got=""
         for _ in $(seq 1 40); do
