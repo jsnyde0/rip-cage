@@ -195,7 +195,7 @@ for whichever of `pi`/`claude` are present on PATH, so `herdr agent list`
 reports real semantic status (`working`/`blocked`/`idle`) via the integration
 path rather than the screen-detection fallback. herdr's pi install needs
 `${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions` to exist. examples/pi's
-boot-fragment init hook creates it (rip-cage-p35a.3); this loop also creates it,
+init hook (`init.d/20-pi`) creates it (rip-cage-n7kw.12.5); this loop also creates it,
 so the herdr recipe works standalone, and prints a `[rip-cage] WARNING` if it
 cannot.
 

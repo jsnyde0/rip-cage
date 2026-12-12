@@ -17,7 +17,7 @@
 # install_cmd -- deliberately NOT baked into the base image (ADR-005 D12 /
 # rip-cage-wlwc.2.2, cage/Dockerfile:144-146). A floor-only image build (the
 # repo default; no tools.yaml composing those recipes) never gets the fence
-# written at all (cage/init/init-rip-cage.sh:133 gates the whole append on
+# written at all (the 10-claude init hook gates the whole append on
 # /etc/rip-cage/cage-claude.md existing). Tests 2a/2b/3/4/7c below depend on
 # that fence/file and SKIP with a named reason (rip-cage-sw6s) when it is
 # absent; Test 1 is host-side and Tests 5/6/7/7b/7d already tolerate the
@@ -191,7 +191,7 @@ fi
 
 # Guard (rip-cage-sw6s): probe the image itself (not a per-test cage) for the
 # recipe artifact that gates the whole topology-fence append
-# (cage/init/init-rip-cage.sh:133). Inspect stderr rather than discard it —
+# (the 10-claude init hook). Inspect stderr rather than discard it —
 # a docker-level failure here (as opposed to a clean "file not found") would
 # look like the same absence and should not be silently folded into it.
 RECIPE_COMPOSED=true
@@ -368,8 +368,8 @@ fi
 # The config mounts nothing under ~/.pi/agent (the AGENTS.md row targets
 # ~/.rc-context), so no bind creates the dir; init must create it before
 # linking the staged substrate into it.
-# Discriminates only on a floor-only image: on an examples/pi image the
-# recipe init hook already mkdirs ~/.pi/agent, so this passes either way there.
+# The pi init hook (examples/pi/init.d/20-pi, baked into every base-derived
+# image) mkdirs ~/.pi/agent, so this passes whether or not a recipe is composed.
 echo ""
 echo "=== Test 6b: init exits 0 and projects host AGENTS.md with no ~/.pi/agent mount ==="
 

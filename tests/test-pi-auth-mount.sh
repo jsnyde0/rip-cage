@@ -359,12 +359,11 @@ echo ""
 echo "=== Test 9: agent pi extensions/ dir exists, is agent-owned, and is writable ==="
 
 # Guard (rip-cage-sw6s): /home/agent/.pi/agent/extensions is created by the
-# examples/pi recipe's TOOL 'init' agent-context boot-hook (rip-cage-p35a.3),
-# NOT by base init-rip-cage.sh and NOT baked into the image any more (see
-# cage/init/init-rip-cage.sh:46-49 — the mkdir was relocated out of base
-# infra). A floor-only image (no tools.yaml composing examples/pi, as on the
-# repo-default build) never runs that hook, so the dir is legitimately
-# absent here. That is a DIFFERENT cause from a broken exec channel
+# pi recipe's init hook examples/pi/init.d/20-pi (rip-cage-n7kw.12.5; baked into
+# cage/Dockerfile too until rip-cage-n7kw.11), NOT by base init-rip-cage.sh. The
+# hook is baked into every base-derived image, so its presence in the guest
+# (/etc/rip-cage/init.d/20-pi) decides composition: hook present and dir missing
+# is a FAIL; only an image without the hook may SKIP. That is a DIFFERENT cause from a broken exec channel
 # (rip-cage-54q3: "failed to exec ... -> not found: spawn ... ENOENT" for
 # EVERY command on a live cage) — both would otherwise look like the same
 # empty output under `2>/dev/null`, so 9a inspects stderr instead of
@@ -384,13 +383,17 @@ elif [[ $ext_dir_rc -ne 0 ]] && echo "$ext_dir_stderr" | grep -q 'No such file o
   _ext_recipe_absent=true
 fi
 
+if [[ "$_ext_recipe_absent" == "true" ]] && msb exec "$CONTAINER" -- test -f /etc/rip-cage/init.d/20-pi 2>/dev/null; then
+  _ext_recipe_absent=false   # hook present: a missing dir is a defect, not an absent recipe
+fi
+
 if [[ "$_ext_broken_channel" == "true" ]]; then
   # A genuine defect (rip-cage-54q3 shape) — must never be skip-guarded.
   fail "9a: extensions dir check aborted — exec channel looks broken (rip-cage-54q3 shape), not a missing prerequisite" "$ext_dir_stderr"
 elif [[ "$ext_dir_stat" == "agent:agent" ]]; then
   pass "9a: /home/agent/.pi/agent/extensions dir exists as agent:agent in container"
 elif [[ "$_ext_recipe_absent" == "true" ]]; then
-  echo "SKIP: 9a extensions dir check — examples/pi recipe not composed into this image, so its TOOL init boot-hook (rip-cage-p35a.3) that creates the dir never ran"
+  echo "SKIP: 9a extensions dir check — examples/pi recipe not composed into this image, so its init hook (20-pi) that creates the dir never ran"
 else
   fail "9a: extensions dir missing or wrong ownership (got: '$ext_dir_stat')" "$ext_dir_stderr"
 fi

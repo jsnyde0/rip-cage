@@ -41,10 +41,9 @@ for m in '_rc_apply_preferences()' '_is_mountpoint()' '_rc_settings_cage_local' 
   if grep -qF -- "$m" "$INIT"; then fail "M1 init no longer has '$m'" "still in init"; else pass "M1 init no longer has '$m'"; fi
   grep -qF -- "$m" "$HOOK" && pass "M2 hook has '$m'" || fail "M2 hook has '$m'" "absent"
 done
-grep -q '^_rc_mount_holding()' "$INIT" && grep -q 'RC_INIT_LIB_ONLY' "$INIT" \
-  && pass "K1 init keeps _rc_mount_holding (pi's links use it) and the RC_INIT_LIB_ONLY guard" || fail "K1 init" "the helper or the guard is gone"
+grep -q 'RC_INIT_LIB_ONLY' "$INIT" && ! grep -q '^_rc_mount_holding()' "$INIT" \
+  && pass "K1 init keeps the RC_INIT_LIB_ONLY guard; _rc_mount_holding left with pi's links (rip-cage-n7kw.12.5)" || fail "K1 init" "the guard is gone or _rc_mount_holding is still in init"
 grep -q '^_rc_leave_mounted()' "$INIT" && fail "K3 init" "_rc_leave_mounted has no init caller left; it belongs to the hook" || pass "K3 init dropped the unused _rc_leave_mounted"
-grep -q 'own-agent-dir pi-agent' "$INIT" && pass "K2 init keeps pi's own-agent-dir" || fail "K2 init" "own-agent-dir pi-agent gone"
 grep -q 'claude setup-token' "$HOOK" && grep -q 'secrets/CCTOK' "$HOOK" && ! grep -q 'sk-ant' "$HOOK" \
   && pass "N1 the no-auth warning names the token path and claude setup-token, no shape check" || fail "N1 no-auth warning" "message or path missing, or a shape check crept in"
 

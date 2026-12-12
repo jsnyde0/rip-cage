@@ -378,8 +378,8 @@ echo "[rip-cage] Initializing..."
 # is the one part of the cage an extension Dockerfile can change; everything else
 # on the floor is msb config `rc up` emitted before this guest existed.
 #
-# BEFORE section 1 on purpose. Section 1 chowns the bind-mounted dirs, and the
-# probe deliberately stats nothing under the mounted home — it reads the baked
+# FIRST on purpose, before any side-effecting step (the recipe hooks chown their
+# own bind-mounted dirs later). The probe deliberately stats nothing under the mounted home — it reads the baked
 # settings TEMPLATE at /etc/rip-cage/settings.json, never ~/.claude/settings.json
 # — so it needs no chown to have run and can be the first thing that happens.
 #
@@ -421,32 +421,6 @@ if [[ -f /workspace/.beads/metadata.json ]]; then
 else
   echo "[rip-cage] Beads: no metadata.json — defaulting to embedded mode"
 fi
-
-# 1. Fix ownership of mount parents msb may create as root (own-agent-dir, the
-# agent's only ownership grant, ADR-002 D12; a recipe hook runs it for its own dirs).
-# BASE-INFRA (pi, rip-cage-p35a.3 audit): Pi config dir is container-local
-# (ADR-019 D1 evolved). Nothing in the image mkdirs .pi/agent at build time,
-# and the shipped template mounts nothing under it (rip-cage-3w82), so init
-# creates it here: step 3b links host pi substrate into it under set -e. A
-# config that does mount a file under it (the openai-codex placeholder
-# auth.json) makes msb auto-create the parent root-owned (2026-07-02
-# live-verified: rip-cage-fwp3). Chown top-level only (not -R): .pi/agent dir
-# and its subdirs (including extensions/) should be agent-writable (olen
-# retired per ADR-027 D1/D3 — the DCG guard now lives at
-# /etc/rip-cage/pi/dcg-gate.ts on its own separate root-owned load path;
-# extensions/ is no longer root-owned). JUSTIFICATION: this requires sudo
-# (fixing a root-owned bind-mount parent dir) and the boot descriptor's tools[]
-# 'init' hook is agent-context-ONLY (no sudo) — there is no per-recipe
-# root-context boot-time hook, so this cannot move to pi's recipe. Stays
-# base-infra.
-if [[ ! -L /home/agent/.pi/agent ]]; then
-  mkdir -p /home/agent/.pi/agent
-  sudo -n /usr/local/lib/rip-cage/own-agent-dir pi-agent 2>/dev/null || true
-fi
-# The extensions/ mkdir lives in pi's own recipe as a boot-descriptor tools[]
-# 'init' hook (examples/pi/boot-fragment.json), dispatched generically by the
-# "1b. TOOL archetype agent-context init hooks" block below. It does not
-# live here: base init names no specific tool (ADR-005 D12).
 
 # =============================================================================
 # THE BOOT DESCRIPTOR (ADR-031 D4) — sections 1b, 11 and 12 below all read it.
@@ -509,80 +483,6 @@ fi
 # at the msb cutover — git in cages authenticates over HTTPS + msb `--secret`
 # instead (ADR-029 D3, rip-cage-f1qo S5). No agent socket is mounted or
 # chowned here anymore.
-
-# _rc_mount_holding PATH: prints the nearest mountpoint at PATH or at one of
-# its ancestors below "/", and returns 0; returns 1 when none is. A path under
-# such a mount may be a HOST directory, and init must never delete or replace
-# one (rip-cage-f08b). /proc/mounts field 2.
-_rc_mount_holding() {
-  local _p="$1"
-  while [ -n "$_p" ] && [ "$_p" != "/" ]; do
-    if awk -v p="$_p" '$2 == p { found=1 } END { exit !found }' /proc/mounts 2>/dev/null; then
-      printf '%s\n' "$_p"
-      return 0
-    fi
-    # A relative path has no "/" left to strip; stop rather than spin.
-    [ "${_p%/*}" != "$_p" ] || break
-    _p="${_p%/*}"
-  done
-  return 1
-}
-
-# BASE-INFRA (pi, rip-cage-p35a.3 audit): ADR-019 D3 (post-c1p.1/hhh.12):
-# cage-topology for pi is surfaced via reference in ~/.claude/CLAUDE.md
-# (cage-owned path) rather than appended to host AGENTS.md. Post-hhh.12:
-# PI_CODING_AGENT_DIR points to container-local /home/agent/.pi/agent. This
-# preserves the user's canonical dotpi files intact on the host.
-# JUSTIFICATION: this one-line availability echo's own MESSAGE TEXT names
-# the literal path /etc/rip-cage/cage-pi.md — the TOOL init hook-bounds
-# validator (ADR-005 D11) fail-closed-rejects ANY init command referencing
-# '/etc/rip-cage/' (lifecycle-interceptor pattern), even in inert prose. That
-# static grep is a blunt safety-floor check, not a semantic one; reformulating
-# the message to dodge it isn't worth the churn for a cosmetic echo. Stays
-# base-infra.
-if [ "${PI_CODING_AGENT_DIR:-}" = "/home/agent/.pi/agent" ]; then
-  echo "[rip-cage] Cage-pi topology available at /etc/rip-cage/cage-pi.md (not appended to host AGENTS.md — container-local pi dir preserves host dotpi files intact)"
-fi
-
-# BASE-INFRA (pi, rip-cage-p35a.3 audit): 3b. Link pi substrate assets from
-# host (staged via .rc-context/pi-*)
-# DATA-DRIVEN table: stage_name:agent_subpath (NO per-agent if/elif branch — ADR-005 D12).
-# For instruction-content assets (skills/prompts/roles/AGENTS.md/SYSTEM.md/APPEND_SYSTEM.md):
-# symlink directly (skips gracefully when not present via the [ -e ] guard below).
-# Pi launch extensions (e.g. the subagent extension) are no longer projected here —
-# they are declared as manifest recipe fragments (mount + launch_args) and assembled
-# by rc build into the pi shim (rip-cage-l72i.3, ADR-027 D3/D4); rc names no tool.
-# ADR-027 D1: mounts are :ro (host→cage); symlinks here are cage-internal only.
-# JUSTIFICATION: the mounts this loop consumes (.rc-context/pi-*) are rows in
-# the cage's own config (rip-cage-1spv; rc adds none) — completely decoupled
-# from whether the pi-recipe TOOL entry is composed in the cage's manifest.
-# Relocating this loop into pi-recipe's 'init' hook would silently break
-# substrate projection for any cage that has host pi substrate mounted but
-# does not compose pi-recipe — a genuine cross-recipe/host-CLI coordination
-# case the ADR-005 D7 invalidation clause names explicitly ("a boot step that
-# genuinely requires cross-recipe coordination not expressible per-recipe").
-# Stays base-infra.
-for _pi_substrate in "pi-skills:skills" "pi-prompts:prompts" "pi-roles:roles" "pi-AGENTS.md:AGENTS.md" "pi-SYSTEM.md:SYSTEM.md" "pi-APPEND_SYSTEM.md:APPEND_SYSTEM.md"; do
-  _pi_stage="/home/agent/.rc-context/${_pi_substrate%%:*}"
-  _pi_dest="${PI_CODING_AGENT_DIR:-/home/agent/.pi/agent}/${_pi_substrate##*:}"
-  if [ -e "${_pi_stage}" ] || [ -L "${_pi_stage}" ]; then
-    # Same rule as step 3 (rip-cage-f08b): a dest at or under a mount may be
-    # the host's own file; leave it alone rather than delete it.
-    if _pi_mount="$(_rc_mount_holding "${_pi_dest}")"; then
-      echo "[rip-cage] WARNING: pi ${_pi_dest} sits inside the cage-config mount ${_pi_mount}; leaving it in place, init's link of pi ${_pi_substrate##*:} from /home/agent/.rc-context skipped"
-      continue
-    fi
-    # Remove any real dir/file that exists — ln -sfn would nest inside a dir otherwise
-    if [ -e "${_pi_dest}" ] && [ ! -L "${_pi_dest}" ]; then
-      echo "[rip-cage] pi: removing pre-existing real dir/file ${_pi_dest} before linking" >&2
-      # shellcheck disable=SC2115  # safe: _pi_dest is a computed specific path, not a variable-empty accident
-      rm -rf "${_pi_dest}"
-    fi
-    ln -sfn "${_pi_stage}" "${_pi_dest}"
-    echo "[rip-cage] pi ${_pi_substrate##*:} linked from host"
-  fi
-done
-unset _pi_substrate _pi_stage _pi_dest _pi_mount
 
 # 5. Verify hooks
 # dcg binary is opt-in via examples/dcg recipe (rip-cage-wlwc.10 / ADR-025 D2).
@@ -657,7 +557,7 @@ if [ "${PI_CODING_AGENT_DIR:-}" = "/home/agent/.pi/agent" ]; then
       # The wrapper loads the guard only if tools[pi].launch names it, so the launch line must
       # carry the word pair `-e /etc/rip-cage/pi/dcg-gate.ts` (jq splits it on whitespace; an
       # absent or empty launch fails closed). A later fragment that rewrites the pi entry
-      # without the guard — the merge-order hazard in examples/pi/README.md — fails here.
+      # without the guard (the merge-order hazard in examples/herdr-pi/README.md) fails here.
       # OPEN by default (ADR-027 D1/D4, FIRM 2026-07-02; rip-cage-p35a.1): the launch does NOT
       # add --no-extensions — pi's own extension auto-discovery paths (/workspace/.pi/extensions/,
       # ~/.pi/agent/extensions/) stay live even with DCG composed. The accepted residual
@@ -787,26 +687,6 @@ fi
 export CAGE_HOST_ADDR="$_cage_host_addr"
 unset _cage_host_addr _cage_probe_status _RC_HOST_BRIDGE_STATUS
 
-# BASE-INFRA (pi, rip-cage-p35a.3 audit): 9. Pi verify
-# JUSTIFICATION: pi is npm-installed UNCONDITIONALLY in the base Dockerfile
-# (not manifest-gated, independent of whether the pi-recipe TOOL entry is
-# composed) — this check verifies that floor invariant and must run
-# regardless of pi-recipe composition. It is also fail-CLOSED (FATAL, exit 1)
-# while the TOOL 'init' boot-hook seam (rip-cage-p35a.2, ADR-005 D7) is
-# fail-WARN by design ("cage still starts" — ADR-005 D10 asymmetry): the
-# init-hook mechanism cannot express hard-fail semantics, and gating this
-# check on pi-recipe composition would silently drop floor verification for
-# any cage that doesn't compose pi-recipe even though the Dockerfile still
-# bakes pi. Stays base-infra.
-if command -v pi >/dev/null 2>&1; then
-    # pi --version writes the version to stderr, not stdout (pi 0.73.x), so a bare
-    # $(pi --version) captures nothing and renders a double-space. Capture via 2>&1
-    # so the version shows (rip-cage-igm).
-    echo "[rip-cage] pi $(pi --version 2>&1) ready"
-else
-    echo "[rip-cage] FATAL: pi not found in image" >&2
-    exit 1
-fi
 # 10. Initialize beads
 # Storage mode was determined at top of script from metadata.json.
 # For server mode: BEADS_DOLT_SERVER_MODE and HOST are exported; port is re-read by bd wrapper.

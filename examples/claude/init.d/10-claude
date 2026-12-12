@@ -26,9 +26,9 @@ trap 'rc=$?; [ "$rc" -eq 0 ] || { echo "[rip-cage] ERROR: init hook 10-claude fa
 
 # debt: _rc_mount_holding is a copy of init-rip-cage.sh's helper (each hook is its own
 # process and may not source init); _rc_leave_mounted lives only here now. Ceiling: two
-# copies of _rc_mount_holding to keep in step. Upgrade trigger: the pi hook (rip-cage-
-# n7kw.12.5) takes the last init caller, then init's copy is deleted and a shared floor
-# helper is considered if a third hook needs it.
+# copies of _rc_mount_holding to keep in step (the other is in examples/pi/init.d/20-pi;
+# init's own copy is gone). Upgrade trigger: a third hook needing it, then a shared floor
+# helper is considered.
 
 # Fix ownership of the mount parent msb may create as root. own-agent-dir is the floor's
 # only ownership grant (ADR-002 D12): it refuses a symlink anywhere in the path, so a

@@ -288,6 +288,12 @@ RUN install -d -o root -g root -m 0755 /etc/rip-cage/init.d
 # file. Transitional: it leaves the base image when rip-cage-n7kw.11 makes the base
 # image agent-neutral. Root-owned 0555 like every hook (the floor probe checks it).
 COPY --chmod=0555 examples/claude/init.d/10-claude /etc/rip-cage/init.d/10-claude
+# The pi recipe's init hook (rip-cage-n7kw.12.5): ~/.pi/agent and extensions/, the staged
+# pi substrate links and the pi presence check used to be init's own steps. Baked here for
+# the same reason and with the same exit as 10-claude; examples/pi/Dockerfile.snippet COPYs
+# the same file. Side effect accepted: stock rip-cage:latest now creates
+# ~/.pi/agent/extensions on every boot.
+COPY --chmod=0555 examples/pi/init.d/20-pi /etc/rip-cage/init.d/20-pi
 # init's last step (rip-cage-ky99): drops its leftover page cache. A default,
 # not floor -- an extending Dockerfile turns it off with `RUN rm` on this path.
 COPY --chmod=0755 cage/init/drop-init-cache /usr/local/lib/rip-cage/drop-init-cache

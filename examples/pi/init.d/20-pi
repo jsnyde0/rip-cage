@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# 20-pi -- the pi recipe's init hook (rip-cage-n7kw.12.5; contract: ADR-027 D3 "Evolved in
+# place 2026-12-09", how-to in the cage-image skill). Installed root-owned 0555 at
+# /etc/rip-cage/init.d/20-pi by this recipe's Dockerfile.snippet and, until
+# rip-cage-n7kw.11, by cage/Dockerfile too (stock rip-cage:latest behaves as before).
+#
+# It does what init-rip-cage.sh and the pi boot fragment's tools[].init used to do for pi:
+# create ~/.pi/agent (container-local, ADR-019 D1) and hand it to the agent, create its
+# extensions/ dir (herdr's `integration install pi` writes into it but does not create it,
+# rip-cage-fwp3), log where the cage-topology doc is, link the host's staged pi substrate
+# (.rc-context/pi-*) into it, and refuse the boot (exit 100) when `pi` is not in the image.
+# Runs as the agent, on every boot, so every step is idempotent.
+#
+# FAIL-CLOSED PARITY: init ran under `set -euo pipefail`, so any failing command in these
+# steps aborted the boot. A hook's exit other than 100 is only a WARNING, so the prologue
+# maps ANY non-zero exit (a failed command, an unbound variable, a failure inside a
+# function) to 100, which refuses the boot. A step that was fail-warn before (the
+# extensions/ mkdir) keeps an explicit `||` / `if` warning and never exits non-zero.
+set -Eeuo pipefail
+# shellcheck disable=SC2154  # rc is assigned inside the trap string, when it fires
+trap 'rc=$?; [ "$rc" -eq 0 ] || { echo "[rip-cage] ERROR: init hook 20-pi failed (exit $rc); refusing the boot" >&2; exit 100; }' EXIT
+
+# debt: _rc_mount_holding is a copy of the helper in examples/claude/init.d/10-claude (each
+# hook is its own process and may not source another). Ceiling: two copies to keep in step.
+# Upgrade trigger: a third hook needing it, then a shared floor helper is considered.
+
+# _rc_mount_holding PATH: prints the nearest mountpoint at PATH or at one of
+# its ancestors below "/", and returns 0; returns 1 when none is. A path under
+# such a mount may be a HOST directory, and a hook must never delete or replace
+# one (rip-cage-f08b). /proc/mounts field 2.
+_rc_mount_holding() {
+  local _p="$1"
+  while [ -n "$_p" ] && [ "$_p" != "/" ]; do
+    if awk -v p="$_p" '$2 == p { found=1 } END { exit !found }' /proc/mounts 2>/dev/null; then
+      printf '%s\n' "$_p"
+      return 0
+    fi
+    # A relative path has no "/" left to strip; stop rather than spin.
+    [ "${_p%/*}" != "$_p" ] || break
+    _p="${_p%/*}"
+  done
+  return 1
+}
+
+# Pi's config dir is container-local (ADR-019 D1 evolved): nothing in the image mkdirs
+# .pi/agent at build time and the shipped template mounts nothing under it, so it is created
+# here. A config that does mount a file under it (the openai-codex placeholder auth.json)
+# makes msb auto-create the parent root-owned (rip-cage-fwp3), hence own-agent-dir, the
+# floor's only ownership grant (ADR-002 D12). Top-level only: .pi/agent and its subdirs
+# (extensions/ included) stay agent-writable; the DCG guard lives on its own root-owned
+# load path, /etc/rip-cage/pi/dcg-gate.ts.
+if [[ ! -L /home/agent/.pi/agent ]]; then
+  mkdir -p /home/agent/.pi/agent
+  sudo -n /usr/local/lib/rip-cage/own-agent-dir pi-agent 2>/dev/null || true
+fi
+
+# extensions/ dir (was the pi boot fragment's tools[].init). Fail-warn, as that hook was.
+_rc_pi_ext_dir="${PI_CODING_AGENT_DIR:-/home/agent/.pi/agent}/extensions"
+if ! mkdir -p "$_rc_pi_ext_dir" 2>/tmp/rc-pi-ext-mkdir-err; then
+  echo "[rip-cage] WARNING: could not create ${_rc_pi_ext_dir} (herdr's boot-time 'integration install pi' will fail with 'extension directory not found', rip-cage-fwp3): $(cat /tmp/rc-pi-ext-mkdir-err 2>/dev/null)" >&2
+fi
+rm -f /tmp/rc-pi-ext-mkdir-err || true   # fail-warn step: never refuse the boot
+
+# Cage-topology doc: surfaced by reference, never appended to the host's AGENTS.md
+# (ADR-019 D3; PI_CODING_AGENT_DIR is the container-local dir, so the host's dotpi files
+# stay intact).
+if [ "${PI_CODING_AGENT_DIR:-}" = "/home/agent/.pi/agent" ]; then
+  echo "[rip-cage] Cage-pi topology available at /etc/rip-cage/cage-pi.md (not appended to host AGENTS.md — container-local pi dir preserves host dotpi files intact)"
+fi
+
+# Link pi substrate assets staged from the host (.rc-context/pi-*; the mounts are rows in
+# the cage's own config, rc adds none). Table: stage_name:agent_subpath. Pi launch
+# extensions are declared as recipe fragments, not projected here (ADR-027 D3/D4).
+# ADR-027 D1: mounts are :ro (host->cage); the symlinks are cage-internal only.
+for _pi_substrate in "pi-skills:skills" "pi-prompts:prompts" "pi-roles:roles" "pi-AGENTS.md:AGENTS.md" "pi-SYSTEM.md:SYSTEM.md" "pi-APPEND_SYSTEM.md:APPEND_SYSTEM.md"; do
+  _pi_stage="/home/agent/.rc-context/${_pi_substrate%%:*}"
+  _pi_dest="${PI_CODING_AGENT_DIR:-/home/agent/.pi/agent}/${_pi_substrate##*:}"
+  if [ -e "${_pi_stage}" ] || [ -L "${_pi_stage}" ]; then
+    # rip-cage-f08b: a dest at or under a mount may be the host's own file; leave it alone
+    # rather than delete it.
+    if _pi_mount="$(_rc_mount_holding "${_pi_dest}")"; then
+      echo "[rip-cage] WARNING: pi ${_pi_dest} sits inside the cage-config mount ${_pi_mount}; leaving it in place, 20-pi's link of pi ${_pi_substrate##*:} from /home/agent/.rc-context skipped"
+      continue
+    fi
+    # Remove any real dir/file that exists — ln -sfn would nest inside a dir otherwise
+    if [ -e "${_pi_dest}" ] && [ ! -L "${_pi_dest}" ]; then
+      echo "[rip-cage] pi: removing pre-existing real dir/file ${_pi_dest} before linking" >&2
+      # shellcheck disable=SC2115  # safe: _pi_dest is a computed specific path, not a variable-empty accident
+      rm -rf "${_pi_dest}"
+    fi
+    ln -sfn "${_pi_stage}" "${_pi_dest}"
+    echo "[rip-cage] pi ${_pi_substrate##*:} linked from host"
+  fi
+done
+unset _pi_substrate _pi_stage _pi_dest _pi_mount
+
+# pi verify. pi is npm-installed in the base image, so a missing binary is a broken
+# image: refuse the boot. `pi --version` writes the version to stderr (pi 0.73.x), so
+# capture with 2>&1 (rip-cage-igm).
+if command -v pi >/dev/null 2>&1; then
+  echo "[rip-cage] pi $(pi --version 2>&1) ready"
+else
+  echo "[rip-cage] FATAL: pi not found in image" >&2
+  exit 100
+fi
