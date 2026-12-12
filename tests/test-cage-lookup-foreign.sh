@@ -41,6 +41,9 @@ case "${1:-}" in
 esac
 STUB
 chmod +x "$WORK/bin/msb"
+# Stub docker as absent/failing, so L5/L6 prove the pin check runs before any
+# docker or image guard and the result never depends on the host's images.
+printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/docker"; chmod +x "$WORK/bin/docker"
 export PATH="$WORK/bin:$PATH"
 
 # sbx <name> <image> <status> <labelled:yes|no> -- one list row + inspect file

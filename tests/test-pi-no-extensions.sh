@@ -92,7 +92,18 @@ echo "=== Pi --no-extensions Regression Probe (rip-cage-sn1h) ==="
 echo ""
 
 # ---------------------------------------------------------------------------
-# Guard: skip if docker unavailable
+# Resolve test container
+# ---------------------------------------------------------------------------
+CONTAINER="${RC_TEST_CONTAINER:-}"
+if [[ -z "$CONTAINER" ]]; then
+  echo "SKIP: no cage pinned; set RC_TEST_CONTAINER=<name> (a running rip-cage cage). Suites never auto-pick a running sandbox (rip-cage-n7kw.14)"
+  exit 0
+elif ! cage_require_pinned "$CONTAINER"; then  # rip-cage-n7kw.14: a pin is not trusted
+  exit 1
+fi
+# Pin checked first: a foreign pin is refused whatever docker/image state the host has.
+# ---------------------------------------------------------------------------
+# Guard: skip if docker unavailable (after the pin check)
 # ---------------------------------------------------------------------------
 if ! command -v docker >/dev/null 2>&1; then
   echo "SKIP: docker not available"
@@ -107,16 +118,6 @@ if ! docker image inspect rip-cage:latest >/dev/null 2>&1; then
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Resolve test container
-# ---------------------------------------------------------------------------
-CONTAINER="${RC_TEST_CONTAINER:-}"
-if [[ -z "$CONTAINER" ]]; then
-  echo "SKIP: no cage pinned; set RC_TEST_CONTAINER=<name> (a running rip-cage cage). Suites never auto-pick a running sandbox (rip-cage-n7kw.14)"
-  exit 0
-elif ! cage_require_pinned "$CONTAINER"; then  # rip-cage-n7kw.14: a pin is not trusted
-  exit 1
-fi
 echo "Container: $CONTAINER"
 echo ""
 
