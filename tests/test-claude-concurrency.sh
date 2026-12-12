@@ -9,7 +9,7 @@
 #   3c. R4 regression guard    — the wrapper seeds from the seed file, not from any other path
 #   4. No-leftover guard       — no session-written files leaked into shared ~/.claude root
 #   5. Single-agent no-regression — one-agent claude -p succeeds; seed + in-cage config present; 5b: host ~/.claude.json not mounted
-#   6. Git-author proof        — herdr session (HERDR_SESSION) sets GIT_AUTHOR_NAME=<handle>
+#   6. Git-author proof        — the generic session variable (RC_SESSION_NAME) sets GIT_AUTHOR_NAME=<handle>
 #
 # NEGATIVE CONTROL: manufactures the sticky-miss trigger state directly (not
 # a real race — concurrency is not load-bearing for it) and asserts the
@@ -623,9 +623,9 @@ fi
 # ---------------------------------------------------------------------------
 # Step 6: Git-author proof
 # tmux was un-baked from the image (commit af7a1ce); herdr is the new default
-# multiplexer. Sets HERDR_SESSION directly
+# multiplexer. Sets RC_SESSION_NAME directly
 # (no live multiplexer session needed — the git-author snippet in
-# cage/agent/zshrc reads HERDR_SESSION straight from the env) and
+# cage/agent/zshrc reads RC_SESSION_NAME straight from the env) and
 # drive the commit through an interactive zsh (`zsh -ic`), which sources
 # ~/.zshrc and so picks up GIT_AUTHOR_NAME/GIT_COMMITTER_NAME=<handle>.
 # Single synchronous msb exec (cexec) — no send-keys/capture-pane polling needed
@@ -650,12 +650,12 @@ cexec bash -c "
   git add testfile.txt
 "
 
-# Drive the commit through an interactive zsh shell with HERDR_SESSION set
+# Drive the commit through an interactive zsh shell with RC_SESSION_NAME set
 # (TMUX explicitly unset so the zshrc tmux-branch can't shadow the herdr
 # branch). Append a sentinel marker so completion is detected deterministically
 # rather than by polling/timing.
 _git_commit_out=$(msb exec \
-  -e HERDR_SESSION="$GIT_SESSION" \
+  -e RC_SESSION_NAME="$GIT_SESSION" \
   -e TMUX="" \
   -u agent \
   "$CONTAINER" -- \
@@ -667,7 +667,7 @@ if echo "$_git_commit_out" | grep -q "GIT_COMMIT_DONE_$$"; then
 fi
 
 if [[ "$_commit_landed" != "true" ]]; then
-  fail "Git-author: commit sentinel not detected — herdr (zsh -ic HERDR_SESSION) setup failed" "$(echo "$_git_commit_out" | head -5)"
+  fail "Git-author: commit sentinel not detected — zsh -ic RC_SESSION_NAME setup failed" "$(echo "$_git_commit_out" | head -5)"
 fi
 
 # Read git log to verify author name (deterministic file read, commit is confirmed present)
@@ -728,7 +728,7 @@ cexec rm -rf "$GIT_TEST_DIR"
 # the bead named) -- a vacuous setup failure that this control's own "no
 # soft-pass" framing was never designed to distinguish from a real
 # detection miss. Seed the backup from ~/.claude/.claude.json.seed instead:
-# init's R4 logic (cage/init/init-rip-cage.sh) synthesises it on every boot.
+# the claude init hook (examples/claude/init.d/10-claude) synthesises it on every boot.
 # It is valid config-shaped JSON, so the sticky-miss
 # trigger condition (.claude.json absent + backup present) is reproduced
 # identically. The race this control proves is about the .claude.json
@@ -785,7 +785,7 @@ else
     # A backup IS present (the documented sticky-miss condition):
     # when Claude finds a backup but no .claude.json, it loops with
     # 'configuration file not found' instead of recreating the file.
-    # Seeded from the seed snapshot (guaranteed by init-rip-cage.sh's R4
+    # Seeded from the seed snapshot (guaranteed by the claude init hook's R4
     # logic), not the live ~/.claude.json (absent under pure-synthesized
     # posture).
     cp /home/agent/.claude/.claude.json.seed '${SHARED_DIR}/backups/.claude.json.backup.1780000000000'

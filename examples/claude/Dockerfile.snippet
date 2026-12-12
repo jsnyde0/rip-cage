@@ -25,6 +25,13 @@ COPY cage-claude.md /etc/rip-cage/cage-claude.md
 RUN mkdir -p /etc/rip-cage \
     && chown root:root /etc/rip-cage/cage-claude.md && chmod 0644 /etc/rip-cage/cage-claude.md
 
+# Init hook: installs ~/.claude/settings.json (merged with the workspace's own, plus
+# CAGE_HOST_ADDR), the CLAUDE.md files, the staged skills/commands/agents/output-styles
+# links, session persistence, the .claude.json seed, the claude --version refusal and the
+# no-auth warning at every boot. COPY files are root-owned whatever USER
+# is; 0555 keeps it unwritable by the agent (the floor probe checks the folder).
+COPY --chmod=0555 init.d/10-claude /etc/rip-cage/init.d/10-claude
+
 COPY boot-fragment.json /tmp/claude-boot.json
 RUN rc-boot-merge /tmp/claude-boot.json && rm -f /tmp/claude-boot.json
 

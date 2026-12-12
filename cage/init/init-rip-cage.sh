@@ -359,66 +359,6 @@ _rc_daemon_wait_healthy() {
   fi
 }
 
-# _rc_apply_preferences PREFS KEYS SETTINGS (rip-cage-vgtv.5, ADR-027 D5):
-# copy the allowlisted top-level keys of the operator's Claude preferences file
-# into the user-level settings file. KEYS is the floor allowlist
-# (/etc/rip-cage/preference-keys: root-owned, guarded by the floor probe); a
-# key not on it never lands. Fail-closed: an allowlist that is absent,
-# unreadable or empty applies no key, and the log says why. Only scalar values
-# (string/number/boolean) are applied: a value that is an object or array under
-# an allowed key could smuggle wiring (hooks, permissions), so it is dropped.
-# A preferences file that is a symlink, not a regular file, or over 64 KiB is
-# refused whole. No PREFS file at all is the normal case and logs nothing.
-# Logs key names only (as JSON strings, so a hostile name cannot forge a line).
-_rc_apply_preferences() {
-  local _prefs="$1" _keys="$2" _settings="$3" _max=65536
-  local _keys_json _size _result _applied _tmp
-  [ -e "$_prefs" ] || [ -L "$_prefs" ] || return 0
-  if [ -L "$_prefs" ]; then
-    echo "[rip-cage] Preferences not applied: $_prefs is a symlink"; return 0
-  fi
-  if [ ! -f "$_prefs" ]; then
-    echo "[rip-cage] Preferences not applied: $_prefs is not a regular file"; return 0
-  fi
-  _size="$(wc -c < "$_prefs" 2>/dev/null | tr -d ' ')"
-  if [ -z "$_size" ] || [ "$_size" -gt "$_max" ]; then
-    echo "[rip-cage] Preferences not applied: $_prefs is too large or unreadable (limit ${_max} bytes)"; return 0
-  fi
-  if [ "$_size" -eq 0 ]; then
-    echo "[rip-cage] Preferences not applied: the preferences file is empty; no key applied"; return 0
-  fi
-  if [ ! -f "$_keys" ] || [ ! -r "$_keys" ]; then
-    echo "[rip-cage] Preferences not applied: the key allowlist $_keys is absent or unreadable (fail-closed)"; return 0
-  fi
-  if ! _keys_json="$(jq -R -n -c '[inputs | gsub("^[ \\t\\r]+|[ \\t\\r]+$"; "") | select(length > 0 and (startswith("#") | not))]' "$_keys" 2>/dev/null)" \
-     || [ "$_keys_json" = "[]" ]; then
-    echo "[rip-cage] Preferences not applied: the key allowlist $_keys is empty or unparseable (fail-closed)"; return 0
-  fi
-  if ! _result="$(jq -c --argjson k "$_keys_json" '
-        if type != "object" then error("not an object") else . end
-        | . as $p
-        | ($p | with_entries(select((.key | IN($k[])) and (.value | type | IN("string", "number", "boolean"))))) as $a
-        | { applied: $a,
-            names: ($a | keys_unsorted | map(tojson) | join(" ")),
-            dropped: ([$p | keys_unsorted[] | select(. as $x | $a | has($x) | not)
-                       | . as $x | (tojson + (if ($k | index($x)) then " (not a scalar value)" else " (not on the allowlist)" end))] | join(", ")) }
-      ' "$_prefs" 2>/dev/null)"; then
-    echo "[rip-cage] Preferences not applied: $_prefs is not a JSON object (or is invalid JSON)"; return 0
-  fi
-  _applied="$(printf '%s' "$_result" | jq -c '.applied')"
-  _tmp="$(mktemp "${_settings}.XXXXXX")" || { echo "[rip-cage] WARNING: preferences not applied: cannot create a temp file next to $_settings"; return 0; }
-  if jq --argjson a "$_applied" '. + $a' "$_settings" > "$_tmp" 2>/dev/null; then
-    mv "$_tmp" "$_settings"
-  else
-    rm -f "$_tmp"
-    echo "[rip-cage] WARNING: preferences not applied: jq failed merging into $_settings"; return 0
-  fi
-  echo "[rip-cage] Preferences applied: $(printf '%s' "$_result" | jq -r '.names | if . == "" then "(none)" else . end')"
-  _tmp="$(printf '%s' "$_result" | jq -r '.dropped')"
-  [ -n "$_tmp" ] && echo "[rip-cage] Preferences dropped: $_tmp"
-  return 0
-}
-
 # Sourcing guard: when a host test sources this file with RC_INIT_LIB_ONLY
 # set, stop here -- before any of the imperative init work below runs -- so
 # only the function definitions above get loaded. Chosen over extracting
@@ -482,10 +422,8 @@ else
   echo "[rip-cage] Beads: no metadata.json — defaulting to embedded mode"
 fi
 
-# 1. Fix ownership of mount parents msb may create as root. own-agent-dir is
-# the agent's only ownership grant (ADR-002 D12): it refuses a symlink anywhere
-# in the path, so a caller-side -L check is not needed.
-sudo -n /usr/local/lib/rip-cage/own-agent-dir claude 2>/dev/null || true
+# 1. Fix ownership of mount parents msb may create as root (own-agent-dir, the
+# agent's only ownership grant, ADR-002 D12; a recipe hook runs it for its own dirs).
 # BASE-INFRA (pi, rip-cage-p35a.3 audit): Pi config dir is container-local
 # (ADR-019 D1 evolved). Nothing in the image mkdirs .pi/agent at build time,
 # and the shipped template mounts nothing under it (rip-cage-3w82), so init
@@ -575,8 +513,7 @@ fi
 # _rc_mount_holding PATH: prints the nearest mountpoint at PATH or at one of
 # its ancestors below "/", and returns 0; returns 1 when none is. A path under
 # such a mount may be a HOST directory, and init must never delete or replace
-# one (rip-cage-f08b). /proc/mounts field 2, same predicate as _is_mountpoint
-# below.
+# one (rip-cage-f08b). /proc/mounts field 2.
 _rc_mount_holding() {
   local _p="$1"
   while [ -n "$_p" ] && [ "$_p" != "/" ]; do
@@ -591,87 +528,6 @@ _rc_mount_holding() {
   return 1
 }
 
-# _rc_leave_mounted DEST: returns 0 and prints one WARNING when DEST sits at or
-# under a cage-config mount -- a whole-~/.claude read-write mount makes
-# settings.json and CLAUDE.md the HOST's own files, and init must never
-# overwrite them (rip-cage-5fny). Returns 1 when DEST is cage-local.
-_rc_leave_mounted() {
-  local _rc_lm
-  _rc_lm="$(_rc_mount_holding "$1")" || return 1
-  echo "[rip-cage] WARNING: ${1/#\/home\/agent/\~} sits inside the cage-config mount ${_rc_lm}; leaving it in place, rc's write skipped"
-  return 0
-}
-
-# Install settings template — merge with workspace project settings if present to
-# preserve project-level mcpServers and hooks (rip-cage fields take precedence).
-# Source is /workspace/.claude/settings.json, NOT ~/.claude/settings.json, so that
-# re-running init on container resume doesn't re-merge rip-cage settings into
-# themselves (which doubled hooks and caused a jq precedence crash).
-mkdir -p ~/.claude
-_rc_settings_cage_local=1
-if _rc_leave_mounted /home/agent/.claude/settings.json; then
-  _rc_settings_cage_local=0
-elif [ -f /workspace/.claude/settings.json ]; then
-  jq -s '
-    .[0] as $project |
-    .[1] as $rip_cage |
-    $rip_cage
-    | .mcpServers = (($project.mcpServers // {}) + ($rip_cage.mcpServers // {}))
-    | .hooks = (
-        (($project.hooks // {}) | to_entries) +
-        (($rip_cage.hooks // {}) | to_entries)
-        | group_by(.key)
-        | map({key: .[0].key, value: (map(.value) | flatten)})
-        | from_entries
-      )
-  ' /workspace/.claude/settings.json /etc/rip-cage/settings.json > /tmp/merged-settings.json
-  mv /tmp/merged-settings.json ~/.claude/settings.json
-else
-  cp /etc/rip-cage/settings.json ~/.claude/settings.json
-fi
-[ "$_rc_settings_cage_local" = 1 ] && echo "[rip-cage] Settings installed"
-# Operator taste keys (rip-cage-vgtv.5): only the floor allowlist's keys, only into
-# the cage-local user-level file, never over a config-mounted settings.json.
-if [ "$_rc_settings_cage_local" = 1 ]; then
-  _rc_apply_preferences /home/agent/.rc-context/claude-preferences.json \
-    /etc/rip-cage/preference-keys ~/.claude/settings.json
-fi
-
-# 2. Copy CLAUDE.md files (skip if source missing or empty)
-mkdir -p ~/.claude
-_rc_claude_md_cage_local=1
-_rc_leave_mounted /home/agent/.claude/CLAUDE.md && _rc_claude_md_cage_local=0
-if [ "$_rc_claude_md_cage_local" = 0 ]; then
-  :
-elif [ -f /home/agent/.rc-context/global-claude.md ] && [ -s /home/agent/.rc-context/global-claude.md ]; then
-  cp /home/agent/.rc-context/global-claude.md ~/.claude/CLAUDE.md
-  echo "[rip-cage] Global CLAUDE.md copied"
-else
-  # Start with an empty file so the cage-topology append below has something to
-  # write to even when the host did not provide a global CLAUDE.md.
-  : > ~/.claude/CLAUDE.md
-  echo "[rip-cage] No global CLAUDE.md (using empty base)"
-fi
-# Append cage-authored network-topology section under fenced markers (ADR-016 D1).
-# Idempotent: strip any prior cage-topology block before re-appending, so repeat
-# `init-rip-cage.sh` runs across container resume do not stack duplicate sections.
-if [ "$_rc_claude_md_cage_local" = 1 ] && [ -f /etc/rip-cage/cage-claude.md ]; then
-  # Anchor marker regex at start-of-line so an agent or skill that quotes the
-  # marker verbatim in unrelated content doesn't trigger the strip.
-  awk '
-    /^<!-- begin:rip-cage-topology -->/ { skip=1; next }
-    /^<!-- end:rip-cage-topology -->/   { skip=0; next }
-    !skip { print }
-  ' ~/.claude/CLAUDE.md > /tmp/claude-md-base
-  # Ensure a trailing blank line between host content and cage section.
-  if [ -s /tmp/claude-md-base ]; then
-    printf '\n' >> /tmp/claude-md-base
-  fi
-  cat /tmp/claude-md-base /etc/rip-cage/cage-claude.md > ~/.claude/CLAUDE.md
-  rm -f /tmp/claude-md-base
-  echo "[rip-cage] Cage-topology section appended to ~/.claude/CLAUDE.md"
-fi
-unset _rc_claude_md_cage_local
 # BASE-INFRA (pi, rip-cage-p35a.3 audit): ADR-019 D3 (post-c1p.1/hhh.12):
 # cage-topology for pi is surfaced via reference in ~/.claude/CLAUDE.md
 # (cage-owned path) rather than appended to host AGENTS.md. Post-hhh.12:
@@ -687,40 +543,6 @@ unset _rc_claude_md_cage_local
 if [ "${PI_CODING_AGENT_DIR:-}" = "/home/agent/.pi/agent" ]; then
   echo "[rip-cage] Cage-pi topology available at /etc/rip-cage/cage-pi.md (not appended to host AGENTS.md — container-local pi dir preserves host dotpi files intact)"
 fi
-if [ -f /home/agent/.rc-context/home-claude.md ] && [ -s /home/agent/.rc-context/home-claude.md ]; then
-  cp /home/agent/.rc-context/home-claude.md ~/CLAUDE.md
-  echo "[rip-cage] Home CLAUDE.md copied"
-else
-  echo "[rip-cage] No home CLAUDE.md (skipped)"
-fi
-
-# 3. Link skills and commands from host (staged via .rc-context/)
-for _rc_asset in skills commands agents output-styles; do
-  if [ -d "/home/agent/.rc-context/${_rc_asset}" ]; then
-    # A cage config that mounts ~/.claude/<asset> itself, instead of at the
-    # /home/agent/.rc-context/<asset> staging path the template uses, puts a
-    # mountpoint here. rm -rf cannot remove a mountpoint, and on a writable
-    # mount it would delete the HOST's files. Leave the config's mount in place
-    # and skip the symlink.
-    # A config that mounts a PARENT (the whole ~/.claude, read-write) makes
-    # ~/.claude/<asset> a plain host directory inside that mount: same rule.
-    if _rc_mount="$(_rc_mount_holding "/home/agent/.claude/${_rc_asset}")"; then
-      if [ "$_rc_mount" = "/home/agent/.claude/${_rc_asset}" ]; then
-        echo "[rip-cage] WARNING: ~/.claude/${_rc_asset} is mounted by the cage config; leaving it in place (to have init link it, point that mounts: row at /home/agent/.rc-context/${_rc_asset} instead)"
-      else
-        echo "[rip-cage] WARNING: ~/.claude/${_rc_asset} sits inside the cage-config mount ${_rc_mount}; leaving it in place, init's link of ${_rc_asset} from /home/agent/.rc-context skipped"
-      fi
-      continue
-    fi
-    # Remove any real directory that may exist — ln -sfn would nest inside it otherwise
-    if [ -d ~/.claude/"${_rc_asset}" ] && [ ! -L ~/.claude/"${_rc_asset}" ]; then
-      rm -rf ~/.claude/"${_rc_asset}"
-    fi
-    ln -sfn "/home/agent/.rc-context/${_rc_asset}" ~/.claude/"${_rc_asset}"
-    echo "[rip-cage] ${_rc_asset} linked from host"
-  fi
-done
-unset _rc_asset _rc_mount
 
 # BASE-INFRA (pi, rip-cage-p35a.3 audit): 3b. Link pi substrate assets from
 # host (staged via .rc-context/pi-*)
@@ -761,59 +583,6 @@ for _pi_substrate in "pi-skills:skills" "pi-prompts:prompts" "pi-roles:roles" "p
   fi
 done
 unset _pi_substrate _pi_stage _pi_dest _pi_mount
-
-# 4. Claude session persistence (rip-cage-dn2)
-# Preferred path: ~/.claude/projects and ~/.claude/sessions are bind-mounted
-# from the host, so sessions are visible to host tools (cass) and survive
-# container destroy. Inside the container, Claude Code keys sessions by
-# /workspace, so we symlink ~/.claude/projects/-workspace to the host's
-# encoded project key (passed in via RC_HOST_PROJECT_KEY) to unify history
-# with sessions started outside the cage.
-#
-# Fallback: when no bind mount is present (the cage config omits the
-# template's ~/.claude/projects/<key> line -- rc appends none since rip-cage-mxr8 --
-# or a cage from a pre-dn2 rc), fall back to the .claude-state volume.
-_is_mountpoint() {
-  # mountpoint(1) isn't guaranteed installed; /proc/mounts is. Field 2 escapes
-  # space, tab, newline and backslash as octal (\040 ...): decode before
-  # comparing. Optional 2nd arg: a mounts file (tests).
-  MP="$1" awk 'BEGIN { p = ENVIRON["MP"] } { f = $2
-      gsub(/\\040/, " ", f); gsub(/\\011/, "\t", f); gsub(/\\012/, "\n", f); gsub(/\\134/, "\\", f)
-      if (f == p) { found=1; exit } }
-    END { exit !found }' "${2:-/proc/mounts}"
-}
-
-# The template mounts only THIS project's key dir (ADR-027 D5), so the mountpoint
-# to find is projects/<key>; a legacy config mounting the whole projects dir
-# still counts.
-if _is_mountpoint /home/agent/.claude/projects \
-    || { [ -n "${RC_HOST_PROJECT_KEY:-}" ] && _is_mountpoint "/home/agent/.claude/projects/${RC_HOST_PROJECT_KEY}"; }; then
-  echo "[rip-cage] Sessions persisted to host (~/.claude/projects bind-mounted)"
-  if [ -n "${RC_HOST_PROJECT_KEY:-}" ]; then
-    mkdir -p "/home/agent/.claude/projects/${RC_HOST_PROJECT_KEY}"
-    # Symlink the container-side key (-workspace) to the host-side key so all
-    # sessions for this project land in the same folder on the host.
-    if [ ! -e /home/agent/.claude/projects/-workspace ] || [ -L /home/agent/.claude/projects/-workspace ]; then
-      # `--` terminator: RC_HOST_PROJECT_KEY starts with `-` (encoded "/")
-      ln -sfn -- "${RC_HOST_PROJECT_KEY}" /home/agent/.claude/projects/-workspace
-      echo "[rip-cage] Linked -workspace → ${RC_HOST_PROJECT_KEY}"
-    else
-      echo "[rip-cage] Warning: /home/agent/.claude/projects/-workspace exists as a real directory — leaving alone to avoid clobbering data" >&2
-    fi
-  else
-    echo "[rip-cage] Warning: RC_HOST_PROJECT_KEY unset — sessions will land under -workspace/ on host (not unified with host project key)" >&2
-  fi
-elif [ -d /home/agent/.claude-state ]; then
-  sudo -n /usr/local/lib/rip-cage/own-agent-dir claude-state 2>/dev/null || true
-  for dir in projects sessions; do
-    # Under a whole-~/.claude mount these are the HOST's own dirs: sessions
-    # already persist there, and a link would land inside them (rip-cage-5fny).
-    _rc_leave_mounted "/home/agent/.claude/$dir" && continue
-    mkdir -p /home/agent/.claude-state/$dir
-    ln -sfn /home/agent/.claude-state/$dir ~/.claude/$dir
-    echo "[rip-cage] Linked persistent $dir (legacy volume mode — sessions NOT on host)"
-  done
-fi
 
 # 5. Verify hooks
 # dcg binary is opt-in via examples/dcg recipe (rip-cage-wlwc.10 / ADR-025 D2).
@@ -987,7 +756,7 @@ fi
 # /etc/rip-cage/cage-env, which every interactive shell and multiplexer pane
 # sources, is written BEFORE init by rc as guest root (root:root 0444,
 # share/rip-cage/guest-cage-env.sh, rip-cage-73qm) with the same value; init
-# only checks it agrees and injects the value into Claude's settings.json.
+# only checks it agrees; hooks read the exported value (ADR-027 D3 shared variables).
 
 # NOTE: deliberately not `_cage_host_addr="$(_rc_probe_host_bridge)"` --
 # command substitution forks a subshell, and _rc_probe_host_bridge's
@@ -1016,96 +785,7 @@ if ! grep -qxF "export CAGE_HOST_ADDR=\"$_cage_host_addr\"" /etc/rip-cage/cage-e
   echo "[rip-cage] WARNING: /etc/rip-cage/cage-env does not set CAGE_HOST_ADDR=$_cage_host_addr (rc writes it as root before init; a cage started outside rc up has none), so interactive shells will not see it" >&2
 fi
 export CAGE_HOST_ADDR="$_cage_host_addr"
-# Inject into merged settings.json so Claude-Code-spawned Bash tool calls
-# inherit $CAGE_HOST_ADDR without relying on an interactive shell. Fail-loud
-# (per ADR-001) if jq fails — a silent skip here produces a settings.json
-# that doesn't match cage-env, which the safety-stack test will also catch.
-if [ "$_rc_settings_cage_local" = 1 ] && [ -f ~/.claude/settings.json ]; then
-  _cage_settings_tmp="$(mktemp /tmp/settings-with-env.XXXXXX)"
-  if jq --arg v "$_cage_host_addr" \
-        '.env = ((.env // {}) + {CAGE_HOST_ADDR: $v})' \
-        ~/.claude/settings.json > "$_cage_settings_tmp"; then
-    mv "$_cage_settings_tmp" ~/.claude/settings.json
-    echo "[rip-cage] CAGE_HOST_ADDR injected into settings.json ($_cage_probe_status)"
-  else
-    rm -f "$_cage_settings_tmp"
-    echo "[rip-cage] WARNING: failed to inject CAGE_HOST_ADDR into settings.json (jq error)" >&2
-  fi
-  unset _cage_settings_tmp
-fi
-unset _cage_host_addr _cage_probe_status _RC_HOST_BRIDGE_STATUS _rc_settings_cage_local
-
-# R4: synthesised seed ~/.claude/.claude.json.seed (rip-cage-p1p, rip-cage-vwka,
-# rip-cage-p4ss.8)
-# MUST run BEFORE the first `claude` invocation below -- when the examples/claude
-# recipe is composed (its boot.json launch entry routes /usr/bin/claude, the
-# generic tool-launch-wrapper, through the recipe's session wrapper), that wrapper
-# seeds the default session from this seed, so it has to exist before
-# `claude --version`. If the recipe is not composed, the seed is written but
-# unused by the wrapper (benign); the base image clears the bypass accept dialog
-# through settings.json instead (rip-cage-jimf).
-#
-# The seed is ALWAYS synthesised here and never derived from the host's
-# ~/.claude.json: that file holds user-scope mcpServers tokens, account metadata
-# and per-project history, and the guest never sees it (ADR-027 D5 floor row;
-# `rc up` refuses a config that mounts it). The synthesis is deliberately minimal
-# and non-credential-shaped -- no oauthAccount / claudeAiOauth fields. Proven
-# sufficient 2026-07-06: {"hasCompletedOnboarding": true, "theme": "dark"} makes
-# interactive claude skip the theme+login onboarding wall (the login screen needs
-# a browser OAuth flow; the secret-injected token already auths the API path).
-# R4b below adds the /workspace trust answer (rip-cage-7812).
-#
-# Rewritten on EVERY boot, so a cage created while the host file was still
-# mounted (its seed copied from that file) holds the synthesised seed from its
-# first boot without the mount; R4b rebuilds ~/.claude/.claude.json from it in
-# the same boot. A seed a mount provides (_rc_leave_mounted) is the operator's.
-if _rc_leave_mounted /home/agent/.claude/.claude.json.seed; then
-  :
-else
-  cat > ~/.claude/.claude.json.seed <<'RIPCAGE_SEED_EOF'
-{"hasCompletedOnboarding": true, "theme": "dark"}
-RIPCAGE_SEED_EOF
-  echo "[rip-cage] Synthesized minimal ~/.claude/.claude.json.seed (onboarding skip; the host Claude config is never read, rip-cage-p4ss.8)"
-fi
-
-# R4b: writable global config for claude (rip-cage-jimf.9). The image sets
-# CLAUDE_CONFIG_DIR=/home/agent/.claude, so claude reads ~/.claude/.claude.json,
-# a writable copy of the synthesised seed built here (the host ~/.claude.json is
-# never mounted, rip-cage-p4ss.8). Init answers NO startup dialog: the auto-mode
-# nudge and the /workspace trust dialog are the claude recipe's to answer
-# (examples/claude/claude-session-wrapper.sh, every launch; ADR-027 D3 evolved
-# 2026-12-09, rip-cage-n7kw.5), so a base image with no recipe shows them.
-# Rewritten on EVERY boot (create and resume), which also replaces any content a
-# pre-p4ss.8 cage held here. Must precede the first `claude` call below.
-# A cp or mktemp failure must not break boot: leave the file as it is.
-if _rc_leave_mounted /home/agent/.claude/.claude.json; then
-  # ~/.claude is the operator's own mount (or holds this file): init writes nothing
-  # there (ADR-019 D3). The image points claude at this dir, so an absent
-  # .claude.json means claude starts unconfigured (onboarding). Say so, with the
-  # operator-side remedy.
-  if [ ! -s /home/agent/.claude/.claude.json ]; then
-    echo "[rip-cage] WARNING: /home/agent/.claude/.claude.json is absent and ~/.claude is a cage-config mount, so claude (CLAUDE_CONFIG_DIR=/home/agent/.claude) starts unconfigured (onboarding). Remedy: in this cage's config mounts, replace the whole ~/.claude mount with the template's two session lines (~/.claude/projects/<project key> and ~/.claude/sessions/<cage>); init then writes a working .claude.json into the cage's own ~/.claude. The host ~/.claude.json is never mounted (rip-cage-p4ss.8)" >&2
-  fi
-elif [ -s ~/.claude/.claude.json.seed ]; then
-  if _rc_cj_tmp="$(mktemp ~/.claude/.claude.json.XXXXXX)"; then
-    if cp ~/.claude/.claude.json.seed "$_rc_cj_tmp" && mv -f "$_rc_cj_tmp" ~/.claude/.claude.json; then
-      echo "[rip-cage] Wrote ~/.claude/.claude.json from the seed (claude's config, rip-cage-jimf.9)"
-    else
-      rm -f "$_rc_cj_tmp"
-      echo "[rip-cage] WARNING: could not copy the seed to ~/.claude/.claude.json; left as it was" >&2
-    fi
-  else
-    echo "[rip-cage] WARNING: mktemp failed in ~/.claude; ~/.claude/.claude.json not rewritten this boot" >&2
-  fi
-  unset _rc_cj_tmp
-fi
-
-# 8. Verify Claude Code
-if ! claude --version > /dev/null 2>&1; then
-  echo "[rip-cage] ERROR: claude --version failed" >&2
-  exit 1
-fi
-echo "[rip-cage] Claude Code $(claude --version) ready"
+unset _cage_host_addr _cage_probe_status _RC_HOST_BRIDGE_STATUS
 
 # BASE-INFRA (pi, rip-cage-p35a.3 audit): 9. Pi verify
 # JUSTIFICATION: pi is npm-installed UNCONDITIONALLY in the base Dockerfile
@@ -1127,19 +807,6 @@ else
     echo "[rip-cage] FATAL: pi not found in image" >&2
     exit 1
 fi
-
-# Check auth (warn only, do not fail — ADR-004 D3).
-# rip-cage-ely4.7.17: the possession path (a mounted Claude credentials file)
-# is retired, no fallback — ADR-031 D1/D5(a) non-possession is the only
-# mechanism now. CLAUDE_CODE_OAUTH_TOKEN carries the msb --secret placeholder
-# for the CCTOK binding (share/rip-cage/cage.yaml.template); ANTHROPIC_API_KEY
-# is the alternate API-key flow. Neither being set is the only "no auth" case
-# left to warn on — there is no credentials file to check for anymore.
-if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; then
-  echo "[rip-cage] WARNING: No auth found (CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY both unset)" >&2
-  echo "[rip-cage]   On the host: run 'rc auth' (checks \$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK), or put ANTHROPIC_API_KEY in an 'rc up --env-file'" >&2
-fi
-
 # 10. Initialize beads
 # Storage mode was determined at top of script from metadata.json.
 # For server mode: BEADS_DOLT_SERVER_MODE and HOST are exported; port is re-read by bd wrapper.
@@ -1187,7 +854,7 @@ fi
 #   failure    exit 0 ok; exit 100 refuses the boot (init exits 1 naming the
 #              hook, no later hook runs); any other exit is one WARNING and the
 #              loop goes on (ADR-005 D10)
-#   variables  RC_WORKSPACE, RC_BOOT_DESCRIPTOR, RC_MULTIPLEXER, exported to
+#   variables  RC_WORKSPACE, RC_BOOT_DESCRIPTOR, RC_MULTIPLEXER, CAGE_HOST_ADDR, exported to
 #              every hook; each hook is its own process, so one hook's exports
 #              never reach the next
 #   resume     runs on every init, i.e. every resume: a hook must be idempotent
@@ -1210,6 +877,7 @@ _rc_run_init_hooks() {
     RC_WORKSPACE=/workspace \
       RC_BOOT_DESCRIPTOR="$_rc_boot_descriptor" \
       RC_MULTIPLEXER="${RC_MULTIPLEXER:-none}" \
+      CAGE_HOST_ADDR="${CAGE_HOST_ADDR:-}" \
       "$_hook" </dev/null || _code=$?
     case "$_code" in
       0) echo "[rip-cage] init hook ${_name}: completed" ;;

@@ -124,7 +124,7 @@ What init does with it — the contract lives in
   fails the boot on any extra grant).
 - **Exit code:** 0 ok; **100 refuses the boot** (use it only for a fail-closed
   check); anything else is one WARNING and the boot goes on.
-- **Variables:** `RC_WORKSPACE`, `RC_BOOT_DESCRIPTOR`, `RC_MULTIPLEXER`. Each
+- **Variables:** `RC_WORKSPACE`, `RC_BOOT_DESCRIPTOR`, `RC_MULTIPLEXER`, `CAGE_HOST_ADDR`. Each
   hook is its own process; nothing it exports reaches the next hook.
 - **Ownership:** the folder and every hook must be root-owned and not
   group/other-writable, and a hook must be a file, not a symlink — the floor

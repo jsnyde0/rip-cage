@@ -166,7 +166,7 @@ echo "-- Auth --"
 # this check used to carry first is retired with the possession path that
 # mounted it, no fallback (rip-cage-ely4.7.17) -- a built cage never has
 # ~/.claude/.credentials.json to check for anymore, so there is nothing left
-# to check FIRST; this mirrors init-rip-cage.sh's own no-auth-warning logic.
+# to check FIRST; this mirrors the claude init hook's (examples/claude/init.d/10-claude) no-auth-warning logic.
 if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
   check_auth "Auth present" "pass" "OAuth token env"
 elif [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then

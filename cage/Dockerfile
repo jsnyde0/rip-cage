@@ -281,6 +281,13 @@ COPY --chmod=0755 cage/init/init-rip-cage.sh /usr/local/bin/init-rip-cage.sh
 # the rootfs overlay survives a resume, so an agent-writable folder would let an
 # injected agent plant code that runs at every boot (ADR-024).
 RUN install -d -o root -g root -m 0755 /etc/rip-cage/init.d
+# The claude recipe's init hook (rip-cage-n7kw.12.3): settings.json, CLAUDE.md, asset
+# links, session persistence, the .claude.json seed, the claude --version refusal and the
+# no-auth warning used to be init's own steps. Baked here so stock
+# rip-cage:latest behaves as before; examples/claude/Dockerfile.snippet COPYs the same
+# file. Transitional: it leaves the base image when rip-cage-n7kw.11 makes the base
+# image agent-neutral. Root-owned 0555 like every hook (the floor probe checks it).
+COPY --chmod=0555 examples/claude/init.d/10-claude /etc/rip-cage/init.d/10-claude
 # init's last step (rip-cage-ky99): drops its leftover page cache. A default,
 # not floor -- an extending Dockerfile turns it off with `RUN rm` on this path.
 COPY --chmod=0755 cage/init/drop-init-cache /usr/local/lib/rip-cage/drop-init-cache

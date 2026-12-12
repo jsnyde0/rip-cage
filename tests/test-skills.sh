@@ -375,7 +375,7 @@ echo ""
 # the composed manifest's recipes add here, not a fixed number. Compound
 # blocker removed rip-cage-4r8.
 # Source of truth: /etc/rip-cage/settings.json shipped with the image.
-# If init-rip-cage.sh was re-run with the old ~/.claude/settings.json as merge
+# If the claude init hook (examples/claude/init.d/10-claude) was re-run with the old ~/.claude/settings.json as merge
 # source, hooks would double on each resume. This test catches that by counting
 # against the shipped baseline rather than a hardcoded number.
 settings_file="${HOME}/.claude/settings.json"

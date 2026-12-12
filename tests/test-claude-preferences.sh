@@ -16,13 +16,13 @@
 #                         HOME, leaves the output-styles line commented when the host
 #                         dir is absent, uncomments it when present
 #
-# Runs init's _rc_apply_preferences (extracted, like test-init-mountpoint-escapes.sh)
+# Runs the claude init hook's _rc_apply_preferences (extracted from examples/claude/init.d/10-claude, like test-init-mountpoint-escapes.sh)
 # against fixtures under a temp dir. Never reads a real settings.json.
 # shellcheck disable=SC2015  # the `A && pass || fail` idiom: pass never fails
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${SCRIPT_DIR}/.."
-INIT="${REPO}/cage/init/init-rip-cage.sh"
+INIT="${REPO}/examples/claude/init.d/10-claude"
 PROBE="${REPO}/cage/floor/floor-probe.sh"
 SKILL="${REPO}/.claude/skills/cage-config/SKILL.md"
 TEMPLATE="${REPO}/share/rip-cage/cage.yaml.template"
@@ -39,7 +39,7 @@ trap 'chmod -R u+rw "$T" 2>/dev/null; rm -rf "$T"' EXIT
 
 FN="$T/fn.sh"
 awk '/^_rc_apply_preferences\(\)/ { f=1 } f { print } f && /^\}$/ { exit }' "$INIT" > "$FN"
-[[ -s "$FN" ]] || { echo "FAIL  _rc_apply_preferences not found in init"; exit 1; }
+[[ -s "$FN" ]] || { echo "FAIL  _rc_apply_preferences not found in the claude hook"; exit 1; }
 
 # The baked template stands in for /etc/rip-cage/settings.json.
 BASE="${REPO}/cage/agent/settings.json"

@@ -88,7 +88,7 @@ A cage created before this rule held a seed copied from the host file; its first
 
 ### Agent setup: skills, commands, agents, CLAUDE.md, pi
 
-`rc` adds none of these to the create argv. Each is a read-only line at a `/home/agent/.rc-context/<name>` path, the staging path `init-rip-cage.sh` reads; init **links** the directories and the pi pieces into place and **copies** both `CLAUDE.md` files. The shipped template carries every line commented, with `<ABSOLUTE_PATH_TO_YOUR_HOME>` placeholders; the [`cage-config`](../../.claude/skills/cage-config/SKILL.md) skill uncomments the ones your HOME has a source for.
+`rc` adds none of these to the create argv. Each is a read-only line at a `/home/agent/.rc-context/<name>` path, the staging path the init hooks read: the claude recipe's hook (`examples/claude/init.d/10-claude`, also baked into the base image) **links** the directories into `~/.claude` and **copies** both `CLAUDE.md` files, and init links the pi pieces. The shipped template carries every line commented, with `<ABSOLUTE_PATH_TO_YOUR_HOME>` placeholders; the [`cage-config`](../../.claude/skills/cage-config/SKILL.md) skill uncomments the ones your HOME has a source for.
 
 | Line's guest path (under `/home/agent/.rc-context/`) | Host source | Init does |
 |---|---|---|

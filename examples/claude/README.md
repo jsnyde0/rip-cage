@@ -22,6 +22,7 @@ this recipe adds session isolation on top of it.
 | `Dockerfile.snippet` | the lines to paste into your own Dockerfile |
 | `boot-fragment.json` | the `tools[].launch` declaration, merged into the image's boot descriptor at build time |
 | `claude-session-wrapper.sh` | the launch command: resolves `CLAUDE_CONFIG_DIR`, seeds the session dir, exec's the real binary |
+| `init.d/10-claude` | the init hook: installs `~/.claude/settings.json` (merged with the workspace's, plus `CAGE_HOST_ADDR`), the CLAUDE.md files, the asset links and session persistence, writes the `.claude.json` seed, refuses the boot (exit 100) when `claude --version` fails, and warns when no auth is set, at every boot; also baked into the base image until `rip-cage-n7kw.11` |
 | `cage-claude.md` | the cage-topology doc, surfaced via a reference in `~/.claude/CLAUDE.md` |
 
 ## Use it
@@ -35,8 +36,8 @@ this recipe adds session isolation on top of it.
    # ...paste Dockerfile.snippet here...
    ```
 
-   Copy `claude-session-wrapper.sh`, `cage-claude.md` and `boot-fragment.json`
-   next to it — the `COPY` lines read from the build
+   Copy `claude-session-wrapper.sh`, `cage-claude.md`, `boot-fragment.json` and the
+   `init.d/` folder next to it — the `COPY` lines read from the build
    context, which is that Dockerfile's own directory.
 
 2. Build and point your cage config's `image:` key at the result:
