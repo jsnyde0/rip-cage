@@ -67,7 +67,7 @@ owner() { printf '%s %s\n' "$1" "$2" >> "$C/stubs/owners"; }
 # mk: a fresh stub root at $C in which every check passes.
 mk() {
   rm -rf "$C"
-  mkdir -p "$C/etc/rip-cage" "$C/etc/sudoers.d" "$C/etc/ssh/ssh_config.d" \
+  mkdir -p "$C/etc/rip-cage/init.d" "$C/etc/sudoers.d" "$C/etc/ssh/ssh_config.d" \
     "$C/usrlocal/bin" "$C/usrlocal/lib/rip-cage" "$C/run/rip-cage" \
     "$C/home/agent" "$C/workspace" "$C/stubs" "$C/tools"
   local _p
@@ -134,13 +134,14 @@ esac
 
 echo "--- baseline (all pass)"
 t_rc 0 baseline
-t_has "=== Floor: 24 passed, 0 failed (of 24) ===" "baseline summary counts 24 passing checks"
+t_has "=== Floor: 25 passed, 0 failed (of 25) ===" "baseline summary counts 25 passing checks"
 for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
   git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers; do t_pass "$p"; done
 t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
 t_has "no in-guest file covers recorded" "file-covers with no record"
 t_has "7 scoped command(s), file root:root 0440" "sudo-scope detail"
 for p in $GUARD_REQ; do t_pass "guard-file $p"; done
+t_pass "guard-file /etc/rip-cage/init.d"
 t_absent "guard-file /etc/rip-cage/pi"
 
 echo "--- runtime-user / agent-home"
@@ -217,7 +218,7 @@ mk_opt() {
 mk; mk_opt; run_probe
 t_rc 0 "optional guard paths present and sound"
 for p in $OPT; do t_pass "guard-file $p"; done
-t_has "=== Floor: 29 passed, 0 failed (of 29) ===" "optional paths add five checks"
+t_has "=== Floor: 30 passed, 0 failed (of 30) ===" "optional paths add five checks"
 mk; mk_opt; for p in $OPT; do owner "$p" agent:agent; done; run_probe
 for p in $OPT; do t_fail "guard-file $p" "owned by agent:agent"; done
 mk; mk_opt
@@ -226,6 +227,33 @@ chmod 777 "$C/etc/rip-cage/pi" "$C/etc/claude-code"; run_probe
 for p in $OPT; do t_fail "guard-file $p" "group/other-writable"; done
 mk; run_probe
 for p in $OPT; do t_absent "guard-file $p"; done
+
+echo "--- init hook folder (rip-cage-n7kw.3)"
+HD=/etc/rip-cage/init.d
+mk_hook() { printf '#!/bin/sh\n' > "$(g "$HD/$1")"; chmod "${2:-555}" "$(g "$HD/$1")"; }
+mk; rmdir "$(g $HD)"; run_probe
+t_fail "guard-file $HD" "missing from the image"
+mk; chmod 777 "$(g $HD)"; run_probe
+t_fail "guard-file $HD" "group/other-writable"
+mk; owner $HD agent:agent; run_probe
+t_fail "guard-file $HD" "owned by agent:agent"
+mk; mk_hook 10-a; mk_hook 20-b 444; run_probe
+t_pass "guard-file $HD/10-a" "root:root 0555"; t_pass "guard-file $HD/20-b" "root:root 0444"
+t_rc 0 "sound hooks pass"
+mk; mk_hook 10-a; mk_hook 20-b; owner "$HD/20-b" agent:agent; run_probe
+t_pass "guard-file $HD/10-a"; t_fail "guard-file $HD/20-b" "owned by agent:agent"
+mk; mk_hook 10-a 777; run_probe
+t_fail "guard-file $HD/10-a" "group/other-writable"
+mk; mk_hook 10-a 575; run_probe
+t_fail "guard-file $HD/10-a" "group/other-writable"
+mk; : > "$C/etc/target"; ln -s /etc/target "$(g "$HD/10-link")"; run_probe
+t_fail "guard-file $HD/10-link" "is a symlink"
+mk; mkdir "$(g "$HD/sub")"; chmod 777 "$(g "$HD/sub")"; run_probe
+t_fail "guard-file $HD/sub" "group/other-writable"
+mk; mv "$(g $HD)" "$C/etc/hooks-real"; ln -s /etc/hooks-real "$(g $HD)"; run_probe
+t_fail "guard-file $HD" "is a symlink"
+mk; mk_hook .hidden 666; run_probe
+t_fail "guard-file $HD/.hidden" "group/other-writable"
 
 echo "--- bd-wrapper"
 mk; printf '\177ELF' > "$(g /usr/local/bin/bd)"; chmod 555 "$(g /usr/local/bin/bd)"; run_probe
@@ -281,7 +309,7 @@ printf '{"tools":[{"name":"alpha"}]}\n' > "$C/workspace/d.json"; run_probe RC_BO
 t_pass "path-resolution alpha"
 mk; mk_tools; printf '{"tools":[{"x":1},{"name":""},{"name":"alpha"}]}\n' > "$(g /etc/rip-cage/boot.json)"
 wrapcopy alpha; run_probe
-t_pass "path-resolution alpha"; t_has "=== Floor: 25 passed, 0 failed (of 25) ===" "nameless and empty entries skipped"
+t_pass "path-resolution alpha"; t_has "=== Floor: 26 passed, 0 failed (of 26) ===" "nameless and empty entries skipped"
 mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 0 "null tools"
 mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
@@ -359,7 +387,7 @@ t_fail file-covers "expected root:root"
 echo "--- exit contract"
 mk; echo mallory > "$C/stubs/user"; run_probe
 t_rc 1 "any failure"
-t_has "=== Floor: 23 passed, 1 failed (of 24) ===" "summary counts one failure"
+t_has "=== Floor: 24 passed, 1 failed (of 25) ===" "summary counts one failure"
 t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
 
 echo ""

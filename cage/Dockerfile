@@ -274,6 +274,13 @@ COPY --chmod=0555 cage/floor/floor-probe.sh /usr/local/lib/rip-cage/floor-probe.
 RUN chown root:root /usr/local/lib/rip-cage/floor-probe.sh \
     && chmod 0555 /usr/local/lib/rip-cage/floor-probe.sh
 COPY --chmod=0755 cage/init/init-rip-cage.sh /usr/local/bin/init-rip-cage.sh
+# The init hook folder (rip-cage-n7kw.3, ADR-027 D3): init runs every executable
+# file here, in name order, as the agent, on every boot. A recipe adds one with
+# `COPY --chmod=0555 <hook> /etc/rip-cage/init.d/NN-name` (COPY files are
+# root-owned whatever USER is). Root-owned 0755 and probe-checked (guard-file):
+# the rootfs overlay survives a resume, so an agent-writable folder would let an
+# injected agent plant code that runs at every boot (ADR-024).
+RUN install -d -o root -g root -m 0755 /etc/rip-cage/init.d
 # init's last step (rip-cage-ky99): drops its leftover page cache. A default,
 # not floor -- an extending Dockerfile turns it off with `RUN rm` on this path.
 COPY --chmod=0755 cage/init/drop-init-cache /usr/local/lib/rip-cage/drop-init-cache

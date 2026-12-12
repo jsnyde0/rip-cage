@@ -1182,6 +1182,52 @@ if [[ -f /etc/rip-cage/cage-env ]]; then
   fi
 fi
 
+# 10b. THE INIT HOOK FOLDER (rip-cage-n7kw.3; contract: ADR-027 D3, "Evolved in
+# place 2026-12-09", and the cage-image skill). A recipe adds a boot step by
+# COPYing one executable into /etc/rip-cage/init.d; init names none of them.
+#   order      file name, byte order (LC_ALL=C); dotfiles, directories and
+#              non-executable files are skipped
+#   privilege  the agent, no sudo of its own; root only via the floor's
+#              exact-argv sudo grants (ADR-002 D12)
+#   failure    exit 0 ok; exit 100 refuses the boot (init exits 1 naming the
+#              hook, no later hook runs); any other exit is one WARNING and the
+#              loop goes on (ADR-005 D10)
+#   variables  RC_WORKSPACE, RC_BOOT_DESCRIPTOR, RC_MULTIPLEXER, exported to
+#              every hook; each hook is its own process, so one hook's exports
+#              never reach the next
+#   resume     runs on every init, i.e. every resume: a hook must be idempotent
+# Placed after the generic steps and before the multiplexer and daemons start,
+# so a hook can prepare what they launch. The floor probe has already checked
+# the folder and every hook in it are not agent-writable.
+_rc_run_init_hooks() {
+  local _dir="$1" _hook _name _code
+  local LC_ALL=C
+  [ -d "$_dir" ] || return 0
+  for _hook in "$_dir"/*; do
+    _name="${_hook##*/}"
+    [ -f "$_hook" ] || continue
+    if [ ! -x "$_hook" ]; then
+      echo "[rip-cage] init hook ${_name}: not executable, skipped"
+      continue
+    fi
+    echo "[rip-cage] init hook ${_name}: running..."
+    _code=0
+    RC_WORKSPACE=/workspace \
+      RC_BOOT_DESCRIPTOR="$_rc_boot_descriptor" \
+      RC_MULTIPLEXER="${RC_MULTIPLEXER:-none}" \
+      "$_hook" </dev/null || _code=$?
+    case "$_code" in
+      0) echo "[rip-cage] init hook ${_name}: completed" ;;
+      100)
+        echo "[rip-cage] ERROR: init hook ${_name} refused the boot (exit 100). Fix what it names, or remove the hook from the image, and rebuild." >&2
+        return 1
+        ;;
+      *) echo "[rip-cage] WARNING: init hook ${_name} failed (exit ${_code}) — cage continues without it." >&2 ;;
+    esac
+  done
+}
+_rc_run_init_hooks /etc/rip-cage/init.d || exit 1
+
 # 11. Multiplexer-server lifecycle (rip-cage-1f59.1 / rip-cage-61al.3; re-homed
 # onto the boot descriptor by rip-cage-ely4.11)
 # RC_MULTIPLEXER is threaded in by cmd_up via -e RC_MULTIPLEXER=<value>.

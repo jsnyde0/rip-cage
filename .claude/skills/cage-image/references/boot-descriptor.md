@@ -105,7 +105,11 @@ agent binary; the entry supplies the command it runs.
 
 `init` is a one-shot agent-context hook, run once at boot: no sudo, and
 fail-WARN rather than fail-loud — a broken `init` hook degrades the cage's
-context, it does not strand the boot.
+context, it does not strand the boot. **Folded into the init hook folder**
+(`/etc/rip-cage/init.d`, the SKILL's "When you need a step to run at every
+boot"): write a new step as a hook file, not an `init` field. Existing `init`
+fields still run until `rip-cage-n7kw.12` moves the pi and codex recipes off
+them and the field retires.
 
 `rc-boot-merge` **replaces** a `tools[]` entry of the same name (unlike daemons
 and multiplexers, which append). That is what lets a recipe override how an

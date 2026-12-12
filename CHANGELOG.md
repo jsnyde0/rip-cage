@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Init hook folder: a recipe adds a boot step with one `COPY`** (rip-cage-n7kw.3). Init runs every executable file in `/etc/rip-cage/init.d` in name order, as the agent, on every boot, before the multiplexer and daemons start. Exit 100 refuses the boot; any other failure is one WARNING. Hooks see `RC_WORKSPACE`, `RC_BOOT_DESCRIPTOR` and `RC_MULTIPLEXER`. The floor probe refuses an image whose hook folder or hooks the agent could write. The boot descriptor's `tools[].init` is folded into it: use a hook file for new steps. Contract: ADR-027 D3; how-to: the `cage-image` skill. Rebuild with `rc build` to get the folder.
+
 ## [0.14.2] - 2026-12-11
 
 A patch release: two security fixes, and **rip-cage now needs msb 0.8.5**. After upgrading msb, run `rc build` once.

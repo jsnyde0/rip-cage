@@ -32,4 +32,6 @@ The cage runs as `agent` (uid 1000), never root. Sudo is restricted to exact com
 
 There is no sudo for a package manager — no `apt-get`, `dpkg` or `npm -g`. Each runs arbitrary code as root, which would let a steered agent rewrite every root-owned guard ([ADR-002 D12](../decisions/ADR-002-rip-cage-containers.md)). System packages go in your `FROM rip-cage:latest` Dockerfile at build time; user-level installs (`mise`, `uv`, `npm` without `-g`, `cargo`) need no root. A caged agent that needs a missing package asks the host to add it, the same loop as a denied egress host.
 
+A hook in the init hook folder, `/etc/rip-cage/init.d`, runs as the agent under this same scope: it gets no sudo of its own, so root reaches a hook only through the exact lines above, and the floor probe refuses an image that adds any. The folder's contract (order, exit codes, variables) is in [ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D3; the how-to is the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill.
+
 Anything installed at runtime outside a mount lives in the guest's ephemeral rootfs overlay, which does **not** survive a recreate. Anything you want to keep belongs in the image or behind a mount.

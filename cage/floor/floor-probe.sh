@@ -326,6 +326,34 @@ for _rc_floor_p in "${_rc_floor_guard_optional[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
+# guard-file /etc/rip-cage/init.d[/<entry>] (cage/Dockerfile: the `install -d`
+# of /etc/rip-cage/init.d — rip-cage-n7kw.3, ADR-027 D3)
+# ---------------------------------------------------------------------------
+# Init runs every executable file in the hook folder on every boot. The guest
+# rootfs overlay survives a resume, so a folder or hook the agent can write is
+# a place an injected agent plants code that runs at every boot (ADR-024). The
+# folder and every entry in it (dotfiles and subdirectories included, though
+# init runs neither) must be root-owned with no group/other write bit. A
+# symlink fails: its target is outside this check, so COPY the hook itself.
+_rc_floor_hook_dir=/etc/rip-cage/init.d
+_rc_floor_check_hook_entry() {
+  if [ -L "$1" ]; then
+    check "guard-file $1" "fail" "is a symlink — the hook folder takes the file itself (COPY it), since a link's target can be agent-writable"
+  else
+    _rc_floor_check_guard "$1" required
+  fi
+}
+_rc_floor_check_hook_entry "$_rc_floor_hook_dir"
+if [ -d "$_rc_floor_hook_dir" ] && [ ! -L "$_rc_floor_hook_dir" ]; then
+  _rc_floor_glob_state=$(shopt -p dotglob nullglob)
+  shopt -s dotglob nullglob
+  for _rc_floor_p in "$_rc_floor_hook_dir"/*; do
+    _rc_floor_check_hook_entry "$_rc_floor_p"
+  done
+  eval "$_rc_floor_glob_state"
+fi
+
+# ---------------------------------------------------------------------------
 # bd-wrapper (cage/Dockerfile: the bd-real / bd-wrapper.sh COPY lines)
 # ---------------------------------------------------------------------------
 # The indirection itself, not the wrapper's policy: `rc test`'s

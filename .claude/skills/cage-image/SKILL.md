@@ -37,6 +37,7 @@ only multiplexer the image declares, so a new cage picks it with no
    `USER agent`.
 3. Anything that must **start** at boot also ships a small JSON fragment,
    merged into the cage's boot descriptor at build time with `rc-boot-merge`.
+   A one-shot boot **step** is a file in the init hook folder instead.
 4. `rc build --file <your Dockerfile>` builds it. One input, fixed argv.
 
 There is no manifest, no tool registry, and no schema to satisfy. The
@@ -87,7 +88,7 @@ Three kinds of declaration, and the schema for each:
 |---|---|---|
 | `daemons[]` | a server that runs for the cage's life | `name`, `start`, `health` |
 | `multiplexers[]` | a session surface `rc up` attaches to | `name`, `start`, `attach` |
-| `tools[]` | how an agent binary launches, plus a one-shot boot hook | `name` |
+| `tools[]` | how an agent binary launches (its `init` field is folded into the hook folder below; do not use it for new steps) | `name` |
 
 The authoritative schema is the `_readme` key inside the descriptor itself:
 [`cage/boot/boot.json`](../../../cage/boot/boot.json). Read it there — it is
@@ -98,6 +99,39 @@ is wrong.
 
 `rc-boot-merge`'s own header states the merge rule and why merging is
 mechanical rather than auto-wiring: [`cage/boot/rc-boot-merge`](../../../cage/boot/rc-boot-merge).
+
+## When you need a step to run at every boot
+
+A one-shot step (make a dir, copy a placeholder, check something) is a **hook
+file**, not a fragment. Write an executable script and COPY it in:
+
+```dockerfile
+USER root
+COPY --chmod=0555 my-step.sh /etc/rip-cage/init.d/50-my-step
+USER agent
+```
+
+What init does with it — the contract lives in
+[ADR-027](../../../docs/decisions/ADR-027-agent-substrate-projection.md) D3,
+"The hook-folder contract":
+
+- **Order:** by file name, byte order. Pick a two-digit prefix (`10-`, `50-`,
+  `90-`); the floor probe always runs first.
+- **When:** after init's generic steps, before the multiplexer and the daemons
+  start, on **every** boot and resume. Make the hook idempotent.
+- **As whom:** the agent, no sudo of its own. Root is only the floor's
+  exact-argv sudo grants; a recipe cannot add a sudo line (the floor probe
+  fails the boot on any extra grant).
+- **Exit code:** 0 ok; **100 refuses the boot** (use it only for a fail-closed
+  check); anything else is one WARNING and the boot goes on.
+- **Variables:** `RC_WORKSPACE`, `RC_BOOT_DESCRIPTOR`, `RC_MULTIPLEXER`. Each
+  hook is its own process; nothing it exports reaches the next hook.
+- **Ownership:** the folder and every hook must be root-owned and not
+  group/other-writable, and a hook must be a file, not a symlink — the floor
+  probe refuses the boot otherwise. `COPY` gives root ownership already; never
+  `--chown=agent`.
+
+*Done when:* `rc up` on the built image prints `init hook 50-my-step: completed`.
 
 ## Where the Dockerfile must live
 
