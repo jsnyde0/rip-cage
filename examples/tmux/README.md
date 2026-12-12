@@ -55,6 +55,19 @@ it exists.
    the only multiplexer the image declares: plain `rc up` picks it for a new
    cage.
 
+## Session variable: `RC_SESSION_NAME`
+
+This recipe's side of the shared session variable (ADR-027 D3, evolved
+2026-12-09): tools that isolate per session, such as the claude recipe's
+wrapper, read one generic `RC_SESSION_NAME` and name no multiplexer. The
+`start`, `attach` and `new_session` hooks create sessions with
+`new-session -e RC_SESSION_NAME=<session name>`, so every pane of a session the
+recipe starts, including its first, and any claude launched there, including a
+non-interactive `tmux send-keys` or `tmux new-window` launch, sees it. `tmux.conf`
+adds an `after-new-session` hook for a session you create by hand: its later
+panes get the variable, its first pane does not (the hook runs after that pane
+starts). A rename (`rename-session`) does not update it.
+
 ## The provider contract
 
 A `multiplexers[]` entry declares shell commands, run with `sh -c` inside the

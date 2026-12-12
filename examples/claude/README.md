@@ -60,11 +60,14 @@ entry to PATH ahead of this one.
 
 ## Session-dir resolution and seeding (carried over verbatim — hard-won)
 
-- **Resolution precedence:** an explicit `CLAUDE_CONFIG_DIR` wins (the base image's own default, `/home/agent/.claude` or `$HOME/.claude`, does not count as explicit); else inside
-  tmux the session name derives the handle; else inside herdr `$HERDR_SESSION`
-  derives it; else it falls back to `~/.claude-sessions/default` (headless / no
-  multiplexer). Multiplexer-agnostic by construction — same wrapper regardless
-  of which multiplexer recipe (if any) is composed alongside it.
+- **Resolution precedence:** an explicit `CLAUDE_CONFIG_DIR` wins (the base image's own default, `/home/agent/.claude` or `$HOME/.claude`, does not count as explicit); else
+  `$RC_SESSION_NAME` is the session handle (a value with a slash, or exactly `.` or `..`,
+  is refused); else it falls back to `~/.claude-sessions/default` (headless / no
+  multiplexer). The wrapper reads that one variable and names no multiplexer:
+  each multiplexer recipe exports it in the sessions it starts (`examples/tmux`,
+  `examples/herdr`, whose unnamed session exports `default`; ADR-027 D3, evolved 2026-12-09), and a multiplexer you add
+  yourself only has to export it. A multiplexer that does not leaves its
+  sessions sharing the `default` dir.
 - **Seeding is idempotent:** a session dir with `.claude.json` already present
   is left alone. A fresh one gets three classes of seed: symlinked read-mostly
   inputs from `~/.claude` (settings, skills, commands, CLAUDE.md), a *copy* of

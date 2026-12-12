@@ -7,12 +7,13 @@
 # execs this script in place of the real binary. Resolves CLAUDE_CONFIG_DIR and
 # seeds the session dir before exec-ing the real Claude binary.
 #
-# Resolution precedence (D4, updated rip-cage-1f59.4 — multiplexer-agnostic):
+# Resolution precedence (D4, rip-cage-n7kw.4 — names no multiplexer):
 #   1. Explicit CLAUDE_CONFIG_DIR env var — use as-is (the image default, /home/agent/.claude
-#      or $HOME/.claude, is not explicit: it falls through to 2-4).
-#   2. Inside tmux ($TMUX set) — derive handle from session name.
-#   3. Inside herdr ($HERDR_SESSION set) — derive handle from HERDR_SESSION env var.
-#   4. Else — use ~/.claude-sessions/default (headless / no-multiplexer fallback).
+#      or $HOME/.claude, is not explicit: it falls through to 2-3).
+#   2. RC_SESSION_NAME set — the session handle. Whatever multiplexer the operator
+#      composed exports it in the sessions it starts (ADR-027 D3, evolved 2026-12-09);
+#      this file reads that one variable and nothing else.
+#   3. Else — use ~/.claude-sessions/default (headless / no-multiplexer fallback).
 #
 # Seeding (D3):
 #   Class 1 — symlink shared read-mostly inputs from ~/.claude.
@@ -43,12 +44,12 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Resolve the config dir handle (multiplexer-agnostic, rip-cage-1f59.4)
+# Resolve the config dir handle (names no multiplexer, rip-cage-n7kw.4)
 # ---------------------------------------------------------------------------
 # The base image sets CLAUDE_CONFIG_DIR=/home/agent/.claude as a default (Dockerfile
 # ENV, rip-cage-jimf.9) so claude reads its writable .claude.json there. That default
 # is not a caller's explicit choice: a value equal to the literal image value or to
-# $HOME/.claude (slashes normalized on both sides) falls through to Cases 2-4, so the
+# $HOME/.claude (slashes normalized on both sides) falls through to Cases 2-3, so the
 # per-session dirs keep winning under this recipe. Any other value is Case 1.
 _rc_norm() {
   local _p="$1"
@@ -60,16 +61,12 @@ _rc_cfg="$(_rc_norm "${CLAUDE_CONFIG_DIR:-}")"
 if [[ -n "$_rc_cfg" && "$_rc_cfg" != "$(_rc_norm "$CLAUDE_BASE")" && "$_rc_cfg" != "/home/agent/.claude" ]]; then
   # Case 1: caller set it explicitly — use it directly
   SESSION_DIR="$CLAUDE_CONFIG_DIR"
-elif [[ -n "${TMUX:-}" ]]; then
-  # Case 2: inside a tmux session — derive handle from session name
-  HANDLE=$(tmux display-message -p '#S' 2>/dev/null || echo "default")
-  SESSION_DIR="${SESSIONS_BASE}/${HANDLE}"
-elif [[ -n "${HERDR_SESSION:-}" ]]; then
-  # Case 3: inside a herdr session — derive handle from HERDR_SESSION env var
-  # (herdr src/session.rs: SESSION_ENV_VAR="HERDR_SESSION"; set for named sessions)
-  SESSION_DIR="${SESSIONS_BASE}/${HERDR_SESSION}"
+elif [[ -n "${RC_SESSION_NAME:-}" && "$RC_SESSION_NAME" != */* && "$RC_SESSION_NAME" != "." && "$RC_SESSION_NAME" != ".." ]]; then
+  # Case 2: a multiplexer recipe exported the session handle. A name that would
+  # leave ~/.claude-sessions (a slash, `.`, `..`) is refused into Case 3.
+  SESSION_DIR="${SESSIONS_BASE}/${RC_SESSION_NAME}"
 else
-  # Case 4: no multiplexer identity — headless/no-context fallback
+  # Case 3: no session identity — headless/no-context fallback
   SESSION_DIR="${SESSIONS_BASE}/default"
 fi
 
@@ -139,7 +136,7 @@ fi
 #      hasSeenAutoDefaultNudge:true to $CLAUDE_CONFIG_DIR/.claude.json. The
 #      per-session .claude.json is a WRITABLE copy, so the answer is
 #      seeded here (zkwx spike, brain:rip-cage mail 2026-09-29: with both,
-#      `herdr agent start --kind claude` reached the prompt unattended);
+#      an agent-start in a multiplexer pane reached the prompt unattended);
 #   3. the workspace-trust dialog for /workspace -- answered HERE too, by
 #      projects["/workspace"].hasTrustDialogAccepted:true, the same key init
 #      seeds on the base image (rip-cage-7812). A seed without
@@ -170,9 +167,9 @@ unset _rc_nudge_json _rc_nudge_tmp 2>/dev/null || true
 # #2 -- two interactive sessions incl. a clean /exit wrote NO transcript
 # jsonl while inheriting this marker from the launching process's own env).
 # This wrapper is the single PATH-shadowing chokepoint for every claude
-# invocation (herdr scripted-attach resume, -p one-shots, direct calls) --
+# invocation (scripted-attach resume, -p one-shots, direct calls) --
 # scrubbing it here covers every spawn/resume path uniformly, without
-# special-casing herdr (or any other multiplexer)'s own start/resume hooks.
+# special-casing any multiplexer's own start/resume hooks.
 unset CLAUDE_CODE_CHILD_SESSION
 
 # ---------------------------------------------------------------------------
@@ -188,7 +185,7 @@ unset CLAUDE_CODE_CHILD_SESSION
 # suppressing the dialog HYPOTHESIS-INDEPENDENTLY: it works whether the field is
 # read from the per-session config or not, and whether a launcher goes through
 # CLAUDE_CONFIG_DIR or not. This wrapper is the single PATH chokepoint every
-# launch resolves through (herdr agent start/restore drives the pane shell so
+# launch resolves through (a multiplexer's agent start/restore drives the pane shell so
 # `claude` -> this wrapper; human `claude`; scripted-attach `claude --resume`).
 # Idempotent: only prepend when absent, so an explicit caller flag is
 # never doubled. (bypassPermissions being declared policy, this is alignment,

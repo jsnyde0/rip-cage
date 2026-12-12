@@ -25,6 +25,13 @@ COPY scripted-attach.py /usr/local/bin/herdr-scripted-attach.py
 RUN chown root:root /usr/local/bin/herdr-scripted-attach.py \
     && chmod 0755 /usr/local/bin/herdr-scripted-attach.py
 
+# Session handle: herdr's own HERDR_SESSION -> RC_SESSION_NAME in every zsh the
+# pane runs (the agent's login shell), so a tool that isolates per session reads
+# one generic variable. /etc/zsh/zshenv is root-owned; the agent cannot edit it.
+COPY session-name.zsh /etc/rip-cage/herdr-session-name.zsh
+RUN chmod 0644 /etc/rip-cage/herdr-session-name.zsh \
+    && echo '. /etc/rip-cage/herdr-session-name.zsh' >> /etc/zsh/zshenv
+
 COPY boot-fragment.json /tmp/herdr-boot.json
 RUN rc-boot-merge /tmp/herdr-boot.json && rm -f /tmp/herdr-boot.json
 USER agent

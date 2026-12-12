@@ -16,6 +16,7 @@ it exists.
 | `Dockerfile.snippet` | the lines to paste into your own Dockerfile |
 | `boot-fragment.json` | the provider declaration, merged into the image's boot descriptor at build time |
 | `scripted-attach.py` | a headless PTY client that triggers herdr's native roster restore (see below) |
+| `session-name.zsh` | sourced from `/etc/zsh/zshenv`: lets a named session's `HERDR_SESSION` override `RC_SESSION_NAME` (see below) |
 
 ## Version
 
@@ -100,6 +101,28 @@ server starts, so the line is expected to take effect at the cage's next boot
 (`rc up` on a stopped cage, or `rc up --replace`), not on a cage already showing
 it (inferred from the modal being server-side; not measured in a cage). This is
 your composition: rc and init never write herdr's config.
+
+## Session variable: `RC_SESSION_NAME`
+
+This recipe's side of the shared session variable (ADR-027 D3, evolved
+2026-12-09): tools that isolate per session, such as the claude recipe's
+wrapper, read one generic `RC_SESSION_NAME` and name no multiplexer.
+
+- **The recipe's own server.** The `start` hook exports `RC_SESSION_NAME=default`
+  before `herdr server` (which runs with no `--session`, so its panes carry no
+  `HERDR_SESSION`). Every pane inherits it, in any shell or process, and a claude
+  launched there keeps the `~/.claude-sessions/default` dir existing cages already
+  use. The value stays `default`; the herdr-pi twin carries the same line.
+- **Named sessions.** herdr exports `HERDR_SESSION` in the panes of
+  `herdr --session <name>`; `session-name.zsh`, installed by the snippet into
+  `/etc/zsh/zshenv`, overrides `RC_SESSION_NAME` with it in every zsh a pane runs,
+  interactive or a non-interactive `zsh -c 'claude ...'`.
+
+Limits: all panes of the unnamed session share one value, `default`, so claude
+sessions there share one config dir (as before). The override for a named session
+reaches zsh only: a `bash` or `sh` started in a named session's pane keeps the
+inherited `default`. Whether a named session's pane inherits the unnamed
+server's environment was not measured.
 
 ## The provider contract
 

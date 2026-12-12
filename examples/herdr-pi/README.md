@@ -113,6 +113,14 @@ masks it. Full reasoning:
 `examples/herdr/README.md`, "Three things worth knowing before you change
 this" (rip-cage-f0rl).
 
+## Session variable: `RC_SESSION_NAME`
+
+This recipe's `start` hook (the byte-identical twin of herdr's) exports
+`RC_SESSION_NAME=default` before `herdr server`, and `examples/herdr/session-name.zsh`
+(installed by `examples/herdr/Dockerfile.snippet`, whose lines step 1 above keeps;
+copy `session-name.zsh` into the build context with the herdr recipe's other
+files) lets a named session's `HERDR_SESSION` override it. Limits are in `examples/herdr/README.md`, "Session variable".
+
 ## Upgrading herdr
 
 1. Update the pinned version and checksums in
