@@ -18,8 +18,8 @@
 # validation, not a race reproduction.
 #
 # Pre-conditions: docker available (image build only); rip-cage:latest built;
-# a running msb cage exists (name passed as RC_TEST_CONTAINER or auto-detected
-# from the running msb sandboxes via tests/_cage-lookup-lib.sh).
+# a running msb cage exists, named by RC_TEST_CONTAINER (never auto-picked; unset
+# SKIPs, a non-rip-cage name is refused via tests/_cage-lookup-lib.sh).
 #
 # Wired into tests/run-host.sh as NEEDS_CONTAINER per ADR-013.
 #
@@ -63,11 +63,10 @@ fi
 # ---------------------------------------------------------------------------
 CONTAINER="${RC_TEST_CONTAINER:-}"
 if [[ -z "$CONTAINER" ]]; then
-  CONTAINER=$(cage_names_running | head -1)
-fi
-if [[ -z "$CONTAINER" ]]; then
-  echo "SKIP: no running rip-cage container found; pass RC_TEST_CONTAINER=<name> or start one with rc up"
+  echo "SKIP: no cage pinned; set RC_TEST_CONTAINER=<name> (a running rip-cage cage). Suites never auto-pick a running sandbox (rip-cage-n7kw.14)"
   exit 0
+elif ! cage_require_pinned "$CONTAINER"; then  # rip-cage-n7kw.14: a pin is not trusted
+  exit 1
 fi
 echo "=== test-claude-concurrency.sh ==="
 echo "Container: $CONTAINER"
@@ -624,7 +623,7 @@ fi
 # ---------------------------------------------------------------------------
 # Step 6: Git-author proof
 # tmux was un-baked from the image (commit af7a1ce); herdr is the new default
-# multiplexer. Mirrors Step 7c's herdr mechanism: set HERDR_SESSION directly
+# multiplexer. Sets HERDR_SESSION directly
 # (no live multiplexer session needed — the git-author snippet in
 # cage/agent/zshrc reads HERDR_SESSION straight from the env) and
 # drive the commit through an interactive zsh (`zsh -ic`), which sources
@@ -886,24 +885,24 @@ fi
 # via the identity env vars directly (no full cage up required):
 #
 #   7a. none (no multiplexer identity)     → CLAUDE_CONFIG_DIR = ~/.claude-sessions/default
-#   7b. herdr live zsh shell (zshrc       → CLAUDE_CONFIG_DIR = ~/.claude-sessions/<HERDR_SESSION>
-#       sourced, $HERDR_SESSION set)          (wrapper derives from $HERDR_SESSION)
-#   7c. herdr direct ($HERDR_SESSION set   → CLAUDE_CONFIG_DIR = ~/.claude-sessions/<HERDR_SESSION>
-#       on the wrapper invocation)            (wrapper's own derivation branch)
-#       GATING: must PASS, not skip (D7 RESOLVED by rip-cage-1f59.5: HERDR_SESSION confirmed)
+#   7b. interactive zsh (zshrc sourced,  → CLAUDE_CONFIG_DIR = ~/.claude-sessions/<RC_SESSION_NAME>
+#       $RC_SESSION_NAME injected by hand)   (wrapper derives from $RC_SESSION_NAME; guards the
+#                                            zshrc not shadowing it, rip-cage-r0jh)
+#   7c. direct ($RC_SESSION_NAME injected  → CLAUDE_CONFIG_DIR = ~/.claude-sessions/<RC_SESSION_NAME>
+#       on the wrapper invocation)           (wrapper's own derivation branch)
+#       GATING: must PASS, not skip.
 #
-# tmux was un-baked from the image (commit af7a1ce); herdr is the new default
-# multiplexer, so 7b — originally the tmux live-session variant — is
-# re-pointed to herdr (rip-cage-7atw.4). 7b and 7c exercise the same wrapper
-# branch through different invocation surfaces: 7b guards against the zshrc
-# shadowing the wrapper's derivation (rip-cage-r0jh).
+# Since rip-cage-n7kw.4 the wrapper names no multiplexer: it reads RC_SESSION_NAME
+# alone (ADR-027 D3, evolved 2026-12-09). 7b/7c INJECT the variable by hand, so they
+# prove the consumer half only; that each multiplexer recipe's own start path exports
+# it is proven host-side by tests/test-multiplexer-session-name.sh.
 #
 # Method: invoke the wrapper via --version (cheap, triggers seeding) with the
 # identity env vars manipulated, then read the seeded session dirs to confirm.
 # Cleanup stale test dirs first.
 # ---------------------------------------------------------------------------
 echo ""
-echo "=== Step 7: Multiplexer-agnostic config-dir derivation (none/herdr-live-shell/herdr-direct) ==="
+echo "=== Step 7: Config-dir derivation from RC_SESSION_NAME (none/zsh-shell/direct; variable injected by hand) ==="
 
 if [[ "$COMPOSED" != "true" ]]; then
   # rip-cage-sw6s: Step 7 in its entirety unit-tests the claude-recipe
@@ -913,7 +912,7 @@ if [[ "$COMPOSED" != "true" ]]; then
   # code, not the native CLI. There is no derivation logic to prove without
   # the wrapper composed; a floor-only claude execs the real binary, with no such
   # derivation branches at all. (7c's header note "must PASS, not skip"
-  # refers to a resolved D7 ambiguity about HERDR_SESSION support once the
+  # refers to a resolved D7 ambiguity about HERDR_SESSION support (rip-cage-1f59.5; the wrapper now reads RC_SESSION_NAME) once the
   # recipe IS composed — it is not a claim that this step must run
   # regardless of composition.)
   echo "SKIP: Step 7 (7a/7b/7c) — claude-recipe not composed (tools[claude].launch unset); this step unit-tests the wrapper's own derivation logic, which does not exist without it"
@@ -927,7 +926,7 @@ cexec rm -rf "${MUX_TEST_BASE}/mux-test-herdr-live"
 cexec rm -rf "${MUX_TEST_BASE}/mux-test-herdr-session"
 
 # --- 7a: none (no multiplexer identity) → default fallback ---
-# Unset TMUX and HERDR_SESSION; unset CLAUDE_CONFIG_DIR so wrapper derives.
+# Unset TMUX and RC_SESSION_NAME; unset CLAUDE_CONFIG_DIR so wrapper derives.
 # The wrapper's else-branch writes to ~/.claude-sessions/default.
 # We give it a unique seeded dir name by using a pre-created empty dir trick:
 # Simply seed via --version and confirm ~/.claude-sessions/default is populated.
@@ -938,7 +937,7 @@ cexec rm -rf "${MUX_TEST_BASE}/mux-test-herdr-session"
 cexec rm -rf "${MUX_TEST_BASE}/default"
 msb exec -u agent \
   -e TMUX="" \
-  -e HERDR_SESSION="" \
+  -e RC_SESSION_NAME="" \
   "$CONTAINER" -- \
   "$CLAUDE_BIN" --version >/dev/null 2>&1 || true
 
@@ -948,69 +947,65 @@ else
   fail "Step 7a: none multiplexer — ~/.claude-sessions/default/.claude.json not found (wrapper fallback broken)"
 fi
 
-# --- 7b: herdr live-shell derivation ($HERDR_SESSION set) → per-session isolation ---
-# tmux was un-baked from the image (commit af7a1ce); herdr is the new default
-# multiplexer, so this step is re-pointed to herdr (mirrors Step 6 and Step 7c).
-#
-# Same wrapper branch as Step 7c (claude-session-wrapper.sh case 3), different
-# invocation surface: 7c invokes the wrapper directly with HERDR_SESSION set on
+# --- 7b: interactive-zsh derivation ($RC_SESSION_NAME injected by hand) → per-session isolation ---
+# Same wrapper branch as Step 7c (claude-session-wrapper.sh Case 2), different
+# invocation surface: 7c invokes the wrapper directly with RC_SESSION_NAME set on
 # the exec env. This step instead drives an interactive zsh (`zsh -ic`, sources
-# ~/.zshrc) with HERDR_SESSION set — what a zsh pane in a named herdr session
-# runs — and confirms `claude` inside that shell still seeds the
-# HERDR_SESSION-derived config dir. Since rip-cage-r0jh the zshrc leaves
+# ~/.zshrc) with RC_SESSION_NAME set by hand (no multiplexer is started here) and confirms `claude` inside that shell still seeds the
+# RC_SESSION_NAME-derived config dir. Since rip-cage-r0jh the zshrc leaves
 # CLAUDE_CONFIG_DIR at the image default, so this proves the recipe's
 # wrapper derives the dir from the live shell's env on its own.
 MUX_HERDR_LIVE_SESSION="mux-test-herdr-live"
 cexec rm -rf "${MUX_TEST_BASE}/${MUX_HERDR_LIVE_SESSION}"
 
 _mux_herdr_live_out=$(msb exec \
-  -e HERDR_SESSION="$MUX_HERDR_LIVE_SESSION" \
+  -e RC_SESSION_NAME="$MUX_HERDR_LIVE_SESSION" \
   -e TMUX="" \
   -u agent \
   "$CONTAINER" -- \
   zsh -ic "${CLAUDE_BIN} --version > /dev/null 2>&1; echo MUX_HERDR_LIVE_DONE_$$" 2>&1)
 
 if ! echo "$_mux_herdr_live_out" | grep -q "MUX_HERDR_LIVE_DONE_$$"; then
-  fail "Step 7b: herdr live-shell sentinel not detected — zsh -ic (zshrc sourcing) failed" "$(echo "$_mux_herdr_live_out" | head -5)"
+  fail "Step 7b: sentinel not detected — zsh -ic (zshrc sourcing) failed" "$(echo "$_mux_herdr_live_out" | head -5)"
 elif cexec test -f "${MUX_TEST_BASE}/${MUX_HERDR_LIVE_SESSION}/.claude.json"; then
-  pass "Step 7b: herdr live-shell (zsh -ic) → CLAUDE_CONFIG_DIR=~/.claude-sessions/${MUX_HERDR_LIVE_SESSION} (wrapper-derived from HERDR_SESSION)"
+  pass "Step 7b: zsh -ic with RC_SESSION_NAME injected → CLAUDE_CONFIG_DIR=~/.claude-sessions/${MUX_HERDR_LIVE_SESSION} (wrapper-derived from RC_SESSION_NAME)"
 else
-  fail "Step 7b: herdr live-shell — ~/.claude-sessions/${MUX_HERDR_LIVE_SESSION}/.claude.json not found (wrapper herdr-branch broken under zsh -ic)"
+  fail "Step 7b: zsh -ic with RC_SESSION_NAME injected — ~/.claude-sessions/${MUX_HERDR_LIVE_SESSION}/.claude.json not found (wrapper RC_SESSION_NAME branch broken under zsh -ic)"
 fi
 
 cexec rm -rf "${MUX_TEST_BASE}/${MUX_HERDR_LIVE_SESSION}"
 
-# --- 7c: herdr ($HERDR_SESSION set) → per-session isolation (GATING) ---
-# D7 RESOLVED by rip-cage-1f59.5: HERDR_SESSION is wrapper-readable per-session env.
-# Invoke the wrapper with HERDR_SESSION set (and TMUX unset) and confirm the
-# session dir is derived from HERDR_SESSION, NOT the 'default' fallback.
+# --- 7c: direct ($RC_SESSION_NAME injected by hand) → per-session isolation (GATING) ---
+# (Before rip-cage-n7kw.4 this injected HERDR_SESSION; the wrapper now reads RC_SESSION_NAME only.)
+# Invoke the wrapper with RC_SESSION_NAME set (and TMUX unset) and confirm the
+# session dir is derived from RC_SESSION_NAME, NOT the 'default' fallback.
 HERDR_TEST_SESSION="mux-test-herdr-session"
 cexec rm -rf "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}"
 msb exec -u agent \
   -e TMUX="" \
-  -e HERDR_SESSION="$HERDR_TEST_SESSION" \
+  -e RC_SESSION_NAME="$HERDR_TEST_SESSION" \
   "$CONTAINER" -- \
   "$CLAUDE_BIN" --version >/dev/null 2>&1 || true
 
 if cexec test -f "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}/.claude.json"; then
-  pass "Step 7c (GATING): herdr multiplexer → CLAUDE_CONFIG_DIR=~/.claude-sessions/${HERDR_TEST_SESSION} (derived from HERDR_SESSION)"
+  pass "Step 7c (GATING): RC_SESSION_NAME injected → CLAUDE_CONFIG_DIR=~/.claude-sessions/${HERDR_TEST_SESSION} (derived from RC_SESSION_NAME)"
 else
-  fail "Step 7c (GATING): herdr multiplexer — ~/.claude-sessions/${HERDR_TEST_SESSION}/.claude.json not found (wrapper herdr-branch broken or HERDR_SESSION not honoured)"
+  fail "Step 7c (GATING): RC_SESSION_NAME injected — ~/.claude-sessions/${HERDR_TEST_SESSION}/.claude.json not found (wrapper RC_SESSION_NAME branch broken or variable not honoured)"
 fi
 
-# Verify: the herdr-derived dir is NOT the same as the 'default' dir
+# Verify: the RC_SESSION_NAME-derived dir is NOT the same as the 'default' dir
 # (different inodes confirm per-session isolation, not fallback-to-default)
 if cexec test -f "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}/.claude.json" && \
    cexec test -f "${MUX_TEST_BASE}/default/.claude.json"; then
   _herdr_inode=$(cexec stat -c '%i' "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}/.claude.json" 2>/dev/null || echo "missing-herdr")
   _default_inode=$(cexec stat -c '%i' "${MUX_TEST_BASE}/default/.claude.json" 2>/dev/null || echo "missing-default")
   if [[ "$_herdr_inode" != "$_default_inode" && "$_herdr_inode" != "missing-herdr" && "$_default_inode" != "missing-default" ]]; then
-    pass "Step 7c: herdr session dir is isolated from default dir (different inodes: ${_herdr_inode} vs ${_default_inode})"
+    pass "Step 7c: RC_SESSION_NAME session dir is isolated from default dir (different inodes: ${_herdr_inode} vs ${_default_inode})"
   else
-    fail "Step 7c (GATING): herdr session dir has same inode as default — NOT isolated (fell back to default instead of per-HERDR_SESSION dir)"
+    fail "Step 7c (GATING): RC_SESSION_NAME session dir has same inode as default — NOT isolated (fell back to default instead of per-RC_SESSION_NAME dir)"
   fi
 else
-  fail "Step 7c (GATING): cannot run the herdr-vs-default inode isolation proof — one of the .claude.json files is absent (herdr or default dir not seeded); the gating isolation check must not silently skip"
+  fail "Step 7c (GATING): cannot run the session-vs-default inode isolation proof — one of the .claude.json files is absent (session or default dir not seeded); the gating isolation check must not silently skip"
 fi
 
 # Cleanup step 7 dirs
