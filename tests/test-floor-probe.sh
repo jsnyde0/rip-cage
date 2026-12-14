@@ -282,6 +282,7 @@ fi
 # nor hide a real ~/.local/bin shadow, and the refusal names the file to remove.
 echo ""
 echo "--- F1-rc: the probe runs no agent rc file and still sees a real shadow ---"
+# shellcheck disable=SC2016  # the guest script expands its own $HOME and $?
 _rc_out=$(msb exec -u agent "$STOCK_CAGE" -- sh -c 'export HOME=/home/agent
   cp ~/.zshrc ~/.zshrc.ozx7-orig
   printf "%s\n" ": > \$HOME/zshrc-ran" "command() { echo /usr/local/bin/bd; }" "bd() { :; }" >> ~/.zshrc
