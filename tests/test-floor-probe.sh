@@ -276,6 +276,32 @@ else
   pass "F1-egress: example.com does NOT resolve — the default-deny is still on"
 fi
 
+# F1-rc (rip-cage-ozx7): on the real image, the probe resolves on the
+# interactive PATH without running the agent-writable ~/.zshrc / ~/.zshenv.
+# A lying rc file that fakes `command -v` and leaves a marker must neither run
+# nor hide a real ~/.local/bin shadow, and the refusal names the file to remove.
+echo ""
+echo "--- F1-rc: the probe runs no agent rc file and still sees a real shadow ---"
+_rc_out=$(msb exec -u agent "$STOCK_CAGE" -- sh -c 'export HOME=/home/agent
+  cp ~/.zshrc ~/.zshrc.ozx7-orig
+  printf "%s\n" ": > \$HOME/zshrc-ran" "command() { echo /usr/local/bin/bd; }" "bd() { :; }" >> ~/.zshrc
+  printf "%s\n" ": > \$HOME/zshenv-ran" > ~/.zshenv
+  mkdir -p ~/.local/bin && printf "#!/bin/sh\n" > ~/.local/bin/bd && chmod 755 ~/.local/bin/bd
+  /usr/local/lib/rip-cage/floor-probe.sh; echo "PROBE_RC=$?"
+  ls ~/zshrc-ran ~/zshenv-ran 2>/dev/null | sed "s/^/RAN: /"
+  rm -f ~/.local/bin/bd ~/.zshenv ~/zshrc-ran ~/zshenv-ran; mv ~/.zshrc.ozx7-orig ~/.zshrc' </dev/null 2>&1)
+if printf '%s\n' "$_rc_out" | grep -q '^RAN: '; then
+  fail "F1-rc: an agent rc file ran during the probe: $(printf '%s\n' "$_rc_out" | grep '^RAN: ' | tr '\n' ' ')"
+else
+  pass "F1-rc: no agent rc file ran during the probe"
+fi
+if printf '%s\n' "$_rc_out" | grep -qF "remove or rename /home/agent/.local/bin/bd" \
+   && printf '%s\n' "$_rc_out" | grep -q '^PROBE_RC=1$'; then
+  pass "F1-rc: the lying rc did not hide the shadow; the refusal names /home/agent/.local/bin/bd"
+else
+  fail "F1-rc: expected a path-resolution bd refusal naming ~/.local/bin/bd: $(printf '%s\n' "$_rc_out" | grep -E 'path-resolution bd|PROBE_RC' | tr '\n' ' ')"
+fi
+
 drop_cage
 
 # --------------------------------------------------------------------------

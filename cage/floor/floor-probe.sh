@@ -371,23 +371,42 @@ fi
 # ---------------------------------------------------------------------------
 # path-resolution <name> (cage/Dockerfile: bd-wrapper.sh COPY; host-tool COPY; tool-launch-wrapper COPY + RUN loop)
 # ---------------------------------------------------------------------------
-# Resolution happens in the INTERACTIVE shell, which is where the agent's
-# commands actually run and whose PATH differs from this script's (the login
+# Resolution uses the INTERACTIVE shell's PATH, which is where the agent's
+# commands actually run and which differs from this script's (the shipped
 # zshrc prepends ~/.local/bin and ~/go/bin ahead of /usr/local/bin). A plain
 # `command -v` here would miss exactly the shadow this check exists to catch.
+#
+# It never runs an agent-writable rc file (rip-cage-ozx7, ADR-024): ~/.zshrc
+# and ~/.zshenv are the agent's to edit, so sourcing them would run agent code
+# inside the floor and let it fake a pass (or refuse boot with a planted
+# function). ZDOTDIR points zsh at a directory that does not exist, so only
+# the root-owned /etc/zsh files run; the user-level prepend is the shipped
+# zshrc's PATH line, held here as data (tests/test-floor-probe-source.sh fails
+# if the two drift). An rc-file function or alias is the agent's own shell
+# config and is out of this check's reach by design.
+_rc_floor_rc_prepend="$HOME/.local/bin:$HOME/go/bin"
 _rc_floor_resolve() {
-  local _name="$1"
   if [ -x /usr/bin/zsh ]; then
-    /usr/bin/zsh -ic "command -v ${_name}" 2>/dev/null | tail -1
+    ZDOTDIR=/nonexistent/rip-cage-floor RC_FLOOR_PREPEND="$_rc_floor_rc_prepend" \
+      /usr/bin/zsh -ic 'PATH="$RC_FLOOR_PREPEND:$PATH"; command -v -- "$1"' rc-floor "$1" 2>/dev/null | tail -1
   else
-    command -v "$_name" 2>/dev/null
+    ( PATH="$_rc_floor_rc_prepend:$PATH"; command -v -- "$1" 2>/dev/null )
   fi
+}
+# _rc_floor_shadow_hint <resolved>: the recovery line for a shadowed name, so a
+# refused boot names the file to remove instead of only "did not start".
+_rc_floor_shadow_hint() {
+  case "$1" in
+    /*) printf ' — remove or rename %s (or fix the PATH entry that puts it first)' "$1" ;;
+    "") printf ' — the baked file is missing; rebuild the image' ;;
+    *) printf ' — %s is defined by a root-owned /etc/zsh file, not a PATH entry' "$1" ;;
+  esac
 }
 
 _rc_floor_bd_resolved=$(_rc_floor_resolve bd)
 if [ "$_rc_floor_bd_resolved" != "/usr/local/bin/bd" ]; then
   check "path-resolution bd" "fail" \
-    "'bd' resolves to '${_rc_floor_bd_resolved:-nothing}' in the interactive shell, not /usr/local/bin/bd — the wrapper is shadowed"
+    "'bd' resolves to '${_rc_floor_bd_resolved:-nothing}' in the interactive shell, not /usr/local/bin/bd — the wrapper is shadowed$(_rc_floor_shadow_hint "$_rc_floor_bd_resolved")"
 else
   check "path-resolution bd" "pass" "/usr/local/bin/bd"
 fi
@@ -399,7 +418,7 @@ fi
 _rc_floor_host_tool_resolved=$(_rc_floor_resolve host-tool)
 if [ "$_rc_floor_host_tool_resolved" != "/usr/local/bin/host-tool" ]; then
   check "path-resolution host-tool" "fail" \
-    "'host-tool' resolves to '${_rc_floor_host_tool_resolved:-nothing}' in the interactive shell, not /usr/local/bin/host-tool — the client is shadowed"
+    "'host-tool' resolves to '${_rc_floor_host_tool_resolved:-nothing}' in the interactive shell, not /usr/local/bin/host-tool — the client is shadowed$(_rc_floor_shadow_hint "$_rc_floor_host_tool_resolved")"
 else
   check "path-resolution host-tool" "pass" "/usr/local/bin/host-tool"
 fi
@@ -425,7 +444,7 @@ if [ -f "$_rc_floor_wrapper" ] && [ -f "$_rc_floor_descriptor" ]; then
       check "path-resolution ${_rc_floor_tool}" "pass" "$_rc_floor_tool_resolved"
     else
       check "path-resolution ${_rc_floor_tool}" "fail" \
-        "'${_rc_floor_tool}' resolves to '${_rc_floor_tool_resolved}', which is not the floor's launch wrapper — the wrapper is shadowed or replaced"
+        "'${_rc_floor_tool}' resolves to '${_rc_floor_tool_resolved}', which is not the floor's launch wrapper — the wrapper is shadowed or replaced$(_rc_floor_shadow_hint "$_rc_floor_tool_resolved")"
     fi
   done <<<"$(jq -r '(.tools // [])[] | .name // empty' "$_rc_floor_descriptor" 2>/dev/null)"
 fi

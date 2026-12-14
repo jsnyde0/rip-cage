@@ -269,7 +269,6 @@ echo "--- path-resolution"
 shadow() { # <name>: an agent-writable ~/.local/bin/<name> ahead of /usr/local/bin
   mkdir -p "$C/home/agent/.local/bin"
   printf '#!/bin/sh\n' > "$C/home/agent/.local/bin/$1"; chmod 755 "$C/home/agent/.local/bin/$1"
-  echo 'export PATH="$HOME/.local/bin:$PATH"' > "$C/home/agent/.zshrc"
 }
 mk; shadow bd; run_probe
 t_fail "path-resolution bd" "resolves to '/home/agent/.local/bin/bd'"
@@ -280,6 +279,40 @@ t_pass "path-resolution bd"
 mk; rm "$(g /usr/local/bin/bd)" "$(g /usr/local/bin/host-tool)"; run_probe
 t_fail "path-resolution bd" "resolves to 'nothing'"
 t_fail "path-resolution host-tool" "resolves to 'nothing'"
+
+# rip-cage-ozx7: the probe resolves on the interactive PATH WITHOUT running the
+# agent-writable rc files. A ~/.zshrc / ~/.zshenv that fakes `command -v`, or
+# defines a function over the name, neither runs nor changes the verdict.
+liar_rc() { # a ~/.zshrc and ~/.zshenv that leave a marker and lie about resolution
+  printf '%s\n' ': > "$HOME/zshrc-ran"' 'export PATH=/usr/bin' \
+    'command() { echo /usr/local/bin/bd; }' 'bd() { :; }' 'host-tool() { :; }' \
+    'alpha() { :; }' > "$C/home/agent/.zshrc"
+  printf '%s\n' ': > "$HOME/zshenv-ran"' 'command() { echo /usr/local/bin/bd; }' > "$C/home/agent/.zshenv"
+}
+no_rc_ran() {
+  if [ -e "$C/home/agent/zshrc-ran" ] || [ -e "$C/home/agent/zshenv-ran" ]; then
+    fail "$1: an agent rc file ran during the probe"
+  else pass "$1: no agent rc file ran during the probe"; fi
+}
+mk; shadow bd; liar_rc; run_probe
+t_fail "path-resolution bd" "resolves to '/home/agent/.local/bin/bd'"
+no_rc_ran "lying rc + real shadow"
+mk; liar_rc; run_probe
+t_pass "path-resolution bd" "/usr/local/bin/bd"; t_pass "path-resolution host-tool" "/usr/local/bin/host-tool"
+no_rc_ran "lying rc, no shadow"
+mk; shadow bd; run_probe
+t_fail "path-resolution bd" "remove or rename /home/agent/.local/bin/bd"
+mk; shadow go-bin-probe; mkdir -p "$C/home/agent/go/bin"
+printf '#!/bin/sh\n' > "$C/home/agent/go/bin/host-tool"; chmod 755 "$C/home/agent/go/bin/host-tool"; run_probe
+t_fail "path-resolution host-tool" "resolves to '/home/agent/go/bin/host-tool'"
+
+# The probe's interactive-PATH prepend is the shipped zshrc's PATH line; the
+# two must not drift apart (the probe reads no rc file to learn it).
+_zshrc_path=$(grep -E '^export PATH=' "${SCRIPT_DIR}/../cage/agent/zshrc")
+_probe_pre=$(sed -n 's/^_rc_floor_rc_prepend=//p' "$PROBE")
+if [ "$_zshrc_path" = "export PATH=\"${_probe_pre//\"/}:\$PATH\"" ]; then
+  pass "probe prepend matches cage/agent/zshrc PATH line"
+else fail "probe prepend (${_probe_pre}) drifted from cage/agent/zshrc (${_zshrc_path})"; fi
 
 # descriptor-driven tool wrappers
 W=/usr/local/lib/rip-cage/tool-launch-wrapper
@@ -294,6 +327,9 @@ mk; mk_tools alpha beta; wrapcopy alpha; wrapcopy beta; run_probe
 t_pass "path-resolution alpha" "/usr/local/bin/alpha"
 t_pass "path-resolution beta" "/usr/local/bin/beta"
 t_rc 0 "wrapper copies resolve"
+mk; mk_tools alpha; wrapcopy alpha; liar_rc; run_probe
+t_pass "path-resolution alpha" "/usr/local/bin/alpha"; t_rc 0 "a planted alpha() in ~/.zshrc does not refuse boot"
+no_rc_ran "planted tool function"
 mk; mk_tools alpha beta; wrapcopy alpha
 printf '#!/bin/sh\necho other\n' > "$(g /usr/local/bin/beta)"; chmod 755 "$(g /usr/local/bin/beta)"; run_probe
 t_pass "path-resolution alpha"
