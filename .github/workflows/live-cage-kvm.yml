@@ -63,6 +63,10 @@ env:
     test-pi-install.sh,test-image-waste.sh,test-pi-auth-mount.sh,test-pi-cage-context.sh,test-claude-unattended-start-live.sh,test-init-mount-guard-live.sh,test-claude-preferences-live.sh,test-mise-cache-isolation-live.sh,test-git-config-cover-live.sh,test-provider-env-guest-absent.sh,test-claude-json-seed-synthesis.sh,test-session-persistence.sh,test-skills.sh,test-multiplexer-composable.sh,test-mount-mode-e2e.sh,test-msb-boot-smoke.sh,test-msb-lifecycle-graceful-stop.sh,test-e2e-lifecycle.sh,test-floor-probe.sh,test-boot-descriptor.sh,test-init-hooks.sh,test-dcg-hook-live.sh,test-codex-hook-live.sh,test-protected-paths-ro-mount-live.sh,test-security-model-injection.sh,test-secret-not-in-msb-logs-live.sh
   # The scratch tag the RC_IMAGE-gated files boot (they refuse rip-cage:latest).
   SCRATCH_IMAGE: rip-cage-ci:live
+  # rc's Docker preflight budget, raised from the 3s laptop default for the
+  # hosted runner, whose `docker info` can run past 3s (rip-cage-8kvw). The
+  # local default stays 3s: there a slow reply means a wedged daemon.
+  RC_DOCKER_PREFLIGHT_TIMEOUT: '30'
 
 jobs:
   live-cage:
@@ -135,6 +139,20 @@ jobs:
           done
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/msb" --version | grep -qx "msb ${MSB_VERSION}"
+
+      - name: Warm up Docker (first `docker info` on a fresh runner is slow)
+        # rc's preflight gives `docker info` 3s, sized for a laptop. On a fresh
+        # hosted runner the first call can take longer (the killed call left a
+        # `docker-buildx` orphan: the CLI was still reading its plugins), so
+        # rc build failed before any test from 2026-12-12 (rip-cage-8kvw).
+        # Wait here, log how long each call took, and give rc's preflight a CI
+        # budget via RC_DOCKER_PREFLIGHT_TIMEOUT in the top-level env.
+        run: |
+          for i in 1 2 3; do
+            start=$(date +%s.%N)
+            timeout 120 docker info >/dev/null || { echo "::error::docker info failed (call $i)"; exit 1; }
+            awk -v s="$start" -v e="$(date +%s.%N)" -v i="$i" 'BEGIN{printf "docker info call %d: %.2fs\n", i, e-s}'
+          done
 
       - name: rc build -> rip-cage:latest (docker build + msb load)
         run: ./rc build
