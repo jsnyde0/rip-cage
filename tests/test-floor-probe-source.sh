@@ -506,7 +506,7 @@ OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
   --setenv HOME /home/agent --setenv MISE_TRUSTED_CONFIG_PATHS /workspace \
   --setenv PATH /plant:/stubs:/usr/local/bin:/tools /usr/bin/bash /probe.sh 2>/dev/null)
 if compgen -G "$C/workspace/plant-*-ran" >/dev/null; then
-  fail "a program planted on the inherited PATH ran: $(cd "$C/workspace" && ls plant-*-ran | tr '\n' ' ')"
+  fail "a program planted on the inherited PATH ran: $(find "$C/workspace" -maxdepth 1 -name 'plant-*-ran' -printf '%f ')"
 else pass "no program planted on the inherited PATH ran"; fi
 t_has "=== Floor:" "the probe still completes with a planted inherited PATH"
 
