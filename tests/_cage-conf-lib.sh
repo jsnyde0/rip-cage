@@ -51,10 +51,13 @@ fi
 # Echo the template's two Claude-session mount lines, filled the way the
 # cage-config skill fills them (ADR-027 D5, rip-cage-p4ss.7): the cage's own
 # ~/.claude/projects/<project key> (the key is PROJECT-DIR with / and . as -,
-# as rc computes RC_HOST_PROJECT_KEY) and a per-cage ~/.claude/sessions/<name>.
+# as the claude recipe's hook computes it) and a per-cage ~/.claude/sessions/<name>.
 # Since rip-cage-mxr8 the config owns them and rc appends neither, so a fixture
 # without them boots a cage whose sessions do not persist, and every rc up on
-# it warns. rc up creates both host directories before msb create. Reads $HOME
+# it warns. rc up creates both host directories before msb create when the
+# image declares those dirs (tools[].state, rip-cage-n7kw.16.3); a fixture image
+# may declare nothing, so this also creates them, as a host that has run Claude
+# already has them (the pre-create itself: tests/test-state-seam.sh). Reads $HOME
 # at call time: a suite that sandboxes HOME per cage calls the generator with
 # that HOME set. No line mounts the host ~/.claude.json: rc up refuses it
 # (rip-cage-p4ss.8).
@@ -64,6 +67,7 @@ _cage_conf_claude_session_lines() {
   _key=$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')
   printf '  - "%s/.claude/projects/%s:/home/agent/.claude/projects/%s"\n' "$_home" "$_key" "$_key"
   printf '  - "%s/.claude/sessions/%s:/home/agent/.claude/sessions"\n' "$_home" "$2"
+  mkdir -p "${_home}/.claude/projects/${_key}" "${_home}/.claude/sessions/$2" 2>/dev/null || true
 }
 
 # cage_conf_for <project-dir> [image-ref] [host ...]

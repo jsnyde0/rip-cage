@@ -37,6 +37,9 @@ export HOME="${T}/home"
 export XDG_CONFIG_HOME="${T}/home/.config"
 export XDG_STATE_HOME="${T}/home/.local/state"
 export PATH="${FAKE_BIN}:${PATH}"
+# rip-cage-n7kw.16.3: the stock image's descriptor, so rc knows its state dirs
+FAKE_DOCKER_BOOT_DESCRIPTOR_FILE="$(cd "$(dirname "$0")/.." && pwd)/cage/boot/boot.json"
+export FAKE_DOCKER_BOOT_DESCRIPTOR_FILE
 unset RC_STATE_DIR RC_PYTHON3 RC_CAGE_CONF RC_PROTECTED_PATHS
 
 mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions" "$T/ws" "$T/conf/sub" "$T/cwd" "$T/tree" "$T/okdir"

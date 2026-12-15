@@ -65,7 +65,16 @@ _conf_from_template() {
       "$@" "$TEMPLATE" > "$_out"
 }
 
+# rip-cage-n7kw.16.3: this suite's fake image serves no boot descriptor
+# (tools[].state), so rc creates no session dirs and refuses an absent one; make
+# them, as a host that has run Claude already has them.
+_mk_session_sources() {
+  local _d
+  grep -oE '"[^"]*/\.claude/(projects|sessions)/[^":]*:' "$1" | tr -d '"' | sed 's/:$//' \
+    | while IFS= read -r _d; do mkdir -p "$_d"; done
+}
 _dry_run() {
+  _mk_session_sources "$1"
   : > "$CALL_LOG"
   OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$1" PATH="${BIN}:${PATH}" \
         bash "$RC" up --dry-run "$WS" 2>&1 </dev/null)

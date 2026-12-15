@@ -1,35 +1,34 @@
 #!/usr/bin/env bash
-# tests/test-doctor-transcript-persistence.sh -- unit tests for
-# `rc doctor`'s transcript-persistence probe (rip-cage-aa4t):
-# _doctor_format_transcript_persistence_probe NAME (cli/doctor.sh).
+# shellcheck disable=SC2015,SC2016  # A && pass || fail is the file idiom; single-quoted stub bodies expand at stub run time
+# tests/test-doctor-transcript-persistence.sh -- unit tests for `rc doctor`'s
+# transcript-persistence probe, _doctor_format_transcript_persistence_probe
+# NAME (cli/doctor.sh; rip-cage-aa4t, generic since rip-cage-n7kw.16.3).
 #
-# Reports whether a cage's ~/.claude/projects is host-bound. Non-fatal
-# either way (this is a legacy/edge state, not a broken cage) -- PASS
-# (well, OK) when host-bound, WARN (never FAIL) when not, matching the
-# existing probe-severity convention in this file (e.g.
-# _doctor_format_auth_probe, _doctor_format_dead_mounts).
+# Reports whether every state dir the cage's image declares (boot descriptor
+# tools[].state; here the claude recipe's, as the stock image carries it in
+# cage/boot/boot.json) is host-bound on the live cage. Non-fatal either way:
+# OK when bound, WARN (never FAIL) when not, INFO when it cannot tell.
 #
-# `msb` is stubbed via a PATH shim -- host-only, no live cage required,
-# same idiom as tests/test-doctor-dead-mount.sh /
-# tests/test-cage-claude-projects-host-bound.sh. This file's subshell
-# sources cli/lib/msb_runtime.sh directly (defines the `_msb_*`/
-# `_cage_claude_projects_host_bound` primitives the awk-extracted doctor.sh
-# formatter calls into) and awk-extracts just
-# _doctor_format_transcript_persistence_probe from cli/doctor.sh.
+# `msb` is stubbed via a PATH shim and the descriptor read via a function
+# override -- host-only, no live cage, no image.
 #
 # Coverage:
-#   T1  host-bound projects mount -> OK, names host persistence
-#   T2  not host-bound (legacy cage) -> WARN (not FAIL), names the
-#       `rc up` recreate remedy AND the `--allow-transcript-loss` override
-#   T3  msb inspect fails (couldn't check) -> INFO, not WARN/FAIL (a
-#       transient inspect hiccup must not read as "this cage lost
-#       persistence")
+#   T1  the template's narrowed rows -> OK, names the dirs
+#   T2  only /workspace bound -> WARN (not FAIL), names both dirs, the
+#       `rc up` recreate remedy, and that the recreate would lose state
+#   T3  msb inspect fails -> INFO, not WARN/FAIL
+#   T4  projects/<other key> -> OK: the wrong-key shape is the claude hook's to
+#       name at boot now (examples/claude/init.d/10-claude), not rc's
+#   T5  whole ~/.claude -> OK (persisted); the UNSUPPORTED-shape warning moved
+#       to the claude hook's boot output (rip-cage-n7kw.16.3, stamped)
+#   T6  descriptor unreadable -> INFO
+#   T7  image declares no state -> OK, says nothing is declared
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RC="${SCRIPT_DIR}/../cli/doctor.sh"
-MSB_LIB="${SCRIPT_DIR}/../cli/lib/msb_runtime.sh"
+RC="${RC_UNDER_TEST:-${SCRIPT_DIR}/../rc}"
+DESC="${SCRIPT_DIR}/../cage/boot/boot.json"
 FAILURES=0
 TOTAL=0
 
@@ -37,169 +36,56 @@ pass() { TOTAL=$((TOTAL + 1)); echo "PASS  [$TOTAL] $1"; }
 fail() { TOTAL=$((TOTAL + 1)); FAILURES=$((FAILURES + 1)); echo "FAIL  [$TOTAL] $1 -- $2"; }
 
 echo "=== test-doctor-transcript-persistence.sh ==="
-echo ""
 
-extract_probe() {
-  awk '
-    /^_doctor_format_transcript_persistence_probe\(\)/ { found=1 }
-    found { print }
-    found && /^\}$/ { exit }
-  ' "$RC"
+STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-stub-XXXXXX")
+trap 'rm -rf "$STUB_DIR"' EXIT
+printf '{"tools":[{"name":"claude"}]}\n' > "${STUB_DIR}/nostate.json"
+
+# probe MOUNTS_JSON|FAIL [DESC_FILE] -> OUT
+probe() {
+  if [[ "$1" == FAIL ]]; then
+    printf '#!/usr/bin/env bash\nexit 1\n' > "${STUB_DIR}/msb"
+  else
+    printf '#!/usr/bin/env bash\n[[ "$1" == inspect ]] && { cat <<'"'"'J'"'"'\n{"status":"Running","config":{"mounts":[%s]}}\nJ\nexit 0; }\nexit 1\n' "$1" > "${STUB_DIR}/msb"
+  fi
+  chmod +x "${STUB_DIR}/msb"
+  OUT=$(PATH="${STUB_DIR}:$PATH" D="${2:-$DESC}" bash -c '
+    source "$1"
+    _up_read_boot_descriptor() { [[ -r "$D" ]] && cat "$D"; }
+    _doctor_format_transcript_persistence_probe c' _ "$RC" 2>/dev/null)
 }
 
-# ---------------------------------------------------------------------------
-# T1: host-bound.
-# ---------------------------------------------------------------------------
-echo "-- T1: host-bound projects mount --"
+P=/home/agent/.claude/projects
+S=/home/agent/.claude/sessions
+NARROW='{"type":"bind","host":"/h/.claude/projects/-ws","guest":"'"$P"'/-ws"},{"type":"bind","host":"/h/.claude/sessions/c","guest":"'"$S"'"}'
+WS='{"type":"bind","host":"/some/workspace","guest":"/workspace"}'
 
-T1_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-t1-stub-XXXXXX")
-cat > "${T1_STUB_DIR}/msb" <<'STUB'
-#!/usr/bin/env bash
-case " $* " in
-  *" inspect "*) echo '{"status":"Running","config":{"mounts":[{"type":"bind","host":"/Users/jonatanpi/.claude/projects/-Users-x-ws","guest":"/home/agent/.claude/projects/-Users-x-ws"}]}}'; exit 0 ;;
-  *) echo "stub: unhandled args: $*" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "${T1_STUB_DIR}/msb"
+probe "$NARROW"
+[[ "$OUT" == OK* && "$OUT" == *"$P"* && "$OUT" == *"$S"* ]] && pass "T1 narrowed rows -> OK naming both dirs" || fail "T1" "got: $OUT"
 
-T1_OUT=$(PATH="${T1_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  $(extract_probe)
-  _doctor_format_transcript_persistence_probe 't1-cage'
-")
-if [[ "$T1_OUT" == OK* ]]; then
-  pass "T1a host-bound -> OK"
-else
-  fail "T1a host-bound -> OK" "got: $T1_OUT"
-fi
-if [[ "$T1_OUT" == *"host-bound"* ]]; then
-  pass "T1b names host-bound state"
-else
-  fail "T1b names host-bound state" "got: $T1_OUT"
-fi
-rm -rf "${T1_STUB_DIR}"
+probe "$WS"
+[[ "$OUT" == WARN* ]] && pass "T2a not host-bound -> WARN (never FAIL)" || fail "T2a" "got: $OUT"
+[[ "$OUT" == *"$P (claude)"* && "$OUT" == *"$S (claude)"* ]] && pass "T2b names both declared dirs and the tool" || fail "T2b" "got: $OUT"
+[[ "$OUT" == *"rc up"* ]] && pass "T2c names the 'rc up' recreate remedy" || fail "T2c" "got: $OUT"
+# rc reload's --allow-transcript-loss retired (rip-cage-ely4.10 / ADR-031 D3);
+# the probe must still say the recreate would COST something.
+[[ "$OUT" == *"lose"* ]] && pass "T2d says the recreate would lose state" || fail "T2d" "got: $OUT"
 
-# ---------------------------------------------------------------------------
-# T2: not host-bound (legacy cage).
-# ---------------------------------------------------------------------------
-echo ""
-echo "-- T2: not host-bound (legacy cage) --"
+probe FAIL
+[[ "$OUT" == INFO* ]] && pass "T3 inspect failure -> INFO (not WARN/FAIL)" || fail "T3" "got: $OUT"
 
-T2_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-t2-stub-XXXXXX")
-cat > "${T2_STUB_DIR}/msb" <<'STUB'
-#!/usr/bin/env bash
-case " $* " in
-  *" inspect "*) echo '{"status":"Running","config":{"mounts":[{"type":"bind","host":"/some/workspace","guest":"/workspace"}]}}'; exit 0 ;;
-  *) echo "stub: unhandled args: $*" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "${T2_STUB_DIR}/msb"
+probe '{"type":"bind","host":"/h/.claude/projects/-tmp-WRONG","guest":"'"$P"'/-tmp-WRONG"},{"type":"bind","host":"/h/.claude/sessions/c","guest":"'"$S"'"}'
+[[ "$OUT" == OK* ]] && pass "T4 projects/<other key> -> OK (the claude hook names the wrong key at boot)" || fail "T4" "got: $OUT"
 
-T2_OUT=$(PATH="${T2_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  $(extract_probe)
-  _doctor_format_transcript_persistence_probe 't2-cage'
-")
-if [[ "$T2_OUT" == WARN* ]]; then
-  pass "T2a not host-bound -> WARN (never FAIL)"
-else
-  fail "T2a not host-bound -> WARN" "got: $T2_OUT"
-fi
-if [[ "$T2_OUT" == *"rc up"* ]]; then
-  pass "T2b names the 'rc up' recreate remedy"
-else
-  fail "T2b names the 'rc up' recreate remedy" "got: $T2_OUT"
-fi
-# `rc reload` REFUSED on a legacy cage unless --allow-transcript-loss was
-# passed. The verb folded into `rc up --replace` (rip-cage-ely4.10 / ADR-031 D3)
-# and the refusal became a loud WARNING with no override flag: a flag an
-# operator must pass to complete an operation they already named by hand is the
-# human-in-the-loop shape this CLI is shedding. So the probe must still tell the
-# reader the recreate would COST something -- that is the load-bearing half --
-# rather than name a flag that no longer exists.
-if [[ "$T2_OUT" == *"lose"* || "$T2_OUT" == *"LOST"* ]]; then
-  pass "T2c says the recreate would lose in-flight conversations"
-else
-  fail "T2c says the recreate would lose in-flight conversations" "got: $T2_OUT"
-fi
-rm -rf "${T2_STUB_DIR}"
+probe '{"type":"bind","host":"/h/.claude","guest":"/home/agent/.claude"}'
+[[ "$OUT" == OK* && "$OUT" != *"NOT host-bound"* ]] && pass "T5 whole ~/.claude -> OK (persisted; the shape warning is the hook's)" || fail "T5" "got: $OUT"
 
-# ---------------------------------------------------------------------------
-# T3: msb inspect fails -- couldn't check.
-# ---------------------------------------------------------------------------
-echo ""
-echo "-- T3: msb inspect fails (couldn't check) --"
+probe "$WS" "${STUB_DIR}/absent.json"
+[[ "$OUT" == INFO* ]] && pass "T6 descriptor unreadable -> INFO" || fail "T6" "got: $OUT"
 
-T3_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-t3-stub-XXXXXX")
-cat > "${T3_STUB_DIR}/msb" <<'STUB'
-#!/usr/bin/env bash
-case " $* " in
-  *" inspect "*) exit 1 ;;
-  *) echo "stub: unhandled args: $*" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "${T3_STUB_DIR}/msb"
+probe "$WS" "${STUB_DIR}/nostate.json"
+[[ "$OUT" == OK* && "$OUT" == *"declares no agent state"* ]] && pass "T7 no declared state -> OK, says so" || fail "T7" "got: $OUT"
 
-T3_OUT=$(PATH="${T3_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  $(extract_probe)
-  _doctor_format_transcript_persistence_probe 't3-cage'
-")
-if [[ "$T3_OUT" == INFO* ]]; then
-  pass "T3 couldn't-check -> INFO (not WARN/FAIL)"
-else
-  fail "T3 couldn't-check -> INFO" "got: $T3_OUT"
-fi
-rm -rf "${T3_STUB_DIR}"
-
-# T4 (rip-cage-p4ss.7 QA fold-in): a mounted key that is not the computed key
-# must not read OK.
-T4_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-t4-stub-XXXXXX")
-cat > "${T4_STUB_DIR}/msb" <<'STUB'
-#!/usr/bin/env bash
-case " $* " in
-  *" inspect "*) echo '{"status":"Running","config":{"labels":{"rc.source.path":"/tmp/ws"},"mounts":[{"type":"bind","host":"/h/.claude/projects/-tmp-WRONG","guest":"/home/agent/.claude/projects/-tmp-WRONG"}]}}'; exit 0 ;;
-  *) exit 1 ;;
-esac
-STUB
-chmod +x "${T4_STUB_DIR}/msb"
-T4_OUT=$(PATH="${T4_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  $(extract_probe)
-  _doctor_format_transcript_persistence_probe 't4-cage'
-")
-if [[ "$T4_OUT" == WARN* && "$T4_OUT" == *-tmp-ws* ]]; then
-  pass "T4 wrong mounted key -> WARN naming the expected key"
-else
-  fail "T4 wrong mounted key -> WARN naming -tmp-ws" "got: $T4_OUT"
-fi
-find "$T4_STUB_DIR" -delete
-
-# T5 (rip-cage-2slc QA F1): a whole-~/.claude rw mount IS host-bound (sessions
-# persist) but UNSUPPORTED; doctor must WARN with the posture, never say NOT host-bound.
-T5_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-t5-stub-XXXXXX")
-cat > "${T5_STUB_DIR}/msb" <<'STUB'
-#!/usr/bin/env bash
-case " $* " in
-  *" inspect "*) echo '{"status":"Running","config":{"labels":{"rc.source.path":"/tmp/ws"},"mounts":[{"type":"bind","host":"/h/.claude","guest":"/home/agent/.claude"}]}}'; exit 0 ;;
-  *) exit 1 ;;
-esac
-STUB
-chmod +x "${T5_STUB_DIR}/msb"
-T5_OUT=$(PATH="${T5_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  $(extract_probe)
-  _doctor_format_transcript_persistence_probe 't5-cage'
-")
-if [[ "$T5_OUT" == WARN* && "$T5_OUT" == *UNSUPPORTED* && "$T5_OUT" == *"projects/-tmp-ws"* \
-      && "$T5_OUT" == *"sessions/"* && "$T5_OUT" != *"NOT host-bound"* ]]; then
-  pass "T5 whole ~/.claude mount -> WARN naming UNSUPPORTED + both lines, no 'NOT host-bound'"
-else
-  fail "T5 whole ~/.claude mount" "got: $T5_OUT"
-fi
-find "$T5_STUB_DIR" -delete
-
-# ---------------------------------------------------------------------------
 echo ""
 if [[ "$FAILURES" -gt 0 ]]; then
   echo "FAILED: $FAILURES of $TOTAL tests"

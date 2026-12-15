@@ -47,6 +47,8 @@ for _tool in docker msb; do
   cat > "${BIN}/${_tool}" <<FAKEEOF
 #!/usr/bin/env bash
 echo "${_tool} \$*" >> "${CALL_LOG}"
+# rip-cage-n7kw.16.3: the stock image's boot descriptor (its tools[].state)
+[[ "\${1:-}" == run && "\${!#}" == "cat /etc/rip-cage/boot.json" ]] && { cat "${REPO_ROOT}/cage/boot/boot.json"; exit 0; }
 exit 0
 FAKEEOF
   chmod +x "${BIN}/${_tool}"
@@ -55,7 +57,7 @@ done
 H="${T}/home"
 WS="${T}/ws"
 mkdir -p "$H/.claude/skills/demo" "$WS" "$H/.config/rip-cage/secrets"
-# The project key rc computes (RC_HOST_PROJECT_KEY): every non-alphanumeric as -.
+# Claude's project key (the claude hook derives it from RC_HOST_WORKSPACE): every non-alphanumeric as -.
 KEY=$(printf '%s' "$WS" | tr -c 'A-Za-z0-9' '-')
 echo '{}' > "$H/.claude.json"
 printf '%s' "$DUMMY_TOKEN" > "$H/.config/rip-cage/secrets/CCTOK"
@@ -165,7 +167,7 @@ if grep -qE '^  - ".*/\.claude/skills:/home/agent/\.rc-context/skills:ro"$' "$CO
 else
   fail "(a) fixture: the skills row was not uncommented"
 fi
-if grep -q 'does not mount ~/.claude\|mounts ~/.claude/skills itself' <<<"$OUT"; then
+if grep -q 'keeps state at\|mounts ~/.claude/skills itself' <<<"$OUT"; then
   fail "(a) a Claude-home mount warning fired on the template: $(grep 'Warning: cage config' <<<"$OUT" | head -2)"
 else
   pass "(a) no Claude-home mount warning on the template"
@@ -184,7 +186,9 @@ fi
 
 # =============================================================================
 # (b) a config WITHOUT the two session lines: boots (dry-run 0) and warns,
-#     naming each line to add
+#     naming the tool and each declared dir it does not persist. Since
+#     rip-cage-n7kw.16.3 the warning is generic (rc names no agent): it names
+#     what the image declares (tools[].state), not a filled-in line.
 # =============================================================================
 echo ""
 echo "=== (b) config missing the session lines ==="
@@ -195,13 +199,10 @@ _conf_from_template "$CONF_B" \
 _dry_run "$CONF_B"
 if [[ $RCODE -eq 0 ]]; then pass "(b) rc up --dry-run still exits 0 (warn, never refuse)"; else fail "(b) exit ${RCODE}"; fi
 for _sub in projects sessions; do
-  if [[ "$_sub" == projects ]]; then _want="\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}\""
-  else _want="\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions\""; fi
-  if grep -qF "does not mount ~/.claude/${_sub}" <<<"$OUT" \
-      && grep -qE -- "$_want" <<<"$OUT"; then
-    pass "(b) warning names the missing ~/.claude/${_sub} line"
+  if grep -qF "claude keeps state at /home/agent/.claude/${_sub}, but cage config ${CONF_B} mounts nothing there" <<<"$OUT"; then
+    pass "(b) warning names claude and /home/agent/.claude/${_sub}"
   else
-    fail "(b) no warning naming ~/.claude/${_sub}: $(grep -i warning <<<"$OUT" | head -3)"
+    fail "(b) no warning naming /home/agent/.claude/${_sub}: $(grep -i warning <<<"$OUT" | head -3)"
   fi
 done
 n=$(_guest_paths "$CONF_B" | grep -cxF "/home/agent/.claude/projects/${KEY}")
@@ -232,122 +233,59 @@ fi
 _no_side_effects "(c)"
 
 # =============================================================================
-# (d) a config mounting ~/.claude/projects/<X> with X != the computed key: warned
-#     (rip-cage-p4ss.7 QA fold-in) -- host persistence is silently lost otherwise
+# (d)(e)(g) Claude-specific shapes -- a projects/<other key> row, the legacy
+#     whole projects/sessions rows, a whole ~/.claude row -- all persist SOME
+#     host dir at, above or below the declared one, so rc prints no state
+#     warning and boots them (exit 0). Naming the shape is the claude recipe's
+#     hook's job at boot since rip-cage-n7kw.16.3 (stamped): tests/
+#     test-claude-hook-state-shapes.sh W2-W4. rc prints none of its retired
+#     Claude-shape lines here.
 # =============================================================================
 echo ""
-echo "=== (d) config mounting the wrong project key ==="
+echo "=== (d)(e)(g) Claude-specific shapes: rc boots them silently ==="
 CONF_D="${T}/d.yaml"
 _conf_from_template "$CONF_D" -e "s#projects/${KEY}#projects/-wrong-key#g"
-_dry_run "$CONF_D"
-if [[ $RCODE -eq 0 ]]; then pass "(d) rc up --dry-run exits 0 (warn, never refuse)"; else fail "(d) exit ${RCODE}"; fi
-if grep -qF "${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}" <<<"$OUT" \
-    && grep -qF "does not mount ~/.claude/projects/${KEY}" <<<"$OUT"; then
-  pass "(d) warning names the expected key and the line to write"
-else
-  fail "(d) no wrong-key warning naming ${KEY}: $(grep -i warning <<<"$OUT" | head -3)"
-fi
-
-# =============================================================================
-# (e) a legacy config mounting the WHOLE projects and sessions dirs: stays bound
-#     (no missing-mount warning) but one warning names the cross-project
-#     exposure and the two narrowed lines
-# =============================================================================
-echo ""
-echo "=== (e) legacy whole-dir lines ==="
 CONF_E="${T}/e.yaml"
 _conf_from_template "$CONF_E" \
   -e "s#projects/${KEY}:/home/agent/.claude/projects/${KEY}#projects:/home/agent/.claude/projects#" \
   -e "s#sessions/mxr8-test:#sessions:#"
-_dry_run "$CONF_E"
-if [[ $RCODE -eq 0 ]]; then pass "(e) rc up --dry-run exits 0"; else fail "(e) exit ${RCODE}"; fi
-if grep -qF 'does not mount ~/.claude' <<<"$OUT"; then
-  fail "(e) a legacy whole-dir config was reported as unbound"
-else
-  pass "(e) legacy whole-dir config still counts as bound"
-fi
-if [[ $(grep -c 'mounts the whole ~/.claude' <<<"$OUT") -eq 1 ]] \
-    && grep -qF "${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}" <<<"$OUT" \
-    && grep -qF "${H}/.claude/sessions/" <<<"$OUT"; then
-  pass "(e) one warning names the exposure and both narrowed lines"
-else
-  fail "(e) no (single) legacy whole-dir warning: $(grep -i warning <<<"$OUT" | head -3)"
-fi
-
-# =============================================================================
-# (g) rip-cage-2slc: a config mounting the WHOLE ~/.claude (rw) is UNSUPPORTED
-#     (ADR-027 D5). rc up warns exactly once, names the template's two narrowed
-#     lines, says nothing false about persistence, and does nothing else. Text
-#     and --output json; the template fixture prints neither warning.
-# =============================================================================
-echo ""
-echo "=== (g) whole ~/.claude mount (unsupported posture) ==="
 CONF_G="${T}/g.yaml"
 _conf_from_template "$CONF_G" \
   -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
   -e "s#^  - \"[^\"]*/.claude/sessions/[^\"]*:/home/agent/.claude/sessions[^\"]*\"#  - \"${H}/.claude:/home/agent/.claude\"#"
 if ! grep -qF "\"${H}/.claude:/home/agent/.claude\"" "$CONF_G"; then fail "(g) fixture: whole-~/.claude line was not inserted"; fi
-CONF_G2="${T}/g2.yaml"   # whole mount PLUS the narrowed lines: still one warning
-_conf_from_template "$CONF_G2" \
-  -e "s#^  - \"${WS}:/workspace[^\"]*\"#&\\
-  - \"${H}/.claude:/home/agent/.claude\"#"
-for _fx in "$CONF_G" "$CONF_G2"; do
-  _tag="(g:$(basename "$_fx" .yaml))"
+for _fx in "$CONF_D" "$CONF_E" "$CONF_G"; do
+  _tag="($(basename "$_fx" .yaml))"
   for _fmt in text json; do
     : > "$CALL_LOG"
     if [[ "$_fmt" == json ]]; then _extra=(--output json); else _extra=(); fi
     OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_fx" PATH="${BIN}:${PATH}" \
           bash "$RC" up --dry-run "${_extra[@]}" "$WS" 2>&1 </dev/null)
     RCODE=$?
-    if [[ $RCODE -eq 0 ]]; then pass "${_tag} ${_fmt}: rc up --dry-run exits 0 (warn, never refuse)"; else fail "${_tag} ${_fmt}: exit ${RCODE}: $(tail -3 <<<"$OUT")"; fi
-    if grep -qF "rc up --replace" <<<"$OUT"; then pass "${_tag} ${_fmt}: warning says to apply with rc up --replace"; else fail "${_tag} ${_fmt}: no rc up --replace in the warning"; fi
-    if grep -qE "bypassPermissions|CAGE_HOST_ADDR" <<<"$(grep -A9 "^Warning: cage config" <<<"$OUT")"; then fail "${_tag} ${_fmt}: warning uses insider terms"; else pass "${_tag} ${_fmt}: warning in plain words"; fi
-    nw=$(grep -c '^Warning: cage config' <<<"$OUT")
-    if [[ "$nw" -eq 1 ]] && grep -q '^Warning: cage config .*UNSUPPORTED' <<<"$OUT"; then
-      pass "${_tag} ${_fmt}: exactly one warning, naming the posture UNSUPPORTED"
+    if [[ $RCODE -eq 0 ]]; then pass "${_tag} ${_fmt}: rc up --dry-run exits 0"; else fail "${_tag} ${_fmt}: exit ${RCODE}: $(tail -3 <<<"$OUT")"; fi
+    if grep -qE 'keeps state at|UNSUPPORTED|does not mount ~/.claude|mounts the whole ~/.claude' <<<"$OUT"; then
+      fail "${_tag} ${_fmt}: rc printed a state or Claude-shape warning: $(grep -E 'keeps state|UNSUPPORTED|does not mount|mounts the whole' <<<"$OUT" | cut -c1-160)"
     else
-      fail "${_tag} ${_fmt}: want exactly one UNSUPPORTED warning, got ${nw}: $(grep '^Warning: cage config' <<<"$OUT" | cut -c1-120)"
-    fi
-    if grep -qF "\"${H}/.claude/projects/${KEY}:/home/agent/.claude/projects/${KEY}\"" <<<"$OUT" \
-        && grep -qE -- "\"${H}/.claude/sessions/[^/:\"]+:/home/agent/.claude/sessions\"" <<<"$OUT"; then
-      pass "${_tag} ${_fmt}: warning names both narrowed template lines"
-    else
-      fail "${_tag} ${_fmt}: narrowed lines not named: $(grep '^Warning: cage config' <<<"$OUT" | cut -c1-200)"
-    fi
-    if grep -qE 'will not survive|does not mount ~/.claude|mounts the whole ~/.claude/|will not persist' <<<"$OUT"; then
-      fail "${_tag} ${_fmt}: a contradicting persistence/legacy-exposure warning fired: $(grep -E 'will not survive|does not mount|mounts the whole' <<<"$OUT" | cut -c1-120)"
-    else
-      pass "${_tag} ${_fmt}: no false persistence / legacy-exposure warning"
+      pass "${_tag} ${_fmt}: no rc state or Claude-shape warning (persisted; the hook names the shape)"
     fi
     _no_side_effects "${_tag} ${_fmt}"
   done
 done
-# the shipped template prints neither the posture warning nor a persistence one
-for _fmt in text json; do
-  if [[ "$_fmt" == json ]]; then _extra=(--output json); else _extra=(); fi
-  OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$CONF_A" PATH="${BIN}:${PATH}" \
-        bash "$RC" up --dry-run "${_extra[@]}" "$WS" 2>&1 </dev/null)
-  if grep -qE 'UNSUPPORTED|will not survive|will not persist' <<<"$OUT"; then
-    fail "(g:template) ${_fmt}: warning fired on the shipped template"
-  else
-    pass "(g:template) ${_fmt}: neither warning on the shipped template"
-  fi
-done
 
 # =============================================================================
-# (f) key encoding matches host Claude: every non-alphanumeric byte -> '-'
+# (f) the hook gets the host project path, which it encodes into the key itself
+#     (encoding: tests/test-claude-hook-state-shapes.sh K1)
 # =============================================================================
 echo ""
-echo "=== (f) key encoding ==="
+echo "=== (f) RC_HOST_WORKSPACE ==="
 WSF="${T}/proj C.d_x"
 mkdir -p "$WSF"
-_want_key=$(printf '%s' "$WSF" | sed 's#[^A-Za-z0-9]#-#g')
 OUTF=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$CONF_A" PATH="${BIN}:${PATH}" \
         bash "$RC" up --dry-run "$WSF" 2>&1 </dev/null)
-if grep -qF "Would set RC_HOST_PROJECT_KEY=${_want_key} " <<<"$OUTF" && [[ "$_want_key" == *proj-C-d-x ]]; then
-  pass "(f) 'proj C.d_x' -> '...proj-C-d-x' (space and underscore encoded)"
+if grep -qF "Would set RC_HOST_WORKSPACE=${WSF} (" <<<"$OUTF" && ! grep -q RC_HOST_PROJECT_KEY <<<"$OUTF"; then
+  pass "(f) dry-run names RC_HOST_WORKSPACE=<host path> and no RC_HOST_PROJECT_KEY"
 else
-  fail "(f) key not ${_want_key}: $(grep RC_HOST_PROJECT_KEY <<<"$OUTF")"
+  fail "(f) $(grep RC_HOST_ <<<"$OUTF")"
 fi
 
 echo ""

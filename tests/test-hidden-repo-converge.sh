@@ -74,6 +74,9 @@ mk_conf() {
     printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\n' "$PROJ"
     _k=$(printf '%s' "$PROJ" | tr -c 'A-Za-z0-9' '-')
   printf '  - "%s/.claude/projects/%s:/home/agent/.claude/projects/%s"\n  - "%s/.claude/sessions/t:/home/agent/.claude/sessions"\n' "$HOME" "$_k" "$_k" "$HOME"
+    # the sources exist, as on a host that has run Claude: this suite's fake
+    # docker serves no boot descriptor, so rc creates none (rip-cage-n7kw.16.3)
+    mkdir -p "$HOME/.claude/projects/$_k" "$HOME/.claude/sessions/t"
     for _m in "$@"; do printf '  - "%s"\n' "$_m"; done
     printf 'network:\n  policy: none\n  strict: false\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
   } > "$_f"

@@ -75,7 +75,7 @@ mounts:
 
 **The session mounts are not optional if you care about continuity.** Adding a host to the allowlist recreates the cage; without this project's transcripts and the cage's sessions on the host, the running conversation goes with it. The config owns these two lines; `rc` adds neither, and `rc up` warns when one is missing.
 
-**The lines are narrow, not whole-directory (ADR-027 D5).** The first mounts only `~/.claude/projects/<project key>`, where the key is the project's resolved absolute path with every character outside `A-Za-z0-9` turned into `-` (the name Claude Code gives the project's directory, and what `rc` exports as `RC_HOST_PROJECT_KEY`). The second mounts a per-cage directory, `~/.claude/sessions/<cage name>`, at the guest's `~/.claude/sessions`. A cage therefore reads and writes its own project's transcripts and memory and nothing of any other project's. `rc up` creates both host directories when the config names them, so the bind sources exist before `msb create`. The shipped template carries them as placeholders (`<HOST_PROJECT_KEY>`, `<CAGE-NAME>`) and the `cage-config` skill fills them.
+**The lines are narrow, not whole-directory (ADR-027 D5).** The first mounts only `~/.claude/projects/<project key>`, where the key is the project's resolved absolute path with every character outside `A-Za-z0-9` turned into `-` (the name Claude Code gives the project's directory; the claude recipe's init hook computes the same key from `RC_HOST_WORKSPACE`, the host project path `rc` exports). The second mounts a per-cage directory, `~/.claude/sessions/<cage name>`, at the guest's `~/.claude/sessions`. A cage therefore reads and writes its own project's transcripts and memory and nothing of any other project's. `rc up` creates both host directories when the config names them, so the bind sources exist before `msb create`. The shipped template carries them as placeholders (`<HOST_PROJECT_KEY>`, `<CAGE-NAME>`) and the `cage-config` skill fills them.
 
 **Your agent setup is lines too**, covered next.
 
@@ -251,7 +251,7 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 | `--mount-file /*/{protected}:ro` | floor | - | a file whose name is a line of the protected-paths list, found inside a read-write mounted tree: covered by an empty read-only file (the matcher checks the guest path's last name is on that list) |
 | `--vsock */host-tool.sock:7700` | mechanic | - | a host-tool declaration exists beside the config ([ADR-032](../decisions/ADR-032-host-tool-line.md) D6) |
 | `-e RC_MULTIPLEXER=*` | mechanic | - | always: the multiplexer name, `none` by default |
-| `-e RC_HOST_PROJECT_KEY=*` | mechanic | - | always: the host's encoded project path, which init uses to unify the session key |
+| `-e RC_HOST_WORKSPACE=*` | mechanic | - | always: the host project path; an init hook may derive what it needs from it (the claude hook derives Claude's project key, to unify the session key) |
 | `-e CAGE_HOST_ADDR=host.microsandbox.internal` | mechanic | - | always: the host-gateway hostname |
 | `-e PI_CODING_AGENT_DIR=/home/agent/.pi/agent` | mechanic | - | always: `/home/agent/.pi/agent`, pi's own default made visible |
 | `-e PI_SKIP_VERSION_CHECK=*` | mechanic | - | only when set in your shell: forwarded as is |

@@ -1,5 +1,9 @@
 {
   "tools": [
-    { "name": "claude", "launch": "/usr/local/lib/rip-cage/claude-session-wrapper.sh" }
+    {
+      "name": "claude",
+      "launch": "/usr/local/lib/rip-cage/claude-session-wrapper.sh",
+      "state": ["/home/agent/.claude/projects", "/home/agent/.claude/sessions"]
+    }
   ]
 }

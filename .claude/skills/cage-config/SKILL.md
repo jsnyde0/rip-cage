@@ -88,9 +88,9 @@ lines; rc does not add them.** Delete them and a recreate loses the session
 own project's transcripts and memory, never another project's):
 
 - `<HOST_PROJECT_KEY>`: the project's resolved absolute path (`cd <project> &&
-  pwd -P`) with every character outside `A-Za-z0-9` (`/`, `.`, space, `_` ...) turned into `-`, the way host Claude and `rc up` compute
-  `RC_HOST_PROJECT_KEY`: `printf '%s' "$(cd <project> && pwd -P)" | tr -c 'A-Za-z0-9' '-'`.
-  It appears twice on the projects line (host and guest side). A key that is not this one silently loses host persistence; `rc up` and `rc doctor` warn naming the expected key. (Non-ASCII characters: `tr` works per byte, host Claude likely per character; a non-ASCII path may need the key copied from `rc up --dry-run`.)
+  pwd -P`) with every character outside `A-Za-z0-9` (`/`, `.`, space, `_` ...) turned into `-`, the way host Claude and the claude recipe's init hook
+  compute it: `printf '%s' "$(cd <project> && pwd -P)" | tr -c 'A-Za-z0-9' '-'`.
+  It appears twice on the projects line (host and guest side). A key that is not this one silently loses host persistence; the claude hook warns at boot naming the expected key. (Non-ASCII characters: `tr` works per byte, host Claude likely per character; a non-ASCII path may need the key copied from the hook's `Linked -workspace →` boot line.)
 - `<CAGE-NAME>`: the sessions directory this cage owns,
   `~/.claude/sessions/<cage-name>`; use the config's file name without `.yaml`.
   Two cages must not share one.

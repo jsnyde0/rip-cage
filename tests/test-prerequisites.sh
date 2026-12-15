@@ -221,11 +221,14 @@ rm -f "$T2_SENTINEL" "$T2_LOG"
 : > "$T2_DOCKER_LOG"
 t2_run_rc none up --dry-run "$T2_PROJ" >/dev/null 2>&1
 
+# rip-cage-n7kw.16.3: a create (and its --dry-run preview) reads the descriptor
+# ONCE for the image's agent-state dirs (tools[].state), multiplexer or not. So
+# the claim is now "none adds no multiplexer read": at most that one read.
 t2_desc_probes=$(grep -c 'boot.json' "$T2_DOCKER_LOG" 2>/dev/null) || t2_desc_probes=0
-if [[ "$t2_desc_probes" -eq 0 ]]; then
-  pass "2b: RC_MULTIPLEXER=none reads no boot descriptor out of the image"
+if [[ "$t2_desc_probes" -le 1 ]]; then
+  pass "2b: RC_MULTIPLEXER=none adds no multiplexer read of the boot descriptor (${t2_desc_probes} read, the state one)"
 else
-  fail "2b: RC_MULTIPLEXER=none read the image's boot descriptor" "$(cat "$T2_DOCKER_LOG")"
+  fail "2b: RC_MULTIPLEXER=none read the image's boot descriptor more than once" "$(cat "$T2_DOCKER_LOG")"
 fi
 
 # NEGATIVE CONTROL for 2b: the SAME run with a named multiplexer must produce

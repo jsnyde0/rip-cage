@@ -445,43 +445,37 @@ _doctor_format_host_auth_probe() {
 
 # _doctor_format_transcript_persistence_probe NAME
 #
-# rip-cage-aa4t: reports whether this cage's ~/.claude/projects is
-# host-bound, via _cage_claude_projects_host_bound (cli/lib/msb_runtime.sh).
-# Since rip-cage-mxr8 the cage CONFIG declares this mount (the shipped
-# template carries it; rc appends nothing) -- a "not host-bound" result names
-# a cage whose config lacks the line, or an old cage predating it.
-# WARN, never FAIL: this is a legacy/edge state, not a broken cage -- the
-# cage itself is otherwise fine, it just cannot survive a cold-recreate
-# (`rc up --replace`) without losing in-flight caged-claude conversation
-# transcripts (cli/up.sh's _up_warn_transcript_loss warns about that path
-# and proceeds). A "couldn't check"
-# result (msb inspect itself failed) is reported as INFO, not WARN -- a
-# transient inspect hiccup must not read as "this cage lost persistence".
+# rip-cage-aa4t, generic since rip-cage-n7kw.16.3: reports whether every state
+# dir this cage's image declares (boot descriptor tools[].state; the claude
+# recipe declares ~/.claude/projects and ~/.claude/sessions) is host-bound on
+# the live cage, via _cage_state_host_bound (cli/up.sh). The cage CONFIG
+# declares those mounts (rc appends nothing), so "not host-bound" names a
+# config that lacks the row, or an old cage predating it.
+# WARN, never FAIL: the cage works; it just cannot survive a cold recreate
+# (`rc up --replace`) without losing that state (_up_warn_transcript_loss
+# warns on that path and proceeds). "Couldn't check" (msb inspect or the
+# image's descriptor unreadable) is INFO, not WARN -- a transient hiccup must
+# not read as "this cage lost persistence". Shape advice specific to one tool
+# (a whole-~/.claude mount, a legacy whole-dir row) is that recipe's boot step's
+# to print, not rc's.
 _doctor_format_transcript_persistence_probe() {
   local name="$1"
-  local _tp_rc=0
-  _cage_claude_projects_host_bound "$name" || _tp_rc=$?
+  local _tp_rc=0 _tp_dirs
+  _cage_state_host_bound "$name" || _tp_rc=$?
   case "$_tp_rc" in
     0)
-      # rip-cage-2slc: a whole-~/.claude mount persists sessions but is the
-      # UNSUPPORTED shape (ADR-027 D5): bound, yet WARN, naming the two lines.
-      if _msb_inspect_json "$name" 2>/dev/null | jq -e '.config.mounts[]? | select(.host != null and .guest == "/home/agent/.claude")' >/dev/null 2>&1; then
-        local _tw_src _tw_key="<project key>"
-        _tw_src=$(_msb_label "$name" "rc.source.path" 2>/dev/null || true)
-        [[ -n "$_tw_src" ]] && _tw_key=$(_rc_host_project_key "$_tw_src")
-        echo "WARN — this cage mounts the whole ~/.claude, an UNSUPPORTED shape (ADR-027 D5): sessions do persist, but the host's own Claude settings apply and every project's transcripts are writable from the cage; replace that mount line with the template's two lines, ~/.claude/projects/${_tw_key} and ~/.claude/sessions/<cage>, then run 'rc up --replace <project>'"
+      if [[ -n "${_UP_STATE_DECLS:-}" ]]; then
+        echo "OK — every state dir the image declares is host-bound (persists across a recreate): $(cut -f2 <<<"$_UP_STATE_DECLS" | paste -sd' ' -)"
       else
-        echo "OK — ~/.claude/projects is host-bound (this cage's project key persists across a recreate)"
+        echo "OK — the image declares no agent state dirs (boot descriptor tools[].state), so a recreate has nothing declared to lose"
       fi
       ;;
     1)
-      local _tp_src _tp_key="<project key>"
-      _tp_src=$(_msb_label "$name" "rc.source.path" 2>/dev/null || true)
-      [[ -n "$_tp_src" ]] && _tp_key=$(_rc_host_project_key "$_tp_src")
-      echo "WARN — ~/.claude/projects is NOT host-bound on this cage (no mounted projects/<key> matches this project's key ${_tp_key}); add the shipped template's ~/.claude/projects/${_tp_key} and ~/.claude/sessions/<cage> mount lines to its config (placeholders filled, see the cage-config skill), then 'rc up --replace' to gain host session persistence — that recreate warns loudly first, because it would lose any in-flight caged-claude conversations on this cage"
+      _tp_dirs=$(awk -F'\t' '{print $2 " (" $1 ")"}' <<<"$_RC_STATE_UNBOUND" | paste -sd',' - | sed 's/,/, /g')
+      echo "WARN — declared state is NOT host-bound on this cage: ${_tp_dirs}; add a host mount row for each to its config (the cage-config skill writes them; the shipped template carries the default image's), then 'rc up --replace' to gain persistence — that recreate warns loudly first, because it would lose the state now on the cage's overlay"
       ;;
     *)
-      echo "INFO — could not determine host-bind status for ~/.claude/projects (msb inspect check failed)"
+      echo "INFO — could not determine whether the declared state dirs are host-bound (msb inspect or the image's boot descriptor could not be read)"
       ;;
   esac
 }

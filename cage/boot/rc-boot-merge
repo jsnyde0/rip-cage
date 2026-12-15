@@ -47,6 +47,18 @@ for _frag in "$@"; do
     exit 1
   fi
 
+  # tools[].state (rip-cage-n7kw.16.3): absolute guest dirs only. rc creates the host
+  # source of rows under them and checks them against mounts; a relative or `..` entry
+  # has no one meaning, so refuse it at build time (fail loud) rather than ship it.
+  if ! jq -e '(.tools // []) | all(
+        (has("state") | not)
+        or ((.state | type) == "array"
+            and (.state | all(type == "string" and startswith("/")
+                 and (test("(^|/)\\.\\.(/|$)") | not)))))' "$_frag" >/dev/null 2>&1; then
+    echo "rc-boot-merge: ERROR: fragment '$_frag' has a tools[].state that is not a list of absolute guest paths without '..' (each entry names a dir the tool keeps state in, e.g. \"/home/agent/.claude/projects\")." >&2
+    exit 1
+  fi
+
   _out="${DESC}.merging.$$"
   # daemons/multiplexers append; tools replace-by-name (so an extension can give
   # an existing tool a launch wrapper without duplicating its entry).

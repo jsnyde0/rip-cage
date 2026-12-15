@@ -9,8 +9,8 @@ set -uo pipefail
 # behind the fake runtime (tests/_fake-runtime-lib.sh): no cage, no daemon.
 #
 #   A  a mount row whose host source is absent is REFUSED before any msb call
-#      (text and --output json), naming the source and the row; rc's own seeded
-#      session dirs are exempt
+#      (text and --output json), naming the source and the row;
+#      rows under the state dirs the image declares (tools[].state) are exempt
 #   B  a host piece with no row in the config is WARNED, with the exact line
 #      (resolved path); a row or a commented row silences it
 #   C  a host skill/agent/commands symlink no row reaches is WARNED, with the
@@ -51,6 +51,8 @@ export HOME="${T}/home"
 export XDG_CONFIG_HOME="${T}/home/.config"
 export XDG_STATE_HOME="${T}/home/.local/state"
 export PATH="${FAKE_BIN}:${PATH}"
+# rip-cage-n7kw.16.3: the stock image's descriptor, so rc knows its state dirs
+export FAKE_DOCKER_BOOT_DESCRIPTOR_FILE="${REPO_ROOT}/cage/boot/boot.json"
 unset RC_STATE_DIR RC_CAGE_CONF RC_IMAGE
 
 mkdir -p "$HOME/.claude" "$T/ws" "$T/conf" "$T/cwd"
@@ -108,7 +110,7 @@ fi
 mk_conf "$T/conf/a2.yaml"
 run_up up --dry-run --conf "$T/conf/a2.yaml" "$T/ws"
 if [[ "$EX" -eq 0 && "$ERR" != *"Error:"* ]]; then
-  pass "A3: rc's own seeded projects/sessions rows are exempt (a minimal config passes)"
+  pass "A3: rows under the image's declared state dirs are exempt (a minimal config passes)"
 else
   fail "A3: minimal config refused: exit=${EX} err=${ERR}"
 fi

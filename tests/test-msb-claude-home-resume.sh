@@ -13,9 +13,11 @@
 # exactly as instructed. It exercises the ACTUAL shipped
 # claude-session-wrapper.sh (examples/claude/claude-session-wrapper.sh) --
 # mounted and invoked as-is, not reimplemented -- and the ACTUAL shipped
-# _seed_claude_home_dirs() (cli/up.sh, sourced from `rc`) for the fix side.
+# _up_precreate_state_sources() (cli/up.sh, sourced from `rc`; generic since
+# rip-cage-n7kw.16.3, driven by the stock descriptor's tools[].state) for the
+# fix side.
 #
-# SCENARIO A (fix present): _seed_claude_home_dirs pre-creates projects/ and
+# SCENARIO A (fix present): _up_precreate_state_sources pre-creates projects/ and
 #   sessions/ in the claude-home root BEFORE the first mount/boot. A planted
 #   codeword survives a cold cage recreate: (a) the host-side .jsonl
 #   transcript itself contains the real codeword post-recreate (the
@@ -146,7 +148,7 @@ SAFETY_STAMP=$(mktemp)
 ERR_DIR=$(mktemp -d)
 
 # ===========================================================================
-# SCENARIO A -- fix present: _seed_claude_home_dirs pre-creates projects/
+# SCENARIO A -- fix present: _up_precreate_state_sources pre-creates projects/
 # and sessions/ BEFORE the claude-home root is ever mounted.
 # ===========================================================================
 echo ""
@@ -156,10 +158,14 @@ _build_scratch_claude_home "$SCRATCH_A"
 
 # Drive the ACTUAL shipped helper (cli/up.sh, sourced from rc), not a
 # reimplementation of the mkdir -p -- this is the exact fix under test.
-bash -c "source '${RC}'; _seed_claude_home_dirs '${SCRATCH_A}/claude-dir'"
+printf 'mounts:\n  - "%s:/home/agent/.claude"\n' "${SCRATCH_A}/claude-dir" > "${SCRATCH_A}/conf.yaml"
+bash -c 'source "$1"
+  _UP_STATE_DECLS=$(_rc_state_decls "$(cat "$2")")
+  _up_precreate_state_sources "$3" "$(_protected_paths_conf_bind_mounts "$3")"' \
+  _ "$RC" "$(dirname "$RC")/cage/boot/boot.json" "${SCRATCH_A}/conf.yaml"
 
 if [[ -d "${SCRATCH_A}/claude-dir/projects" && -d "${SCRATCH_A}/claude-dir/sessions" ]]; then
-  pass "A0: _seed_claude_home_dirs pre-created projects/+sessions/ before first mount"
+  pass "A0: _up_precreate_state_sources pre-created projects/+sessions/ before first mount"
 else
   fail "A0: pre-create did not happen" "$(ls -la "${SCRATCH_A}/claude-dir")"
 fi
@@ -221,7 +227,7 @@ echo ""
 echo "=== SCENARIO B (fix ABSENT -- negative control): same sequence, no pre-create ==="
 SCRATCH_B=$(mktemp -d)
 _build_scratch_claude_home "$SCRATCH_B"
-# Deliberately do NOT call _seed_claude_home_dirs -- this is the exact
+# Deliberately do NOT call _up_precreate_state_sources -- this is the exact
 # pre-rip-cage-xuy8 state: claude-dir/ exists (mount source must exist to
 # mount at all) but projects/ and sessions/ inside it do not.
 if [[ ! -d "${SCRATCH_B}/claude-dir/projects" && ! -d "${SCRATCH_B}/claude-dir/sessions" ]]; then

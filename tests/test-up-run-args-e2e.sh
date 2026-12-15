@@ -50,6 +50,9 @@ RC="${REPO_ROOT}/rc"
 source "${SCRIPT_DIR}/_cage-conf-lib.sh"
 
 GM_FAKEBIN="${SCRIPT_DIR}/golden-master/lib/fake-bin"
+# rip-cage-n7kw.16.3: the stock image's descriptor, so rc knows the state dirs
+# whose config rows it creates before msb create (tools[].state).
+export GM_DOCKER_BOOT_DESCRIPTOR_FILE="${REPO_ROOT}/cage/boot/boot.json"
 # shellcheck source=tests/golden-master/lib/scrub.sh
 source "${SCRIPT_DIR}/golden-master/lib/scrub.sh"
 FAILURES=0

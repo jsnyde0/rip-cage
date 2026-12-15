@@ -13,7 +13,7 @@
 #     the fake-bin shim under the checkout) -> <GM_ROOT> / <REPO_ROOT>.
 #     Both the nominal path and its OS-resolved realpath are scrubbed (macOS
 #     /tmp -> /private/tmp symlink), AND both are scrubbed in their
-#     `tr -c 'A-Za-z0-9' '-'`-SLUGIFIED form (`rc up`'s RC_HOST_PROJECT_KEY derivation
+#     `tr -c 'A-Za-z0-9' '-'`-SLUGIFIED form (Claude's project-key derivation
 #     emits this — a plain path-substring scrub can't catch it, the slashes
 #     are already gone). See `gm_scrub_root_script` for the ordering
 #     invariant (realpath-before-nominal) this requires.

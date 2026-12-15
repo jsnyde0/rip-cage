@@ -95,6 +95,9 @@ chmod +x "${BIN}/docker" "${BIN}/msb"
 H="${T}/home"
 WS="${T}/ws"
 mkdir -p "$H/.config/rip-cage" "$WS"
+# the session sources exist, as on a host that has run Claude: this fake image
+# serves no boot descriptor, so rc creates none (rip-cage-n7kw.16.3)
+mkdir -p "${H}/.claude/projects/$(printf '%s' "$WS" | tr -c 'A-Za-z0-9' '-')" "${H}/.claude/sessions/t"
 CONF="${T}/cage.yaml"
 cat > "$CONF" <<CONF
 image: rip-cage:latest
@@ -110,6 +113,10 @@ network:
 CONF
 
 MUTATING='^(docker (save|tag|pull|build|load|run|image (tag|pull|load|build))|msb (load|create|pull|start|stop|remove|rm|image (load|pull)))( |$)'
+# rip-cage-n7kw.16.3: `docker run --rm ... -c 'cat /etc/rip-cage/boot.json'` is rc
+# READING the image's boot descriptor (a throwaway container, --pull never under
+# --dry-run), not a write; it is filtered out before the MUTATING match.
+READ_DESC='cat /etc/rip-cage/boot.json$'
 
 # _run_up RC_SCRIPT [--dry-run] -> OUT, RCODE; call log reset first.
 _run_up() {
@@ -128,8 +135,8 @@ if [[ "$_st" == "1" ]]; then pass "fixture: docker and msb disagree (drift statu
 echo "=== N: rc up --dry-run on the drift fixture ==="
 _run_up "${REPO_ROOT}/rc" --dry-run
 if [[ $RCODE -eq 0 ]]; then pass "N1 rc up --dry-run exits 0"; else fail "N1 exit ${RCODE}: $(tail -5 <<<"$OUT")"; fi
-if grep -Eq "$MUTATING" "$CALL_LOG"; then
-  fail "N2 dry-run made a mutating runtime call: $(grep -E "$MUTATING" "$CALL_LOG" | head -3 | tr '\n' ';')"
+if grep -v "$READ_DESC" "$CALL_LOG" | grep -Eq "$MUTATING"; then
+  fail "N2 dry-run made a mutating runtime call: $(grep -v "$READ_DESC" "$CALL_LOG" | grep -E "$MUTATING" | head -3 | tr '\n' ';')"
 else
   pass "N2 call log holds no save/tag/pull/build/load/create ($(wc -l < "$CALL_LOG" | tr -d ' ') read-only calls)"
 fi
@@ -159,7 +166,7 @@ if cmp -s "${R}/cli/up.sh" "${R}/cli/up.sh.bak"; then
   fail "R1 could not remove the guard in the scratch copy (anchor line changed?)"
 else
   _run_up "${R}/rc" --dry-run
-  if grep -Eq "$MUTATING" "$CALL_LOG"; then
+  if grep -v "$READ_DESC" "$CALL_LOG" | grep -Eq "$MUTATING"; then
     pass "R1 without the guard, --dry-run reaches a mutating call (N2 goes red)"
   else
     fail "R1 guard removed but no mutating call observed -- N2 cannot go red"

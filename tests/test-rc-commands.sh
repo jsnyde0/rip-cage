@@ -1756,7 +1756,9 @@ if [[ -s "$_RC_CMDS_RT_LOG" ]]; then
 else
   fail "audit: the fake docker/msb pair logged no call — the PATH prepend is not in effect, so calls may be reaching the real binaries"
 fi
-_rc_cmds_writes=$(grep -E '^(docker|msb) (pull|tag|push|save|load|build|rmi|image (rm|load|tag|pull|push)|create|run|start|rm|remove)( |$)' "$_RC_CMDS_RT_LOG" || true)
+# rip-cage-n7kw.16.3: `docker run --rm ... -c 'cat /etc/rip-cage/boot.json'` is rc
+# reading the image's boot descriptor (a throwaway container), not a write.
+_rc_cmds_writes=$(grep -v 'cat /etc/rip-cage/boot.json$' "$_RC_CMDS_RT_LOG" | grep -E '^(docker|msb) (pull|tag|push|save|load|build|rmi|image (rm|load|tag|pull|push)|create|run|start|rm|remove)( |$)' || true)
 if [[ -z "$_rc_cmds_writes" ]]; then
   pass "audit: no docker/msb write verb was issued by any case"
 else

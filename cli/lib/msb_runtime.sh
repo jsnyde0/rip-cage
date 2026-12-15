@@ -641,57 +641,44 @@ _msb_secret_violations_from_trace_log() {
 }
 
 
-# _rc_host_project_key PATH -- echo the directory name host Claude gives PATH
-# under ~/.claude/projects: every byte outside [A-Za-z0-9] becomes `-` (QA
-# observed `proj C.d_x` -> `proj-C-d-x`; rip-cage-p4ss.7). The one definition rc up,
-# the dry-run, the host-bound check and the cage-config skill all follow.
-# Assumption (not verified): Claude maps non-ASCII per character; `tr` here is
-# per byte, so a non-ASCII path can yield more `-` than Claude writes.
-_rc_host_project_key() {
-  printf '%s' "$1" | tr -c 'A-Za-z0-9' '-'
+# _rc_state_decls DESC_JSON -- print "TOOL<TAB>DIR" for each tools[].state
+# entry of a boot descriptor (rip-cage-n7kw.16.3): the guest dirs a recipe
+# declares its tool keeps state in that must outlive a recreate. Only absolute
+# paths without a `..` component are printed (rc-boot-merge refuses the others
+# at build time; this read skips them rather than trusting the build).
+_rc_state_decls() {
+  jq -r '(.tools // [])[] | select((.name // "") != "") | .name as $n
+         | (.state // []) | if type == "array" then .[] else empty end
+         | select(type == "string") | sub("/+$"; "") | select(. != "")
+         | [$n, .] | @tsv' <<<"$1" 2>/dev/null \
+    | awk -F'\t' '$2 ~ /^\// && $2 !~ /(^|\/)\.\.(\/|$)/'
 }
 
-
-# _cage_claude_projects_host_bound NAME
-#
-# rip-cage-aa4t: predicate for the `rc up --replace` transcript-persistence warning.
-# `rc up --replace` cold-recreates a cage (stop -> remove -> create); the guest's
-# ephemeral rootfs overlay is destroyed by that recreate. A cage whose
-# config mounts ~/.claude/projects/<project key> (the shipped template's line; since
-# rip-cage-mxr8 rc appends none itself) keeps caged-claude conversation
-# transcripts across a recreate -- but a config without that line, or a cage
-# created by a pre-2026-07-08 `rc`, keeps them ONLY on the doomed overlay. This predicate distinguishes that legacy state from
-# the current one by reading the same `msb inspect NAME --format json`
-# `.config.mounts[]` shape _doctor_dead_file_mounts already reads (`host`/
-# `guest` fields; only `type == "Bind"` entries carry `host` at all).
-#
-# Returns:
-#   0 -- host-bound (a mounts[] entry has host != null and guest is
-#        "/home/agent/.claude/projects/<key>" -- the narrowed shape the
-#        template mounts, ADR-027 D5 -- where <key> is the key rc computes from
-#        the cage's rc.source.path label (a mount of any OTHER key is not
-#        bound: the transcripts land on the overlay); or the legacy whole
-#        "/home/agent/.claude/projects". With no readable label, any
-#        projects/<key> counts.)
-#   1 -- NOT host-bound (mounts[] readable, no such entry -- the legacy,
-#        transcript-loss-risk state this bead guards against)
-#   2 -- COULDN'T CHECK (msb inspect itself failed, e.g. cage gone or
-#        unresponsive) -- deliberately DISTINCT from 1 so callers (the
-#        `rc up --replace` warning, the doctor probe) can warn-and-proceed instead of
-#        spuriously refusing/failing on a transient inspect hiccup.
-_cage_claude_projects_host_bound() {
-  local name="$1"
-  local raw _src _key=""
-  raw=$(_msb_inspect_json "$name") || return 2
-  local mounts_json
-  mounts_json=$(jq -c '.config.mounts // []' <<<"$raw" 2>/dev/null) || return 2
-  _src=$(jq -r '.config.labels["rc.source.path"] // empty' <<<"$raw" 2>/dev/null) || _src=""
-  [[ -n "$_src" ]] && _key=$(_rc_host_project_key "$_src")
-  if jq -e --arg k "$_key" '.[]? | select(.host != null and (.guest == "/home/agent/.claude/projects" or .guest == "/home/agent/.claude" or ($k == "" and (.guest | startswith("/home/agent/.claude/projects/"))) or ($k != "" and .guest == ("/home/agent/.claude/projects/" + $k))))' \
-      <<<"$mounts_json" >/dev/null 2>&1; then
-    return 0
-  fi
+# _rc_state_dir_persisted DIR GUESTS -- 0 when a host bind's guest path in
+# GUESTS (one per line) equals DIR, is an ancestor of it, or lies under it.
+# Below counts because a narrowed row (the claude template's projects/<key>)
+# persists the part of the dir that matters; whether the tool writes there is
+# the recipe's to check at boot. Named volumes are not in GUESTS. debt: msb
+# volumes survive a recreate too; widen if a recipe wants one.
+_rc_state_dir_persisted() {
+  local _d="$1" _g
+  while IFS= read -r _g; do
+    [[ -n "$_g" ]] || continue
+    _g="${_g%/}"
+    [[ -z "$_g" ]] && return 0
+    [[ "$_g" == "$_d" || "$_d" == "$_g"/* || "$_g" == "$_d"/* ]] && return 0
+  done <<<"$2"
   return 1
+}
+
+# _rc_state_unpersisted DECLS GUESTS -- print each "TOOL<TAB>DIR" line of
+# DECLS whose dir no guest path in GUESTS persists.
+_rc_state_unpersisted() {
+  local _t _d
+  while IFS=$'\t' read -r _t _d; do
+    [[ -n "$_d" ]] || continue
+    _rc_state_dir_persisted "$_d" "$2" || printf '%s\t%s\n' "$_t" "$_d"
+  done <<<"$1"
 }
 
 

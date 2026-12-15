@@ -238,8 +238,13 @@ unset _rc_asset _rc_mount
 # from the host, so sessions are visible to host tools (cass) and survive
 # container destroy. Inside the container, Claude Code keys sessions by
 # /workspace, so we symlink ~/.claude/projects/-workspace to the host's
-# encoded project key (passed in via RC_HOST_PROJECT_KEY) to unify history
-# with sessions started outside the cage.
+# encoded project key to unify history with sessions started outside the cage.
+# rc hands every hook the host project path as RC_HOST_WORKSPACE (ADR-027 D3);
+# Claude's key encoding is this recipe's knowledge, so it lives here, not in rc
+# (rip-cage-n7kw.16.3): every byte outside [A-Za-z0-9] becomes `-` (QA observed
+# `proj C.d_x` -> `proj-C-d-x`). The cage-config skill writes rows with the same
+# rule. Assumption (not verified): Claude maps non-ASCII per character; `tr` is
+# per byte, so a non-ASCII path can yield more `-` than Claude writes.
 #
 # Fallback: when no bind mount is present (the cage config omits the
 # template's ~/.claude/projects/<key> line -- rc appends none since rip-cage-mxr8 --
@@ -254,25 +259,70 @@ _is_mountpoint() {
     END { exit !found }' "${2:-/proc/mounts}"
 }
 
+# _rc_mount_below DIR [MOUNTS_FILE]: 0 when some mountpoint lies strictly below DIR.
+_rc_mount_below() {
+  MP="$1/" awk 'BEGIN { p = ENVIRON["MP"] } { f = $2
+      gsub(/\\040/, " ", f); gsub(/\\011/, "\t", f); gsub(/\\012/, "\n", f); gsub(/\\134/, "\\", f)
+      if (index(f, p) == 1) { found=1; exit } }
+    END { exit !found }' "${2:-/proc/mounts}"
+}
+
+# _rc_claude_key HOST_PATH: print Claude's project key for a host path.
+_rc_claude_key() {
+  printf '%s' "$1" | tr -c 'A-Za-z0-9' '-'
+}
+
+# _rc_claude_mount_shape_warn KEY [MOUNTS_FILE]: one WARNING (stderr) for a
+# session-mount shape this recipe supports less well than the template's two
+# lines. rc warns generically, before boot, when the image's declared state dirs
+# (boot-fragment.json tools[].state) are not mounted at all; the Claude-specific
+# shapes are this hook's to name (rip-cage-n7kw.16.3). They print in rc up's
+# boot output; none refuses.
+_rc_claude_mount_shape_warn() {
+  local _k="$1" _mf="${2:-/proc/mounts}" _tpl
+  # shellcheck disable=SC2088  # a literal ~ in a message, not a path
+  _tpl="~/.claude/projects/${_k:-<project key>} and ~/.claude/sessions/<cage>"
+  if _is_mountpoint /home/agent/.claude "$_mf"; then
+    echo "[rip-cage] WARNING: the cage config mounts the whole ~/.claude, an UNSUPPORTED shape (ADR-027 D5): the cage runs on your host Claude settings and CLAUDE.md, and every project's transcripts and memory are readable and writable from this cage. Sessions still persist. To fix: replace that mount line with the template's two lines, ${_tpl}, then rc up --replace." >&2
+  elif _is_mountpoint /home/agent/.claude/projects "$_mf"; then
+    echo "[rip-cage] WARNING: the cage config mounts the whole ~/.claude/projects dir, so every project's transcripts and memory are readable and writable from this cage. Sessions still persist; to narrow, replace the line with the template's ${_tpl} lines (ADR-027 D5)." >&2
+  elif [ -n "$_k" ] && ! _is_mountpoint "/home/agent/.claude/projects/${_k}" "$_mf" \
+      && _rc_mount_below /home/agent/.claude/projects "$_mf"; then
+    echo "[rip-cage] WARNING: the cage config mounts a ~/.claude/projects/<key> dir, but not this project's key ${_k}, so Claude's transcripts for this project land on the cage's overlay and a recreate loses them. Fix the row to ~/.claude/projects/${_k} on both sides, then rc up --replace." >&2
+  fi
+  return 0
+}
+
+_rc_key=""
+if [ -n "${RC_HOST_WORKSPACE:-}" ]; then
+  _rc_key="$(_rc_claude_key "$RC_HOST_WORKSPACE")"
+else
+  # debt: RC_HOST_PROJECT_KEY is the name rc exported before rip-cage-n7kw.16.3;
+  # a cage created by that rc keeps it until recreated. Delete this fallback in
+  # the release after the one that ships RC_HOST_WORKSPACE.
+  _rc_key="${RC_HOST_PROJECT_KEY:-}"
+fi
+_rc_claude_mount_shape_warn "$_rc_key"
+
 # The template mounts only THIS project's key dir (ADR-027 D5), so the mountpoint
 # to find is projects/<key>; a legacy config mounting the whole projects dir
 # still counts.
 if _is_mountpoint /home/agent/.claude/projects \
-    || { [ -n "${RC_HOST_PROJECT_KEY:-}" ] && _is_mountpoint "/home/agent/.claude/projects/${RC_HOST_PROJECT_KEY}"; }; then
+    || { [ -n "$_rc_key" ] && _is_mountpoint "/home/agent/.claude/projects/${_rc_key}"; }; then
   echo "[rip-cage] Sessions persisted to host (~/.claude/projects bind-mounted)"
-  if [ -n "${RC_HOST_PROJECT_KEY:-}" ]; then
-    mkdir -p "/home/agent/.claude/projects/${RC_HOST_PROJECT_KEY}"
+  if [ -n "$_rc_key" ]; then
+    mkdir -p "/home/agent/.claude/projects/${_rc_key}"
     # Symlink the container-side key (-workspace) to the host-side key so all
     # sessions for this project land in the same folder on the host.
     if [ ! -e /home/agent/.claude/projects/-workspace ] || [ -L /home/agent/.claude/projects/-workspace ]; then
-      # `--` terminator: RC_HOST_PROJECT_KEY starts with `-` (encoded "/")
-      ln -sfn -- "${RC_HOST_PROJECT_KEY}" /home/agent/.claude/projects/-workspace
-      echo "[rip-cage] Linked -workspace → ${RC_HOST_PROJECT_KEY}"
+      # `--` terminator: the key starts with `-` (encoded "/")
+      ln -sfn -- "${_rc_key}" /home/agent/.claude/projects/-workspace
+      echo "[rip-cage] Linked -workspace → ${_rc_key}"
     else
       echo "[rip-cage] Warning: /home/agent/.claude/projects/-workspace exists as a real directory — leaving alone to avoid clobbering data" >&2
     fi
   else
-    echo "[rip-cage] Warning: RC_HOST_PROJECT_KEY unset — sessions will land under -workspace/ on host (not unified with host project key)" >&2
+    echo "[rip-cage] Warning: RC_HOST_WORKSPACE unset — sessions will land under -workspace/ on host (not unified with host project key)" >&2
   fi
 elif [ -d /home/agent/.claude-state ]; then
   sudo -n /usr/local/lib/rip-cage/own-agent-dir claude-state 2>/dev/null || true

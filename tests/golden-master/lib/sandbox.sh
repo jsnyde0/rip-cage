@@ -24,6 +24,9 @@ GM_DIR="$(cd "${GM_LIB_DIR}/.." && pwd)"
 REPO_ROOT="$(cd "${GM_DIR}/../.." && pwd)"
 RC="${REPO_ROOT}/rc"
 GM_FAKEBIN="${GM_LIB_DIR}/fake-bin"
+# rip-cage-n7kw.16.3: the fake docker serves the stock image's boot descriptor, so
+# rc reads the state dirs it declares (tools[].state) as it would on a real host.
+GM_DOCKER_BOOT_DESCRIPTOR_FILE="${GM_DOCKER_BOOT_DESCRIPTOR_FILE:-${REPO_ROOT}/cage/boot/boot.json}"
 
 # Fixed (non-mktemp, non-random) scratch-root NAME, but per-PROCESS-unique
 # scratch-root PATH: the default fallback nests the fixed leaf directory

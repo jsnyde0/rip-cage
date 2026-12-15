@@ -100,9 +100,20 @@ requested, or `attach` failed. Run the `attach` command by hand inside the cage
 
 ## `tools[]` — how an agent binary launches
 
-An entry is a `name` (required) and an optional `launch`. `launch` wraps how the
-tool STARTS: the base image bakes one generic wrapper per agent binary; the entry
-supplies the command it runs.
+An entry is a `name` (required), an optional `launch` and an optional `state`.
+`launch` wraps how the tool STARTS: the base image bakes one generic wrapper per
+agent binary; the entry supplies the command it runs.
+
+`state` lists the absolute guest dirs where the tool keeps state that must
+outlive a cage recreate (conversation transcripts, say): the claude recipe
+declares `["/home/agent/.claude/projects", "/home/agent/.claude/sessions"]`.
+rc reads it host-side and names no tool: it creates the host source of each
+config mount row at, below or above such a dir before boot, warns before boot
+when no host mount persists one, and warns before a recreate (and in `rc doctor`)
+that would lose it. The mount rows themselves stay in the cage config (the
+`cage-config` skill writes them). `rc-boot-merge` refuses a relative or `..`
+entry. Because a same-name fragment replaces the whole entry, a fragment that
+overrides an agent's `launch` must repeat its `state`.
 
 There is no boot-step field. `tools[].init` is retired: `rc-boot-merge` refuses a
 fragment that carries it, and init on an older image prints a WARNING and ignores
@@ -120,7 +131,7 @@ agent launches without ending up with two entries fighting.
 
 | What you see | Why | Where to look |
 |---|---|---|
-| build aborts inside `rc-boot-merge` | fragment missing, unparseable, descriptor unwritable, or a `tools[]` entry carries the retired `init` | `jq . <fragment>`; is the image `FROM` the rip-cage base? Move an `init` command into a hook file |
+| build aborts inside `rc-boot-merge` | fragment missing, unparseable, descriptor unwritable, a `tools[]` entry carries the retired `init`, or a `state` entry is not an absolute path without `..` | `jq . <fragment>`; is the image `FROM` the rip-cage base? Move an `init` command into a hook file; write `state` entries as absolute guest paths |
 | init prints "tools[].init ... is ignored" | an image built before the refusal still carries `init` | rebuild with the step as a hook file in `/etc/rip-cage/init.d` |
 | init exits non-zero naming a field and an entry | a required field is missing or empty (fail-loud, ADR-001) | the `_readme`'s per-array required list |
 | init restarts a daemon whose pid exists | recorded pid is the wrapper's, or the daemon is wedged | add `exec` in `start` |

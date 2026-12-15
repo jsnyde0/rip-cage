@@ -9,7 +9,7 @@
     "empty makes init exit non-zero naming the field and the entry (ADR-001 fail-loud):",
     "  daemons[]      name (req)  start (req)  health (req)  state_dir  restart  health_timeout",
     "  multiplexers[] name (req)  start (req)  attach (req)  exec  new_session  teardown",
-    "  tools[]        name (req)  launch",
+    "  tools[]        name (req)  launch  state",
     "",
     "Every start/health/attach/launch value is a shell command string, run",
     "with `sh -c`. Multiplexer hooks receive the --session name as $1.",
@@ -28,6 +28,12 @@
     "restarts; with an exec-prefixed start it stops the daemon too, without exec it",
     "kills only the wrapper shell and the server survives as an orphan. A daemon",
     "that dies instantly logs a WARNING every 5s until the next init run.",
+    "",
+    "tools[].state lists the absolute guest dirs where the tool keeps state that must",
+    "outlive a cage recreate (the claude recipe: ~/.claude/projects, ~/.claude/sessions).",
+    "rc reads it host-side: it creates the host source of each config mount row at or",
+    "under such a dir, warns before boot when no host mount persists one, and warns",
+    "before a recreate that would lose it. rc-boot-merge refuses a relative or `..` entry.",
     "",
     "tools[].launch wraps how the tool STARTS (the base image bakes one generic",
     "wrapper per agent binary; the entry supplies its command). A one-shot boot",
@@ -50,7 +56,15 @@
   "daemons": [],
   "multiplexers": [],
   "tools": [
-    { "name": "claude" },
-    { "name": "pi" }
+    {
+      "name": "claude",
+      "state": [
+        "/home/agent/.claude/projects",
+        "/home/agent/.claude/sessions"
+      ]
+    },
+    {
+      "name": "pi"
+    }
   ]
 }

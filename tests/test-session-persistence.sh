@@ -2,8 +2,9 @@
 # Test: Claude Code session JSONL logs persist to host (rip-cage-dn2)
 #
 # Validates the CLI (rc up) path for session persistence:
-#   1. `rc --dry-run up` advertises the projects/sessions bind-mounts + RC_HOST_PROJECT_KEY
-#      for the CLI path.
+#   1. `rc --dry-run up` advertises the projects/sessions bind-mounts + RC_HOST_WORKSPACE
+#      (the host project path; the claude recipe's hook derives the key from it,
+#      rip-cage-n7kw.16.3) for the CLI path.
 #   2. End-to-end: a file written inside the container at
 #      ~/.claude/projects/-workspace/ lands on the host under
 #      ~/.claude/projects/<encoded-host-path>/ and survives `rc destroy`.
@@ -89,19 +90,20 @@ EXPECTED_DRY_KEY=$(printf '%s' "$DRY_PROJECT_RESOLVED" | tr -c 'A-Za-z0-9' '-')
 
 # rip-cage-mxr8: the CONFIG owns the projects/sessions mounts (cage_conf_for
 # writes the template's two lines); rc appends neither and warns when a config
-# lacks one. No warning here means the fixture config carries both.
+# persists none of the state dirs the image declares (rip-cage-n7kw.16.3). No
+# warning here means the fixture config carries both.
 # The "Would run:" argv line is required too, so an rc that errored out before
 # the plan (DRY_OUT is captured with || true) cannot pass by printing nothing.
 if echo "$DRY_OUT" | grep -q "^Would run: msb create" \
-    && ! echo "$DRY_OUT" | grep -q "does not mount ~/.claude/projects\|does not mount ~/.claude/sessions"; then
+    && ! echo "$DRY_OUT" | grep -q "mounts nothing there from the host"; then
   check "dry-run: plan printed, fixture config carries the projects/sessions mounts (no warning)" pass
 else
   check "dry-run: plan printed, fixture config carries the projects/sessions mounts (no warning)" fail
 fi
-if echo "$DRY_OUT" | grep -q "RC_HOST_PROJECT_KEY=$EXPECTED_DRY_KEY"; then
-  check "dry-run sets RC_HOST_PROJECT_KEY=$EXPECTED_DRY_KEY" pass
+if echo "$DRY_OUT" | grep -qF "RC_HOST_WORKSPACE=$DRY_PROJECT_RESOLVED"; then
+  check "dry-run sets RC_HOST_WORKSPACE=$DRY_PROJECT_RESOLVED (hook key: $EXPECTED_DRY_KEY)" pass
 else
-  check "dry-run sets RC_HOST_PROJECT_KEY" fail "(actual output below)\n$DRY_OUT"
+  check "dry-run sets RC_HOST_WORKSPACE" fail "(actual output below)\n$DRY_OUT"
 fi
 
 echo ""
@@ -188,12 +190,12 @@ else
   check "-workspace symlink resolves to host project key" fail "got '$LINK_TARGET' expected '$HOST_KEY'"
 fi
 
-# RC_HOST_PROJECT_KEY env propagated
-ENV_KEY=$(msb exec "$CONTAINER_NAME" -- printenv RC_HOST_PROJECT_KEY 2>/dev/null || true)
-if [[ "$ENV_KEY" == "$HOST_KEY" ]]; then
-  check "RC_HOST_PROJECT_KEY env set in container" pass
+# RC_HOST_WORKSPACE env propagated (the hook derived HOST_KEY from it, above)
+ENV_WS=$(msb exec "$CONTAINER_NAME" -- printenv RC_HOST_WORKSPACE 2>/dev/null || true)
+if [[ "$ENV_WS" == "$E2E_PROJECT_RESOLVED" ]]; then
+  check "RC_HOST_WORKSPACE env set in container" pass
 else
-  check "RC_HOST_PROJECT_KEY env set in container" fail "got '$ENV_KEY'"
+  check "RC_HOST_WORKSPACE env set in container" fail "got '$ENV_WS' expected '$E2E_PROJECT_RESOLVED'"
 fi
 
 # Write a session-like file from inside the container, via the -workspace symlink.

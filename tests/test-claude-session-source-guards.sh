@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# tests/test-claude-session-source-guards.sh -- _seed_claude_session_sources
-# guards (rip-cage-glef, from the p4ss.7 non-author QA):
+# tests/test-claude-session-source-guards.sh -- the guards of the generic
+# state-source pre-create, _up_precreate_state_sources (rip-cage-glef from the
+# p4ss.7 non-author QA; generic since rip-cage-n7kw.16.3), run with the claude
+# recipe's declaration as the stock image carries it (cage/boot/boot.json):
 #   G1 a clean config seeds its two source dirs and warns about nothing
 #   G2 two cage configs naming one ~/.claude/sessions/<name> make rc warn,
 #      naming the other config; distinct names do not
@@ -14,6 +16,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RC="${RC_UNDER_TEST:-${SCRIPT_DIR}/../rc}"
+DESC="${SCRIPT_DIR}/../cage/boot/boot.json"
 FAILURES=0
 TOTAL=0
 pass() { TOTAL=$((TOTAL + 1)); echo "PASS  [$TOTAL] $1"; }
@@ -38,7 +41,9 @@ EOF
 }
 seed() { # CONF -> stderr in ERR, rc in SEED_RC
   ERR="${T}/err"
-  HOME="$H" XDG_CONFIG_HOME="$XDG" bash -c 'source "$1"; _seed_claude_session_sources "$2"' _ "$RC" "$1" > /dev/null 2> "$ERR"
+  HOME="$H" XDG_CONFIG_HOME="$XDG" bash -c 'source "$1"
+    _UP_STATE_DECLS=$(_rc_state_decls "$(cat "$3")")
+    _up_precreate_state_sources "$2" "$(_protected_paths_conf_bind_mounts "$2")"' _ "$RC" "$1" "$DESC" > /dev/null 2> "$ERR"
   SEED_RC=$?
 }
 

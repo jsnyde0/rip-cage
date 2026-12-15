@@ -107,6 +107,13 @@ fi
 if [[ "${1:-}" == "inspect" && -n "${FAKE_MSB_INSPECT_FILE:-}" && ( ! -e "${FAKE_MSB_INSPECT_FILE}" || -e "${FAKE_MSB_INSPECT_FILE}.removed" ) ]]; then exit 1; fi
 FAKE
   cat "${_bin}/msb.part" >> "${_bin}/msb"; rm -f "${_bin}/msb.part"
+  # rip-cage-n7kw.16.3: `docker run ... -c 'cat /etc/rip-cage/boot.json'` (rc reading
+  # the image's boot descriptor through docker, tried before msb) prints
+  # $FAKE_DOCKER_BOOT_DESCRIPTOR_FILE when that file exists; otherwise the empty
+  # exit 0 below reads as "unreadable", as before. Point it at cage/boot/boot.json
+  # for the stock image's declarations (tools[].state).
+  # shellcheck disable=SC2016  # expanded by the fake at call time
+  printf '[[ "${1:-}" == "run" && "${!#}" == "cat /etc/rip-cage/boot.json" && -n "${FAKE_DOCKER_BOOT_DESCRIPTOR_FILE:-}" && -e "${FAKE_DOCKER_BOOT_DESCRIPTOR_FILE}" ]] && { cat "${FAKE_DOCKER_BOOT_DESCRIPTOR_FILE}"; exit 0; }\n' >> "${_bin}/docker"
   printf 'exit 0\n' >> "${_bin}/docker"
   printf 'exit 0\n' >> "${_bin}/msb"
   printf '%s\n' "$_bin"

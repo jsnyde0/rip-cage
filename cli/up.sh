@@ -345,96 +345,6 @@ _check_lfs_stubs() {
 }
 
 
-# _seed_claude_home_dirs — provisioning-time directory seeding for a
-# claude-home root, BEFORE it is ever mounted into a cage (rip-cage-xuy8, S3
-# of the msb migration epic rip-cage-tsf2).
-#
-# ADR-029 D4 resume-path corollary / rip-cage-1ujn footgun: the in-guest
-# claude-session-wrapper.sh (examples/claude/claude-session-wrapper.sh) only
-# symlinks ~/.claude/projects and ~/.claude/sessions into its per-session
-# config dir IF those dirs already exist in the mounted claude-home at
-# wrapper-run time. If either is absent on first boot, the wrapper instead
-# creates fresh, EPHEMERAL copies inside the per-session dir -- Claude Code
-# session state then never lands on the host-mounted claude-home, and a
-# later resume attempt against a recreated cage silently finds nothing,
-# with no error signal anywhere in the loop.
-#
-# This must run BEFORE the claude-home root is first mounted (create time),
-# not just once per project -- the Docker up-path (below) and the msb
-# create-path (S6) both call it on their respective claude-home root.
-#
-# Idempotent (mkdir -p): safe to call on every `rc up`/create, never
-# clobbers content already written into projects/ or sessions/.
-#
-# Parameters: $1  claude_home_root — the host directory that will be (or
-#                 already is) mounted as the cage's claude-home.
-_seed_claude_home_dirs() {
-  local _claude_home_root="$1"
-  mkdir -p "${_claude_home_root}/projects" "${_claude_home_root}/sessions"
-}
-
-
-# _seed_claude_session_sources CONF — create the host directories a config's
-# narrowed session mounts name (rip-cage-p4ss.7, ADR-027 D5). The template
-# mounts ~/.claude/projects/<project key> and ~/.claude/sessions/<cage>, not
-# the whole dirs, and a bind source must exist before msb create. Only string
-# mounts whose host side sits under ~/.claude/projects/ or ~/.claude/sessions/
-# are touched, and never a path with a `..` component; nothing else in the
-# config is created for the operator. Idempotent; no yq or no config: silent.
-# rip-cage-glef: a source with a symlink below projects/ or sessions/ is
-# skipped with a warning (mkdir -p would create through a planted link), and a
-# sessions source another cage config also mounts is named in a warning (the
-# two cages' sessions would mix). Neither refuses: the cage still boots.
-_seed_claude_session_sources() {
-  local _conf="$1" _entry _src _h _hr _root _rel _walk _seg _tail _oc _oe _cdir _skip
-  [[ -n "$_conf" && -r "$_conf" ]] || return 0
-  command -v yq &>/dev/null || return 0
-  _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
-  _cdir="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects"
-  while IFS= read -r _entry; do
-    [[ -n "$_entry" ]] || continue
-    _src="${_entry%%:*}"
-    [[ "$_src" == *..* ]] && continue
-    for _h in "$HOME" "$_hr"; do
-      _root=""
-      case "$_src" in
-        "${_h}/.claude/projects/"?*) _root="${_h}/.claude/projects" ;;
-        "${_h}/.claude/sessions/"?*) _root="${_h}/.claude/sessions" ;;
-      esac
-      [[ -n "$_root" ]] || continue
-      _skip=""
-      _rel="${_src#"${_root}/"}"
-      _walk="$_root"
-      while [[ -n "$_rel" ]]; do
-        _seg="${_rel%%/*}"
-        [[ "$_rel" == */* ]] && _rel="${_rel#*/}" || _rel=""
-        _walk="${_walk}/${_seg}"
-        if [[ -L "$_walk" ]]; then
-          echo "Warning: cage config ${_conf} names ${_src}, but ${_walk} is a symlink; rc will not create anything through it. Replace the link with a real directory, or point the mount at the link's target directory." >&2
-          _skip=1
-          break
-        fi
-      done
-      [[ -n "$_skip" ]] || mkdir -p -- "$_src"
-      if [[ -z "$_skip" && "$_root" == */sessions && -d "$_cdir" ]]; then
-        _tail="${_src#"${_root}/"}"
-        for _oc in "$_cdir"/*.yaml; do
-          [[ -f "$_oc" && "$_oc" != *.tools.yaml && ! "$_oc" -ef "$_conf" ]] || continue
-          while IFS= read -r _oe; do
-            _oe="${_oe%%:*}"
-            if [[ "$_oe" == */.claude/sessions/"${_tail}" ]]; then
-              echo "Warning: cage config ${_conf} and ${_oc} both mount the sessions dir ${_src}; the two cages' sessions will mix. Give each cage its own ~/.claude/sessions/<name> (ADR-027 D5)." >&2
-              break
-            fi
-          done < <(yq -r '.mounts // [] | .[] | select(tag == "!!str")' "$_oc" 2>/dev/null)
-        done
-      fi
-      break
-    done
-  done < <(yq -r '.mounts // [] | .[] | select(tag == "!!str")' "$_conf" 2>/dev/null)
-}
-
-
 # _up_prepare_docker_mounts — build the mount (-v) portion of run_args.
 #
 # Globals read:    wt_detected, wt_name, wt_main_git (set by _up_detect_worktree)
@@ -567,23 +477,15 @@ _up_prepare_docker_mounts() {
   done
   unset _pi_env_vars _pi_var
 
-  # Claude session persistence to host (rip-cage-dn2)
-  # THE CONFIG OWNS THE TWO MOUNTS (rip-cage-mxr8, ADR-031 D2/D3). The shipped
-  # template declares ~/.claude/projects and ~/.claude/sessions in its mounts:
-  # list; rc used to append the same pair here too, and msb refuses two mounts
-  # on one guest path, so a template config could not boot. A mount line is
-  # exactly what a config holds, so rc appends nothing. What stays rc-side is
-  # the host preparation no config can express: seeding the two dirs so the
-  # config's mount sources exist (rip-cage-xuy8, ADR-029 D4), the per-project
-  # key dir, and RC_HOST_PROJECT_KEY, which init-rip-cage.sh uses to unify the
-  # -workspace project key with the host's encoded path key.
-  # _up_warn_claude_home_mounts names the lines when a config lacks them.
-  _seed_claude_home_dirs "${HOME}/.claude"
-  local _host_project_key
-  _host_project_key=$(_rc_host_project_key "$_path")
-  mkdir -p "${HOME}/.claude/projects/${_host_project_key}"
-  _seed_claude_session_sources "${_UP_CAGE_CONF:-}"
-  _UP_RUN_ARGS+=(-e "RC_HOST_PROJECT_KEY=${_host_project_key}")
+  # Agent-state persistence (rip-cage-dn2; generic since rip-cage-n7kw.16.3).
+  # THE CONFIG OWNS THE MOUNTS (rip-cage-mxr8, ADR-031 D2/D3): rc appends none.
+  # What stays rc-side is the host preparation no config can express: creating
+  # the host source of each row that sits at or under a dir the image declares
+  # as persistent state (tools[].state), so a fresh project's rows can bind.
+  # RC_HOST_WORKSPACE hands init hooks the host project path (ADR-027 D3); the
+  # claude recipe's init step derives Claude's project key from it.
+  _up_precreate_state_sources "${_UP_CAGE_CONF:-}" "${_UP_MOUNT_ROWS:-}"
+  _UP_RUN_ARGS+=(-e "RC_HOST_WORKSPACE=${_path}")
 
   # THE TOOL-DECLARED DATA MOUNTS WENT WITH THE MANIFEST (ADR-031 D4). A tool
   # that needs a host directory now gets it from the project's own cage config
@@ -1522,99 +1424,148 @@ _up_check_conf_secrets() {
 }
 
 
-# _up_warn_claude_home_mounts CONF
+# _up_state_decls_load IMG [never]
 #
-# rip-cage-mxr8: the Claude-home mounts belong to the config (ADR-031 D2/D3;
-# rc appends none), and a config missing the session pair gets ONE line per
-# miss, before any msb call. Warns, never refuses: it still boots.
+# rip-cage-n7kw.16.3, the persistent agent-state seam. A recipe declares, in
+# its boot-descriptor fragment, the guest dirs where its tool keeps state that
+# must outlive a cage recreate: tools[].state, a list of absolute guest paths
+# (the claude recipe declares ~/.claude/projects and ~/.claude/sessions). rc
+# names no tool here: it reads whatever the image declares (ADR-005 D12).
 #
-#   projects / sessions -- A config without them boots, but a cold recreate
-#     (every allowlist edit is one) loses the running Claude session. The
-#     warning names the exact template line to add.
-#   skills, commands, agents, CLAUDE.md, pi pieces -- also config rows now
-#     (rip-cage-1spv, ADR-027 D5); _up_warn_missing_projection_rows names
-#     the ones a config lacks. There is no skills guard here any more: a row
-#     at /home/agent/.rc-context/skills is the supported shape.
-#
-# Reads the config with yq, a pure read, so it runs under --dry-run too. No
-# yq or no readable config: silent, same as the checks above.
-_up_warn_claude_home_mounts() {
-  local _conf="$1" _name="${2:-<CAGE-NAME>}" _path="${3:-}"
-  [[ -n "$_conf" && -r "$_conf" ]] || return 0
-  command -v yq &>/dev/null || return 0
-
-  local _targets="" _entry _guest _host _sess_whole=0
-  while IFS= read -r _entry; do
-    [[ -n "$_entry" ]] || continue
-    _host="${_entry%%:*}"
-    _host="${_host%/}"
-    _guest="${_entry#*:}"
-    _guest="${_guest%%:*}"
-    _guest="${_guest%/}"
-    # A sessions line is narrow when its HOST side is a per-cage dir below
-    # ~/.claude/sessions; the guest path alone cannot tell (both shapes mount at
-    # /home/agent/.claude/sessions). String-form mounts only.
-    [[ "$_guest" == /home/agent/.claude/sessions && "$_host" == */.claude/sessions ]] && _sess_whole=1
-    _targets+="${_guest}"$'\n'
-  done < <(yq -r '.mounts // [] | .[] | select(tag == "!!str")' "$_conf" 2>/dev/null)
-  while IFS= read -r _guest; do
-    [[ -n "$_guest" ]] && _targets+="${_guest%/}"$'\n'
-  done < <(yq -r '.mounts // [] | .[] | select(tag == "!!map") | .target // ""' "$_conf" 2>/dev/null)
-
-  # The hint names a resolved HOME: msb does not follow a host-side symlink in
-  # a bind source, so a line built from an unresolved HOME could fail at boot.
-  local _home _sub _key _hint _have
-  local -a _legacy=()
-  _home=$(cd "$HOME" 2>/dev/null && pwd -P) || _home="$HOME"
-  _key=$(_rc_host_project_key "$_path")
-  [[ -n "$_path" ]] || _key="<HOST_PROJECT_KEY>"
-  # rip-cage-2slc: a mount of the WHOLE ~/.claude is unsupported (ADR-027 D5).
-  # One warning names the posture and the template's two narrowed lines, then
-  # the function stops: the per-subdir checks below would call that shape
-  # "unbound" (false: it persists everything) or "legacy" (a second warning).
-  # rc does nothing else -- init and the mounts run as configured.
-  if grep -qxF "/home/agent/.claude" <<<"$_targets"; then
-    {
-      echo "Warning: cage config ${_conf} mounts the whole ~/.claude, which is UNSUPPORTED."
-      echo "  What you lose: the cage's own permission settings and host-tool wiring are not applied,"
-      echo "  the cage runs on your host Claude settings and CLAUDE.md, Claude has no .claude.json of its own,"
-      echo "  and the cage can write every project's transcripts and memory."
-      echo "  Sessions do persist; rc changes nothing."
-      echo "  To fix: in that config, replace the ~/.claude mount line with these two lines:"
-      echo "    - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\""
-      echo "    - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\""
-      echo "  Then run 'rc up --replace <project>': a running cage keeps its old mounts until it is recreated (ADR-027 D5)."
-    } >&2
+# Sets _UP_STATE_DECLS to one "TOOL<TAB>DIR" line per declared dir and returns
+# 0, or returns 1 when the image's descriptor cannot be read (image absent,
+# docker and msb both unable to read it) — "unknown", which every caller keeps
+# distinct from "declares nothing". A successful read is cached per image for
+# the rest of this rc run, so one rc up costs one descriptor read.
+_UP_STATE_DECLS=""
+_UP_STATE_DECLS_KNOWN=0
+_UP_STATE_DECLS_IMG=""
+_up_state_decls_load() {
+  local _img="$1" _desc
+  if [[ "$_UP_STATE_DECLS_KNOWN" == 1 && "$_UP_STATE_DECLS_IMG" == "$_img" ]]; then
     return 0
   fi
-  for _sub in projects sessions; do
-    # The narrowed shape (ADR-027 D5) mounts ~/.claude/projects/<key> at the same
-    # guest subpath; sessions mounts a per-cage host dir at the guest sessions
-    # dir. A legacy whole-dir mount also counts: it persists sessions, it is
-    # only the wider shape.
-    # A mount of projects/<other key> does not count: the cage's transcripts
-    # land under its own key, off the mount (QA fold-in).
-    _have=0
-    grep -qxF "/home/agent/.claude/${_sub}" <<<"$_targets" && _have=1
-    [[ "$_sub" == projects ]] && grep -qxF "/home/agent/.claude/projects/${_key}" <<<"$_targets" && _have=1
-    if [[ "$_have" -eq 1 ]]; then
-      if [[ "$_sub" == projects ]]; then
-        grep -qxF "/home/agent/.claude/projects" <<<"$_targets" && _legacy+=("$_sub")
+  _desc=$(_up_read_boot_descriptor "$_img" "${2:-never}") || return 1
+  _UP_STATE_DECLS=$(_rc_state_decls "$_desc")
+  _UP_STATE_DECLS_KNOWN=1
+  _UP_STATE_DECLS_IMG="$_img"
+  return 0
+}
+
+# _up_image_local IMG -- 0 when docker or msb holds IMG locally (no pull).
+_up_image_local() {
+  { _docker_usable && docker image inspect "$1" >/dev/null 2>&1; } || _msb_image_present "$1"
+}
+
+# _up_state_row_declared GUEST -- 0 when a config row's guest path is at or
+# under a declared state dir (the rows pre-create may make, and the ones the
+# absent-source check exempts).
+_up_state_row_declared() {
+  local _g="${1%/}" _t _d
+  while IFS=$'\t' read -r _t _d; do
+    [[ -n "$_d" ]] || continue
+    [[ "$_g" == "$_d" || "$_g" == "$_d"/* ]] && return 0
+  done <<<"${_UP_STATE_DECLS:-}"
+  return 1
+}
+
+# _up_precreate_state_sources CONF ROWS
+#
+# Before msb create, for every config bind row that touches a declared state
+# dir: a row AT or BELOW the dir gets its host source created (a bind source
+# must exist, and a fresh project has no transcript dir yet); a row ABOVE it
+# (a whole-home row) gets the declared dir created inside its source, so the
+# tool finds its dir on the host from first boot (rip-cage-1ujn: a dir created
+# later lands on the overlay). Rows that touch no declared dir are never
+# created for the operator. Idempotent; creates nothing when the image
+# declares nothing.
+#
+# Guards (rip-cage-glef, generalised): a source holding `..` is skipped; a
+# target that is itself a symlink, or has a symlink at a component it walks
+# (below the declared dir's host counterpart, or below an above-row's source),
+# is skipped with a warning — mkdir -p would create through a planted link. A source that
+# another cage config in the projects dir also mounts is named in a warning:
+# the two cages' state would mix. Neither refuses; the cage still boots (the
+# absent-source check names a source still missing).
+_up_precreate_state_sources() {
+  local _conf="$1" _rows="$2" _h _g _m _t _d _target _root _rel _cdir _oc _oh _og _om _made
+  [[ -n "${_UP_STATE_DECLS:-}" ]] || return 0
+  _cdir="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects"
+  while IFS=$'\t' read -r _h _g _m; do
+    [[ "$_h" == /* && -n "$_g" ]] || continue
+    [[ "$_h" == *..* ]] && continue
+    _h="${_h%/}" _g="${_g%/}" _made=""
+    while IFS=$'\t' read -r _t _d; do
+      [[ -n "$_d" ]] || continue
+      if [[ "$_g" == "$_d" ]]; then
+        _target="$_h" _root="" _rel=""
+      elif [[ "$_g" == "$_d"/* ]]; then
+        # Below the declared dir: the components under its host counterpart
+        # are the ones to walk (the counterpart itself is the operator's).
+        _rel="${_g#"$_d"/}" _target="$_h"
+        if [[ "$_h" == */"$_rel" ]]; then _root="${_h%/"$_rel"}"; else _root="" _rel=""; fi
+      elif [[ "$_d" == "$_g"/* ]]; then
+        # Above the declared dir (a whole-home row): create the declared dir
+        # inside the row's source, so the tool's dir is on the host from boot.
+        _rel="${_d#"$_g"/}" _target="${_h}/${_rel}" _root="$_h"
       else
-        [[ "$_sess_whole" -eq 1 ]] && _legacy+=("$_sub")
+        continue
       fi
-    else
-      if [[ "$_sub" == projects ]]; then
-        _hint="${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}"
-      else
-        _hint="${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions"
-      fi
-      echo "Warning: cage config ${_conf} does not mount ~/.claude/${_sub}$([[ "$_sub" == projects ]] && echo "/${_key} (this project's key)"), so Claude sessions will not survive a cage recreate. Add this line to its mounts: (the shipped template carries it, with placeholders): - \"${_hint}\"" >&2
-    fi
-  done
-  if [[ ${#_legacy[@]} -gt 0 ]]; then
-    echo "Warning: cage config ${_conf} mounts the whole ~/.claude/${_legacy[*]// /, ~/.claude/} dir, so every project's transcripts and memory (and every cage's session files) are readable and writable from inside this cage. Sessions still persist; to narrow, replace the line(s) with: - \"${_home}/.claude/projects/${_key}:/home/agent/.claude/projects/${_key}\" and - \"${_home}/.claude/sessions/${_name}:/home/agent/.claude/sessions\" (ADR-027 D5)." >&2
+      _up_precreate_one "$_conf" "$_target" "$_root" "$_rel" && _made=1
+    done <<<"$_UP_STATE_DECLS"
+    [[ -n "$_made" && -d "$_cdir" ]] || continue
+    for _oc in "$_cdir"/*.yaml; do
+      [[ -f "$_oc" && "$_oc" != *.tools.yaml && ! "$_oc" -ef "$_conf" ]] || continue
+      while IFS=$'\t' read -r _oh _og _om; do
+        _oh="${_oh%/}"
+        if [[ "$_oh" == "$_h" ]] || { [[ -e "$_oh" ]] && [[ "$_oh" -ef "$_h" ]]; }; then
+          echo "Warning: cage config ${_conf} and ${_oc} both mount the state dir ${_h}; the two cages' state will mix. Give each cage its own source dir (the shipped template's per-cage line shows the shape, ADR-027 D5)." >&2
+          break
+        fi
+      done < <(_protected_paths_conf_bind_mounts "$_oc" 2>/dev/null)
+    done
+  done <<<"$_rows"
+}
+
+# _up_precreate_one CONF TARGET ROOT REL -- mkdir -p TARGET unless it, or a
+# component of REL walked below ROOT, is a symlink (warned, returns 1). An
+# empty ROOT walks nothing. Returns 0 when TARGET exists afterwards.
+_up_precreate_one() {
+  local _conf="$1" _target="$2" _root="$3" _rel="$4" _walk _seg
+  if [[ -L "$_target" ]]; then
+    echo "Warning: cage config ${_conf} names ${_target}, but it is a symlink; rc will not create anything through it. Replace the link with a real directory, or point the mount at the link's target directory." >&2
+    return 1
   fi
+  if [[ -n "$_root" ]]; then
+    _walk="$_root"
+    while [[ -n "$_rel" ]]; do
+      _seg="${_rel%%/*}"
+      [[ "$_rel" == */* ]] && _rel="${_rel#*/}" || _rel=""
+      _walk="${_walk}/${_seg}"
+      if [[ -L "$_walk" ]]; then
+        echo "Warning: cage config ${_conf} names ${_target}, but ${_walk} is a symlink; rc will not create anything through it. Replace the link with a real directory, or point the mount at the link's target directory." >&2
+        return 1
+      fi
+    done
+  fi
+  [[ -e "$_target" ]] || mkdir -p -- "$_target"
+  [[ -d "$_target" ]]
+}
+
+# _up_warn_unpersisted_state CONF ROWS
+#
+# On the create path (and its --dry-run preview), before msb create: one
+# warning per declared state dir the config persists from no host bind (equal, ancestor or below, _rc_state_dir_persisted). Such a
+# cage boots, but a cold recreate (every allowlist edit is one) loses that
+# state. Warns, never refuses. Unknown declarations (image unreadable): silent.
+_up_warn_unpersisted_state() {
+  local _conf="$1" _rows="$2" _guests _t _d
+  [[ -n "${_UP_STATE_DECLS:-}" ]] || return 0
+  _guests=$(cut -f2 <<<"$_rows")
+  while IFS=$'\t' read -r _t _d; do
+    [[ -n "$_d" ]] || continue
+    echo "Warning: the image declares that ${_t} keeps state at ${_d}, but cage config ${_conf} mounts nothing there from the host, so a cold recreate loses it. Add a mount row for it (the shipped template carries the default image's lines; the cage-config skill writes them)." >&2
+  done < <(_rc_state_unpersisted "$_UP_STATE_DECLS" "$_guests")
   return 0
 }
 
@@ -1760,29 +1711,56 @@ _up_guest_path_reaches() {
 # that boot anyway, naming only a mount hash, so the refusal costs nothing and
 # names the row. Since rc stopped projecting ~/.claude/skills and friends
 # itself, a row for a piece the host no longer has is the common way to hit
-# it. Exempt: the two per-key session dirs rc creates itself
-# (_seed_claude_session_sources) and a source with no leading `/` (an msb
-# named volume).
+# it. Exempt: a row at or under a state dir the image declares
+# (tools[].state), whose source _up_precreate_state_sources creates before
+# msb create, and a source with no leading `/` (an msb named volume).
+#
+# rip-cage-n7kw.16.3: the descriptor is read only when some source is absent.
+# When the image is not local yet (a first rc up builds or pulls it AFTER this
+# preflight), rc cannot tell a state row from any other, so an absent source
+# is not refused here:
+# _UP_MOUNT_SOURCES_DEFERRED is set and _up_create_cage re-runs this check
+# after the image is provisioned and the state sources are created.
 #
 # QA fold-in R3: msb validates sources only at boot, so when NAME is a RUNNING
 # cage of this PATH and rc up is not recreating it (--replace), the row only
 # WARNS: attaching starts no VM, and refusing would block a legitimate attach
 # over a source that was deleted after the cage booted.
 _up_check_mount_sources() {
-  local _conf="$1" _rows="$2" _cname="${3:-}" _cpath="${4:-}" _h _g _m _hr _bad="" _n=0
-  _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
+  local _conf="$1" _rows="$2" _cname="${3:-}" _cpath="${4:-}" _h _g _m _bad="" _n=0 _img _absent=""
+  while IFS=$'\t' read -r _h _g _m; do
+    [[ "$_h" == /* && ! -e "$_h" ]] && _absent=1 && break
+  done <<<"$_rows"
+  [[ -n "$_absent" ]] || return 0
+  # Some source is absent: only now is the image's state declaration worth a
+  # read (one throwaway container). Unreadable with the image present locally
+  # is fail-closed (nothing exempt); unreadable because the image is not built
+  # or pulled yet defers the refusal to after provisioning (see below).
+  _img=$(_up_conf_image "$_conf")
+  if [[ "${_UP_STATE_DECLS_KNOWN:-0}" != 1 ]] && ! _up_state_decls_load "$_img" \
+      && _up_image_local "$_img"; then
+    _UP_STATE_DECLS_KNOWN=1 _UP_STATE_DECLS="" _UP_STATE_DECLS_IMG="$_img"
+  fi
   while IFS=$'\t' read -r _h _g _m; do
     [[ "$_h" == /* ]] || continue
     [[ -e "$_h" ]] && continue
-    if [[ "$_h" != *..* ]]; then
-      case "$_h" in
-        "${HOME}/.claude/projects/"?*|"${HOME}/.claude/sessions/"?*|"${_hr}/.claude/projects/"?*|"${_hr}/.claude/sessions/"?*) continue ;;
-      esac
-    fi
+    # A row at or under a declared state dir: pre-create makes its source
+    # before msb create (rip-cage-n7kw.16.3), unless it holds `..`.
+    [[ "$_h" != *..* ]] && _up_state_row_declared "$_g" && continue
     _n=$((_n + 1))
     _bad+="  ${_h}  (row \"${_h}:${_g}$([[ "$_m" == ro ]] && echo ":ro")\")"$'\n'
   done <<<"$_rows"
   [[ "$_n" -eq 0 ]] && return 0
+  if [[ "${_UP_STATE_DECLS_KNOWN:-0}" != 1 && -z "${_UP_MOUNT_SOURCES_FINAL:-}" ]]; then
+    _UP_MOUNT_SOURCES_DEFERRED=1
+    if [[ "${DRY_RUN:-}" == "true" ]]; then
+      {
+        echo "Note: cage config ${_conf} has ${_n} mount row(s) whose host source does not exist, and the image's boot descriptor could not be read yet to tell which are agent state rc creates. The real rc up refuses any still absent after it provisions the image:"
+        printf '%s' "$_bad"
+      } >&2
+    fi
+    return 0
+  fi
   if [[ -n "$_cname" && "${_UP_MSB_REPLACE:-false}" != "true" ]] \
      && [[ "$(_msb_sandbox_state "$_cname" 2>/dev/null)" == "running" ]] \
      && [[ "$(_msb_label "$_cname" rc.source.path 2>/dev/null)" == "$_cpath" ]]; then
@@ -1797,6 +1775,7 @@ _up_check_mount_sources() {
     echo "Error: cage config ${_conf} has ${_n} mount row(s) whose host source does not exist, so msb would fail the boot naming only a mount hash (rip-cage-1spv):"
     printf '%s' "$_bad"
     echo "Delete the row (that piece is then off), or restore the source. Refusing before the cage is created or started."
+    if [[ -z "${_UP_STATE_DECLS:-}" ]]; then echo "The image declares no agent state dirs (boot descriptor tools[].state), so rc created none of these. If one is agent state, the image may predate those declarations (rip-cage-n7kw.16.3): run 'rc build'."; fi
   } >&2
   _UP_ABSENT_SOURCES_SUMMARY=$(printf '%s' "$_bad" | sed -e 's/^  //' | paste -sd';' -)
   return 1
@@ -2093,18 +2072,54 @@ _up_warn_uncovered_symlinks() {
 # transient inspect hiccup must not produce a scary line about data loss.
 _up_warn_transcript_loss() {
   local _name="$1"
-  local _tl_rc=0
-  _cage_claude_projects_host_bound "$_name" || _tl_rc=$?
+  local _tl_rc=0 _t _d
+  _cage_state_host_bound "$_name" || _tl_rc=$?
   case "$_tl_rc" in
     0) return 0 ;;
     1)
-      log "WARNING: this cage's ~/.claude/projects/<project key> is NOT host-bound on ${_name} (its config lacks the mount, or the cage predates it) — this recreate discards the guest's ephemeral overlay, so any in-flight caged-claude conversation transcripts on it are LOST. The recreated cage persists sessions to the host only if its config mounts ~/.claude/projects/<project key> and ~/.claude/sessions/<cage> (the two shipped-template lines; rc up warns when they are missing)."
+      while IFS=$'\t' read -r _t _d; do
+        [[ -n "$_d" ]] || continue
+        log "WARNING: ${_name} has no host mount at ${_d}, where its image declares ${_t} keeps state -- this recreate discards the guest's ephemeral overlay, so that state (an agent's in-flight conversation transcripts, say) is LOST. The recreated cage keeps it only if its config mounts that dir from the host (rc up warns, before any msb call, when the config lacks such a row)."
+      done <<<"$_RC_STATE_UNBOUND"
       ;;
     *)
-      log "WARNING: could not determine whether the cage's ~/.claude/projects mount is host-bound on ${_name} (msb inspect check failed) — proceeding with the recreate without the transcript-loss check."
+      log "WARNING: could not determine whether ${_name}'s declared state dirs are host-bound (msb inspect or the image's boot descriptor could not be read) -- proceeding with the recreate without the state-loss check."
       ;;
   esac
   return 0
+}
+
+# _cage_state_host_bound NAME
+#
+# rip-cage-aa4t, made generic by rip-cage-n7kw.16.3: predicate for the
+# `rc up --replace` / stopped-cage-converge state-loss warning and the rc
+# doctor probe. A recreate destroys the guest's ephemeral overlay; state a
+# recipe declared (tools[].state) survives only where the LIVE cage has a host
+# bind at, above or below it (_rc_state_dir_persisted). Reads the same
+# `msb inspect NAME --format json` `.config.mounts[]` shape
+# _doctor_dead_file_mounts reads (only Bind entries carry `host`).
+#
+# Which declarations: the image the cage was created from, by the reference
+# msb recorded; when that no longer reads, the cage config's current image.
+# debt: an image tag rebuilt without the recipe makes this read the new
+# declaration; upgrade when a missed warning is reported.
+#
+# Returns 0 every declared dir persisted (or none declared); 1 some not, named
+# in _RC_STATE_UNBOUND ("TOOL<TAB>DIR" lines); 2 could not check (inspect or
+# descriptor unreadable) -- kept distinct from 1 so callers warn-and-proceed
+# instead of crying data loss on a transient hiccup.
+_cage_state_host_bound() {
+  local name="$1" raw guests img
+  _RC_STATE_UNBOUND=""
+  raw=$(_msb_inspect_json "$name") || return 2
+  guests=$(jq -r '(.config.mounts // [])[] | select(.host != null) | .guest // empty' <<<"$raw" 2>/dev/null) || return 2
+  img=$(jq -r '.config.image.Oci.reference // empty' <<<"$raw" 2>/dev/null) || img=""
+  if [[ -z "$img" ]] || ! _up_state_decls_load "$img"; then
+    _up_state_decls_load "$(_up_conf_image "${_UP_CAGE_CONF:-}")" || return 2
+  fi
+  _RC_STATE_UNBOUND=$(_rc_state_unpersisted "$_UP_STATE_DECLS" "$guests")
+  [[ -z "$_RC_STATE_UNBOUND" ]] && return 0
+  return 1
 }
 
 
@@ -3317,8 +3332,10 @@ _up_preflight_config() {
     exit 1
   fi
 
-  # rip-cage-mxr8: warn-only, before any msb call; see the function header.
-  _up_warn_claude_home_mounts "$_UP_CAGE_CONF" "$_conf_name" "$path"
+  # rip-cage-n7kw.16.3: the rows are kept for the create path, which reads the
+  # image's state declarations (tools[].state), warns and pre-creates.
+  _UP_MOUNT_ROWS="$_up_mount_rows"
+  _UP_MOUNT_SOURCES_DEFERRED=""
 
   # rip-cage-n7kw.16.2: the projection-rows list the two projection warnings
   # below read. A missing or malformed list refuses (fail closed, before any
@@ -3899,7 +3916,7 @@ _up_dry_run_report_human() {
   echo "Would ${would_action#would_} container $name for $path"
   # rip-cage-tsf2.9: name the cold-recreate tradeoff in the converge preview.
   [[ "$would_action" == "would_converge" ]] && \
-    echo "  (cold-recreate: guest scratch overlay discarded; host mounts + Claude sessions survive)"
+    echo "  (cold-recreate: guest scratch overlay discarded; host mounts, and the agent state they hold, survive)"
   # Image absent on new-container path — surface pull/build intent (test-pull-first.sh Tests 3+4).
   if [[ "$_cfg_pull" == true ]]; then
     echo "Would pull ${_UP_BOOT_IMAGE} with msb (this cage config's image:, not in msb's cache) and create container"
@@ -3928,9 +3945,7 @@ _up_dry_run_report_human() {
   for _dry_gc in ${_UP_GUEST_FILE_COVERS[@]+"${_UP_GUEST_FILE_COVERS[@]}"}; do
     echo "Would cover ${_dry_gc} in-guest before init (protected file inside a read-only mount, rip-cage-849o)"
   done
-  local _dry_host_key
-  _dry_host_key=$(_rc_host_project_key "$path")
-  echo "Would set RC_HOST_PROJECT_KEY=${_dry_host_key} (unifies -workspace sessions with host project key)"
+  echo "Would set RC_HOST_WORKSPACE=${path} (the host project path, for init hooks)"
   [[ "$would_action" != "would_attach" ]] && echo "Would run init script"
 
   # THE ARGV IS THE LAUNCHER'S CONTRACT. The "Would mount" lines above are
@@ -3952,6 +3967,9 @@ _up_dry_run_report_human() {
   # running under --dry-run (fail-closed default) rather than silently
   # start running under the dry-run preview.
   if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
+    # rip-cage-n7kw.16.3: the create path's state warning, previewed (a read only).
+    _up_state_decls_load "$(_up_conf_image "$_UP_CAGE_CONF")" || true
+    _up_warn_unpersisted_state "$_UP_CAGE_CONF" "${_UP_MOUNT_ROWS:-}"
     _up_print_hidden_repos would
     _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
   fi
@@ -4330,7 +4348,21 @@ _up_create_cage() {
   # rip-cage-1f59.2: _rc_multiplexer intentionally NOT unset here — used by the new-container
   # attach block below. It is unset after that block.
 
+  # rip-cage-n7kw.16.3: the image exists now; read its state declarations (one
+  # read per rc up, cached) and warn, before any msb create, about a declared
+  # dir the config persists from no host mount.
+  _up_state_decls_load "$(_up_conf_image "$_UP_CAGE_CONF")" || true
+  _up_warn_unpersisted_state "$_UP_CAGE_CONF" "${_UP_MOUNT_ROWS:-}"
+
   _up_prepare_docker_mounts "$path" "$name"
+
+  # The absent-source refusal preflight deferred (see _up_check_mount_sources),
+  # now final: state sources exist, so an absent row is a real miss.
+  if [[ -n "${_UP_MOUNT_SOURCES_DEFERRED:-}" ]] \
+      && ! _UP_MOUNT_SOURCES_FINAL=1 _up_check_mount_sources "$_UP_CAGE_CONF" "${_UP_MOUNT_ROWS:-}" "$name" "$path"; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} has mount row(s) whose host source does not exist: ${_UP_ABSENT_SOURCES_SUMMARY:-see stderr}" "MOUNT_SOURCE_ABSENT"
+    exit 1
+  fi
 
   _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory"
 
