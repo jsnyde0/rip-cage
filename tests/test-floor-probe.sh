@@ -32,6 +32,11 @@
 #   F7  an owned_dirs entry naming /etc as agent's folder fails rc up's
 #       pre-init probe run with FAIL: floor: owned-dirs, before own-dir runs
 #       (rip-cage-sk79.3).
+#   F8  a declared daemon user (rip-cage-sk79.5.5) that is uid 0, whose primary
+#       gid is agent's, or whose home is 0755 fails with FAIL: floor:
+#       declared-user <name>; a /usr/local/bin link into agent's home fails
+#       with FAIL: floor: exec-reach; a declared-user start naming /tmp fails
+#       with FAIL: floor: declared-user-hooks. All stop rc up before init.
 #
 # Each negative case also carries a NEGATIVE CONTROL: an init that died of
 # something unrelated would satisfy "exited non-zero" vacuously, so the
@@ -577,6 +582,64 @@ else
     tail -15 "$WORK/owneddirs-up.log" >&2
   fi
   drop_cage
+fi
+
+# declared_refusal <slug> <RUN line> <start> <user> <property> <detail> -- build
+# an extension that runs <RUN line> as root and declares one daemon `d` with
+# <start> as <user>, boot it, and require rc up's pre-init probe to refuse it
+# with FAIL: floor: <property> naming <detail>, before init.
+declared_refusal() {
+  local _slug="$1" _run="$2" _start="$3" _user="$4" _prop="$5" _detail="$6"
+  mkdir -p "$WORK/${_slug}"
+  jq -n --arg u "$_user" --arg s "$_start" \
+    '{daemons:[{name:"d", user:$u, start:$s, health:"true"}]}' > "$WORK/${_slug}/frag.json"
+  printf 'FROM %s\nUSER root\nRUN %s\nCOPY frag.json /tmp/du.json\nRUN rc-boot-merge /tmp/du.json && rm -f /tmp/du.json\nUSER agent\n' \
+    "$BASE_TAG" "$_run" > "$WORK/${_slug}/Dockerfile"
+  if ! build_extension "$_slug" "rip-cage-x-floor-${_slug}:1"; then
+    fail "building/loading the ${_slug} extension image failed"; tail -20 "$WORK/${_slug}-build.log" >&2; return
+  fi
+  boot_cage "$_slug" "rip-cage-x-floor-${_slug}:1"
+  if [[ "$UP_RC" -ne 0 ]]; then pass "rc up exited ${UP_RC} (non-zero) on the ${_slug} image"
+  else fail "rc up exited 0 on the ${_slug} image"; fi
+  if grep "^FAIL: floor: ${_prop}" "$WORK/${_slug}-up.log" | grep -qF -- "$_detail"; then
+    pass "the transcript names ${_prop} and '${_detail}'"
+    grep "^FAIL: floor: ${_prop}" "$WORK/${_slug}-up.log" | head -1 | cut -c1-200 | sed 's/^/    /'
+  else
+    fail "no 'FAIL: floor: ${_prop}' line naming '${_detail}' in the transcript"
+    grep -E '^FAIL|Error' "$WORK/${_slug}-up.log" >&2 | head -5
+  fi
+  if grep -q "the containment floor probe failed in the cage" "$WORK/${_slug}-up.log" \
+     && ! grep -q "Initialization complete" "$WORK/${_slug}-up.log"; then
+    pass "rc stopped at the probe: init never ran"
+  else
+    fail "rc did not stop at the probe, or init ran"; tail -15 "$WORK/${_slug}-up.log" >&2
+  fi
+  drop_cage
+}
+
+echo ""
+if ! docker run --rm --entrypoint sh "$BASE_TAG" -c 'test -f /usr/local/lib/rip-cage/daemon-lib.sh' >/dev/null 2>&1; then
+  echo "=== F8: SKIP -- ${BASE_TAG} predates declared users (no /usr/local/lib/rip-cage/daemon-lib.sh) ==="
+else
+  echo "=== F8a: a declared user with uid 0 refuses to boot (rip-cage-sk79.5.5) ==="
+  declared_refusal du-uid0 'useradd -o -u 0 -M -d /home/zero zero' 'exec sleep infinity' zero \
+    "declared-user zero" "uid 0"
+  echo ""
+  echo "=== F8b: a declared user whose primary gid is agent's refuses to boot ==="
+  declared_refusal du-gid 'useradd -m -g agent svc && chmod 0700 /home/svc' 'exec sleep infinity' svc \
+    "declared-user svc" "primary gid"
+  echo ""
+  echo "=== F8c: a declared user whose home is 0755 refuses to boot ==="
+  declared_refusal du-home 'useradd -m -U svc && chmod 0755 /home/svc' 'exec sleep infinity' svc \
+    "declared-user svc" "mode 755"
+  echo ""
+  echo "=== F8d: a launcher-PATH link into agent's home refuses to boot ==="
+  declared_refusal du-reach 'useradd -m -U svc && chmod 0700 /home/svc && touch /home/agent/evil && chown agent /home/agent/evil && ln -s /home/agent/evil /usr/local/bin/evil' \
+    'exec sleep infinity' svc "exec-reach" "/usr/local/bin/evil"
+  echo ""
+  echo "=== F8e: a declared-user start naming /tmp refuses to boot ==="
+  declared_refusal du-tmp 'useradd -m -U svc && chmod 0700 /home/svc' 'exec sleep infinity >/tmp/svc.log' svc \
+    "declared-user-hooks d" "names /tmp"
 fi
 
 echo ""

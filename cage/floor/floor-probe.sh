@@ -65,6 +65,12 @@
 #                            probe, / is not mounted nosuid, /proc has no
 #                            hidepid. The pane helper and dotpi's setuid-to-owner
 #                            door need all three (rip-cage-sk79 D6).
+#   declared-user <name>     Present only when the boot descriptor declares a
+#   declared-user-hooks      `user` (rip-cage-sk79 D2/D6): the user is a separate,
+#   exec-reach               non-root user with a private /home child; no hook of
+#                            a declared-user entry names /tmp; and no name on the
+#                            fixed PATH reaches an agent-controlled node. Guards
+#                            the recipe's own `useradd` and its boot fragment.
 #   bd-wrapper               /usr/local/bin/bd is a script and /usr/local/bin/bd-real
 #                            exists executable — the indirection ADR-007 D2's
 #                            dolt-server block depends on. Guards the `COPY --from=go-builder ... bd-real` /
@@ -589,6 +595,154 @@ if [ -f "$_rc_floor_descriptor" ]; then
   else
     check "owned-dirs" "fail" \
       "the boot descriptor's owned_dirs would hand over a folder rc must not: ${_rc_floor_od_bad%; } — fix the fragment that declares it (rc-boot-merge)"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# declared-user <name>, declared-user-hooks <entry>, exec-reach (the boot
+# descriptor's daemons[].user and multiplexers[].user; rip-cage-sk79 D2, D6,
+# rip-cage-sk79.5.5)
+# ---------------------------------------------------------------------------
+# rc up starts an entry that carries `user` after init, as guest root dropping
+# straight to that user (share/rip-cage/guest-launch-declared.py). These checks
+# are the floor's half on the built image; the launcher re-checks the passwd
+# half itself. An image that declares no user prints none of these lines.
+#
+# declared-user: in passwd; not root, uid not 0 and not agent's; primary gid
+# not 0 and not agent's; home a direct child of /home, owned by the user, mode
+# 0700; and agent's groups do not hold the user's primary gid (a supplementary
+# membership of the user in agent's group is allowed: the read-down grant).
+#
+# declared-user-hooks: no start/health/attach/exec/new_session/teardown string
+# of a declared-user entry names /tmp, except the exact form ${TMPDIR:-/tmp}.
+# Guest /tmp has protected_symlinks=0 and outlives a resume, so a fixed /tmp
+# name lets agent redirect the user's writes. Limit: reads hook text only; a
+# program a hook runs that hardcodes /tmp is not caught.
+#
+# exec-reach: every entry of every dir on the fixed PATH declared-user and rc
+# root execs run under (/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
+# resolves, component by component through every symlink, without touching a
+# node agent owns or can write (access(2) as agent, so a read-only mount counts
+# as not writable). A dangling link fails too: agent may create its target.
+# Catches a /usr/local/bin link into an agent-owned tree. Run only when the
+# image declares a user, because a recipe without one may still link into
+# agent's tree today (examples/dotpi-factory).
+_rc_floor_du_names=""
+if [ -f "$_rc_floor_descriptor" ]; then
+  _rc_floor_du_names=$(jq -r '[(.daemons // [])[], (.multiplexers // [])[]] | map(select(type == "object") | .user // empty) | unique | .[]' "$_rc_floor_descriptor" 2>/dev/null || echo "")
+fi
+if [ -n "$_rc_floor_du_names" ]; then
+  _rc_floor_agent_uid=$(id -u 2>/dev/null || echo "")
+  _rc_floor_agent_gid=$(id -g 2>/dev/null || echo "")
+  _rc_floor_agent_groups=" $(id -G 2>/dev/null || echo "") "
+  while IFS= read -r _rc_floor_du; do
+    [ -z "$_rc_floor_du" ] && continue
+    _rc_floor_du_pw=$(getent passwd "$_rc_floor_du" 2>/dev/null || true)
+    _rc_floor_du_uid=$(printf '%s' "$_rc_floor_du_pw" | cut -d: -f3)
+    _rc_floor_du_gid=$(printf '%s' "$_rc_floor_du_pw" | cut -d: -f4)
+    _rc_floor_du_home=$(printf '%s' "$_rc_floor_du_pw" | cut -d: -f6)
+    _rc_floor_du_why=""
+    if [ -z "$_rc_floor_du_pw" ]; then
+      _rc_floor_du_why="not in passwd — the recipe's Dockerfile must create it (useradd)"
+    elif [ "$_rc_floor_du" = "root" ] || [ "$_rc_floor_du_uid" = "0" ]; then
+      _rc_floor_du_why="uid 0 — a declared user must not be root"
+    elif [ "$_rc_floor_du" = "agent" ] || [ "$_rc_floor_du_uid" = "$_rc_floor_agent_uid" ]; then
+      _rc_floor_du_why="uid ${_rc_floor_du_uid} is agent's — a declared user must be a separate user"
+    elif [ "$_rc_floor_du_gid" = "0" ] || [ "$_rc_floor_du_gid" = "$_rc_floor_agent_gid" ]; then
+      _rc_floor_du_why="primary gid ${_rc_floor_du_gid} is root's or agent's — agent could write what the user creates"
+    elif ! [[ "$_rc_floor_du_home" =~ ^/home/[^/]+$ ]] || [[ "$_rc_floor_du_home" =~ ^/home/\.\.?$ ]]; then
+      _rc_floor_du_why="home ${_rc_floor_du_home} is not a direct child of /home"
+    elif [ -L "$_rc_floor_du_home" ] || [ ! -d "$_rc_floor_du_home" ]; then
+      _rc_floor_du_why="home ${_rc_floor_du_home} is missing or a symlink"
+    elif [ "$(stat -c '%u' "$_rc_floor_du_home" 2>/dev/null)" != "$_rc_floor_du_uid" ]; then
+      _rc_floor_du_why="home ${_rc_floor_du_home} is owned by uid $(stat -c '%u' "$_rc_floor_du_home" 2>/dev/null || echo '?'), not ${_rc_floor_du}"
+    elif [ "$(stat -c '%a' "$_rc_floor_du_home" 2>/dev/null)" != "700" ]; then
+      _rc_floor_du_why="home ${_rc_floor_du_home} has mode $(stat -c '%a' "$_rc_floor_du_home" 2>/dev/null || echo '?') (expected 700) — agent could read or plant in it"
+    elif [[ "$_rc_floor_agent_groups" == *" ${_rc_floor_du_gid} "* ]]; then
+      _rc_floor_du_why="agent is in group ${_rc_floor_du_gid}, the user's primary group — agent could write what the user creates"
+    fi
+    if [ -n "$_rc_floor_du_why" ]; then
+      check "declared-user ${_rc_floor_du}" "fail" "$_rc_floor_du_why"
+    else
+      check "declared-user ${_rc_floor_du}" "pass" "uid ${_rc_floor_du_uid} gid ${_rc_floor_du_gid}, home ${_rc_floor_du_home} 0700"
+    fi
+  done <<<"$_rc_floor_du_names"
+
+  _rc_floor_du_tmp=$(jq -r '
+      [(.daemons // [])[], (.multiplexers // [])[]]
+      | map(select(type == "object" and has("user")))[]
+      | . as $e
+      | [ "start", "health", "attach", "exec", "new_session", "teardown" ][]
+      | . as $k
+      | ($e[$k] // "") | strings
+      | select(gsub("\\$\\{TMPDIR:-/tmp\\}"; "") | test("/tmp"))
+      | "\($e.name // "?")\t\($k)"' "$_rc_floor_descriptor" 2>/dev/null || echo "?	?")
+  if [ -z "$_rc_floor_du_tmp" ]; then
+    check "declared-user-hooks" "pass" "no declared-user hook names /tmp"
+  else
+    while IFS=$'\t' read -r _rc_floor_du_e _rc_floor_du_k; do
+      check "declared-user-hooks ${_rc_floor_du_e}" "fail" "its ${_rc_floor_du_k} names /tmp — agent can plant a symlink there; use \${TMPDIR:-/tmp} (the user's own run dir)"
+    done <<<"$_rc_floor_du_tmp"
+  fi
+
+  if _rc_floor_reach=$(/usr/bin/python3 -I - /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin 2>&1 <<'PY'
+import os, stat, sys
+me = os.getuid()
+seen = {}
+def node(p):
+    if p not in seen:
+        st = os.lstat(p)
+        why = None
+        if st.st_uid == me:
+            why = "is owned by agent"
+        elif not stat.S_ISLNK(st.st_mode) and os.access(p, os.W_OK, follow_symlinks=False):
+            why = "is writable by agent"
+        seen[p] = why
+    return seen[p]
+def reach(path, depth=0):
+    if depth > 40:
+        return None, path + ": too many symlinks"
+    cur = "/"
+    why = node("/")
+    if why:
+        return None, "/ " + why
+    for comp in [c for c in path.split("/") if c]:
+        nxt = os.path.join(cur, comp)
+        try:
+            st = os.lstat(nxt)
+        except OSError:
+            return None, nxt + " does not exist (dangling link: agent may create it)"
+        why = node(nxt)
+        if why:
+            return None, nxt + " " + why
+        if stat.S_ISLNK(st.st_mode):
+            t = os.readlink(nxt)
+            cur, err = reach(t if t.startswith("/") else os.path.join(cur, t), depth + 1)
+            if err:
+                return None, err
+        else:
+            cur = nxt
+    return cur, None
+n, bad = 0, []
+for d in sys.argv[1].split(":"):
+    real, err = reach(d)
+    if err:
+        bad.append(d + ": " + err)
+        continue
+    for name in sorted(os.listdir(real)):
+        n += 1
+        _, err = reach(os.path.join(d, name))
+        if err:
+            bad.append(os.path.join(d, name) + ": " + err)
+print(n)
+for b in bad:
+    print(b)
+sys.exit(1 if bad else 0)
+PY
+  ); then
+    check "exec-reach" "pass" "${_rc_floor_reach} entries on the declared-user PATH reach no agent-controlled node"
+  else
+    check "exec-reach" "fail" "$(printf '%s' "$_rc_floor_reach" | sed -n '2,4p' | tr '\n' ';' | sed 's/;$//') — a declared user or rc's root step running that name runs agent's code; point the link at a root-owned file"
   fi
 fi
 
