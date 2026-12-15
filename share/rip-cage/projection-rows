@@ -1,0 +1,69 @@
+# rip-cage projection rows — which host agent-setup pieces `rc up` offers as
+# config rows, and which it never offers (ADR-027 D5).
+#
+# WHERE rc READS THIS FROM: `rc up` takes the first of $RC_PROJECTION_ROWS,
+# ~/.config/rip-cage/projection-rows, then this shipped default beside the rc
+# script itself (<rc install dir>/share/rip-cage/projection-rows).
+#
+# This is DEFAULT CONFIGURATION, not code. Copy it to
+# ~/.config/rip-cage/projection-rows and edit it there; a new tool's piece is a
+# line in your copy, never an `rc` change. rc never merges the two: when this
+# shipped list changes, re-sync your copy from it by hand.
+#
+# WHAT rc DOES WITH IT: nothing is mounted from this file. Before launch, `rc
+# up` reads the cage config's own mounts: rows and prints the exact line to add
+# for each piece below that the host has and the config does not mention (a
+# commented row counts as mentioned: off on purpose), plus a row for each
+# symlink inside an offered directory that no config row reaches. The
+# cage-config skill's "Your agent setup" step fills the template from the same
+# list. Inside the cage, init and the recipe hooks pick each piece up from
+# /home/agent/.rc-context/<NAME>.
+#
+# FAILURE: a file named by $RC_PROJECTION_ROWS that does not exist, an
+# unreadable file, no file at all, or a malformed line makes `rc up` refuse
+# before any msb call, naming the file and the line; it never falls back to
+# another copy or silently skips a line. A file with no entries is valid: rc
+# then offers nothing and withholds nothing.
+#
+# GRAMMAR — one entry per line, fields split on whitespace, `#` starts a
+# comment. PATH is `~/...` (under $HOME) or absolute, with no whitespace.
+#
+#   offer NAME KIND PATH
+#       Offer the host PATH as the row "<resolved PATH>:/home/agent/.rc-context/NAME:ro".
+#       NAME: letters, digits, `.`, `_`, `-`. KIND: dir, file or any — the
+#       piece counts as present only when PATH is that kind. When the config's
+#       row for NAME sources a directory, each symlink inside it is checked
+#       for reachability in the cage.
+#
+#   never PATH REASON...
+#       Never suggest a row whose host source is PATH or lies inside it, as a
+#       piece or as a symlink target's row. REASON is printed with the
+#       withheld link.
+#
+#   narrow PATH
+#       A symlink target whose parent directory is PATH or lies inside it gets a
+#       row for the target alone, never for its parent (the parent would expose
+#       more than the piece). $HOME, its direct children, ~/.config and
+#       $XDG_CONFIG_HOME always narrow, list or not.
+
+# Claude Code (the claude recipe's 10-claude hook reads these)
+offer skills            dir   ~/.claude/skills
+offer commands          dir   ~/.claude/commands
+offer agents            dir   ~/.claude/agents
+offer global-claude.md  file  ~/.claude/CLAUDE.md
+offer home-claude.md    file  ~/CLAUDE.md
+never ~/.claude/projects  holds every project's transcripts (ADR-027 D5: never another project's)
+never ~/.claude/sessions  holds every cage's session files (ADR-027 D5: never another cage's)
+narrow ~/.claude
+
+# pi (the pi recipe's 20-pi hook reads these)
+offer pi-skills           any   ~/.pi/agent/skills
+offer pi-prompts          any   ~/.pi/agent/prompts
+offer pi-roles            any   ~/.pi/agent/roles
+offer pi-AGENTS.md        any   ~/.pi/agent/AGENTS.md
+offer pi-SYSTEM.md        any   ~/.pi/agent/SYSTEM.md
+offer pi-APPEND_SYSTEM.md any   ~/.pi/agent/APPEND_SYSTEM.md
+never ~/.pi/agent/settings.json  pi's settings.json, the cage's own config (ADR-027 D5)
+never ~/.pi/agent/models.json    pi's models.json, the cage's own config (ADR-027 D5)
+never ~/.pi/agent/auth.json      pi's credential, never offered; a credential rides secrets: (ADR-027 D5)
+narrow ~/.pi

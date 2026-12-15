@@ -20,7 +20,9 @@ set -uo pipefail
 #      -v row under a populated HOME, whatever the config says
 #   E  the cage-config skill's two steps fill the template for this HOME, and
 #      the filled config passes rc up --dry-run with no warning left
-#   F  the two contradicting guards are gone
+#   F  the two contradicting guards are gone; the projection functions name no agent
+#   N  rip-cage-n7kw.16.2: the rows come from share/rip-cage/projection-rows (or the
+#      operator copy): a data-only piece is offered; a missing or malformed list refuses
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
@@ -302,7 +304,7 @@ else
   sed -i.bak -e "/^  - \"<ABSOLUTE_PATH_TO_YOUR_HOME>/s#<ABSOLUTE_PATH_TO_YOUR_HOME>#$H#" "$T/conf/e.yaml"
   rm -f "$T/conf/e.yaml.bak"
   mkdir -p "$H/.claude/projects/${_key}" "$H/.claude/sessions/t"
-  CONF="$T/conf/e.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/step1.out" 2>&1; _s1=$?
+  CONF="$T/conf/e.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >"$T/step1.out" 2>&1; _s1=$?
   if [[ "$_s1" == 0 ]]; then pass "E1: step 1 (projections) runs clean on the fixture HOME"; else fail "E1: step 1 exit ${_s1}: $(cat "$T/step1.out")"; fi
   _e_ok=1
   for _row in \
@@ -323,7 +325,7 @@ else
   # a piece with no host source stays commented
   _h1="$T/home-bare"; mkdir -p "$_h1/.claude/skills"
   cp "$TEMPLATE" "$T/conf/e2.yaml"
-  HOME="$_h1" CONF="$T/conf/e2.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/step1b.out" 2>&1
+  HOME="$_h1" CONF="$T/conf/e2.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >"$T/step1b.out" 2>&1
   if grep -qE '^  - ".*/\.claude/skills:/home/agent/\.rc-context/skills:ro"' "$T/conf/e2.yaml" \
      && ! grep -qE '^  - ".*\.rc-context/(commands|agents|global-claude\.md|home-claude\.md|pi-[A-Za-z_.]+):ro"' "$T/conf/e2.yaml" \
      && grep -qE '^  # - ".*\.rc-context/commands:ro"' "$T/conf/e2.yaml"; then
@@ -355,7 +357,7 @@ else
   if grep -qF "outside-skill" "$T/conf/e.yaml"; then fail "E7b: step 2 appended an outside-HOME target"; else pass "E7b: step 2 never appends a target outside HOME"; fi
   # a HOME with no piece at all leaves the config byte-identical (an empty map must not empty the file)
   _h2="$T/home-none"; mkdir -p "$_h2"; cp "$TEMPLATE" "$T/conf/e3.yaml"; cp "$T/conf/e3.yaml" "$T/conf/e3.before"
-  HOME="$_h2" CONF="$T/conf/e3.yaml" bash -c "set -euo pipefail; $STEP1" >/dev/null 2>&1
+  HOME="$_h2" CONF="$T/conf/e3.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >/dev/null 2>&1
   if cmp -s "$T/conf/e3.yaml" "$T/conf/e3.before"; then pass "E3b: step 1 on a HOME with no piece leaves the config byte-identical"; else fail "E3b: config changed or emptied ($(wc -l < "$T/conf/e3.yaml") lines)"; fi
   # running step 2 again adds nothing
   cp "$T/conf/e.yaml" "$T/conf/e.before"; _before=$(wc -l < "$T/conf/e.yaml")
@@ -476,7 +478,7 @@ if [[ -n "$STEP1" ]]; then
   # a symlinked ~/CLAUDE.md that resolves into the secrets dir is skipped
   ln -s "$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK" "$Q/CLAUDE.md"
   cp "$TEMPLATE" "$T/conf/k.yaml"
-  CONF="$T/conf/k.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/k1.out" 2>&1
+  CONF="$T/conf/k.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >"$T/k1.out" 2>&1
   if ! grep -qE '^  - ".*home-claude\.md' "$T/conf/k.yaml" && grep -qi "secrets" "$T/k1.out"; then
     pass "K1: step 1 skips a piece whose resolved source lands inside the secrets dir, and says so"
   else
@@ -486,14 +488,14 @@ if [[ -n "$STEP1" ]]; then
   # pre-filled HOME placeholder: the rows still go live and the count is real
   cp "$TEMPLATE" "$T/conf/k2.yaml"
   sed -i.bak -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#$Q#g" "$T/conf/k2.yaml"; rm -f "$T/conf/k2.yaml.bak"
-  CONF="$T/conf/k2.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/k2.out" 2>&1
+  CONF="$T/conf/k2.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >"$T/k2.out" 2>&1
   _live=$(grep -cE '^  - ".*:/home/agent/\.rc-context/(skills|commands|agents|pi-skills|pi-prompts|pi-roles|pi-AGENTS\.md):ro"' "$T/conf/k2.yaml")
   if [[ "$_live" == 7 ]] && grep -qE '^pieces uncommented \(7\)' "$T/k2.out"; then
     pass "K2: pre-filled HOME placeholders: 7 rows go live and the report says 7"
   else
     fail "K2: live=${_live} out=$(cat "$T/k2.out")"
   fi
-  CONF="$T/conf/k2.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/k2b.out" 2>&1
+  CONF="$T/conf/k2.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >"$T/k2b.out" 2>&1
   grep -qE '^pieces uncommented \(0\)' "$T/k2b.out" && pass "K3: a second run reports 0 changed rows" || fail "K3: $(cat "$T/k2b.out")"
 else
   fail "K0: skill step 1 not extracted"
@@ -525,6 +527,106 @@ FAKE_MSB_INSPECT_FILE="$T/inspect-running.json" run_up up --dry-run --replace --
 export HOME="$HOME_SAVE" XDG_CONFIG_HOME="$XDG_SAVE"
 
 # ---------------------------------------------------------------------------
+# rip-cage-n7kw.16.2: the offered and never-offered rows are data in
+# share/rip-cage/projection-rows (operator copy, then shipped), not code.
+echo "=== N: the projection rows come from a data file ==="
+SHIPPED_ROWS="${REPO_ROOT}/share/rip-cage/projection-rows"
+mkdir -p "$HOME/.mytool/notes/real" "$HOME/code/mytool-src/linked" "$HOME/.mytool/vault/k"
+echo n > "$HOME/.mytool/notes/real/n.md"; echo n > "$HOME/code/mytool-src/linked/n.md"; echo k > "$HOME/.mytool/vault/k/key"
+ln -sfn "$HOME/code/mytool-src/linked" "$HOME/.mytool/notes/linked"
+ln -sfn "$HOME/.mytool/vault/k" "$HOME/.claude/skills/l-vault"
+{ cat "$SHIPPED_ROWS"; printf 'offer mytool-notes dir ~/.mytool/notes\nnever ~/.mytool/vault  mytool keeps its keys here\n'; } > "$T/rows-plus"
+RC_PROJECTION_ROWS="$T/rows-plus" run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
+if [[ "$EX" -eq 0 ]] && printf '%s\n' "$ERR" | grep -qxF "  - \"$H/.mytool/notes:/home/agent/.rc-context/mytool-notes:ro\"" \
+   && printf '%s\n' "$ERR" | grep -qxF "  - \"$H/.claude/skills:/home/agent/.rc-context/skills:ro\""; then
+  pass "N1: a made-up tool's offer line in the data file is offered with no code edit, beside the shipped pieces"
+else
+  fail "N1: exit=${EX} err=${ERR}"
+fi
+mk_conf "$T/conf/n.yaml" "$H/.mytool/notes:/home/agent/.rc-context/mytool-notes:ro" "$H/.claude/skills:/home/agent/.rc-context/skills:ro"
+RC_PROJECTION_ROWS="$T/rows-plus" run_up up --dry-run --conf "$T/conf/n.yaml" "$T/ws"
+if printf '%s\n' "$ERR" | grep -qF "  - \"$H/code/mytool-src:$H/code/mytool-src:ro\"  # symlink mytool-notes/linked -> $H/code/mytool-src/linked"; then
+  pass "N2: a symlink inside the made-up tool's dir is checked like any offered dir"
+else
+  fail "N2: err=${ERR}"
+fi
+if printf '%s\n' "$ERR" | grep -F "l-vault" | grep -qF "mytool keeps its keys here" && ! printf '%s\n' "$ERR" | grep -qE '^  - ".*mytool/vault'; then
+  pass "N3: a never line in the data file withholds the row, printing its reason"
+else
+  fail "N3: err=${ERR}"
+fi
+rm -f "$HOME/.claude/skills/l-vault"
+# the operator copy wins over the shipped one; the two are never merged
+mkdir -p "$XDG_CONFIG_HOME/rip-cage"
+printf '# mine\noffer mytool-notes dir ~/.mytool/notes\n' > "$XDG_CONFIG_HOME/rip-cage/projection-rows"
+run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
+if [[ "$EX" -eq 0 ]] && printf '%s\n' "$ERR" | grep -qF ".rc-context/mytool-notes:ro\"" && ! printf '%s\n' "$ERR" | grep -qF ".rc-context/skills:ro\""; then
+  pass "N4: ~/.config/rip-cage/projection-rows replaces the shipped list (no merge)"
+else
+  fail "N4: exit=${EX} err=${ERR}"
+fi
+# an empty list is valid: nothing offered, nothing withheld, no refusal
+printf '# nothing\n\n' > "$XDG_CONFIG_HOME/rip-cage/projection-rows"
+run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
+if [[ "$EX" -eq 0 && "$ERR" != *"declares no row for"* && "$ERR" != *"Error:"* ]]; then
+  pass "N5: a list with no entries offers nothing and launches"
+else
+  fail "N5: exit=${EX} err=${ERR}"
+fi
+rm -f "$XDG_CONFIG_HOME/rip-cage/projection-rows"
+# fail closed: a named override that does not exist
+RC_PROJECTION_ROWS="$T/no-such-rows" run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
+if [[ "$EX" -ne 0 && "$ERR" == *"Error:"* && "$ERR" == *"$T/no-such-rows"* && -z "$(msb_calls)" ]]; then
+  pass "N6: RC_PROJECTION_ROWS naming a missing file refuses before any msb call, naming it"
+else
+  fail "N6: exit=${EX} msb=$(msb_calls) err=${ERR}"
+fi
+RC_PROJECTION_ROWS="$T/no-such-rows" run_up --output json up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
+[[ "$EX" -ne 0 && "$(printf '%s' "$OUT" | jq -r '.code' 2>/dev/null)" == "PROJECTION_ROWS_INVALID" ]] \
+  && pass "N7: --output json carries code PROJECTION_ROWS_INVALID" || fail "N7: exit=${EX} out=${OUT}"
+# fail closed: each malformed line is refused, named by file and line number
+_n_ok=1
+for _bad in "offer skills dir" "offer sk/ills dir ~/.claude/skills" "offer skills folder ~/.claude/skills" \
+            "offer skills dir .claude/skills" "never ~/.claude/projects" "narrow" "narrow ~/a ~/b" "mount skills dir ~/x" \
+            "offer skills dir ~/.claude/skills extra"; do
+  printf '# header\n%s\n' "$_bad" > "$T/rows-bad"
+  RC_PROJECTION_ROWS="$T/rows-bad" run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
+  if [[ "$EX" -eq 0 || "$ERR" != *"$T/rows-bad"* || "$ERR" != *"line 2"* || -n "$(msb_calls)" ]]; then
+    _n_ok=0; echo "  not refused: '$_bad' exit=${EX} err=${ERR}"
+  fi
+done
+[[ "$_n_ok" == 1 ]] && pass "N8: every malformed line refuses before any msb call, naming the file and line" || fail "N8"
+# the cage-config skill's step 1 reads the same list: a data-only piece is filled too
+if [[ -n "${STEP1:-}" ]]; then
+  mk_conf "$T/conf/n11.yaml"
+  printf '  # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.mytool/notes:/home/agent/.rc-context/mytool-notes:ro"\n' >> "$T/conf/n11.yaml"
+  RC_PROJECTION_ROWS="$T/rows-plus" CONF="$T/conf/n11.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >"$T/n11.out" 2>&1
+  if grep -qxF "  - \"$H/.mytool/notes:/home/agent/.rc-context/mytool-notes:ro\"" "$T/conf/n11.yaml"; then
+    pass "N11: skill step 1 uncomments a made-up tool's row from the data file"
+  else
+    fail "N11: $(cat "$T/n11.out"; grep -n mytool "$T/conf/n11.yaml")"
+  fi
+fi
+# fail closed: no list anywhere (an install missing its shipped copy)
+_inst="$T/inst"; mkdir -p "$_inst/share"
+cp "${REPO_ROOT}/rc" "$_inst/rc"; cp -R "${REPO_ROOT}/cli" "$_inst/cli"; cp -R "${REPO_ROOT}/share/rip-cage" "$_inst/share/rip-cage"
+rm -f "$_inst/share/rip-cage/projection-rows"
+: > "$LOG"
+_e=$(cd "$T/cwd" && "$_inst/rc" up --dry-run --conf "$T/conf/b.yaml" "$T/ws" 2>&1 >/dev/null); _x=$?
+if [[ "$_x" -ne 0 && "$_e" == *"Error:"* && "$_e" == *"projection-rows"* && -z "$(msb_calls)" ]]; then
+  pass "N9: no list anywhere refuses, naming where it looked"
+else
+  fail "N9: exit=${_x} err=${_e}"
+fi
+# the shipped list reproduces the rows the code used to hard-wire
+if grep -qE '^offer[[:space:]]+skills[[:space:]]+dir[[:space:]]+~/\.claude/skills$' "$SHIPPED_ROWS" \
+   && [[ "$(grep -cE '^offer ' "$SHIPPED_ROWS")" == 11 && "$(grep -cE '^never ' "$SHIPPED_ROWS")" == 5 ]]; then
+  pass "N10: the shipped list carries the 11 offered pieces and 5 never-offered stores"
+else
+  fail "N10: $(grep -E '^(offer|never) ' "$SHIPPED_ROWS")"
+fi
+
+# ---------------------------------------------------------------------------
 echo "=== F: the contradicting guards are gone ==="
 if ! grep -n "_up_warn_claude_home_mounts" "${REPO_ROOT}/cli/up.sh" | grep -q "skills" \
    && ! grep -n "mounts ~/.claude/skills itself" "${REPO_ROOT}/cli/up.sh"; then
@@ -538,6 +640,15 @@ if ! grep -n "_collect_symlink_parents\|_collect_dangling_symlinks\|_symlink_fol
 else
   fail "F3: a symlink-parent/follow function remains"
 fi
+# rip-cage-n7kw.16.2: the projection functions name no agent; the rows are data
+_f4=""
+for _fn in _up_projection_rows_resolve _up_projection_rows_load _up_projection_table _up_projection_pieces \
+           _up_warn_missing_projection_rows _up_agent_state_forbidden _up_row_narrow_p _up_warn_uncovered_symlinks; do
+  _body=$(awk -v f="${_fn}()" 'index($0, f " {") == 1 {p=1} p {print} p && /^}/ {exit}' "${REPO_ROOT}/cli/up.sh")
+  [[ -n "$_body" ]] || { _f4+=" ${_fn}:missing"; continue; }
+  printf '%s\n' "$_body" | grep -inE 'claude|\.pi\b|pi-|\bpi\b' >/dev/null && _f4+=" ${_fn}"
+done
+[[ -z "$_f4" ]] && pass "F4: the projection functions in cli/up.sh name no agent" || fail "F4: agent named in:${_f4}"
 
 echo ""
 echo "--- Results: ${FAILURES} failure(s) ---"

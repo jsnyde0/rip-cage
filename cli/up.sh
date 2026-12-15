@@ -1635,25 +1635,104 @@ _up_lexical_normpath() {
   if [[ ${#_out[@]} -gt 0 ]]; then printf '/%s' "${_out[@]}"; else printf '/'; fi
 }
 
-# _up_projection_pieces -- one TAB-separated line per host piece init links or
-# copies out of /home/agent/.rc-context/: NAME, KIND (d dir, f file, e any),
-# HOST PATH. The list is init-rip-cage.sh's own contract (steps 2, 3 and 3b),
-# not a choice rc makes: since rip-cage-1spv rc adds none of these to the
-# create argv, and only reads this table to tell the operator which config
-# rows a host has a source for (ADR-027 D5).
+# _up_projection_rows_resolve -- print the projection-rows list rc reads
+# (rip-cage-n7kw.16.2, ADR-027 D5): the first of $RC_PROJECTION_ROWS,
+# $XDG_CONFIG_HOME/rip-cage/projection-rows, the copy shipped beside rc. The
+# same precedence as _protected_paths_resolve, and the same fail-closed shape:
+# a named override that does not exist, or no list anywhere, is an error,
+# never a silent fall-through to another copy or to an empty list.
+_up_projection_rows_resolve() {
+  local _op _sh
+  if [[ -n "${RC_PROJECTION_ROWS:-}" ]]; then
+    if [[ ! -e "$RC_PROJECTION_ROWS" ]]; then
+      echo "Error: RC_PROJECTION_ROWS names '${RC_PROJECTION_ROWS}', which does not exist. Refusing to launch: falling back to another projection-rows list would offer rows you did not ask for." >&2
+      return 1
+    fi
+    printf '%s\n' "$RC_PROJECTION_ROWS"; return 0
+  fi
+  _op="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projection-rows"
+  [[ -e "$_op" ]] && { printf '%s\n' "$_op"; return 0; }
+  _sh="${SCRIPT_DIR}/share/rip-cage/projection-rows"
+  [[ -e "$_sh" ]] && { printf '%s\n' "$_sh"; return 0; }
+  echo "Error: no projection-rows list found. Looked at \$RC_PROJECTION_ROWS, ${_op}, and the shipped default ${_sh}. Refusing to launch: the rc install is missing a file it ships; reinstall, or copy the list to ${_op}." >&2
+  return 1
+}
+
+# _up_projection_rows_load -- print the list rc reads, one TAB-separated entry
+# per line with `~/` expanded against $HOME: `offer NAME KIND PATH`,
+# `never PATH REASON` or `narrow PATH`. The grammar is in the shipped file's
+# header. A missing, unreadable or malformed list is an error naming the file
+# and the line (fail closed: a line rc cannot read is never skipped). A list
+# with no entries is valid and prints nothing.
+_up_projection_rows_load() {
+  local _f _line _n=0 _verb _a _b _c _d _x _rest _bad="" _tbl="" _p
+  _f=$(_up_projection_rows_resolve) || return 1
+  if [[ ! -r "$_f" || -d "$_f" ]]; then
+    echo "Error: the projection-rows list ${_f} is not a readable file. Refusing to launch: fix its permissions, or point \$RC_PROJECTION_ROWS at a readable copy." >&2
+    return 1
+  fi
+  while IFS= read -r _line || [[ -n "$_line" ]]; do
+    _n=$((_n + 1))
+    _line="${_line%%#*}"
+    read -r _verb _a _b _c _d <<<"$_line"
+    [[ -n "$_verb" ]] || continue
+    case "$_verb" in
+      offer)
+        if [[ -z "$_c" || -n "$_d" ]]; then _bad+="  line ${_n}: 'offer' takes NAME KIND PATH"$'\n'; continue; fi
+        [[ "$_a" =~ ^[A-Za-z0-9._-]+$ && "$_a" != . && "$_a" != .. ]] \
+          || { _bad+="  line ${_n}: NAME '${_a}' may hold only letters, digits, '.', '_' and '-'"$'\n'; continue; }
+        case "$_b" in dir|file|any) ;; *) _bad+="  line ${_n}: KIND '${_b}' is not dir, file or any"$'\n'; continue ;; esac
+        _p="$_c" ;;
+      never)
+        if [[ -z "$_b" ]]; then _bad+="  line ${_n}: 'never' takes PATH REASON"$'\n'; continue; fi
+        _p="$_a"
+        read -r _x _x _rest <<<"$_line" ;;
+      narrow)
+        if [[ -z "$_a" || -n "$_b" ]]; then _bad+="  line ${_n}: 'narrow' takes one PATH"$'\n'; continue; fi
+        _p="$_a" ;;
+      *) _bad+="  line ${_n}: '${_verb}' is not offer, never or narrow"$'\n'; continue ;;
+    esac
+    case "$_p" in
+      \~/?*) _p="${HOME}/${_p#\~/}" ;;
+      /?*) ;;
+      *) _bad+="  line ${_n}: PATH '${_p}' is neither ~/... nor absolute"$'\n'; continue ;;
+    esac
+    _p="${_p%/}"
+    case "$_verb" in
+      offer) _tbl+="offer"$'\t'"${_a}"$'\t'"${_b}"$'\t'"${_p}"$'\n' ;;
+      never) _tbl+="never"$'\t'"${_p}"$'\t'"${_rest}"$'\n' ;;
+      narrow) _tbl+="narrow"$'\t'"${_p}"$'\n' ;;
+    esac
+  done <"$_f"
+  if [[ -n "$_bad" ]]; then
+    { echo "Error: the projection-rows list ${_f} has malformed line(s). Refusing to launch before any msb call: a line rc cannot read would be silently dropped. The grammar is in the shipped copy's header (share/rip-cage/projection-rows):"; printf '%s' "$_bad"; } >&2
+    return 1
+  fi
+  printf '%s' "$_tbl"
+}
+
+# _up_projection_table -- the loaded list: _UP_PROJECTION_ROWS when rc up has
+# loaded it (the refusal point, cmd_up), else a fresh load (a direct caller).
+_up_projection_table() {
+  # $(...) strips the last newline of the stored copy; put it back so a reader
+  # sees the final entry.
+  if [[ -n "${_UP_PROJECTION_ROWS+x}" ]]; then
+    [[ -z "$_UP_PROJECTION_ROWS" ]] || printf '%s\n' "$_UP_PROJECTION_ROWS"
+  else
+    _up_projection_rows_load
+  fi
+}
+
+# _up_projection_pieces -- one TAB-separated line per offered piece: NAME,
+# KIND (dir, file, any), HOST PATH, read from the projection-rows list. rc
+# adds none of these to the create argv (rip-cage-1spv); it only reads the
+# list to tell the operator which config rows a host has a source for.
 _up_projection_pieces() {
-  printf '%s\t%s\t%s\n' \
-    skills d "${HOME}/.claude/skills" \
-    commands d "${HOME}/.claude/commands" \
-    agents d "${HOME}/.claude/agents" \
-    global-claude.md f "${HOME}/.claude/CLAUDE.md" \
-    home-claude.md f "${HOME}/CLAUDE.md" \
-    pi-skills e "${HOME}/.pi/agent/skills" \
-    pi-prompts e "${HOME}/.pi/agent/prompts" \
-    pi-roles e "${HOME}/.pi/agent/roles" \
-    pi-AGENTS.md e "${HOME}/.pi/agent/AGENTS.md" \
-    pi-SYSTEM.md e "${HOME}/.pi/agent/SYSTEM.md" \
-    pi-APPEND_SYSTEM.md e "${HOME}/.pi/agent/APPEND_SYSTEM.md"
+  local _v _a _b _c
+  while IFS=$'\t' read -r _v _a _b _c; do
+    [[ "$_v" == offer ]] && printf '%s\t%s\t%s\n' "$_a" "$_b" "$_c"
+  done < <(_up_projection_table)
+  return 0
 }
 
 # _up_guest_path_reaches ROWS GUEST_PATH TARGET -- 0 when some config bind row
@@ -1745,12 +1824,13 @@ _up_check_mount_sources() {
 # template, the skill not run) one note says the cage will have none of them.
 _up_warn_missing_projection_rows() {
   local _conf="$1" _rows="${2:-}" _name _kind _host _real _guest _lines="" _names="" _fix="" _h _g _m
-  local _held="" _live=0 _commented=0 _missing=0 _is_live
+  local _held="" _live=0 _commented=0 _missing=0 _is_live _cnames="" _table
   [[ -n "$_conf" && -r "$_conf" ]] || return 0
+  _table=$(_up_projection_pieces) || return 0
   while IFS=$'\t' read -r _name _kind _host; do
     case "$_kind" in
-      d) [[ -d "$_host" ]] || continue ;;
-      f) [[ -f "$_host" ]] || continue ;;
+      dir) [[ -d "$_host" ]] || continue ;;
+      file) [[ -f "$_host" ]] || continue ;;
       *) [[ -e "$_host" ]] || continue ;;
     esac
     _guest="/home/agent/.rc-context/${_name}"
@@ -1760,7 +1840,7 @@ _up_warn_missing_projection_rows() {
       while IFS=$'\t' read -r _h _g _m; do
         [[ "${_g%/}" == "$_guest" ]] && _is_live=1
       done <<<"$_rows"
-      if [[ "$_is_live" -eq 1 ]]; then _live=$((_live + 1)); else _commented=$((_commented + 1)); fi
+      if [[ "$_is_live" -eq 1 ]]; then _live=$((_live + 1)); else _commented=$((_commented + 1)); _cnames+="${_cnames:+, }${_name}"; fi
       if [[ -L "$_host" ]]; then
         while IFS=$'\t' read -r _h _g _m; do
           [[ "${_g%/}" == "$_guest" && "${_h%/}" == "${_host%/}" ]] \
@@ -1776,7 +1856,7 @@ _up_warn_missing_projection_rows() {
     fi
     _lines+="  - \"${_real}:${_guest}:ro\""$'\n'
     _names+="${_names:+, }${_name}"
-  done < <(_up_projection_pieces)
+  done <<<"$_table"
   if [[ -n "$_fix" ]]; then
     {
       echo "Warning: cage config ${_conf} has a projection row whose host source is a symlink, and msb does not follow a host symlink in a mount source (the boot fails). Write the row at the resolved path (rip-cage-1spv):"
@@ -1787,7 +1867,7 @@ _up_warn_missing_projection_rows() {
     { echo "Warning: cage config ${_conf}: host piece(s) with no row, held back:"; printf '%s' "$_held"; } >&2
   fi
   if [[ "$_missing" -eq 0 && "$_live" -eq 0 && "$_commented" -gt 0 ]]; then
-    echo "Note: cage config ${_conf} has every agent-setup row commented, so this cage will have no skills, commands, agents, CLAUDE.md or pi text (rip-cage-1spv). Run the steps of the cage-config skill (.claude/skills/cage-config/SKILL.md, \"Your agent setup\") to uncomment the rows your HOME has a source for, or leave it so on purpose." >&2
+    echo "Note: cage config ${_conf} has every agent-setup row commented, so this cage will have no ${_cnames} (rip-cage-1spv; the pieces come from the projection-rows list). Run the cage-config skill's \"Your agent setup\" steps to uncomment the rows your HOME has a source for, or leave it so on purpose." >&2
   fi
   [[ -n "$_lines" ]] || return 0
   {
@@ -1826,27 +1906,24 @@ _up_home_forms() {
 }
 
 # _up_agent_state_forbidden HOST -- 0 (reason in _UP_ROW_WHY) when HOST is or
-# lies inside what ADR-027 D5 never projects: pi's cage-config leaves
-# (settings.json, models.json) and credential (auth.json), and the Claude
-# transcript and session stores (~/.claude/projects, ~/.claude/sessions), which
-# hold every project's conversations.
+# lies inside a `never` path of the projection-rows list (ADR-027 D5: the
+# shipped list names the agent stores and credentials no row is offered for).
+# HOST as written and resolved are both compared, against the listed path with
+# HOME as written and resolved.
 _up_agent_state_forbidden() {
-  local _src="$1" _real _hf _x
+  local _src="$1" _real _v _p _why _hf _pf
   _real=$(realpath "$_src" 2>/dev/null) || _real="$_src"
-  while IFS= read -r _hf; do
-    for _x in settings.json models.json auth.json; do
-      if _up_in_or_under "$_real" "${_hf}/.pi/agent/${_x}" || _up_in_or_under "$_src" "${_hf}/.pi/agent/${_x}"; then
-        _UP_ROW_WHY="the target is pi's ${_x} (the cage's own config or pi's credential, never offered; a credential rides secrets:)"
+  while IFS=$'\t' read -r _v _p _why; do
+    [[ "$_v" == never ]] || continue
+    while IFS= read -r _hf; do
+      _pf="$_p"
+      [[ "$_p" == "${HOME}/"* ]] && _pf="${_hf}/${_p#"${HOME}"/}"
+      if _up_in_or_under "$_real" "$_pf" || _up_in_or_under "$_src" "$_pf"; then
+        _UP_ROW_WHY="the target is inside ${_p}, which the projection-rows list never offers: ${_why}"
         return 0
       fi
-    done
-    for _x in projects sessions; do
-      if _up_in_or_under "$_real" "${_hf}/.claude/${_x}" || _up_in_or_under "$_src" "${_hf}/.claude/${_x}"; then
-        _UP_ROW_WHY="the target is inside ~/.claude/${_x}, which holds every project's transcripts and sessions (ADR-027 D5: never another project's)"
-        return 0
-      fi
-    done
-  done < <(_up_home_forms)
+    done < <(_up_home_forms)
+  done < <(_up_projection_table)
   return 1
 }
 
@@ -1855,7 +1932,7 @@ _up_agent_state_forbidden() {
 # newline or CR (a mount row cannot carry them; the config check fails
 # closed), is not a protected path (ADR-023), is not, inside, or containing the
 # secrets dir (ADR-031 D5(a)), not an authority dir (ADR-032 D2), not
-# pi's credential or the Claude transcript stores, not inside a hidden repo,
+# inside a `never` path of the projection-rows list, not inside a hidden repo,
 # and GUEST not at or inside a hidden repo (ADR-002 D11). The printed
 # suggestion must be a line rc up accepts. On 1 the reason is in _UP_ROW_WHY.
 _up_row_suggestable() {
@@ -1886,19 +1963,22 @@ _up_row_suggestable() {
 # _up_row_narrow_p PARENT_HOST PARENT_GUEST -- 0 when a row mounting the
 # link target's PARENT would expose more than the piece, so the row narrows to
 # the target itself: the parent is HOME or an ancestor of it, a direct child of
-# HOME (~/code), inside or equal an agent-state dir (~/.claude, ~/.pi,
-# ~/.config, $XDG_CONFIG_HOME), or the guest side is .rc-context or an ancestor
-# of it (a row there would hide the staging dir).
+# HOME (~/code), inside or equal ~/.config, $XDG_CONFIG_HOME or a `narrow`
+# path of the projection-rows list (the agent-state dirs), or the guest side
+# is .rc-context or an ancestor of it (a row there would hide the staging dir).
 _up_row_narrow_p() {
-  local _tp="$1" _rp="$2" _hf _xdg
+  local _tp="$1" _rp="$2" _hf _xdg _v _p
   [[ "/home/agent/.rc-context/" == "${_rp}/"* ]] && return 0
   _xdg="${XDG_CONFIG_HOME:-}"
   while IFS= read -r _hf; do
     [[ "${_hf}/" == "${_tp}/"* ]] && return 0
     [[ "$(dirname "$_tp")" == "$_hf" ]] && return 0
-    _up_in_or_under "$_tp" "${_hf}/.claude" && return 0
-    _up_in_or_under "$_tp" "${_hf}/.pi" && return 0
     _up_in_or_under "$_tp" "${_hf}/.config" && return 0
+    while IFS=$'\t' read -r _v _p; do
+      [[ "$_v" == narrow ]] || continue
+      [[ "$_p" == "${HOME}/"* ]] && _p="${_hf}/${_p#"${HOME}"/}"
+      _up_in_or_under "$_tp" "$_p" && return 0
+    done < <(_up_projection_table)
   done < <(_up_home_forms)
   [[ -n "$_xdg" ]] && _up_in_or_under "$_tp" "${_xdg%/}" && return 0
   return 1
@@ -1923,9 +2003,10 @@ _up_symlink_row() {
 
 # _up_warn_uncovered_symlinks CONF ROWS
 #
-# rip-cage-1spv: init links each staged dir (skills, commands, agents, and the
-# pi skills, prompts and roles dirs) into place, so a symlink INSIDE the host
-# dir resolves in the guest, not on the host: an absolute link needs its
+# rip-cage-1spv: init and the recipe hooks link each staged dir (every piece
+# of the projection-rows list whose config row sources a directory) into
+# place, so a symlink INSIDE the host dir resolves in the guest, not on the
+# host: an absolute link needs its
 # target mounted at the same path, a relative one at the path the guest
 # resolves it to (lexically, against /home/agent/.rc-context/<dir>). rc used to
 # compute those parent mounts; it computes none now. This WARNS (never
@@ -1933,10 +2014,12 @@ _up_symlink_row() {
 # row reaches, with the exact row to add (_up_symlink_row). A link to a link
 # (chain) is named unsupported: the guest cannot follow its second hop.
 _up_warn_uncovered_symlinks() {
-  local _conf="$1" _rows="$2" _d _gdir _h _g _m _e _val _t _r _row _note _hr _first _hd
+  local _conf="$1" _rows="$2" _d _x _gdir _h _g _m _e _val _t _r _row _note _hr _first _hd _pieces
   local _lines="" _broken="" _seen=$'\n' _n=0
   _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
-  for _d in skills commands agents pi-skills pi-prompts pi-roles; do
+  _pieces=$(_up_projection_pieces)
+  while IFS=$'\t' read -r _d _x; do
+    [[ -n "$_d" ]] || continue
     _gdir="/home/agent/.rc-context/${_d}"
     while IFS=$'\t' read -r _h _g _m; do
       [[ "${_g%/}" == "$_gdir" && -d "$_h" ]] || continue
@@ -1973,11 +2056,11 @@ _up_warn_uncovered_symlinks() {
         _n=$((_n + 1))
       done
     done <<<"$_rows"
-  done
+  done <<<"$_pieces"
   [[ -n "$_lines$_broken" ]] || return 0
   {
     if [[ -n "$_lines" ]]; then
-      echo "Warning: cage config ${_conf}: ${_n} host link(s) in the skills, commands, agents or pi skills/prompts/roles dir are not reachable in the cage (rip-cage-1spv; rc no longer mounts link targets itself), so there they are broken links. Add these lines to its mounts: (the cage-config skill does this). A running cage keeps its mounts until 'rc up --replace <project>':"
+      echo "Warning: cage config ${_conf}: ${_n} host link(s) in a projected dir (a projection-rows piece) are not reachable in the cage (rip-cage-1spv; rc no longer mounts link targets itself), so there they are broken links. Add these lines to its mounts: (the cage-config skill does this). A running cage keeps its mounts until 'rc up --replace <project>':"
       printf '%s' "$_lines"
     fi
     if [[ -n "$_broken" ]]; then
@@ -3236,6 +3319,14 @@ _up_preflight_config() {
 
   # rip-cage-mxr8: warn-only, before any msb call; see the function header.
   _up_warn_claude_home_mounts "$_UP_CAGE_CONF" "$_conf_name" "$path"
+
+  # rip-cage-n7kw.16.2: the projection-rows list the two projection warnings
+  # below read. A missing or malformed list refuses (fail closed, before any
+  # msb call) rather than silently offering nothing.
+  if ! _UP_PROJECTION_ROWS=$(_up_projection_rows_load); then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "The projection-rows list is missing or malformed -- see stderr" "PROJECTION_ROWS_INVALID"
+    exit 1
+  fi
 
   # rip-cage-1spv: the host pieces rc used to project itself are config rows
   # now. A row whose host source is absent is REFUSED (msb would fail the boot

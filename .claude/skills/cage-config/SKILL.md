@@ -178,12 +178,20 @@ rip-cage-1spv). Each is one read-only line at a `/home/agent/.rc-context/<name>`
 path that the template carries commented (the block "your agent setup"), and
 init links or copies it into place. Delete a line and that piece is off.
 
-Never offered: pi's `settings.json`, `models.json` (the cage's own) and
-`auth.json` (pi's credential rides `secrets:`). A row's source must exist: `rc
-up` refuses a config that names an absent one, before any msb call.
+Never offered: what the projection-rows list marks `never` (shipped: pi's
+`settings.json`, `models.json` and `auth.json`, `~/.claude/projects` and
+`~/.claude/sessions`). A row's source must exist: `rc up` refuses a config that
+names an absent one, before any msb call.
+
+**Which pieces** is data, not code: the projection-rows list, the first of
+`$RC_PROJECTION_ROWS`, `~/.config/rip-cage/projection-rows`, and the copy
+shipped beside `rc` (`share/rip-cage/projection-rows`; its header has the
+grammar). `rc up` and step 1 both read it. A new tool's piece is an `offer`
+line in your copy plus a commented row for it in the config; no `rc` edit.
 
 1. Uncomment the line of every piece the host has a source for. Set `CONF` to
-   the config's real path first. A symlinked source (dotpi's `~/.pi/agent/skills`)
+   the config's real path first (and `RC` if `rc` is not on `PATH`: the step
+   finds the shipped list beside it). A symlinked source (dotpi's `~/.pi/agent/skills`)
    is written at its **resolved** path, because msb does not follow a host symlink.
    Needs `realpath`. A piece with no host source stays commented. The step
    matches a row whether or not the home placeholder is already filled, and
@@ -193,21 +201,24 @@ up` refuses a config that names an absent one, before any msb call.
 ```bash
 ( # subshell: a failure stops this step, not your shell
 [ -f "${CONF:-}" ] || { echo "set CONF to your cage config file first"; exit 1; }
+LIST="${RC_PROJECTION_ROWS:-${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/projection-rows}"
+[ -n "${RC_PROJECTION_ROWS:-}" ] || [ -f "$LIST" ] \
+  || LIST="$(dirname "$(realpath "$(command -v "${RC:-rc}")")")/share/rip-cage/projection-rows"
+[ -r "$LIST" ] || { echo "no readable projection-rows list at $LIST"; exit 1; }
 MAP="$(mktemp)"; DONE="$(mktemp)"
 SECRETS="${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/secrets"
 [ -d "$SECRETS" ] && SECRETS="$(cd "$SECRETS" && pwd -P)"
-want() { # NAME KIND(d|f|e) HOSTPATH: record the row when the host source exists
-  case "$2" in d) [ -d "$3" ] || return 0 ;; f) [ -f "$3" ] || return 0 ;; *) [ -e "$3" ] || return 0 ;; esac
+want() { # NAME KIND(dir|file|any) HOSTPATH: record the row when the host source exists
+  case "$2" in dir) [ -d "$3" ] || return 0 ;; file) [ -f "$3" ] || return 0 ;; *) [ -e "$3" ] || return 0 ;; esac
   _real="$(realpath "$3")"
   case "$_real" in "$SECRETS"|"$SECRETS"/*) echo "skipped $1: $3 resolves to $_real, inside the CCTOK secrets dir (never mounted)"; return 0 ;; esac
   printf '%s\t%s\n' "$1" "$_real" >> "$MAP"
 }
-want skills d "$HOME/.claude/skills"
-want commands d "$HOME/.claude/commands"
-want agents d "$HOME/.claude/agents"
-want global-claude.md f "$HOME/.claude/CLAUDE.md"
-want home-claude.md f "$HOME/CLAUDE.md"
-for _p in skills prompts roles AGENTS.md SYSTEM.md APPEND_SYSTEM.md; do want "pi-$_p" e "$HOME/.pi/agent/$_p"; done
+while read -r _v _n _k _p _x; do
+  [ "$_v" = offer ] || continue
+  case "$_p" in "~/"*) _p="$HOME/${_p#\~/}" ;; esac
+  want "$_n" "$_k" "$_p"
+done < <(sed 's/#.*//' "$LIST")
 awk -F'\t' -v done="$DONE" '
   FILENAME == ARGV[1] { m[$1] = $2; next }
   /^  # - ".*:\/home\/agent\/\.rc-context\/[^:"]*:ro"$/ {
@@ -247,7 +258,7 @@ rm -f "$NEW"
 ```
 
 *Done when:* `rc up --dry-run <project>` exits 0 and prints no `declares no row
-for` warning and no `host link(s) in the skills` warning (a piece you want off
+for` warning and no `host link(s) in a projected dir` warning (a piece you want off
 stays a commented line; the warning counts that as your decision). A running
 cage keeps the mounts it was created with: run `rc up --replace <project>` to
 pick up the rows you added. A link added to `~/.claude/skills` after this config
@@ -256,15 +267,16 @@ was written is named at the next `rc up`; rerun step 2.
 What `rc up` prints, and step 2 appends, exposes no more than the piece: the
 target's parent directory (siblings included) when that parent is its own
 tree, the **target alone** when the parent is `$HOME`, a direct child of
-`$HOME` (`~/code`), or inside `~/.claude`, `~/.pi` or `~/.config`. A target
+`$HOME` (`~/code`), inside `~/.config`, or inside a `narrow` path of the
+projection-rows list (shipped: `~/.claude`, `~/.pi`). A target
 outside `$HOME` is printed flagged and never appended; mount its parent
 yourself or copy the skill in. `rc up` prints **no row** (a `host link(s) no
 row can fix` entry, with the reason, is yours to resolve) for a link to a link
 (point it at the final target), a path holding `:`, a backslash or a tab, a
-target inside the CCTOK secrets dir, pi's `auth.json`, `settings.json` or
-`models.json`, `~/.claude/projects` or `~/.claude/sessions`, or a hidden repo.
-Step 1 skips a piece whose resolved source lands inside the secrets dir, and
-says so. Links inside the pi skills, prompts and roles dirs are scanned too.
+target inside the CCTOK secrets dir, inside a `never` path of the list, or in
+a hidden repo. Step 1 skips a piece whose resolved source lands inside the
+secrets dir, and says so. Links inside every offered piece whose row sources a
+directory are scanned.
 
 ## The floor you do not write: protected paths
 
