@@ -41,7 +41,7 @@ _drive() {
       local step=""
       case "$*" in
         *guest-launch-declared.py*) step=launch ;;
-        *"-- /usr/local/bin/init-rip-cage.sh"*) step=init ;;
+        *"-- /bin/bash /usr/local/bin/init-rip-cage.sh"*) step=init ;;
       esac
       [[ -n "$step" && "$step" == "${FAIL_STEP:-}" ]] && return 1
       return 0
@@ -55,7 +55,7 @@ _steps() {
   while IFS= read -r l; do
     case "$l" in
       *guest-launch-declared.py*) echo launch ;;
-      *"-- /usr/local/bin/init-rip-cage.sh"*) echo init ;;
+      *"-- /bin/bash /usr/local/bin/init-rip-cage.sh"*) echo init ;;
       INIT_OK=*) echo "$l" ;;
     esac
   done < "$T/calls.log" | tr '\n' ' '
