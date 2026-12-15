@@ -245,6 +245,29 @@ cmd_test() {
     [[ "$ht_fail" -ne 0 ]] && overall_rc=1
   fi
 
+  # Declared-user live checks (rip-cage-sk79 D6, rip-cage-sk79.5.9): the
+  # host-side text runs once as guest root, PATH-proof (capabilities, open fds,
+  # locked password), and once as agent (kill, ptrace, environ refused). It
+  # prints nothing when the image declares no user. Its lines ride ht_lines,
+  # the host-side lines both output arms already print.
+  local dl_text dl_lines="" dl_part dl_rc
+  if dl_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-declared-checks.py" 2>/dev/null) && [[ -n "$dl_text" ]]; then
+    dl_rc=0; dl_part=$(_msb_exec_root "$name" -- /usr/bin/python3 -I -c "$dl_text" root 2>&1) || dl_rc=$?
+    [[ "$dl_rc" -ne 0 && -z "$dl_part" ]] && dl_part="FAIL  [0] declared-live: root checks exited ${dl_rc} with no report"
+    [[ "$dl_rc" -ne 0 ]] && overall_rc=1
+    dl_lines="$dl_part"
+    dl_rc=0; dl_part=$(_msb_exec -w / "$name" -- /usr/bin/python3 -I -c "$dl_text" agent 2>&1) || dl_rc=$?
+    [[ "$dl_rc" -ne 0 && -z "$dl_part" ]] && dl_part="FAIL  [0] declared-live: agent checks exited ${dl_rc} with no report"
+    [[ "$dl_rc" -ne 0 ]] && overall_rc=1
+    [[ -n "$dl_part" ]] && dl_lines="${dl_lines:+${dl_lines}
+}${dl_part}"
+  else
+    dl_lines="FAIL  [0] declared-live: cannot read ${SCRIPT_DIR}/share/rip-cage/guest-declared-checks.py — reinstall rc"
+    overall_rc=1
+  fi
+  [[ -n "$dl_lines" ]] && ht_lines="${ht_lines:+${ht_lines}
+}${dl_lines}"
+
   # rip-cage-1as6.11: rc test runs the copies baked into the image, so an
   # edited suite, or a cage created before the last rc build, would pass on
   # the old file. Before any run, one WARN line per baked suite whose sha256

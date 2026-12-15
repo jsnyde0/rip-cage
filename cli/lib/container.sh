@@ -209,7 +209,12 @@ _container_mux_hook_cmd() {
   local _cmhc_desc_path="${RC_BOOT_DESCRIPTOR:-/etc/rip-cage/boot.json}"
   local _cmhc_json=""
   if [[ -n "$_cmhc_cage" ]]; then
-    if ! _cmhc_json=$(_msb_exec "$_cmhc_cage" -- cat "$_cmhc_desc_path" 2>/dev/null); then
+    # As guest root, PATH-proof, always (rip-cage-sk79 D4, rip-cage-sk79.5.8):
+    # this read decides which user rc up attaches as, and runs while agent
+    # processes are alive, so it reads the root-owned baked file through an
+    # absolute /bin/cat that no /.msb/scripts plant can shadow.
+    _cmhc_desc_path=/etc/rip-cage/boot.json
+    if ! _cmhc_json=$(_msb_exec_root "$_cmhc_cage" -- /bin/cat "$_cmhc_desc_path" 2>/dev/null); then
       echo "Error: could not read the boot descriptor ${_cmhc_desc_path} in cage '${_cmhc_cage}' (ADR-001 fail-loud). Check \`msb inspect ${_cmhc_cage}\` and the image it was created from." >&2
       return 1
     fi

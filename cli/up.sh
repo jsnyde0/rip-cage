@@ -2613,6 +2613,28 @@ _up_init_container() {
   else
     _rc_exec_sanitized _msb_exec "$_name" -- /bin/bash /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false   # guest output, filtered (rip-cage-zpvb)
   fi
+  [[ "$_UP_INIT_OK" == true ]] || return 0
+  # The launcher (rip-cage-sk79.5.7, sk79 D1): after a successful init, as
+  # guest root, start every boot-descriptor entry that declares a user,
+  # dropping to that user before any hook runs. Host-side text, PATH-proof;
+  # --keep-env only so it can read RC_MULTIPLEXER, TERM and LANG from msb's
+  # sandbox environment (host-set); each user gets a fresh one. A bad
+  # declaration fails the boot; a failed health check only warns.
+  local _launch_text _launch_rc=0
+  if ! _launch_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-launch-declared.py" 2>/dev/null) \
+     || [[ -z "$_launch_text" ]]; then
+    echo "Error: cannot read ${SCRIPT_DIR}/share/rip-cage/guest-launch-declared.py, the launcher for declared-user entries. Reinstall rc." >&2
+    _UP_INIT_OK=false; return 0
+  fi
+  if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+    _msb_exec_root "$_name" --keep-env -- /usr/bin/python3 -I -c "$_launch_text" >/dev/null 2>&1 || _launch_rc=$?
+  else
+    _rc_exec_sanitized _msb_exec_root "$_name" --keep-env -- /usr/bin/python3 -I -c "$_launch_text" || _launch_rc=$?
+  fi
+  if [[ "$_launch_rc" -ne 0 ]]; then
+    echo "Error: starting the boot descriptor's declared-user entries failed (exit ${_launch_rc}); the line above names the entry." >&2
+    _UP_INIT_OK=false
+  fi
 }
 
 
@@ -3256,9 +3278,44 @@ _up_attach_multiplexer() {
         echo "Error: multiplexer '${mux}' has no attach hook declared in the boot descriptor for cage '$name'." >&2
         return 1
       fi
+      # A multiplexer that declares a user (rip-cage-sk79 D4, rip-cage-sk79.5.8)
+      # runs as that user, so the hook does too: as the user, in its home,
+      # under a fresh environment. The user comes from the same root read as
+      # the hook; D2's refusals are re-applied here against passwd, read as
+      # guest root through absolute programs (agent processes are alive).
+      local _mux_user _att_pw _att_u _att_a _att_lang _att_term
+      local -a _att_cmd=(/bin/sh -c "$hook_cmd" rc-mux-hook "${rc_up_session_name:-}")
+      _mux_user=$(_container_mux_hook_cmd "$mux" "user" "$name") || return 1
+      if [[ -n "$_mux_user" ]]; then
+        # shellcheck disable=SC2016  # the guest's sh expands $1, $LANG and $TERM
+        if [[ ! "$_mux_user" =~ ^[a-z_][a-z0-9_-]*$ ]] \
+           || ! _att_pw=$(_msb_exec_root "$name" --keep-env -- /bin/sh -c '/usr/bin/getent passwd "$1" && /usr/bin/getent passwd agent && printf "%s\n%s\n" "${LANG:-C.UTF-8}" "${TERM:-xterm-256color}"' rc-attach-user "$_mux_user" 2>/dev/null); then
+          echo "Error: multiplexer '${mux}' declares user '${_mux_user}', which is not in the cage's passwd (ADR-001 fail-loud)." >&2
+          return 1
+        fi
+        _att_u=$(sed -n 1p <<<"$_att_pw"); _att_a=$(sed -n 2p <<<"$_att_pw")
+        _att_lang=$(sed -n 3p <<<"$_att_pw"); _att_term=$(sed -n 4p <<<"$_att_pw")
+        local _u_uid _u_gid _u_home _u_shell _a_uid _a_gid
+        IFS=: read -r _ _ _u_uid _u_gid _ _u_home _u_shell <<<"$_att_u"
+        IFS=: read -r _ _ _a_uid _a_gid _ _ _ <<<"$_att_a"
+        if [[ "$_mux_user" == root || "$_mux_user" == agent || "$_u_uid" == 0 || "$_u_uid" == "$_a_uid" \
+              || "$_u_gid" == 0 || "$_u_gid" == "$_a_gid" ]] \
+           || [[ ! "$_u_home" =~ ^/home/[^/]+$ || "$_u_home" == /home/. || "$_u_home" == /home/.. ]]; then
+          echo "Error: multiplexer '${mux}' declares user '${_mux_user}' (uid ${_u_uid}, gid ${_u_gid}, home ${_u_home}), which a declared user must not be: root, agent, a shared primary group, or a home outside /home. Refusing to attach (rip-cage-sk79 D2)." >&2
+          return 1
+        fi
+        [[ "$_att_lang" =~ ^[A-Za-z0-9._@-]+$ ]] || _att_lang=C.UTF-8
+        [[ "$_att_term" =~ ^[A-Za-z0-9._+-]+$ ]] || _att_term=xterm-256color
+        _att_cmd=(-u "$_mux_user" -w "$_u_home" -- /usr/bin/env -i
+          "HOME=${_u_home}" "USER=${_mux_user}" "LOGNAME=${_mux_user}" "SHELL=${_u_shell}"
+          "PATH=${_RC_ROOT_PATH}" "TMPDIR=${_u_home}/.rip-cage-run" "TERM=${_att_term}" "LANG=${_att_lang}"
+          "${_att_cmd[@]}")
+      else
+        _att_cmd=(-- "${_att_cmd[@]}")
+      fi
       if [[ -t 0 && -t 1 ]]; then
         # Forward --session NAME to the hook as $1 (mux-agnostic; hook may ignore if not applicable).
-        _msb_exec_interactive "$name" -- sh -c "$hook_cmd" rc-mux-hook "${rc_up_session_name:-}"
+        _msb_exec_interactive "$name" "${_att_cmd[@]}"
       else
         echo "Container $name is running (multiplexer=${mux}). Attach from a terminal with: rc up $path" >&2
       fi

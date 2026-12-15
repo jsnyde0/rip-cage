@@ -30,8 +30,8 @@ Three lifecycle rules, straight from ADR-005:
 **`/etc/rip-cage/boot.json`** — one declarative JSON file inside the image, read
 by init at boot (ADR-031 D4). Three optional top-level arrays; a required field
 missing makes init exit non-zero naming the field and the entry:
-`daemons[]` (`name`, `start`, `health` required, `state_dir`/`restart`/`health_timeout` optional),
-`multiplexers[]` (`name`, `start`, `attach` required, `exec`/`new_session`/`teardown` optional),
+`daemons[]` (`name`, `start`, `health` required, `state_dir`/`restart`/`health_timeout`/`user` optional),
+`multiplexers[]` (`name`, `start`, `attach` required, `exec`/`new_session`/`teardown`/`user` optional),
 `tools[]` (`name` required, `launch` optional; the old `init` field is retired, `rc-boot-merge` refuses it, and the hook folder `/etc/rip-cage/init.d` is the only boot-step seam). Every value is a shell
 command string run with `sh -c`. The file's own `_readme` key is the schema's
 other home; there is no third copy to drift.
@@ -87,6 +87,13 @@ A daemon entry, in the fragment your Dockerfile merges in:
   Every `/tmp/rip-cage-daemon-*` path on this page sits under
   `RC_DAEMON_RUN_DIR`, default `/tmp`. It is a test knob for the host test;
   setting it in an image moves every one of those paths.
+- **`user`** — a passwd user, not root or agent, that the entry runs as
+  (rip-cage-sk79). Init skips the entry; after init, `rc up` starts it as guest
+  root dropping straight to that user, with every capability set empty and a
+  fresh environment, under `/usr/local/lib/rip-cage/run-declared`, which
+  sources the same daemon code init does (`daemon-lib.sh`). Its pidfile, log
+  and verdict live in `$HOME/.rip-cage-run` instead of `/tmp`, and `TMPDIR`
+  points there. Restart and health behave as below.
 - **`state_dir`** — absolute path for the daemon's state. Pre-create it in your
   Dockerfile (root `mkdir -p` then `chown agent:agent`) so init, running as the
   agent, needs no write on the parent. **State is cage-lifetime** — wiped on

@@ -74,6 +74,7 @@ _drive() {
         *rc-cover*) step=covers ;;
         *rc-cage-env*) step=cage-env ;;
         *guest-agent-env.py*) step=agent-env ;;
+        *guest-launch-declared.py*) step=launch ;;
         *floor-probe.sh*) step=probe ;;
         *python3*) step=own-dir ;;
         *init-rip-cage.sh*) step=init ;;
@@ -92,6 +93,7 @@ _steps() {
       *rc-cover*) echo covers ;;
       *rc-cage-env*) echo cage-env ;;
       *guest-agent-env.py*) echo agent-env ;;
+      *guest-launch-declared.py*) echo launch ;;
       *floor-probe.sh*) echo probe ;;
       *python3*) echo own-dir ;;
       *init-rip-cage.sh*) echo init ;;
@@ -102,7 +104,7 @@ _steps() {
 
 : > "$T/calls.log"; _drive ""
 got=$(_steps)
-if [[ "$got" == "covers cage-env agent-env probe own-dir init INIT_OK=true " ]]; then
+if [[ "$got" == "covers cage-env agent-env probe own-dir init launch INIT_OK=true " ]]; then
   pass "O3: covers -> cage-env -> agent-env -> floor probe -> own-dir -> init"
 else fail "O3: order was: $got ($(cat "$T/drive.err"))"; fi
 

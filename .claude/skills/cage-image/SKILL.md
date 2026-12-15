@@ -88,10 +88,12 @@ Four kinds of declaration, and the schema for each:
 
 | Array | For | Required fields |
 |---|---|---|
-| `daemons[]` | a server that runs for the cage's life | `name`, `start`, `health` |
-| `multiplexers[]` | a session surface `rc up` attaches to | `name`, `start`, `attach` |
+| `daemons[]` | a server that runs for the cage's life (`user` optional: see below) | `name`, `start`, `health` |
+| `multiplexers[]` | a session surface `rc up` attaches to (`user` optional) | `name`, `start`, `attach` |
 | `tools[]` | how an agent binary launches, and (`state`) which guest dirs must outlive a recreate (no `init` field: `rc-boot-merge` refuses one; a boot step is a hook file, below) | `name` |
 | `owned_dirs[]` | a folder under a user's home that msb may create root-owned (a mount's parent, a fresh named volume) and that user must write; `rc up` hands it over as guest root before init, since the agent has no ownership sudo | `user`, `path` (`recursive` optional) |
+
+A `daemons[]` or `multiplexers[]` entry may carry **`user`**: a non-root user your Dockerfile creates (`useradd -m -U <name>`, home `chmod 0700`, password left locked). Init then skips it, and `rc up` starts it after init as that user with no capabilities, in its home, with a fresh environment; `rc up` attaches to such a multiplexer as that user. Its hooks must not name `/tmp` (use `${TMPDIR:-/tmp}`, the user's own run dir), and no name on `/usr/local/bin` and the other system bin dirs may link into agent's files: the floor probe refuses both. `tools[]` takes no `user`.
 
 The authoritative schema is the `_readme` key inside the descriptor itself:
 [`cage/boot/boot.json`](../../../cage/boot/boot.json). Read it there — it is

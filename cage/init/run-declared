@@ -1,0 +1,39 @@
+#!/bin/bash
+# run-declared <daemon-name> — the declared-user supervisor (rip-cage-sk79 D1,
+# rip-cage-sk79.5.7). Baked root:root 0555 at /usr/local/lib/rip-cage/run-declared
+# and guard-pinned by the floor probe. rc up's launcher
+# (share/rip-cage/guest-launch-declared.py) runs it after init, already dropped
+# to the entry's user with every capability set empty, under a fresh
+# environment with cwd = HOME and TMPDIR = $HOME/.rip-cage-run:
+#   /bin/bash /usr/local/lib/rip-cage/run-declared <name>
+# It starts that ONE daemons[] entry with init's semantics (health, restart,
+# health_timeout, fail-warn), sourcing the same daemon-lib.sh init sources.
+# Pidfiles, logs and verdicts live in the run dir, never in /tmp.
+# It refuses to run as root, and refuses an entry declared for another user.
+set -euo pipefail
+
+_name="${1:-}"
+_desc=/etc/rip-cage/boot.json
+_me=$(id -un)
+
+if [ -z "$_name" ]; then
+  echo "[rip-cage] ERROR: run-declared: usage: run-declared <daemon-name>" >&2
+  exit 2
+fi
+if [ "$(id -u)" = "0" ]; then
+  echo "[rip-cage] ERROR: run-declared runs as the declared user, never as root." >&2
+  exit 1
+fi
+_user=$(jq -r --arg n "$_name" '[(.daemons // [])[] | select(type == "object" and .name == $n)] | first | .user // ""' "$_desc")
+if [ "$_user" != "$_me" ]; then
+  echo "[rip-cage] ERROR: run-declared: daemon '${_name}' is declared for user '${_user}', not ${_me}." >&2
+  exit 1
+fi
+export RC_DAEMON_RUN_DIR="${HOME}/.rip-cage-run"
+if [ -L "$RC_DAEMON_RUN_DIR" ] || [ ! -d "$RC_DAEMON_RUN_DIR" ] || [ ! -O "$RC_DAEMON_RUN_DIR" ]; then
+  echo "[rip-cage] ERROR: run-declared: ${RC_DAEMON_RUN_DIR} is not ${_me}'s own directory (rc up's launcher creates it)." >&2
+  exit 1
+fi
+# shellcheck source=cage/init/daemon-lib.sh
+. /usr/local/lib/rip-cage/daemon-lib.sh
+_rc_start_daemons "$_desc" "$_name"
