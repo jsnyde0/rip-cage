@@ -118,6 +118,11 @@ JSON
     [[ "${RTC_SUITE5_SILENT:-0}" == 1 ]] || echo "PASS  [1] stub: test-host-tool.sh"
     exit "${RTC_SUITE5_EXIT:-0}"
     ;;
+  *" /usr/bin/python3 -I -c "*)
+    # rip-cage-sk79.5.9: the declared-user live checks print nothing when the
+    # image declares no user, as this stub image does.
+    exit 0
+    ;;
   *)
     echo "stub msb: unhandled args: $*" >&2
     exit 1

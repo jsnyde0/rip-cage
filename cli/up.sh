@@ -2616,7 +2616,7 @@ _up_init_container() {
   [[ "$_UP_INIT_OK" == true ]] || return 0
   # The launcher (rip-cage-sk79.5.7, sk79 D1): after a successful init, as
   # guest root, start every boot-descriptor entry that declares a user,
-  # dropping to that user before any hook runs. Host-side text, PATH-proof;
+  # dropping to that user before any of its commands runs. Host-side text, PATH-proof;
   # --keep-env only so it can read RC_MULTIPLEXER, TERM and LANG from msb's
   # sandbox environment (host-set); each user gets a fresh one. A bad
   # declaration fails the boot; a failed health check only warns.
@@ -3279,9 +3279,9 @@ _up_attach_multiplexer() {
         return 1
       fi
       # A multiplexer that declares a user (rip-cage-sk79 D4, rip-cage-sk79.5.8)
-      # runs as that user, so the hook does too: as the user, in its home,
-      # under a fresh environment. The user comes from the same root read as
-      # the hook; D2's refusals are re-applied here against passwd, read as
+      # runs as that user, so its attach command does too: as the user, in its
+      # home, under a fresh environment. The user comes from the same root read
+      # as that command; D2's refusals are re-applied here against passwd, read as
       # guest root through absolute programs (agent processes are alive).
       local _mux_user _att_pw _att_u _att_a _att_lang _att_term
       local -a _att_cmd=(/bin/sh -c "$hook_cmd" rc-mux-hook "${rc_up_session_name:-}")
