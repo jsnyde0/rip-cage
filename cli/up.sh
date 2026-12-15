@@ -2588,7 +2588,7 @@ _up_init_container() {
   # as its own first act.
   # Quiet on success: init prints the probe's PASS lines moments later.
   local _probe_out
-  if ! _probe_out=$(_msb_exec "$_name" -- /usr/local/lib/rip-cage/floor-probe.sh 2>&1); then
+  if ! _probe_out=$(_msb_exec "$_name" -- /bin/bash /usr/local/lib/rip-cage/floor-probe.sh 2>&1); then
     if [[ "$OUTPUT_FORMAT" != "json" ]]; then
       printf '%s\n' "$_probe_out" | grep -v '^PASS ' | _rc_sanitize_stream >&2
     fi
@@ -2598,9 +2598,9 @@ _up_init_container() {
   _up_apply_owned_dirs "$_name" || { _UP_INIT_OK=false; return 0; }
   log "Running init script..."
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh >/dev/null 2>&1 || _UP_INIT_OK=false
+    _msb_exec "$_name" -- /bin/bash /usr/local/bin/init-rip-cage.sh >/dev/null 2>&1 || _UP_INIT_OK=false
   else
-    _rc_exec_sanitized _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false   # guest output, filtered (rip-cage-zpvb)
+    _rc_exec_sanitized _msb_exec "$_name" -- /bin/bash /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false   # guest output, filtered (rip-cage-zpvb)
   fi
 }
 

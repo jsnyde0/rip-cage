@@ -94,6 +94,23 @@ if printf '%s\n' "$body" | grep -A2 'rc-cage-env' | grep -qF '_UP_INIT_OK=false;
   pass "a failed write stops init (fail closed)"
 else fail "a failed write does not stop init"; fi
 
+# 5c. rip-cage-yv8y: rc runs every baked script through /bin/bash, never by
+#     path. The baked scripts start with `#!/usr/bin/env bash`, and msb puts the
+#     agent-writable /.msb/scripts first on PATH, so on a running cage an exec
+#     by path would run an agent-planted bash (it could forge rc test's floor
+#     verdict). Sweep: an msb exec whose program is a baked .sh path is a fail.
+_yv=$(grep -rnE -- '(_msb_exec|msb exec)[^#]*-- "?/usr/local/(lib/rip-cage|bin)/[^ ]*' "${SCRIPT_DIR}/../cli" "${SCRIPT_DIR}/../rc" \
+  | grep -v '^[^:]*:[0-9]*: *#' | grep -vE -- '-- "?/usr/local/(lib/rip-cage|bin)/[^ "]*"? (/|-)' \
+  | grep -E -- '-- "?/usr/local/(lib/rip-cage|bin)/[^ "]*\.sh' || true)
+if [[ -z "$_yv" ]]; then pass "no rc exec runs a baked .sh script by path (all go through /bin/bash)"
+else fail "rc execs a baked script by path (runs a planted bash via #!/usr/bin/env): $_yv"; fi
+for _site in 'floor-probe.sh' 'init-rip-cage.sh'; do
+  if grep -qE -- "-- /bin/bash /usr/local/(lib/rip-cage|bin)/${_site}" "${SCRIPT_DIR}/../cli/up.sh"; then pass "rc up runs ${_site} through /bin/bash"
+  else fail "rc up does not run ${_site} through /bin/bash"; fi
+done
+if grep -qF -- '-- /bin/bash "/usr/local/lib/rip-cage/${_suite}"' "${SCRIPT_DIR}/../cli/test.sh"; then pass "rc test runs each baked suite through /bin/bash"
+else fail "rc test does not run baked suites through /bin/bash"; fi
+
 # 6. hook audit: the shipped template's python interpreter runs isolated (-I:
 #    no PYTHON* env, no user site, no script-dir imports)
 SETTINGS="${SCRIPT_DIR}/../cage/agent/settings.json"

@@ -42,7 +42,7 @@ _test_suite_exec() {
   if [[ "$_suite" == "test-host-tool.sh" ]]; then
     _env+=(-e "RC_HOST_TOOL_PORT=${RC_HOST_TOOL_PORT}" -e "RC_HOST_TOOLS_DECLARED=${_arm}")
   fi
-  _msb_exec "$_name" ${_env[@]+"${_env[@]}"} -- "/usr/local/lib/rip-cage/${_suite}"
+  _msb_exec "$_name" ${_env[@]+"${_env[@]}"} -- /bin/bash "/usr/local/lib/rip-cage/${_suite}"
 }
 
 # _test_host_tools_host_half NAME -- the declared arm's host-side check (ADR-032

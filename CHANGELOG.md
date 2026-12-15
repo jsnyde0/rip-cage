@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The floor image carries its version label** (rip-cage-n7kw.11.7). `docker build --target floor` and the published `:floor` now set `org.opencontainers.image.version`, and an image built `FROM` the floor inherits it. `cage/Dockerfile` gains a `floor-base` stage: the floor stage is `floor-base` plus the label, and the default stage builds `FROM floor-base` and labels itself, so a release no longer rebuilds the agent layers just to change the label. `--target floor` is unchanged.
 
+### Security
+
+- **`rc test` and `rc up` run the image's baked scripts through `/bin/bash`, so a planted `bash` cannot stand in for them** (rip-cage-yv8y). The floor probe, init and the in-guest test suites start with `#!/usr/bin/env bash`, and msb puts the agent-writable `/.msb/scripts` first on every exec's PATH. On a running cage, an agent (for example one following injected instructions) could plant `/.msb/scripts/bash` and have it run in place of the probe, forging `rc test`'s floor verdict. rc now execs each as `/bin/bash <path>`. `rc up`'s boot-time probe was already safe, because that folder is empty at every create and resume.
+
 ## [0.15.0] - 2026-12-15
 
 A minor release: the base image splits into an agent-free **floor** stage and a default stage that pastes the claude and pi recipes, and the floor is now published too (`:floor`), agent boot wiring moves into recipe **init hooks** (`/etc/rip-cage/init.d`), and `rc` names no agent or secret in its own code. Several changes need action on upgrade; each carries an **UPGRADE NOTE**. **After upgrading, run `rc build`, and rebuild any image you build `FROM rip-cage`.** Three floor-probe and root-exec hardening fixes ride along.

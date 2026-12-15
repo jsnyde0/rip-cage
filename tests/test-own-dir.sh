@@ -105,7 +105,7 @@ if [[ "$got" == "covers cage-env probe own-dir init INIT_OK=true " ]]; then
 else fail "O3: order was: $got ($(cat "$T/drive.err"))"; fi
 
 probe_line=$(grep -F 'floor-probe.sh' "$T/calls.log" | head -1)
-if [[ "$probe_line" == "exec cage -- /usr/local/lib/rip-cage/floor-probe.sh " ]]; then
+if [[ "$probe_line" == "exec cage -- /bin/bash /usr/local/lib/rip-cage/floor-probe.sh " ]]; then
   pass "O3: the floor probe runs as agent (no -u), by absolute path"
 else fail "O3: floor probe argv: $probe_line"; fi
 
