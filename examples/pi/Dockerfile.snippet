@@ -69,12 +69,14 @@ RUN mkdir -p /etc/rip-cage \
 COPY --chmod=0555 examples/pi/init.d/20-pi /etc/rip-cage/init.d/20-pi
 
 # The boot-descriptor entry: { "name": "pi", "state": [] }, no launch, so the wrapper execs
-# pi-real directly. rc-boot-merge replaces a tools[] entry by name, wholesale, so
-# this merge is skipped when the descriptor already names pi: it must never wipe
-# a launch line a guard recipe merged earlier.
+# pi-real directly, plus owned_dirs[] (~/.pi/agent, handed to the agent before
+# init). rc-boot-merge replaces a tools[] entry by name, wholesale, so when the
+# descriptor already names pi only owned_dirs is merged: the merge must never
+# wipe a launch line a guard recipe merged earlier.
 COPY examples/pi/boot-fragment.json /tmp/pi-boot.json
-RUN { jq -e '(.tools // []) | any(.name == "pi")' /etc/rip-cage/boot.json >/dev/null \
-      || rc-boot-merge /tmp/pi-boot.json; } \
-    && rm -f /tmp/pi-boot.json
+RUN if jq -e '(.tools // []) | any(.name == "pi")' /etc/rip-cage/boot.json >/dev/null; then \
+      jq '{owned_dirs}' /tmp/pi-boot.json > /tmp/pi-owned.json && rc-boot-merge /tmp/pi-owned.json; \
+    else rc-boot-merge /tmp/pi-boot.json; fi \
+    && rm -f /tmp/pi-boot.json /tmp/pi-owned.json
 
 USER agent

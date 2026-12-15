@@ -10,6 +10,7 @@
     "  daemons[]      name (req)  start (req)  health (req)  state_dir  restart  health_timeout",
     "  multiplexers[] name (req)  start (req)  attach (req)  exec  new_session  teardown",
     "  tools[]        name (req)  launch  state",
+    "  owned_dirs[]   user (req)  path (req)  recursive",
     "",
     "Every start/health/attach/launch value is a shell command string, run",
     "with `sh -c`. Multiplexer hooks receive the --session name as $1.",
@@ -35,6 +36,17 @@
     "under such a dir, warns before boot when no host mount persists one, and warns",
     "before a recreate that would lose it. rc-boot-merge refuses a relative or `..` entry.",
     "",
+    "owned_dirs[] lists folders rc hands to their user, as guest root, on every create",
+    "and resume, after the floor probe and BEFORE init (rip-cage-sk79.3): msb creates a",
+    "mount's parent dirs and a fresh named volume root-owned, and the agent holds no",
+    "ownership sudo. user is a passwd name; path is absolute, normalised, with no `..`,",
+    "and strictly under that user's home, which must be a direct child of /home;",
+    "recursive (default false) walks the tree, skipping symlinks, hardlinked files and",
+    "other filesystems, and is skipped when the top is already the user's. An absent",
+    "path is left alone. rc-boot-merge appends a fragment's entries and refuses a",
+    "malformed one; the floor probe and own-dir refuse any other bad entry, failing",
+    "the boot. The base declares the mise cache; the claude and pi recipes theirs.",
+    "",
     "tools[].launch wraps how the tool STARTS (the base image bakes one generic",
     "wrapper per agent binary; the entry supplies its command). A one-shot boot",
     "step is NOT a tools[] field: tools[].init is retired (rip-cage-n7kw.12.7).",
@@ -55,5 +67,12 @@
   ],
   "daemons": [],
   "multiplexers": [],
-  "tools": []
+  "tools": [],
+  "owned_dirs": [
+    {
+      "user": "agent",
+      "path": "/home/agent/.local/share/mise",
+      "recursive": true
+    }
+  ]
 }

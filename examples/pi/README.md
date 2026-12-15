@@ -64,8 +64,9 @@ D3). It runs as the agent on every boot, after init's generic steps and before t
 multiplexer starts. It does what base init and this recipe's old `tools[].init`
 field used to do for pi:
 
-- creates the container-local `~/.pi/agent` and hands it to the agent
-  (`own-agent-dir pi-agent`, the floor's one ownership grant);
+- creates the container-local `~/.pi/agent`. When a config mounts a file under
+  it, msb creates it root-owned; rc's own-dir step hands it to the agent before
+  init, from the `owned_dirs` entry in this recipe's `boot-fragment.json`;
 - creates `~/.pi/agent/extensions/` (fail-warn). herdr's
   `herdr integration install pi`, run by the herdr multiplexer's `start` hook
   ([`examples/herdr/`](../herdr/)), writes into that directory but does not
@@ -79,7 +80,7 @@ field used to do for pi:
   image.
 
 The hook's prologue maps every non-zero exit to 100, which refuses the boot. Fail-warn
-steps, which never refuse: `own-agent-dir pi-agent` (`|| true`), the `extensions/`
+steps, which never refuse: the `extensions/`
 mkdir (WARNING), and a substrate link whose destination sits inside a mount (WARNING,
 link skipped). Every other failure refuses: `mkdir -p ~/.pi/agent`, a link or its
 pre-removal failing, and pi missing from the image.

@@ -35,15 +35,45 @@ done
 
 # Moved out of init (acceptance 1).
 # shellcheck disable=SC2016  # literal markers, not expansions
-for m in 'own-agent-dir pi-agent' 'Cage-pi topology available' 'for _pi_substrate in' \
+for m in 'own-agent-dir' 'Cage-pi topology available' 'for _pi_substrate in' \
          'pi not found in image' '_rc_mount_holding' 'pi ${_pi_substrate' 'rc-pi-ext'; do
   if grep -qF -- "$m" "$INIT"; then fail "M1 init no longer has '$m'" "still in init"; else pass "M1 init no longer has '$m'"; fi
 done
 # shellcheck disable=SC2016  # literal markers, not expansions
-for m in 'own-agent-dir pi-agent' 'Cage-pi topology available' 'for _pi_substrate in' \
+for m in 'Cage-pi topology available' 'for _pi_substrate in' \
          'pi not found in image' '_rc_mount_holding()' 'rc-pi-ext-mkdir-err' 'pi --version'; do
   grep -qF -- "$m" "$HOOK" && pass "M2 hook has '$m'" || fail "M2 hook has '$m'" "absent"
 done
+# rip-cage-sk79.3: ~/.pi/agent is handed over by rc's own-dir step before init, from the
+# fragment's owned_dirs[]; the hook calls no sudo helper.
+FRAG="$(dirname "$HOOK")/../boot-fragment.json"
+if ! grep -q 'own-agent-dir' "$HOOK" \
+   && jq -e '[.owned_dirs[]?.path] | index("/home/agent/.pi/agent") != null' "$FRAG" >/dev/null 2>&1; then
+  pass "O1 the pi fragment declares ~/.pi/agent in owned_dirs; the hook calls no own-agent-dir"
+else fail "O1 owned_dirs" "fragment lacks ~/.pi/agent, or the hook still calls own-agent-dir"; fi
+# rip-cage-sk79.3: run the snippet's boot-merge RUN against a scratch descriptor. Whether or
+# not the descriptor already names pi (the base boot.json does; a guard recipe may have set
+# its launch), the merged descriptor must hand ~/.pi/agent over, and a launch line set
+# earlier must survive.
+SNIP="$(dirname "$HOOK")/../Dockerfile.snippet"
+_o2=$(mktemp -d "${TMPDIR:-/tmp}/rc-pi-o2-XXXXXX")
+mkdir -p "${_o2}/bin"   # the repo copy has no x bit (the Dockerfile sets it on COPY)
+printf '#!/usr/bin/env bash\nexec bash %q "$@"\n' "${REPO}/cage/boot/rc-boot-merge" > "${_o2}/bin/rc-boot-merge"
+chmod +x "${_o2}/bin/rc-boot-merge"
+# /tmp/ is rewritten before the descriptor path, whose scratch dir itself sits under /tmp.
+awk '/^RUN .*any\(\.name == "pi"\)/ { on = 1 } on { print } on && !/\\$/ { exit }' "$SNIP" \
+  | sed -e 's/^RUN //' -e "s#/tmp/#${_o2}/#g" -e "s#/etc/rip-cage/boot.json#${_o2}/boot.json#g" > "${_o2}/run.sh"
+for _case in named "never named"; do
+  if [[ "$_case" == named ]]; then echo '{"tools":[{"name":"pi","launch":"pi-real -e /g.ts"}]}' > "${_o2}/boot.json"
+  else echo '{"tools":[]}' > "${_o2}/boot.json"; fi
+  cp "$FRAG" "${_o2}/pi-boot.json"
+  if PATH="${_o2}/bin:$PATH" RC_BOOT_DESCRIPTOR="${_o2}/boot.json" bash "${_o2}/run.sh" >/dev/null 2>&1 \
+     && jq -e '[.owned_dirs[]?.path] | index("/home/agent/.pi/agent") != null' "${_o2}/boot.json" >/dev/null \
+     && { [[ "$_case" != named ]] || jq -e '.tools[] | select(.name == "pi") | .launch == "pi-real -e /g.ts"' "${_o2}/boot.json" >/dev/null; }; then
+    pass "O2 the snippet's merge declares ~/.pi/agent (descriptor ${_case} pi before it)"
+  else fail "O2 snippet merge (${_case})" "$(cat "${_o2}/boot.json")"; fi
+done
+rm -rf "$_o2"
 # Section 5b moved to examples/dcg/init.d/80-dcg-guard (rip-cage-n7kw.12.6): init names no
 # pi / PI_CODING_AGENT_DIR as code anywhere now.
 _outside=$(grep -n -E '\bpi\b|PI_CODING_AGENT_DIR' "$INIT" | grep -v -E '^[0-9]+:\s*#' || true)
