@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-15
+
+A minor release: the base image splits into an agent-free **floor** stage and a default stage that pastes the claude and pi recipes, and the floor is now published too (`:floor`), agent boot wiring moves into recipe **init hooks** (`/etc/rip-cage/init.d`), and `rc` names no agent or secret in its own code. Several changes need action on upgrade; each carries an **UPGRADE NOTE**. **After upgrading, run `rc build`, and rebuild any image you build `FROM rip-cage`.** Three floor-probe and root-exec hardening fixes ride along.
+
 ### Changed
+
+- **UPGRADE NOTE: the claude recipe alone answers Claude's startup dialogs** (rip-cage-n7kw.5). Init no longer writes the `/workspace` trust answer or the auto-mode nudge answer into `.claude.json`; the claude recipe's session wrapper (`examples/claude`) answers both on every launch. The default image carries the recipe (rip-cage-n7kw.11.2, below), so a stock `claude` still starts without them; an image of yours that runs claude without the claude recipe now stops at the workspace-trust dialog.
+
+- **Multiplexer recipes export `RC_SESSION_NAME`; nothing else reads `TMUX` or `HERDR_SESSION` for the session name** (rip-cage-n7kw.4, rip-cage-n7kw.15). The tmux recipe exports it for each new session; the herdr recipe exports `default` for its unnamed session and derives it from `HERDR_SESSION` for named ones. The claude session wrapper and the image's zshrc (which picks the git author) read only `RC_SESSION_NAME`. An image built from an older tmux or herdr snippet keeps working but names every session `default` until you re-paste the snippet and `rc build`.
+
+- **The claude and pi recipe snippets are self-contained** (rip-cage-n7kw.11.1). Each `examples/claude` and `examples/pi` `Dockerfile.snippet` now installs node, the agent, its env, config files, init hook and boot fragment on its own. A new floor helper, `rc-wrap-tool <name>`, puts the generic launch wrapper in front of an installed tool. The default image's stage pastes these snippets (rip-cage-n7kw.11.2).
+
+- **The pieces `rc up` offers as `.rc-context` rows are a shipped data file** (rip-cage-n7kw.16.2, rip-cage-n7kw.16.6). The offered pieces, the stores never offered and the dirs whose link targets narrow live in `share/rip-cage/projection-rows` (your copy: `~/.config/rip-cage/projection-rows`, or `$RC_PROJECTION_ROWS`). The rows offered by default are unchanged. A missing or malformed list (a CR, a `..` segment) refuses `rc up` before any msb call with code `PROJECTION_ROWS_INVALID`; an empty list is valid. `#` starts a comment only at line start or after whitespace.
 
 - **rc names no agent in four more places; the agent names two safety checks read are now a shipped list** (rip-cage-n7kw.16.1). What you see changes:
   - **`rc doctor`'s in-cage `auth` probe checks every `env:` variable your cage config binds to a secret** (any value carrying `$` then `MSB_<NAME>` for a declared secret), instead of looking for `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` by name. With the shipped template it still checks `CLAUDE_CODE_OAUTH_TOKEN`. A cage whose config binds no secret to an env var (an API key passed with `--env-file`) now reads `n/a` where it read OK or FAIL.
@@ -40,9 +52,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The floor's boot descriptor names no tool; pi and codex fragments declare `"state": []`** (rip-cage-n7kw.11.6). `cage/boot/boot.json` (the floor stage's `/etc/rip-cage/boot.json`) now has an empty `tools[]`: the claude and pi entries come from their recipes' boot fragments, which the default stage merges as before. A floor-only image no longer names claude, so `rc up` on it warns about no claude state dir. The pi, codex, dcg and herdr-pi fragments now carry `"state": []`, so `rc up` and `rc doctor` no longer read a pi- or codex-only image as built before state declarations. The default image's descriptor gains only `"state": []` on its pi entry. If your own fragment names a tool with no `state` key and your image names no other stateful tool, add `"state": []` to silence the same warning. The codex recipe's snippet now runs `RUN rc-wrap-tool codex` in place of the inlined wrap steps; an image built from the old snippet is unaffected.
 
+- **`rc up` runs the floor probe before init, then a new own-dir step** (rip-cage-sk79.3). The probe, run as the agent, now stops a broken cage before any folder handover or init; before, init's own first probe run stopped it, so the outcome is the same, one step earlier. own-dir, run as guest root, hands each folder a boot descriptor lists under `owned_dirs[]` to its user. No shipped image declares any yet, so it changes nothing today. Expect one extra probe run (a few seconds) on each create and resume. The agent's sudo grant is unchanged in this release.
+
 ### Added
 
+- **The floor image is published beside the default** (rip-cage-n7kw.11.3). Each release now pushes two images to the one ghcr package: the default (`ghcr.io/jsnyde0/rip-cage:<version>` and `:latest`, unchanged, what `rc up` pulls) and the agent-free floor (`ghcr.io/jsnyde0/rip-cage:<version>-floor` and `:floor`: the containment floor and generic mechanics, no claude, pi, node or bun, and a boot descriptor that names no tool). Build `FROM ghcr.io/jsnyde0/rip-cage:floor` when your Dockerfile composes its own agent set. The release runs the floor probe on both images before tagging either.
+
 - **Init hook folder: a recipe adds a boot step with one `COPY`** (rip-cage-n7kw.3). Init runs every executable file in `/etc/rip-cage/init.d` in name order, as the agent, on every boot, before the multiplexer and daemons start. Exit 100 refuses the boot; any other failure is one WARNING. Hooks see `RC_WORKSPACE`, `RC_BOOT_DESCRIPTOR` and `RC_MULTIPLEXER`. The floor probe refuses an image whose hook folder or hooks the agent could write. The boot descriptor's `tools[].init` is folded into it: use a hook file for new steps. Contract: ADR-027 D3; how-to: the `cage-image` skill. Rebuild with `rc build` to get the folder.
+
+### Security
+
+- **The floor probe's sudo check compares the whole grant** (rip-cage-3s3b). It read only `(ALL) NOPASSWD:` lines, so a grant to run as another user, with a password or with an extra tag passed unseen. It now compares every grant line (run-as user, tags and command) to the baked list, and a line it cannot classify refuses the boot. The baked command list is unchanged. Needs `rc build`.
+- **The floor probe runs no agent shell file** (rip-cage-ozx7). Resolving `bd`, `host-tool` and the descriptor tools sourced the agent-writable `~/.zshrc` and `~/.zshenv`, so agent code could run inside the check and fake a pass. It now reads only root-owned `/etc/zsh` files, and a refusal names the shadowing file to remove. Needs `rc build`.
+- **Commands `rc` runs as guest root no longer depend on the guest `PATH`** (rip-cage-byfh). msb puts the agent-writable `/.msb/scripts` first on every exec's `PATH`, so a bare program name run as root could be an agent plant. Every root exec now names its program absolutely, runs from `/`, and gets an empty environment with a fixed root-owned `PATH`. The floor probe likewise runs its own programs from a fixed root-owned `PATH`, keeping the inherited one only as data for the checks that must see the agent's shell; that part needs `rc build`.
 
 ## [0.14.2] - 2026-12-11
 
