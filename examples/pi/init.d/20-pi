@@ -48,13 +48,13 @@ _rc_mount_holding() {
 # Pi's config dir is container-local (ADR-019 D1 evolved): nothing in the image mkdirs
 # .pi/agent at build time and the shipped template mounts nothing under it, so it is created
 # here. A config that does mount a file under it (the openai-codex placeholder auth.json)
-# makes msb auto-create the parent root-owned (rip-cage-fwp3), hence own-agent-dir, the
-# floor's only ownership grant (ADR-002 D12). Top-level only: .pi/agent and its subdirs
+# makes msb auto-create the parent root-owned (rip-cage-fwp3); rc's own-dir step hands it
+# to agent before init (owned_dirs[] in this recipe's boot fragment, rip-cage-sk79.3;
+# the agent holds no ownership sudo grant, ADR-002 D12). Top-level only: .pi/agent and its subdirs
 # (extensions/ included) stay agent-writable; the DCG guard lives on its own root-owned
 # load path, /etc/rip-cage/pi/dcg-gate.ts.
 if [[ ! -L /home/agent/.pi/agent ]]; then
   mkdir -p /home/agent/.pi/agent
-  sudo -n /usr/local/lib/rip-cage/own-agent-dir pi-agent 2>/dev/null || true
 fi
 
 # extensions/ dir (was the pi boot fragment's tools[].init). Fail-warn, as that hook was.

@@ -1,5 +1,8 @@
 {
   "tools": [
     { "name": "pi" }
+  ],
+  "owned_dirs": [
+    { "user": "agent", "path": "/home/agent/.pi/agent" }
   ]
 }

@@ -49,14 +49,14 @@ run_probe() {
 GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/cage-env /etc/rip-cage/boot.json
 /usr/local/bin/bd /usr/local/bin/bd-real
 /usr/local/bin/init-rip-cage.sh /usr/local/bin/host-tool
-/usr/local/lib/rip-cage/own-agent-dir /usr/local/lib/rip-cage/floor-probe.sh
+/usr/local/lib/rip-cage/floor-probe.sh
 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf"
 # The claude recipe's two baked files: checked when present (the default image and
 # this fixture have them), silent when absent (the agent-free floor stage,
 # rip-cage-n7kw.11.2).
 GUARD_CLAUDE="/etc/rip-cage/settings.json /etc/rip-cage/preference-keys"
-OWN=/usr/local/lib/rip-cage/own-agent-dir
-SUDO_LINE="    (ALL) NOPASSWD: ${OWN} claude, ${OWN} claude-state, ${OWN} mise, ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0, /usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1"
+TIO="/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0"
+SUDO_LINE="    (ALL) NOPASSWD: /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0, /usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1"
 # What `sudo -n -l` really prints on the stock image (captured from rip-cage:latest,
 # sudo 1.9.16p2): a Defaults section, then the header, then one line per runas.
 SUDO_HEAD='Matching Defaults entries for agent on cage:
@@ -153,10 +153,10 @@ echo "--- baseline (all pass)"
 t_rc 0 baseline
 t_has "=== Floor: 25 passed, 0 failed (of 25) ===" "baseline summary counts 25 passing checks"
 for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
-  git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers; do t_pass "$p"; done
+  git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers owned-dirs; do t_pass "$p"; done
 t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
 t_has "no in-guest file covers recorded" "file-covers with no record"
-t_has "7 scoped command(s), file root:root 0440" "sudo-scope detail"
+t_has "3 scoped command(s), file root:root 0440" "sudo-scope detail"
 for p in $GUARD_REQ $GUARD_CLAUDE; do t_pass "guard-file $p"; done
 t_pass "guard-file /etc/rip-cage/init.d"
 t_absent "guard-file /etc/rip-cage/pi"
@@ -174,6 +174,30 @@ mk; echo /home/other > "$C/stubs/home"; run_probe
 t_fail agent-home "HOME='/home/agent' but the floor user's home is '/home/other'"
 mk; run_probe HOME=
 t_fail agent-home "HOME='<unset>'"
+
+echo "--- owned-dirs (rip-cage-sk79.3)"
+# The getent stub answers every name with agent's line (home from /stubs/home).
+od() { printf '{"tools":[],"owned_dirs":%s}\n' "$1" > "$(g /etc/rip-cage/boot.json)"; }
+mk; od '[{"user":"agent","path":"/home/agent/.claude"},{"user":"agent","path":"/home/agent/.local/share/mise","recursive":true}]'; run_probe
+t_pass owned-dirs "2 entries under their users' homes"
+mk; od '[{"user":"agent","path":"/home/agent2/x"}]'; run_probe
+t_fail owned-dirs "/home/agent2/x: not under agent's home /home/agent"
+mk; od '[{"user":"agent","path":"/etc/shadow"}]'; run_probe
+t_fail owned-dirs "/etc/shadow: not under agent's home /home/agent"
+mk; od '[{"user":"agent","path":"/home/agent/../root"}]'; run_probe
+t_fail owned-dirs "contains '..'"
+mk; od '[{"user":"agent","path":"/home/agent"}]'; run_probe
+t_fail owned-dirs "/home/agent: not under agent's home"
+mk; od '[{"user":"root","path":"/root/x"}]'; run_probe
+t_fail owned-dirs "user root is root or uid 0"
+mk; od '[{"user":"agent","path":"/home/agent//x"}]'; run_probe
+t_fail owned-dirs "has an empty or '.' component"
+mk; od '[{"user":"agent"}]'; run_probe
+t_fail owned-dirs "malformed entry"
+mk; od '{"user":"agent","path":"/home/agent/x"}'; run_probe
+t_fail owned-dirs "owned_dirs is not a list"
+mk; echo /home/x/agent > "$C/stubs/home"; od '[{"user":"agent","path":"/home/x/agent/y"}]'; run_probe
+t_fail owned-dirs "is not a direct child of /home"
 
 echo "--- sudo-scope"
 mk; rm "$(g /etc/sudoers.d/agent)"; run_probe
@@ -198,14 +222,14 @@ mk; sudo_out; run_probe
 t_fail sudo-scope "lists no command"
 mk; sudo_out "$SUDO_LINE" '    (ALL) NOPASSWD: /bin/extra'; run_probe
 t_fail sudo-scope "effective: (ALL) NOPASSWD: /bin/extra|"
-mk; sudo_out "    (ALL) NOPASSWD: ${OWN} claude"; run_probe
+mk; sudo_out "    (ALL) NOPASSWD: ${TIO}"; run_probe
 t_fail sudo-scope "not the floor's grant"
-mk; sudo_out "    (ALL)   NOPASSWD:   ${OWN} claude ,${OWN} claude-state,${OWN} mise, ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0 ,/usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1 "; run_probe
-t_pass sudo-scope "7 scoped command(s)"
+mk; sudo_out "    (ALL)   NOPASSWD:   /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0 ,/usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1 "; run_probe
+t_pass sudo-scope "3 scoped command(s)"
 # The stock grant split over two sudoers lines prints as two (ALL) lines: same grant.
-mk; sudo_out "    (ALL) NOPASSWD: ${OWN} claude, ${OWN} claude-state, ${OWN} mise" \
-  "    (ALL) NOPASSWD: ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti\\=0, /usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1"; run_probe
-t_pass sudo-scope "7 scoped command(s)"
+mk; sudo_out "    (ALL) NOPASSWD: /usr/sbin/sysctl -w dev.tty.legacy_tiocsti\\=0" \
+  "    (ALL) NOPASSWD: /usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1"; run_probe
+t_pass sudo-scope "3 scoped command(s)"
 # rip-cage-3s3b: a grant under any runas but the floor's, or any tag but
 # NOPASSWD, widens the scope. Each shape is what sudo 1.9.16 really prints.
 mk; sudo_out "$SUDO_LINE" '    (owner) NOPASSWD: /bin/x'; run_probe
@@ -225,8 +249,8 @@ t_fail sudo-scope "(ALL) PASSWD: /bin/b"
 mk; sudo_out "$SUDO_LINE" '    (ALL) SETENV: NOPASSWD: /bin/s'; run_probe
 t_fail sudo-scope "(ALL) SETENV: NOPASSWD: /bin/s"
 # A stock command re-granted under a second runas is still a widening.
-mk; sudo_out "$SUDO_LINE" "    (nobody) NOPASSWD: ${OWN} claude"; run_probe
-t_fail sudo-scope "(nobody) NOPASSWD: ${OWN} claude"
+mk; sudo_out "$SUDO_LINE" "    (nobody) NOPASSWD: ${TIO}"; run_probe
+t_fail sudo-scope "(nobody) NOPASSWD: ${TIO}"
 # Fail closed: a line the parser cannot classify refuses, naming the line.
 mk; sudo_out "$SUDO_LINE" '    something sudo never printed'; run_probe
 t_fail sudo-scope "cannot read this line of sudo -n -l: something sudo never printed"
@@ -409,7 +433,7 @@ t_pass "path-resolution alpha"; t_has "=== Floor: 26 passed, 0 failed (of 26) ==
 mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 0 "null tools"
 mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
-t_absent "path-resolution alpha"; t_rc 0 "unparseable descriptor"
+t_absent "path-resolution alpha"; t_rc 1 "unparseable descriptor"; t_fail owned-dirs "the boot descriptor does not parse"
 
 echo "--- git-hooks-deny"
 mk; printf '%s\n' '{"permissions":{"deny":["Write(.git/hooks/*)"]}}' > "$(g /etc/rip-cage/settings.json)"; run_probe

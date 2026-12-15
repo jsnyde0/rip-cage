@@ -29,6 +29,9 @@
 #       (rip-cage-sk79.4).
 #   F6  the pane helper with one byte appended (hash mismatch) fails init with
 #       FAIL: floor: pane-helper, naming the recorded hash.
+#   F7  an owned_dirs entry naming /etc as agent's folder fails rc up's
+#       pre-init probe run with FAIL: floor: owned-dirs, before own-dir runs
+#       (rip-cage-sk79.3).
 #
 # Each negative case also carries a NEGATIVE CONTROL: an init that died of
 # something unrelated would satisfy "exited non-zero" vacuously, so the
@@ -528,6 +531,52 @@ else
   echo "=== F6: a pane helper whose sha256 differs from the recorded hash refuses to boot ==="
   helper_refusal helperhash "rip-cage-x-floor-helperhash:1" \
     'printf x >> /usr/local/lib/rip-cage/as-agent && chmod 4755 /usr/local/lib/rip-cage/as-agent' "does not match the recorded"
+fi
+
+echo ""
+echo "=== F7: an owned_dirs entry outside its user's home refuses to boot, before own-dir (rip-cage-sk79.3) ==="
+# rc up runs the probe as agent, then own-dir as guest root over owned_dirs[],
+# then init. A descriptor naming /etc as agent's folder must stop the boot at
+# the probe: own-dir never runs, so /etc stays root's.
+mkdir -p "$WORK/owneddirs"
+cat > "$WORK/owneddirs/frag.json" <<'JSON'
+{"owned_dirs":[{"user":"agent","path":"/etc"}]}
+JSON
+cat > "$WORK/owneddirs/Dockerfile" <<DOCKER
+FROM ${BASE_TAG}
+USER root
+COPY frag.json /tmp/od.json
+RUN rc-boot-merge /tmp/od.json && rm -f /tmp/od.json
+USER agent
+DOCKER
+
+OD_TAG="rip-cage-x-floor-owneddirs:1"
+if ! build_extension owneddirs "$OD_TAG"; then
+  fail "building/loading the owned_dirs-outside-home extension image failed"
+  tail -20 "$WORK/owneddirs-build.log" >&2
+else
+  boot_cage owneddirs "$OD_TAG"
+  if [[ "$UP_RC" -ne 0 ]]; then
+    pass "rc up exited ${UP_RC} (non-zero) on the owned_dirs-outside-home image"
+  else
+    fail "rc up exited 0 with owned_dirs naming /etc -- the floor did not refuse it"
+  fi
+  if grep '^FAIL: floor: owned-dirs' "$WORK/owneddirs-up.log" | grep -qF "/etc: not under agent's home"; then
+    pass "the transcript names owned-dirs and the bad path"
+    grep '^FAIL: floor: owned-dirs' "$WORK/owneddirs-up.log" | head -1 | cut -c1-200 | sed 's/^/    /'
+  else
+    fail "no 'FAIL: floor: owned-dirs' line naming /etc in the transcript"
+    grep -E '^FAIL|Error' "$WORK/owneddirs-up.log" >&2 | head -5
+  fi
+  if grep -q "the containment floor probe failed in the cage" "$WORK/owneddirs-up.log" \
+     && ! grep -q "own-dir" "$WORK/owneddirs-up.log" \
+     && ! grep -q "Initialization complete" "$WORK/owneddirs-up.log"; then
+    pass "rc stopped at the probe: own-dir and init never ran"
+  else
+    fail "rc did not stop at the probe, or own-dir or init ran"
+    tail -15 "$WORK/owneddirs-up.log" >&2
+  fi
+  drop_cage
 fi
 
 echo ""

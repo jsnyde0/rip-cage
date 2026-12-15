@@ -67,7 +67,7 @@ Upgrade path: when `ms` publishes Linux binaries, swap `command`/`args` in `sett
 
 ## Key gotchas
 
-- Mounts get their parent dirs created as root, so init and the recipe hooks hand them back with `sudo own-agent-dir <target>` (`mise` in init, `claude` in `10-claude`, `pi-agent` in `20-pi`): the agent's only ownership grant; a raw `chown` grant follows symlinks, ADR-002 D12.
+- Mounts get their parent dirs created as root. A folder the agent must write is declared in the boot descriptor's `owned_dirs` (`rc-boot-merge` composes recipes' entries), and `rc up` hands it over as guest root before init (`share/rip-cage/guest-own-dir.py`, rip-cage-sk79.3). The agent's sudo is only the three sysctl argvs (ADR-002 D12); a raw `chown` grant follows symlinks.
 - Init hooks (`/etc/rip-cage/init.d`, ADR-027 D3) hold all claude, pi, codex and dcg boot wiring; `tests/test-init-names-no-agent.sh` keeps init free of agent names. Until rip-cage-n7kw.11 the base `cage/Dockerfile` also COPYs `10-claude` and `20-pi`, so stock `rip-cage:latest` carries them.
 - `container_name()` (`cli/lib/container.sh`) derives cage names from the last two path components; collisions get a 4-char hash suffix.
 - Every resume is a fresh kernel boot under msb — processes die between stop and start, so `rc` re-runs init on each resume.

@@ -37,10 +37,17 @@ done
 for m in '_rc_apply_preferences()' '_is_mountpoint()' '_rc_settings_cage_local' 'Settings installed' \
          'Global CLAUDE.md copied' 'Home CLAUDE.md copied' 'for _rc_asset in skills commands' \
          'Sessions persisted to host' 'CAGE_HOST_ADDR injected' 'rip-cage-topology' \
-         'own-agent-dir claude 2>' 'claude.json.seed <<' 'claude --version' 'No auth found'; do
+         'claude.json.seed <<' 'claude --version' 'No auth found'; do
   if grep -qF -- "$m" "$INIT"; then fail "M1 init no longer has '$m'" "still in init"; else pass "M1 init no longer has '$m'"; fi
   grep -qF -- "$m" "$HOOK" && pass "M2 hook has '$m'" || fail "M2 hook has '$m'" "absent"
 done
+# rip-cage-sk79.3: the folders are handed over by rc's own-dir step before init, from
+# owned_dirs[] in the recipe's fragment; neither the hook nor init calls a sudo helper.
+FRAG="$(dirname "$HOOK")/../boot-fragment.json"
+if ! grep -q 'own-agent-dir' "$HOOK" "$INIT" \
+   && jq -e '[.owned_dirs[]?.path] | index("/home/agent/.claude") != null and index("/home/agent/.claude-state") != null' "$FRAG" >/dev/null 2>&1; then
+  pass "O1 the claude fragment declares ~/.claude and ~/.claude-state in owned_dirs; no sudo own-agent-dir"
+else fail "O1 owned_dirs" "fragment lacks the two owned_dirs, or the hook or init still calls own-agent-dir"; fi
 grep -q 'RC_INIT_LIB_ONLY' "$INIT" && ! grep -q '^_rc_mount_holding()' "$INIT" \
   && pass "K1 init keeps the RC_INIT_LIB_ONLY guard; _rc_mount_holding left with pi's links (rip-cage-n7kw.12.5)" || fail "K1 init" "the guard is gone or _rc_mount_holding is still in init"
 grep -q '^_rc_leave_mounted()' "$INIT" && fail "K3 init" "_rc_leave_mounted has no init caller left; it belongs to the hook" || pass "K3 init dropped the unused _rc_leave_mounted"

@@ -27,8 +27,7 @@ RUN git clone --depth=1 --branch ${BEADS_VERSION} https://github.com/steveyegge/
 # ADR-031 D4). It installs and configures no agent: no agent binary, config dir,
 # settings template or init hook. `docker build --target floor` stops here, and the
 # floor probe passes on it alone. An agent arrives by its recipe's snippet, pasted
-# into the default stage at the end of this file. The one allowlisted exception is
-# the sudoers line's own-agent-dir targets, pending the sudo-pin design (rip-cage-sk79).
+# into the default stage at the end of this file.
 FROM debian:trixie AS floor
 
 # Terminal / locale — needed for agent TUIs to render correctly in a terminal multiplexer
@@ -119,10 +118,9 @@ COPY --chmod=0755 cage/boot/tool-launch-wrapper /usr/local/lib/rip-cage/tool-lau
 COPY --chmod=0755 cage/boot/rc-wrap-tool /usr/local/bin/rc-wrap-tool
 
 # Non-root user. The sudo grant is scoped to commands that cannot run code as
-# root or hand the agent a root file (ADR-002 D12): own-agent-dir with each of
-# its four fixed targets (init hands root-created mount parents and volumes back
-# to the agent; the helper refuses a symlink anywhere in the path and skips
-# hardlinks, which a raw `chown` grant did not -- rip-cage-rsh9.1 round 2), and
+# root or hand the agent a root file (ADR-002 D12): no ownership command at all
+# (rc hands root-created mount parents and volumes to their users as guest root
+# before init, from the boot descriptor's owned_dirs[] -- rip-cage-sk79.3), and
 # one exact-argv sysctl that can only LOWER legacy_tiocsti (closes TIOCSTI
 # keystroke injection; init runs it each boot), and two exact-argv sysctls that
 # can only drop clean page cache and compact memory (init's drop-init-cache step
@@ -131,7 +129,7 @@ COPY --chmod=0755 cage/boot/rc-wrap-tool /usr/local/bin/rc-wrap-tool
 # Dockerfile at build time (ADR-031 D4, rip-cage-rsh9.1).
 RUN groupadd -g 1000 agent \
     && useradd -m -u 1000 -g agent -s /usr/bin/zsh agent \
-    && echo "agent ALL=(ALL) NOPASSWD: /usr/sbin/sysctl -w dev.tty.legacy_tiocsti\=0, /usr/sbin/sysctl -w vm.drop_caches\=3, /usr/sbin/sysctl -w vm.compact_memory\=1,/usr/local/lib/rip-cage/own-agent-dir claude, /usr/local/lib/rip-cage/own-agent-dir claude-state, /usr/local/lib/rip-cage/own-agent-dir pi-agent, /usr/local/lib/rip-cage/own-agent-dir mise" > /etc/sudoers.d/agent \
+    && echo "agent ALL=(ALL) NOPASSWD: /usr/sbin/sysctl -w dev.tty.legacy_tiocsti\=0, /usr/sbin/sysctl -w vm.drop_caches\=3, /usr/sbin/sysctl -w vm.compact_memory\=1" > /etc/sudoers.d/agent \
     && chmod 0440 /etc/sudoers.d/agent
 
 # rip-proxy user + /opt/rip-cage-proxy venv (PyYAML/dnspython for the SNI
@@ -217,11 +215,6 @@ COPY --chmod=0755 cage/init/drop-init-cache /usr/local/lib/rip-cage/drop-init-ca
 COPY cage/substrate/host-tool /usr/local/bin/host-tool
 RUN chown root:root /usr/local/bin/host-tool \
     && chmod 0555 /usr/local/bin/host-tool
-# The agent's only ownership grant (ADR-002 D12): root-owned 0555 so the agent
-# cannot edit what sudo runs; probe-checked (guard-file).
-COPY cage/substrate/own-agent-dir /usr/local/lib/rip-cage/own-agent-dir
-RUN chown root:root /usr/local/lib/rip-cage/own-agent-dir \
-    && chmod 0555 /usr/local/lib/rip-cage/own-agent-dir
 COPY --chmod=0755 tests/test-skills.sh /usr/local/lib/rip-cage/test-skills.sh
 COPY --chmod=0644 tests/_agent-readability.sh /usr/local/lib/rip-cage/_agent-readability.sh
 COPY --chmod=0755 tests/test-bd-roundtrip.sh /usr/local/lib/rip-cage/test-bd-roundtrip.sh
@@ -234,8 +227,9 @@ RUN chmod +x /usr/local/bin/init-rip-cage.sh \
 USER agent
 WORKDIR /home/agent
 # Pre-create the mise mount target so it is agent-owned on first use. If msb
-# creates it root-owned, init-rip-cage.sh hands it back via `sudo own-agent-dir`
-# (see sudoers above). An agent recipe creates its own mount targets.
+# creates it root-owned, rc's own-dir step hands it back as guest root before init
+# (owned_dirs[] in /etc/rip-cage/boot.json, rip-cage-sk79.3). An agent recipe
+# creates its own mount targets.
 RUN mkdir -p /home/agent/.local/share/mise
 # Mise global config: enable idiomatic version file detection for tools that use
 # .nvmrc (node) and packageManager field in package.json (yarn). Without this,
@@ -349,7 +343,8 @@ RUN rc-boot-merge /tmp/claude-boot.json && rm -f /tmp/claude-boot.json
 
 USER agent
 # Mount targets, created as the agent so they are agent-owned; a mount msb creates
-# root-owned is handed back by 10-claude (`sudo own-agent-dir claude`). ~/.claude/projects
+# root-owned is handed back before init by rc's own-dir step (owned_dirs[] in
+# boot-fragment.json). ~/.claude/projects
 # is the parent of the template's narrowed per-project mount (ADR-027 D5).
 RUN mkdir -p /home/agent/.claude /home/agent/.claude/projects /home/agent/.claude-state
 # END recipe examples/claude/Dockerfile.snippet
@@ -426,13 +421,15 @@ RUN mkdir -p /etc/rip-cage \
 COPY --chmod=0555 examples/pi/init.d/20-pi /etc/rip-cage/init.d/20-pi
 
 # The boot-descriptor entry: { "name": "pi" }, no launch, so the wrapper execs
-# pi-real directly. rc-boot-merge replaces a tools[] entry by name, wholesale, so
-# this merge is skipped when the descriptor already names pi: it must never wipe
-# a launch line a guard recipe merged earlier.
+# pi-real directly, plus owned_dirs[] (~/.pi/agent, handed to the agent before
+# init). rc-boot-merge replaces a tools[] entry by name, wholesale, so when the
+# descriptor already names pi only owned_dirs is merged: the merge must never
+# wipe a launch line a guard recipe merged earlier.
 COPY examples/pi/boot-fragment.json /tmp/pi-boot.json
-RUN { jq -e '(.tools // []) | any(.name == "pi")' /etc/rip-cage/boot.json >/dev/null \
-      || rc-boot-merge /tmp/pi-boot.json; } \
-    && rm -f /tmp/pi-boot.json
+RUN if jq -e '(.tools // []) | any(.name == "pi")' /etc/rip-cage/boot.json >/dev/null; then \
+      jq '{owned_dirs}' /tmp/pi-boot.json > /tmp/pi-owned.json && rc-boot-merge /tmp/pi-owned.json; \
+    else rc-boot-merge /tmp/pi-boot.json; fi \
+    && rm -f /tmp/pi-boot.json /tmp/pi-owned.json
 
 USER agent
 # END recipe examples/pi/Dockerfile.snippet

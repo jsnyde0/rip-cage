@@ -82,13 +82,14 @@ COPY boot-fragment.json /tmp/f.json
 RUN rc-boot-merge /tmp/f.json && rm -f /tmp/f.json
 ```
 
-Three kinds of declaration, and the schema for each:
+Four kinds of declaration, and the schema for each:
 
 | Array | For | Required fields |
 |---|---|---|
 | `daemons[]` | a server that runs for the cage's life | `name`, `start`, `health` |
 | `multiplexers[]` | a session surface `rc up` attaches to | `name`, `start`, `attach` |
 | `tools[]` | how an agent binary launches, and (`state`) which guest dirs must outlive a recreate (no `init` field: `rc-boot-merge` refuses one; a boot step is a hook file, below) | `name` |
+| `owned_dirs[]` | a folder under a user's home that msb may create root-owned (a mount's parent, a fresh named volume) and that user must write; `rc up` hands it over as guest root before init, since the agent has no ownership sudo | `user`, `path` (`recursive` optional) |
 
 The authoritative schema is the `_readme` key inside the descriptor itself:
 [`cage/boot/boot.json`](../../../cage/boot/boot.json). Read it there — it is

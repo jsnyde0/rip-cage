@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verification test for bead rip-cage-tha:
-#   - sudoers has no chown wildcard; ownership goes through own-agent-dir (Test 8)
+#   - sudoers has no chown wildcard and no ownership command at all: the grant is
+#     the three sysctl argvs; rc hands folders over as guest root (Test 8, rip-cage-sk79.3)
 #   - .claude and .claude-state dirs are pre-created after USER agent
 set -euo pipefail
 PASS=0; FAIL=0
@@ -25,7 +26,7 @@ else
 fi
 
 # Tests 2-3 (raw chown pinned to .claude / .claude-state) retired: a raw chown
-# grant follows symlinks; Test 8 asserts the own-agent-dir grants instead.
+# grant follows symlinks; Test 8 asserts the grant holds no ownership command.
 
 # --- Test 4: Dockerfile pre-creates .claude and .claude-state dirs ---
 echo ""
@@ -124,7 +125,7 @@ else
   pass "sysctl grant pinned to legacy_tiocsti=0 and init runs it"
 fi
 
-# --- Test 8: ownership fixes go through the no-follow helper, never raw chown ---
+# --- Test 8: no ownership grant at all, never raw chown ---
 # A raw `chown agent:agent /home/agent/X` grant follows a symlink (GNU chown
 # dereferences by default): the agent replaces X with a symlink to any root file,
 # runs the grant, and owns that file. `chown -h` is not enough either: it still
@@ -132,40 +133,34 @@ fi
 # guest boots with fs.protected_hardlinks=0, so a hardlinked root file is chowned
 # through its inode. Measured live on the pre-fix image (rip-cage-rsh9.1 round 2).
 echo ""
-echo "-- Test 8: sudoers grants no raw chown; init uses the own-agent-dir helper --"
-HELPER_SRC="${REPO_ROOT}/cage/substrate/own-agent-dir"
-HELPER_DST=/usr/local/lib/rip-cage/own-agent-dir
-_t8_expected=$(printf '%s\n' "${HELPER_DST} claude" "${HELPER_DST} claude-state" \
-  "${HELPER_DST} mise" "${HELPER_DST} pi-agent" | sort)
-_t8_have=$(echo "$DOCKERFILE_GRANT" | grep -F "${HELPER_DST}" | sort || true)
+echo "-- Test 8: the grant is exactly the three sysctl argvs; no ownership command --"
+# rip-cage-sk79.3 (ADR-002 D12 as evolved by sk79 D7): folders msb creates
+# root-owned are handed to their users by rc's own-dir step, as guest root before
+# init, so the agent holds no chown and no ownership helper.
+_t8_expected=$(printf '%s\n' '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' \
+  '/usr/sbin/sysctl -w vm.compact_memory=1' '/usr/sbin/sysctl -w vm.drop_caches=3' | sort)
 if echo "$DOCKERFILE_GRANT" | grep -qE '(^|/)chown( |$)'; then
   fail "sudoers still grants a raw chown: $(echo "$DOCKERFILE_GRANT" | grep -E 'chown' | tr '\n' '|')"
-elif [[ "$_t8_have" != "$_t8_expected" ]]; then
-  fail "sudoers own-agent-dir grants are not exactly the four targets: $(echo "$_t8_have" | tr '\n' '|')"
-elif [[ ! -f "$HELPER_SRC" ]] || ! head -1 "$HELPER_SRC" | grep -qx '#!/usr/bin/python3 -I'; then
-  fail "${HELPER_SRC} missing or not an isolated-mode (-I) python3 script"
-elif ! grep -q "COPY cage/substrate/own-agent-dir ${HELPER_DST}" "$DOCKERFILE"; then
-  fail "Dockerfile does not install the helper at ${HELPER_DST}"
-elif grep -nE 'sudo[^|;]*chown' "${REPO_ROOT}/cage/init/init-rip-cage.sh" | grep -v '^[0-9]*:[[:space:]]*#' | grep -q .; then
-  fail "init-rip-cage.sh still calls sudo chown"
+elif [[ "$DOCKERFILE_GRANT" != "$_t8_expected" ]]; then
+  fail "sudoers grant is not exactly the three sysctl argvs: $(echo "$DOCKERFILE_GRANT" | tr '\n' '|')"
+elif grep -qE '^COPY[^#]*cage/substrate/own-' "$DOCKERFILE"; then
+  fail "Dockerfile still installs a sudo ownership helper from cage/substrate"
+elif grep -nE 'sudo[^|;]*(chown|/usr/local/lib/rip-cage/own)' "${REPO_ROOT}/cage/init/init-rip-cage.sh" \
+       "${REPO_ROOT}"/examples/*/init.d/* | grep -v ':[0-9]*:[[:space:]]*#' | grep -q .; then
+  fail "init or a recipe hook still calls sudo for ownership"
 else
-  pass "ownership grants are the four own-agent-dir targets; no raw chown"
+  pass "the grant is the three sysctl argvs; no chown, no ownership helper"
 fi
 
-# --- Test 9: the helper refuses symlink and hardlink substitution ---
-# Host-side behavior test on a scratch home owned by the caller (the helper's
-# core takes home + uid; the sudo entry point pins /home/agent + 1000).
+# --- Test 9: own-dir refuses substitution and bad entries ---
+# Host-side behavior test of the host-side own-dir text on a scratch root.
 echo ""
-echo "-- Test 9: own-agent-dir refuses symlinks and skips hardlinks --"
-if [[ ! -f "$HELPER_SRC" ]]; then
-  fail "helper missing — Test 9 cannot run"
+echo "-- Test 9: own-dir refuses symlinks, hardlinks and bad owned_dirs entries --"
+_t9_out=$(python3 -I "${SCRIPT_DIR}/own-dir-check.py" "${REPO_ROOT}/share/rip-cage/guest-own-dir.py" 2>&1) && _t9_rc=0 || _t9_rc=$?
+if [[ "$_t9_rc" -eq 0 ]]; then
+  pass "own-dir: $(echo "$_t9_out" | tail -1)"
 else
-  _t9_out=$(uv run --no-project python -I "${SCRIPT_DIR}/own-agent-dir-check.py" "$HELPER_SRC" 2>&1) && _t9_rc=0 || _t9_rc=$?
-  if [[ "$_t9_rc" -eq 0 ]]; then
-    pass "own-agent-dir: $(echo "$_t9_out" | tail -1)"
-  else
-    fail "own-agent-dir behavior: $(echo "$_t9_out" | tr '\n' '|')"
-  fi
+  fail "own-dir behavior: $(echo "$_t9_out" | tr '\n' '|')"
 fi
 
 echo ""
