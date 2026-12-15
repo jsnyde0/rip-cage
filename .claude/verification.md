@@ -319,7 +319,7 @@ QA kind per dotpi ADR-010 D6: use it / break it / measure it / hand to human / s
 - **`source rc` / bare `rc` may resolve a brew/PATH-installed `rip-cage`, not the repo copy (rip-cage-61al).** Use `./rc` and confirm with `which rc` + `./rc --version` before trusting a "mechanism absent" reading.
 - **`rc` is host-only.** It exits when `/etc/rip-cage/release` is present; orchestrate cages from the host.
 - **Cage naming** uses the last two path components; collisions get a 4-char hash suffix. Stage test workspaces for deterministic names.
-- **Bind-mount parent dirs are created as root.** `init-rip-cage.sh` starts with `sudo -n /usr/local/lib/rip-cage/own-agent-dir claude`; never replace it with a raw `chown` grant (follows symlinks, ADR-002 D12).
+- **Bind-mount parent dirs are created as root.** A folder the agent must write is declared in the boot descriptor's `owned_dirs`, and `rc up` hands it over as guest root before init (`share/rip-cage/guest-own-dir.py`, rip-cage-sk79.3); never add a raw `chown` sudo grant (follows symlinks, ADR-002 D12).
 - **`SKIP_AUTH=1`** downgrades auth failures in `test-safety-stack.sh` to INFO.
 - **Tests that print `FAIL` must `exit 1`** — maintain `FAILURES=0`, end with `[[ $FAILURES -eq 0 ]] || exit 1`; otherwise `run-host.sh` records silent-red.
 - **Dark-test detection (rip-cage-b6ia).** Grep the ANCHORED `/test-NAME.sh` form across ALL invokers (`tests/run-host.sh`, `cli/test.sh`, `Dockerfile`, `Makefile`, CI yaml) before calling a test dark. A test that runs nowhere is the limit case of silent-red. `tests/test-dark-test-guard.sh` now automates this grep in the host gate; a marked file still runs nowhere, so cite it as manual-only, never as coverage.

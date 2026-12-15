@@ -23,8 +23,9 @@ INPUT. The top-level owned_dirs[] of the root-owned, baked descriptor
 /etc/rip-cage/boot.json: {"user": NAME, "path": "/home/NAME/...", "recursive":
 bool (default false)}. rc-boot-merge composes recipes' entries into it.
 
-REFUSALS (fail closed, exit 2, naming the case; nothing is changed when any
-entry is refused, since every entry is checked before the first chown):
+REFUSALS (fail closed, exit 2, naming the case). Every entry is checked before
+the first chown, so a check-time refusal changes nothing; a chown-time refusal
+(the last case) can come after earlier entries were already handed over:
   - a malformed entry, or owned_dirs not a list;
   - a user absent from passwd, root, uid 0, or primary gid 0;
   - a home that is not a direct child of /home;
