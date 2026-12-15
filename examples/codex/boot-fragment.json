@@ -1,7 +1,8 @@
 {
   "tools": [
     {
-      "name": "codex"
+      "name": "codex",
+      "state": []
     }
   ]
 }

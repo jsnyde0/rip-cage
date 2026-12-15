@@ -155,6 +155,11 @@ echo ""
 echo "=== SCENARIO A (fix present): plant -> cold-recreate -> read back ==="
 SCRATCH_A=$(mktemp -d)
 _build_scratch_claude_home "$SCRATCH_A"
+# The stock default image's descriptor: floor boot.json + claude and pi fragments
+# (the floor file names no tool, rip-cage-n7kw.11.6).
+# shellcheck source=tests/_default-descriptor.sh
+source "${SCRIPT_DIR}/_default-descriptor.sh"
+rc_default_descriptor "${SCRATCH_A}/default-boot.json" || exit 1
 
 # Drive the ACTUAL shipped helper (cli/up.sh, sourced from rc), not a
 # reimplementation of the mkdir -p -- this is the exact fix under test.
@@ -162,7 +167,7 @@ printf 'mounts:\n  - "%s:/home/agent/.claude"\n' "${SCRATCH_A}/claude-dir" > "${
 bash -c 'source "$1"
   _UP_STATE_DECLS=$(_rc_state_decls "$(cat "$2")")
   _up_precreate_state_sources "$3" "$(_protected_paths_conf_bind_mounts "$3")"' \
-  _ "$RC" "$(dirname "$RC")/cage/boot/boot.json" "${SCRATCH_A}/conf.yaml"
+  _ "$RC" "${SCRATCH_A}/default-boot.json" "${SCRATCH_A}/conf.yaml"
 
 if [[ -d "${SCRATCH_A}/claude-dir/projects" && -d "${SCRATCH_A}/claude-dir/sessions" ]]; then
   pass "A0: _up_precreate_state_sources pre-created projects/+sessions/ before first mount"

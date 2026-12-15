@@ -16,7 +16,6 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RC="${RC_UNDER_TEST:-${SCRIPT_DIR}/../rc}"
-DESC="${SCRIPT_DIR}/../cage/boot/boot.json"
 FAILURES=0
 TOTAL=0
 pass() { TOTAL=$((TOTAL + 1)); echo "PASS  [$TOTAL] $1"; }
@@ -26,6 +25,12 @@ command -v yq >/dev/null 2>&1 || { echo "SKIP: yq not installed"; exit 0; }
 
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+# The stock default image's descriptor: floor boot.json + claude and pi fragments
+# (the floor file names no tool, rip-cage-n7kw.11.6).
+# shellcheck source=tests/_default-descriptor.sh
+source "${SCRIPT_DIR}/_default-descriptor.sh"
+DESC="$T/default-boot.json"
+rc_default_descriptor "$DESC" || exit 1
 H="${T}/home"
 XDG="${T}/xdg"
 CD="${XDG}/rip-cage/projects"

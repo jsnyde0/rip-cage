@@ -51,11 +51,12 @@ _outside=$(grep -n -E '\bpi\b|PI_CODING_AGENT_DIR' "$INIT" | grep -v -E '^[0-9]+
   || fail "S1 init pi strings (code lines)" "$_outside"
 
 # The pi boot fragment's init field is gone (rip-cage-n7kw.12.7). The fragment came back
-# without it in rip-cage-n7kw.11.1: a bare {"name":"pi"} entry, so a floor image composed
+# without it in rip-cage-n7kw.11.1: a bare {"name":"pi","state":[]} entry (state: [] keeps rc from
+# reading a pi-only image as pre-state-key, rip-cage-n7kw.11.6), so a floor image composed
 # with this recipe declares pi to the floor probe's path-resolution check.
 if [[ -e "$FRAGMENT" ]]; then
-  jq -e '[.tools[] | select(.name == "pi")] == [{"name":"pi"}]' "$FRAGMENT" >/dev/null 2>&1 \
-    && pass "F1 examples/pi/boot-fragment.json is a bare pi entry (no init, no launch)" || fail "F1 fragment" "not exactly {\"name\":\"pi\"}: $(cat "$FRAGMENT")"
+  jq -e '[.tools[] | select(.name == "pi")] == [{"name":"pi","state":[]}]' "$FRAGMENT" >/dev/null 2>&1 \
+    && pass "F1 examples/pi/boot-fragment.json is a bare pi entry (no init, no launch, empty state)" || fail "F1 fragment" "not exactly {\"name\":\"pi\",\"state\":[]}: $(cat "$FRAGMENT")"
 else fail "F1 fragment" "missing: $FRAGMENT"; fi
 jq -e '[.tools[]? | has("init")] | any | not' "$FRAGMENT" >/dev/null 2>&1 && pass "F2 the pi fragment carries no init field" || fail "F2 fragment" "carries init"
 

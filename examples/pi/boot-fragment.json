@@ -1,5 +1,5 @@
 {
   "tools": [
-    { "name": "pi" }
+    { "name": "pi", "state": [] }
   ]
 }

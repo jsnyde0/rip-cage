@@ -52,7 +52,12 @@ export XDG_CONFIG_HOME="${T}/home/.config"
 export XDG_STATE_HOME="${T}/home/.local/state"
 export PATH="${FAKE_BIN}:${PATH}"
 # rip-cage-n7kw.16.3: the stock image's descriptor, so rc knows its state dirs
-export FAKE_DOCKER_BOOT_DESCRIPTOR_FILE="${REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}/cage/boot/boot.json"
+# The stock default image's descriptor: floor boot.json + claude and pi fragments
+# (the floor file names no tool, rip-cage-n7kw.11.6).
+# shellcheck source=tests/_default-descriptor.sh
+source "${SCRIPT_DIR}/_default-descriptor.sh"
+export FAKE_DOCKER_BOOT_DESCRIPTOR_FILE="$T/default-boot.json"
+rc_default_descriptor "$FAKE_DOCKER_BOOT_DESCRIPTOR_FILE" || exit 1
 unset RC_STATE_DIR RC_PYTHON3 RC_CAGE_CONF FAKE_MSB_INSPECT_FILE
 STATE_ROOT="${XDG_STATE_HOME}/rip-cage"
 

@@ -26,7 +26,15 @@ RC="${REPO_ROOT}/rc"
 GM_FAKEBIN="${GM_LIB_DIR}/fake-bin"
 # rip-cage-n7kw.16.3: the fake docker serves the stock image's boot descriptor, so
 # rc reads the state dirs it declares (tools[].state) as it would on a real host.
-GM_DOCKER_BOOT_DESCRIPTOR_FILE="${GM_DOCKER_BOOT_DESCRIPTOR_FILE:-${REPO_ROOT}/cage/boot/boot.json}"
+# That is the COMPOSED default descriptor (floor + claude + pi fragments; the floor
+# file names no tool, rip-cage-n7kw.11.6). gm_sandbox_reset writes it inside
+# GM_ROOT after each wipe, so it lives and dies with the fixture tree (every
+# cleanup path already removes GM_ROOT). A caller-set value wins and is left alone.
+# shellcheck source=tests/_default-descriptor.sh
+source "${REPO_ROOT}/tests/_default-descriptor.sh"
+if [[ -z "${GM_DOCKER_BOOT_DESCRIPTOR_FILE:-}" ]]; then
+  _GM_COMPOSE_DESCRIPTOR=1
+fi
 
 # Fixed (non-mktemp, non-random) scratch-root NAME, but per-PROCESS-unique
 # scratch-root PATH: the default fallback nests the fixed leaf directory
@@ -86,6 +94,10 @@ gm_sandbox_reset() {
   rm -rf "$GM_ROOT"
   mkdir -p "${GM_XDG}/rip-cage"
   mkdir -p "$GM_WS"
+  if [[ -n "${_GM_COMPOSE_DESCRIPTOR:-}" ]]; then
+    GM_DOCKER_BOOT_DESCRIPTOR_FILE="${GM_ROOT}/.gm-default-boot.json"
+    rc_default_descriptor "$GM_DOCKER_BOOT_DESCRIPTOR_FILE" || return 1
+  fi
 
   # The cage config `rc up` launches from (ADR-031 D2, rip-cage-ely4.9).
   # Without it every up-* case records a CAGE_CONFIG_MISSING refusal instead of

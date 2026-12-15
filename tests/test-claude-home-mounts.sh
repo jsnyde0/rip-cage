@@ -40,6 +40,12 @@ T=$(_host_scratch_mktemp_d rc-claude-home-mounts) || { echo "FAIL: cannot create
 T=$(cd "$T" && pwd -P) || { echo "FAIL: cannot create a temp dir"; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
+# The stock default image's descriptor: floor boot.json + claude and pi fragments
+# (the floor file names no tool, rip-cage-n7kw.11.6).
+# shellcheck source=tests/_default-descriptor.sh
+source "${REPO_ROOT}/tests/_default-descriptor.sh"
+rc_default_descriptor "${T}/default-boot.json" || exit 1
+
 CALL_LOG="${T}/calls.log"
 BIN="${T}/bin"
 mkdir -p "$BIN"
@@ -48,7 +54,7 @@ for _tool in docker msb; do
 #!/usr/bin/env bash
 echo "${_tool} \$*" >> "${CALL_LOG}"
 # rip-cage-n7kw.16.3: the stock image's boot descriptor (its tools[].state)
-[[ "\${1:-}" == run && "\${!#}" == "cat /etc/rip-cage/boot.json" ]] && { cat "${REPO_ROOT}/cage/boot/boot.json"; exit 0; }
+[[ "\${1:-}" == run && "\${!#}" == "cat /etc/rip-cage/boot.json" ]] && { cat "${T}/default-boot.json"; exit 0; }
 exit 0
 FAKEEOF
   chmod +x "${BIN}/${_tool}"

@@ -23,16 +23,12 @@ RUN for i in 1 2 3; do \
       echo "codex npm install failed (attempt $i/3); retrying in 10s" && sleep 10; \
     done
 
-# Put the base image's generic launch wrapper at `codex`, exactly as the base
-# does for claude and pi. The floor probe requires it: every boot-descriptor
-# tools[] name must resolve to that wrapper (check "path-resolution <name>"),
-# and this recipe's boot fragment declares a "codex" entry. With no `launch`
-# field the wrapper execs the real binary unchanged.
-RUN _p="$(command -v codex)" || { echo "codex not on PATH after install" >&2; exit 1; }; \
-    ln -sfn "$(readlink -f "${_p}")" /usr/local/lib/rip-cage/bin/codex-real \
-    && rm -f "${_p}" \
-    && cp /usr/local/lib/rip-cage/tool-launch-wrapper "${_p}" \
-    && chmod 0755 "${_p}"
+# Put the floor's generic launch wrapper at `codex`, exactly as the claude and pi
+# recipes do. The floor probe requires it: every boot-descriptor tools[] name must
+# resolve to that wrapper (check "path-resolution <name>"), and this recipe's boot
+# fragment declares a "codex" entry. With no `launch` field the wrapper execs the
+# real binary unchanged. rc-wrap-tool (floor, /usr/local/bin) does the steps.
+RUN rc-wrap-tool codex
 
 # The init hook: copies the placeholder auth.json into CODEX_HOME (mode 0600) at every boot
 # (rip-cage-n7kw.12.7). Only this snippet installs it: codex is not in the default image.

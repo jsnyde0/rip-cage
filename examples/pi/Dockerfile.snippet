@@ -68,7 +68,7 @@ RUN mkdir -p /etc/rip-cage \
 # checks the folder).
 COPY --chmod=0555 examples/pi/init.d/20-pi /etc/rip-cage/init.d/20-pi
 
-# The boot-descriptor entry: { "name": "pi" }, no launch, so the wrapper execs
+# The boot-descriptor entry: { "name": "pi", "state": [] }, no launch, so the wrapper execs
 # pi-real directly. rc-boot-merge replaces a tools[] entry by name, wholesale, so
 # this merge is skipped when the descriptor already names pi: it must never wipe
 # a launch line a guard recipe merged earlier.

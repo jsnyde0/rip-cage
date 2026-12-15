@@ -33,7 +33,6 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RC="${RC_UNDER_TEST:-${SCRIPT_DIR}/../rc}"
-DESC="${SCRIPT_DIR}/../cage/boot/boot.json"
 FAILURES=0
 TOTAL=0
 
@@ -44,6 +43,12 @@ echo "=== test-cage-claude-projects-host-bound.sh ==="
 
 STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-cpb-stub-XXXXXX")
 trap 'rm -rf "$STUB_DIR"' EXIT
+# The stock default image's descriptor: floor boot.json + claude and pi fragments
+# (the floor file names no tool, rip-cage-n7kw.11.6).
+# shellcheck source=tests/_default-descriptor.sh
+source "${SCRIPT_DIR}/_default-descriptor.sh"
+DESC="$STUB_DIR/default-boot.json"
+rc_default_descriptor "$DESC" || exit 1
 
 # run_case MOUNTS_JSON|FAIL [DESC_FILE] -> GOT (exit), UNBOUND (dirs named)
 run_case() {

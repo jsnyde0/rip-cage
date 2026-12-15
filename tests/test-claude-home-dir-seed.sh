@@ -23,7 +23,6 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
 RC="${RC_UNDER_TEST:-${REPO_ROOT}/rc}"
-DESC="${REPO_ROOT}/cage/boot/boot.json"
 FAILURES=0
 TOTAL=0
 
@@ -34,6 +33,12 @@ TMPROOT=$(mktemp -d)
 TMPROOT=$(cd "$TMPROOT" && pwd -P)
 cleanup() { rm -rf "$TMPROOT"; }
 trap cleanup EXIT
+# The stock default image's descriptor: floor boot.json + claude and pi fragments
+# (the floor file names no tool, rip-cage-n7kw.11.6).
+# shellcheck source=tests/_default-descriptor.sh
+source "${SCRIPT_DIR}/_default-descriptor.sh"
+DESC="$TMPROOT/default-boot.json"
+rc_default_descriptor "$DESC" || exit 1
 H="${TMPROOT}/home"
 mkdir -p "$H"
 

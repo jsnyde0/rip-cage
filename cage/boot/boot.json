@@ -55,16 +55,5 @@
   ],
   "daemons": [],
   "multiplexers": [],
-  "tools": [
-    {
-      "name": "claude",
-      "state": [
-        "/home/agent/.claude/projects",
-        "/home/agent/.claude/sessions"
-      ]
-    },
-    {
-      "name": "pi"
-    }
-  ]
+  "tools": []
 }
