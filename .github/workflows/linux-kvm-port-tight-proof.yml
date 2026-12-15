@@ -46,6 +46,11 @@ jobs:
   q2-port-scope-proof:
     name: Q2 port-scope proof (Linux x86_64 / KVM)
     runs-on: ubuntu-latest
+    env:
+      # rc's Docker preflight budget, raised from the 3s laptop default for the
+      # hosted runner, whose `docker info` can run past 3s (rip-cage-8kvw; same
+      # as live-cage-kvm.yml). The local default stays 3s.
+      RC_DOCKER_PREFLIGHT_TIMEOUT: '30'
     steps:
       - uses: actions/checkout@v4
 
@@ -96,6 +101,17 @@ jobs:
         run: |
           msb --version
           msb image list --format json
+
+      - name: Warm up Docker (first `docker info` on a fresh runner is slow)
+        # Same step as live-cage-kvm.yml (rip-cage-8kvw): rc's preflight gives
+        # `docker info` a short budget; on a fresh hosted runner the first call
+        # can take longer. Wait here and log how long each call took.
+        run: |
+          for i in 1 2 3; do
+            start=$(date +%s.%N)
+            timeout 120 docker info >/dev/null || { echo "::error::docker info failed (call $i)"; exit 1; }
+            awk -v s="$start" -v e="$(date +%s.%N)" -v i="$i" 'BEGIN{printf "docker info call %d: %.2fs\n", i, e-s}'
+          done
 
       - name: rc build (docker build -> auto msb load; see cli/build.sh _build_msb_load)
         # rc build already does docker build AND, when msb is present on
