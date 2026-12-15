@@ -62,6 +62,7 @@ From inside the cage it looks like the host is down, not like a clean refusal. M
 | A denied **IP** | TCP connect fails within a couple of milliseconds — `curl: (7) Failed to connect` | No, at any verbosity |
 | An allowed domain on a **denied port** | Dropped at the NIC; connection refused | No, at any verbosity |
 | A bound secret's placeholder sent to an allowed host the secret is **not** for | `HTTP 403` with body `{"code":"secret_policy_denied","domain":"<host>",...}` (msb 0.7.9+; before, a dropped connection) | Yes, at warn level; `rc doctor` reports it as a SECRET-VIOLATION warning, never as a host to allow |
+| A bound secret's placeholder sent to the secret's **own** host, after msb forgot the address (microsandbox#2311) | The same `HTTP 403` `secret_policy_denied`, toward the right host | Yes, the same warn line; `rc doctor` reports it as SECRET-HOST-TIE, a false block; see [below](#a-secret-blocked-toward-its-own-host) |
 | Non-HTTP bytes inside TLS to a name-allowed host, `strict` on | Connection closed after the handshake; nothing reaches the server (msb 0.8.4+) | At debug level only (`request blocked by secret policy`) |
 
 The last two rows were measured on msb 0.8.4 in a template-config cage (rip-cage-i66t).
@@ -121,6 +122,19 @@ Check the port on that host's entry. There is no log line to find and no fix-hin
 The old way of telling the two apart is gone. Through msb 0.6.9 a full host denial hung while a wrong-port denial refused instantly, so an instant refusal told you which case you were in. Since 0.6.18 both refuse instantly (re-measured on 0.7.3).
 
 ---
+
+## A secret blocked toward its own host
+
+`rc doctor` prints `SECRET-HOST-TIE` when msb blocked a secret toward a host on that secret's own `allow` list. Nothing left the cage, and it is not an exfil attempt: it is an msb bug, [microsandbox#2311](https://github.com/superradcompany/microsandbox/issues/2311), open as of msb 0.8.5.
+
+msb remembers which name an address belongs to only for the DNS answer's TTL, and it checks that once per new connection. A client that dials from its own DNS cache after the answer aged out reaches the right host at an address msb no longer ties to the name, so msb refuses to swap the secret in and answers `403 secret_policy_denied`.
+
+It needs two things together (measured on msb 0.8.5, rip-cage-l176):
+
+- **A broad address rule in `network.allow`**, such as `"public:tcp:443"`. With only name-per-line entries, as the shipped template has, msb looks the name up again on reconnect and the block does not happen.
+- **A client that keeps DNS answers longer than their TTL.** bun does, for 30 s, and Claude Code and pi are bun programs.
+
+The shipped template carries the workaround as a visible line under `env:`, `BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS: "0"`, which makes bun ask DNS before every new connection. Keep that line if your config has a broad rule; delete it once an msb release fixes #2311. A non-bun client (curl, python) that holds an address across a long gap can still hit the block; retrying after a fresh lookup clears it. Never add the host to `network.allow` for this: it is already allowed.
 
 ## Worked example: pushing to GitHub over HTTPS
 

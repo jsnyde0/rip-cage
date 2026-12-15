@@ -537,19 +537,42 @@ _doctor_format_posture_probe() {
   # presented as a WARNING, never folded into the denied-domain fix-hint
   # above (allowlisting a caught exfil-attempt host would defeat the guard
   # that just blocked it; see _msb_secret_violations_from_trace_log's header).
-  local violations violation_clause=""
-  violations=$(_msb_secret_violations_from_trace_log "$name" 2>/dev/null)
+  #
+  # rip-cage-l176: a block toward a host on that secret's OWN allow list is not
+  # a misdirection. msb ties an address to a name only for the DNS answer's TTL
+  # and checks the tie once per new connection (microsandbox#2311); when the
+  # cage config also carries a broad address rule (a group or CIDR), nothing
+  # renews the tie, and a client dialing from its own DNS cache gets the
+  # placeholder blocked toward the right host. It is told apart by the allow
+  # list msb inspect reports for the secret. Anything doctor cannot match
+  # (no list, another secret's host) keeps the cautious label.
+  local violations violation_clause="" tie_clause=""
+  violations=$(_msb_secret_violations_from_trace_log "$name" records 2>/dev/null)
   local status_prefix="OK"
   [[ -n "$strict_hosts" ]] && status_prefix="WARN"
   if [[ -n "$violations" ]]; then
     status_prefix="WARN"
-    local _v _vparts=()
-    while IFS= read -r _v; do
-      [[ -z "$_v" ]] && continue
-      _vparts+=("$_v")
+    local _own_hosts
+    _own_hosts=$(jq -r '.config.network.secrets.secrets // [] | .[]
+        | .env_var as $s | (.allowed_hosts // [])[] | (if type == "object" then .exact // empty else . end)
+        | select(type == "string") | [ascii_downcase, $s] | @tsv' <<<"$cfg_json" 2>/dev/null || true)
+    local _vh _vhl _vs _vparts=() _tparts=()
+    while IFS=$'\t' read -r _vh _vs; do
+      [[ -z "$_vh" ]] && continue
+      _vhl=$(tr '[:upper:]' '[:lower:]' <<<"$_vh")
+      if [[ -n "$_vs" ]] && grep -qxF "${_vhl}"$'\t'"${_vs}" <<<"$_own_hosts"; then
+        _tparts+=("${_vh} (secret ${_vs})")
+      elif [[ " ${_vparts[*]:-} " != *" ${_vh} "* ]]; then
+        _vparts+=("$_vh")
+      fi
     done <<<"$violations"
-    local IFS_SAVE2="$IFS"; IFS=','; local violation_hosts="${_vparts[*]}"; IFS="$IFS_SAVE2"
-    violation_clause="; SECRET-VIOLATION: blocked credential misdirection toward ${violation_hosts} (this is a CAUGHT exfil attempt, NOT an allowlist candidate — allowlisting it would convert a caught exfil into an allowed one)"
+    local IFS_SAVE2="$IFS"; IFS=','; local violation_hosts="${_vparts[*]:-}" tie_hosts="${_tparts[*]:-}"; IFS="$IFS_SAVE2"
+    if [[ -n "$violation_hosts" ]]; then
+      violation_clause="; SECRET-VIOLATION: blocked credential misdirection toward ${violation_hosts} (this is a CAUGHT exfil attempt, NOT an allowlist candidate — allowlisting it would convert a caught exfil into an allowed one)"
+    fi
+    if [[ -n "$tie_hosts" ]]; then
+      tie_clause="; SECRET-HOST-TIE: msb blocked a secret toward its own allowed host ${tie_hosts} — a false block, nothing left the cage: msb forgot which name the address belongs to once its DNS answer aged out (microsandbox#2311), which happens when the cage config also has a broad address rule and the client dials from its own DNS cache. The host needs no network.allow line. Fix: keep the DNS-cache line the shipped config template carries under env: (share/rip-cage/cage.yaml.template, marked microsandbox#2311) in the cage config, then rc up --replace (docs/reference/egress.md#a-secret-blocked-toward-its-own-host)"
+    fi
   fi
 
   # rip-cage-ffmc: static note, ALWAYS present. msb logs nothing at the
@@ -566,7 +589,7 @@ _doctor_format_posture_probe() {
   # two -- this list's absence is the remaining tell.
   local port_note="; NOTE: a port-scoped denial on an already-allowed domain will NOT appear above (msb logs nothing at the TCP-connect stage) — it still surfaces client-side as an immediate connection-refused, but so does a full host denial as of msb 0.6.18, so that alone no longer distinguishes the two; check the host's allowed port in the cage config's network.allow (default tcp:443)"
 
-  echo "${status_prefix} — net-default=${default_egress}, ${rule_count} allow-rule(s); recently denied: ${denied_summary}${violation_clause}${strict_clause}${port_note}"
+  echo "${status_prefix} — net-default=${default_egress}, ${rule_count} allow-rule(s); recently denied: ${denied_summary}${violation_clause}${tie_clause}${strict_clause}${port_note}"
 }
 
 

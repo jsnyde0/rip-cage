@@ -92,7 +92,7 @@ _no_side_effects() {
 WARN='binds no secret and does not set network.strict'
 # The template's secrets block runs from `secrets:` to the blank line after
 # its env: entry; drop both keys for the no-secret shape.
-NOSECRET_SED=(-e '/^secrets:$/,/^env:$/d' -e '/^  CLAUDE_CODE_OAUTH_TOKEN:/d')
+NOSECRET_SED=(-e '/^secrets:$/,/^env:$/d' -e '/^  CLAUDE_CODE_OAUTH_TOKEN:/d' -e '/^  BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS:/d')
 
 echo "=== (a) template verbatim ==="
 if [[ "$(yq -r '.network.strict' "$TEMPLATE")" == "null" && "$(yq -r '.secrets | length' "$TEMPLATE")" -ge 1 ]]; then

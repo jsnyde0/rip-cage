@@ -656,12 +656,25 @@ _msb_denied_domains_from_trace_log() {
 # absorbs grep's exit-1-on-zero-matches so an unguarded
 # `x=$(_msb_secret_violations_from_trace_log ...)` assignment under a
 # caller's `set -euo pipefail` does not abort).
+#
+# With a second argument `records` it echoes "<host><TAB><secret_env_var>"
+# per distinct pair instead (rip-cage-l176): the doctor needs the secret's name
+# to check the host against that secret's own allow list, because a block
+# toward the secret's own host is msb's DNS-tie lapse (microsandbox#2311), not
+# a misdirection. A line with no secret_env_var= field gives an empty name.
 _msb_secret_violations_from_trace_log() {
-  local name="$1"
+  local name="$1" mode="${2:-hosts}"
   msb logs "$name" --source system --json 2>/dev/null \
     | { grep -oE 'secret violation: placeholder detected [^\\"]*action=block-and-log[^\\"]*' || true; } \
-    | sed -E 's/.*[[:space:]]host=([^[:space:]]*).*/\1/' \
-    | awk '!seen[$0]++'
+    | awk -v mode="$mode" '{
+        host = ""; sec = ""
+        for (i = 1; i <= NF; i++) {
+          if ($i ~ /^host=/) host = substr($i, 6)
+          else if ($i ~ /^secret_env_var=/) sec = substr($i, 16)
+        }
+        out = (mode == "records") ? host "\t" sec : host
+        if (!seen[out]++) print out
+      }'
 }
 
 

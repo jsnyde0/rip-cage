@@ -202,6 +202,17 @@ secrets:
 # quoted this file would lose its session.
 env:
   CLAUDE_CODE_OAUTH_TOKEN: "\x24MSB_CCTOK"
+  # WORKAROUND for an msb bug (microsandbox#2311); delete this line once an msb
+  # release fixes it. msb remembers which name an address belongs to only for
+  # the DNS answer's TTL, and bun (Claude Code and pi are bun programs) keeps
+  # its own DNS answer for 30 s. If this config also has a broad address rule
+  # under network.allow (e.g. "public:tcp:443"), a new connection in that gap
+  # gets the secret blocked toward its own host: a 403 `secret_policy_denied`.
+  # "0" makes bun ask DNS before every new connection, which renews msb's
+  # memory. With only the name-per-line allowlist below, msb renews it itself
+  # and this line changes nothing. `rc doctor` reports the false block as
+  # SECRET-HOST-TIE.
+  BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS: "0"
   # OPENROUTER_API_KEY: "\x24MSB_OPENROUTER"
   # An agent's own knobs go here too; rc forwards nothing from your shell.
   # For pi, e.g.:

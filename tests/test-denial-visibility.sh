@@ -289,6 +289,103 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
+# T1-T3 (rip-cage-l176): a block toward the secret's OWN allowed host is not
+# exfil. msb ties an address to a name only for the DNS answer's TTL
+# (microsandbox#2311); a new connection after the tie lapses gets the
+# placeholder blocked even in its allowed header, toward its allowed host. The
+# log line is the same WARN as a real misdirection, so doctor tells them apart
+# by the secret's own allow list (msb inspect: network.secrets.secrets[]).
+# Log line verbatim from a live msb 0.8.5 cage (2026-12-15), secret renamed.
+# ---------------------------------------------------------------------------
+echo "-- T: a block toward the secret's own allowed host is the msb DNS-tie lapse, not exfil --"
+# shellcheck disable=SC2016 # literal $MSB_CCTOK text from the real log line
+TIE_LOG_JSON='{"d":"WARN microsandbox_network::engine::secrets::handler: secret violation: placeholder detected where substitution or passthrough is not permitted action=block-and-log secret_env_var=CCTOK placeholder=$MSB_CCTOK protocol=http/1.1 sni=api.anthropic.com host=api.anthropic.com method=POST path=/v1/messages location=header match_form=raw guest_dst=160.79.104.10:443 http2_stream_id=\n","e":null,"id":null,"s":"system","t":"2026-12-15T22:12:24.761Z"}
+{"d":"WARN microsandbox_network::engine::secrets::handler: secret violation: placeholder detected where substitution or passthrough is not permitted action=block-and-log secret_env_var=CCTOK placeholder=$MSB_CCTOK protocol=http/1.1 sni=secret-violated.example.invalid host=secret-violated.example.invalid method=GET path=/ location=header match_form=raw guest_dst=140.82.121.5:443 http2_stream_id=\n","e":null,"id":null,"s":"system","t":"2026-12-15T22:12:31.490Z"}'
+TIE_INSPECT_OK='{"status":"Running","config":{"labels":{},"network":{"policy":{"default_egress":"deny","rules":[]},"secrets":{"secrets":[{"allowed_hosts":[{"exact":"api.anthropic.com"}],"env_var":"CCTOK"}],"violation_action":"block-and-log"}}}}'
+# The same cage, but inspect names no secrets: doctor cannot tell, so it must
+# keep the cautious label.
+TIE_INSPECT_NOSECRETS='{"status":"Running","config":{"labels":{},"network":{"policy":{"default_egress":"deny","rules":[]}}}}'
+mk_tie_stub() {  # DIR INSPECT_JSON
+  mkdir -p "$1"
+  cat > "$1/msb" <<STUB
+#!/usr/bin/env bash
+case "\${1:-}" in
+  --version) echo "msb 0.8.5-stub"; exit 0 ;;
+  logs) cat <<'LOG'
+${TIE_LOG_JSON}
+LOG
+    exit 0 ;;
+  inspect) echo '$2'; exit 0 ;;
+esac
+exit 1
+STUB
+  chmod +x "$1/msb"
+}
+mk_tie_stub "${DV_TMP}/tie-stub" "$TIE_INSPECT_OK"
+mk_tie_stub "${DV_TMP}/tie-nosecrets-stub" "$TIE_INSPECT_NOSECRETS"
+
+T0_OUT=$(PATH="${DV_TMP}/tie-stub:$PATH" bash -c "source '$MSB_LIB'; _msb_secret_violations_from_trace_log 'dv-cage' records")
+if [[ "$T0_OUT" == $'api.anthropic.com\tCCTOK\nsecret-violated.example.invalid\tCCTOK' ]]; then
+  pass "T0: the miner's records mode pairs each blocked host with its secret"
+else
+  fail "T0: the miner's records mode pairs each blocked host with its secret" "got: '$T0_OUT'"
+fi
+
+T1_OUT=$(PATH="${DV_TMP}/tie-stub:$PATH" bash -c "
+  source '$MSB_LIB'
+  source '$DOCTOR_RC'
+  _doctor_format_posture_probe 'dv-cage' ''
+")
+# The clause that carries the exfil label, alone (clauses are '; '-separated).
+T1_EXFIL_CLAUSE=$(tr ';' '\n' <<<"$T1_OUT" | grep 'SECRET-VIOLATION' || true)
+T1_TIE_CLAUSE=$(tr ';' '\n' <<<"$T1_OUT" | grep 'SECRET-HOST-TIE' || true)
+if [[ "$T1_EXFIL_CLAUSE" != *"api.anthropic.com"* ]]; then
+  pass "T1a: the allowed host is NOT in the exfil-labelled SECRET-VIOLATION clause"
+else
+  fail "T1a: the allowed host is NOT in the exfil-labelled SECRET-VIOLATION clause" "got: $T1_EXFIL_CLAUSE"
+fi
+if [[ "$T1_TIE_CLAUSE" == *"api.anthropic.com"* && "$T1_TIE_CLAUSE" == *"CCTOK"* && "$T1_TIE_CLAUSE" == *"2311"* \
+   && "$T1_TIE_CLAUSE" != *"secret-violated.example.invalid"* ]]; then
+  pass "T1b: a separate clause names the allowed host, its secret and microsandbox#2311"
+else
+  fail "T1b: a separate clause names the allowed host, its secret and microsandbox#2311" "got: $T1_TIE_CLAUSE"
+fi
+if [[ "$T1_TIE_CLAUSE" == *"cage.yaml.template"* ]]; then
+  pass "T1c: the clause points at the mitigation line in the shipped config template"
+else
+  fail "T1c: the clause points at the mitigation line in the shipped config template" "got: $T1_TIE_CLAUSE"
+fi
+if [[ "$T1_EXFIL_CLAUSE" == *"secret-violated.example.invalid"* && "$T1_EXFIL_CLAUSE" == *"exfil"* ]]; then
+  pass "T1d: a block toward a host NOT on the secret's list keeps the exfil label"
+else
+  fail "T1d: a block toward a host NOT on the secret's list keeps the exfil label" "got: $T1_EXFIL_CLAUSE"
+fi
+if [[ "$T1_OUT" == WARN* && "$T1_OUT" != *"api.anthropic.com:tcp:443"* ]]; then
+  pass "T1e: still a WARN, and no network.allow line is suggested for the tie-lapse host"
+else
+  fail "T1e: still a WARN, and no network.allow line is suggested for the tie-lapse host" "got: $T1_OUT"
+fi
+if ! grep -qi 'bun' "$DOCTOR_RC" "$MSB_LIB"; then
+  pass "T1f: rc names no runtime in this code; the mitigation lives in the template (seam test)"
+else
+  fail "T1f: rc names no runtime in this code; the mitigation lives in the template (seam test)" "$(grep -ni 'bun' "$DOCTOR_RC" "$MSB_LIB" | head -3)"
+fi
+
+T2_OUT=$(PATH="${DV_TMP}/tie-nosecrets-stub:$PATH" bash -c "
+  source '$MSB_LIB'
+  source '$DOCTOR_RC'
+  _doctor_format_posture_probe 'dv-cage' ''
+")
+T2_EXFIL_CLAUSE=$(tr ';' '\n' <<<"$T2_OUT" | grep 'SECRET-VIOLATION' || true)
+if [[ "$T2_EXFIL_CLAUSE" == *"api.anthropic.com"* && "$T2_OUT" != *"SECRET-HOST-TIE"* ]]; then
+  pass "T2: when inspect names no allow list for the secret, the cautious label stays (fail closed)"
+else
+  fail "T2: when inspect names no allow list for the secret, the cautious label stays (fail closed)" "got: $T2_OUT"
+fi
+
+echo ""
+
+# ---------------------------------------------------------------------------
 # R1 RETIRED with `rc reload` (rip-cage-ely4.10 / ADR-031 D3).
 #
 # It asserted that `rc reload --dry-run` prints the DNS-denied fix-hint and the
