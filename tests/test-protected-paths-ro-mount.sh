@@ -292,7 +292,11 @@ _init_case() {  # LOG [FAIL]
       if [[ "$1" == "-u" && "$2" == root ]]; then
         [[ -n "$STUB_COVER_FAIL" ]] && return 1
         # The targets ride argv after the script text and the $0 placeholder.
-        local _a; for _a in "${@:6}"; do echo "TARGET $_a" >> "$STUB_LOG"; done
+        local _a _seen=0
+        for _a in "$@"; do
+          [[ $_seen -eq 1 ]] && echo "TARGET $_a" >> "$STUB_LOG"
+          [[ "$_a" == rc-cover ]] && _seen=1
+        done
       fi
       return 0
     }
@@ -304,7 +308,7 @@ _init_case() {  # LOG [FAIL]
 }
 _init_case "$T/i1.log"
 _first=$(head -1 "$T/i1.log")
-if [[ "$_first" == "-u root -- bash -c "* ]]; then pass "I1 the first exec is the root cover"; else fail "I1 first exec: $_first"; fi
+if [[ "$_first" == "-u root -w / -- /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -c "* ]]; then pass "I1 the first exec is the root cover, PATH-proof (rip-cage-byfh)"; else fail "I1 first exec: $_first"; fi
 _INIT_RE='^-- /usr/local/bin/init-rip-cage\.sh'  # the non-root init exec, not the cover text that names it
 if grep -q -- "$_INIT_RE" "$T/i1.log" && [[ $(grep -n -- "$_INIT_RE" "$T/i1.log" | head -1 | cut -d: -f1) -gt 1 ]]; then pass "I1 init runs after the cover"; else fail "I1 init order: $(cat "$T/i1.log")"; fi
 if grep -qxF "TARGET /mnt/p/$S" "$T/i1.log" && grep -qxF "TARGET /mnt/p/pkg/$S" "$T/i1.log"; then pass "I1 both targets reach the cover as argv"; else fail "I1 targets: $(cat "$T/i1.log")"; fi

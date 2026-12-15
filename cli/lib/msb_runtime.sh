@@ -501,6 +501,30 @@ _msb_exec() {
   msb exec "$name" "$@" </dev/null
 }
 
+# _msb_exec_root NAME [--keep-env] -- ABS_PROG ARGS... (rip-cage-byfh) -- run
+# one command as guest root, PATH-proof. msb puts the agent-writable,
+# host-backed /.msb/scripts first on every exec's PATH, and a file agent
+# planted there ran as root when called by bare name (measured 2026-12-15,
+# rip-cage-sk79 round 2). So every root exec rc runs names its first program
+# by absolute path (refused otherwise), runs with cwd / (no cwd imports), and
+# sets PATH to the fixed root-owned list below through /usr/bin/env, itself
+# named absolutely. Default is `env -i` (empty environment); --keep-env keeps
+# msb's sandbox environment, which comes from the host, not from agent, for a
+# step that reads a sandbox value (cage-env's CAGE_HOST_ADDR), and overrides
+# only PATH.
+_RC_ROOT_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+_msb_exec_root() {
+  local _n="$1"; shift
+  local -a _envargs=(-i)
+  if [[ "${1:-}" == "--keep-env" ]]; then _envargs=(); shift; fi
+  if [[ "${1:-}" != "--" || "${2:-}" != /* ]]; then
+    echo "Error: _msb_exec_root needs '-- /absolute/program ...' (rip-cage-byfh: no bare name runs as guest root)." >&2
+    return 2
+  fi
+  shift
+  _msb_exec "$_n" -u root -w / -- /usr/bin/env ${_envargs[@]+"${_envargs[@]}"} "PATH=${_RC_ROOT_PATH}" "$@"
+}
+
 
 # _msb_exec_interactive NAME ARGS... -- run a command in a running sandbox
 # with a pty (msb-side counterpart to `docker exec -it NAME ARGS...`).

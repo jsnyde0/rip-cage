@@ -2580,9 +2580,11 @@ _up_init_container() {
   # cage-env as guest root (rip-cage-73qm): every shell sources it, so it is
   # root:root 0444 and the floor probe fails an agent-writable one. Host-side
   # text, like the covers above; a failed write stops init (fail closed).
+  # PATH-proof (rip-cage-byfh); --keep-env because it reads CAGE_HOST_ADDR
+  # from msb's sandbox environment, which env -i would strip.
   local _cage_env_text
   if ! _cage_env_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-cage-env.sh" 2>/dev/null) \
-     || ! _msb_exec "$_name" -u root -- bash -c "$_cage_env_text" rc-cage-env; then
+     || ! _msb_exec_root "$_name" --keep-env -- /bin/bash -c "$_cage_env_text" rc-cage-env; then
     echo "Error: could not write /etc/rip-cage/cage-env as guest root (share/rip-cage/guest-cage-env.sh). Refusing to run init." >&2
     _UP_INIT_OK=false; return 0
   fi
@@ -2617,9 +2619,9 @@ _up_apply_guest_file_covers() {
     log "Covering ${#_targets[@]} protected file(s) inside read-only mounts (in-guest; msb cannot, rip-cage-849o)..."
   fi
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    _msb_exec "$_name" -u root -- bash -c "$_text" rc-cover ${_targets[@]+"${_targets[@]}"} >/dev/null 2>&1 || _rc=$?
+    _msb_exec_root "$_name" -- /bin/bash -c "$_text" rc-cover ${_targets[@]+"${_targets[@]}"} >/dev/null 2>&1 || _rc=$?
   else
-    _msb_exec "$_name" -u root -- bash -c "$_text" rc-cover ${_targets[@]+"${_targets[@]}"} || _rc=$?
+    _msb_exec_root "$_name" -- /bin/bash -c "$_text" rc-cover ${_targets[@]+"${_targets[@]}"} || _rc=$?
   fi
   [[ "$_rc" -eq 0 ]]
 }

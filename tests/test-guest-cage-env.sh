@@ -63,9 +63,33 @@ ini=$(printf '%s\n' "$body" | grep -n 'init-rip-cage.sh' | head -1 | cut -d: -f1
 if [ -n "$env_l" ] && [ -n "$cov" ] && [ -n "$ini" ] && [ "$cov" -lt "$env_l" ] && [ "$env_l" -lt "$ini" ]; then
   pass "_up_init_container runs guest-cage-env.sh after the covers, before init"
 else fail "_up_init_container order (covers=$cov cage-env=$env_l init=$ini)"; fi
-if printf '%s\n' "$body" | grep -qF -- '-u root -- bash -c "$_cage_env_text" rc-cage-env'; then
-  pass "runs as guest root"
-else fail "not run via msb exec -u root"; fi
+if printf '%s\n' "$body" | grep -qF -- '_msb_exec_root "$_name" --keep-env -- /bin/bash -c "$_cage_env_text" rc-cage-env'; then
+  pass "runs as guest root, PATH-proof, keeping msb's environment for CAGE_HOST_ADDR"
+else fail "not run via _msb_exec_root --keep-env with an absolute /bin/bash"; fi
+
+# 5b. rip-cage-byfh: every guest-root exec in rc is PATH-proof. msb puts the
+#     agent-writable /.msb/scripts first on PATH, so a bare name run as root
+#     could be an agent plant. Only _msb_exec_root may pass `-u root`.
+RT="${SCRIPT_DIR}/../cli/lib/msb_runtime.sh"
+_raw=$(grep -rnE -- '(_msb_exec|msb exec)[^#]*-u "?root' "${SCRIPT_DIR}/../cli" "${SCRIPT_DIR}/../rc" | grep -v '^[^:]*:[0-9]*: *#' | grep -vF "${RT}:" || true)
+if [ -z "$_raw" ]; then pass "no root exec in cli/ or rc bypasses _msb_exec_root"
+else fail "root exec outside _msb_exec_root: $_raw"; fi
+_shape=$( # shellcheck source=/dev/null
+  source "$RT"
+  # shellcheck disable=SC2329
+  _msb_exec() { printf '%s\n' "$*"; }
+  _msb_exec_root cage -- /bin/true a b
+  _msb_exec_root cage --keep-env -- /bin/bash -c x
+  _msb_exec_root cage -- bash -c x 2>/dev/null || echo "REFUSED $?")
+P='PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+if printf '%s\n' "$_shape" | grep -qxF "cage -u root -w / -- /usr/bin/env -i $P /bin/true a b"; then
+  pass "_msb_exec_root: cwd /, env -i, fixed PATH, absolute program"
+else fail "_msb_exec_root default shape: $_shape"; fi
+if printf '%s\n' "$_shape" | grep -qxF "cage -u root -w / -- /usr/bin/env $P /bin/bash -c x"; then
+  pass "_msb_exec_root --keep-env overrides only PATH"
+else fail "_msb_exec_root --keep-env shape: $_shape"; fi
+if printf '%s\n' "$_shape" | grep -qx "REFUSED 2"; then pass "_msb_exec_root refuses a bare program name"
+else fail "_msb_exec_root ran a bare name: $_shape"; fi
 if printf '%s\n' "$body" | grep -A2 'rc-cage-env' | grep -qF '_UP_INIT_OK=false; return 0'; then
   pass "a failed write stops init (fail closed)"
 else fail "a failed write does not stop init"; fi
