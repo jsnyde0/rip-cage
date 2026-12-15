@@ -91,7 +91,7 @@ boot_cage() {
   LIVE_CAGE="$(basename "$(dirname "$_proj")")-$(basename "$_proj")"
   scratch_cage_register "$LIVE_CAGE"
   UP_RC=0
-  RC_CAGE_CONF="$_conf" "$RC" up "$_proj" </dev/null >"${WORK}/${_slug}-up.out" 2>"${WORK}/${_slug}-up.err" || UP_RC=$?
+  RC_CAGE_CONF="$_conf" "${_H0_RC:-$RC}" up "$_proj" </dev/null >"${WORK}/${_slug}-up.out" 2>"${WORK}/${_slug}-up.err" || UP_RC=$?
   cat "${WORK}/${_slug}-up.out" "${WORK}/${_slug}-up.err" >"${WORK}/${_slug}-up.log"
 }
 
@@ -99,21 +99,22 @@ boot_cage() {
 # H0 (host-side, runs before the live-tier skip): boot_cage keeps a stdout line
 # whole when stderr writes in the middle of it. The stub rc splits
 # "Initialization complete" around a stderr warning, as msb did in CI. A
-# subshell, so the stubs and the stub cage name never reach cleanup.
+# subshell, so the stubs and the stub cage name never reach cleanup; _H0_RC
+# (unset outside H0) points boot_cage at the stub rc.
 echo "=== H0: a stderr line written mid-way through a stdout line does not split it ==="
 _h0=$(
   # shellcheck disable=SC2329  # stubs, called by boot_cage
   cage_conf_for() { echo "${WORK}/h0-conf.yaml"; }
   # shellcheck disable=SC2329
   scratch_cage_register() { :; }
-  RC="${WORK}/h0-stub-rc"
-  cat >"$RC" <<'STUB'
+  _H0_RC="${WORK}/h0-stub-rc"
+  cat >"$_H0_RC" <<'STUB'
 #!/usr/bin/env bash
 printf '[rip-cage] Ini'; sleep 0.2
 echo '[rip-cage] WARNING: a stderr line' >&2; sleep 0.2
 printf 'tialization complete\n'
 STUB
-  chmod +x "$RC"
+  chmod +x "$_H0_RC"
   boot_cage h0 tag
   if grep -qx '\[rip-cage\] Initialization complete' "${WORK}/h0-up.log" \
      && grep -qF 'WARNING: a stderr line' "${WORK}/h0-up.log"; then echo ok

@@ -77,7 +77,7 @@ cp "${REPO}/examples/claude/Dockerfile.snippet" "${WORK}/repo/examples/claude/"
 [[ -n "$(REPO="${WORK}/repo" _drift "$DF")" ]] && pass "R3 a snippet changed without a re-paste is reported" || fail "R3 checker" "snippet drift not reported"
 # D4's grep catches an agent install put back into the floor.
 awk '{ print } /^FROM debian:trixie AS floor$/ { print "RUN npm install -g @anthropic-ai/claude-code" }' "$DF" > "${WORK}/agent-in-floor"
-[[ -n "$(floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -v -E '^[[:space:]]*#' | grep -v own-agent-dir)" ]] \
+floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -v -E '^[[:space:]]*#' | grep -qv own-agent-dir \
   && pass "R4 an agent install in the floor stage is caught" || fail "R4 floor grep" "agent install not caught"
 
 echo "--- Results: ${FAILURES} failure(s) ---"
