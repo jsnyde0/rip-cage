@@ -1,25 +1,31 @@
-# claude recipe — session isolation
+# claude recipe — Claude Code, installed, configured and session-isolated
 
-Gives every `claude` invocation its own config directory (so parallel sessions
+Installs Claude Code on a rip-cage floor image and wires it into the cage: node
+(when the image lacks it), the `claude` binary, `CLAUDE_CONFIG_DIR`, the floor's
+launch wrapper in front of the binary, the cage settings template, the
+preference-key allowlist, the skill-discovery shim, and the init hook. On top of
+that it gives every `claude` invocation its own config directory (so parallel sessions
 under different multiplexer panes never clobber each other's `.claude.json`),
 and pre-accepts the bypass-permissions dialog the cage already declares as
 policy.
 
 This recipe is also the only thing that answers Claude's auto-mode nudge and
-its `/workspace` workspace-trust dialog: the base image's init answers neither
+its `/workspace` workspace-trust dialog: rip-cage's own init answers neither
 (rip-cage-n7kw.5). Drop the recipe and both dialogs come back on the first
 launch.
 
-Not floor, never on by default (ADR-005 D12 FIRM). rip-cage's own code names no
-agent recipe; this directory is a recipe you compose, and nothing in `rc` knows
-it exists. The `claude` binary itself ships in the base image (`npm install`) —
-this recipe adds session isolation on top of it.
+Not floor (ADR-005 D12 FIRM). rip-cage's own code names no agent recipe; this
+directory is a recipe you compose, and nothing in `rc` knows it exists. The
+default rip-cage image is the floor plus this recipe and `examples/pi/`, so it
+already carries every line here. Until the image split (`rip-cage-n7kw.11.2`)
+`cage/Dockerfile` still holds its own copy of the claude lines; the snippet is
+the version that stage will paste.
 
 ## What is in here
 
 | file | what it is |
 |---|---|
-| `Dockerfile.snippet` | the lines to paste into your own Dockerfile |
+| `Dockerfile.snippet` | the lines to paste into your own Dockerfile: node, the npm install, `CLAUDE_CONFIG_DIR`, `rc-wrap-tool claude`, the config files, the files below, the `~/.claude` mount targets |
 | `boot-fragment.json` | the `tools[].launch` declaration, merged into the image's boot descriptor at build time |
 | `claude-session-wrapper.sh` | the launch command: resolves `CLAUDE_CONFIG_DIR`, seeds the session dir, exec's the real binary |
 | `init.d/10-claude` | the init hook: installs `~/.claude/settings.json` (merged with the workspace's, plus `CAGE_HOST_ADDR`), the CLAUDE.md files, the asset links and session persistence, writes the `.claude.json` seed, refuses the boot (exit 100) when `claude --version` fails, and warns when no auth is set, at every boot; also baked into the base image until `rip-cage-n7kw.11` |
@@ -32,13 +38,16 @@ this recipe adds session isolation on top of it.
    (ADR-031 D5(a)). `~/.config/rip-cage/images/` is a good home.
 
    ```dockerfile
-   FROM ghcr.io/jsnyde0/rip-cage:latest
+   FROM <a rip-cage floor image>
    # ...paste Dockerfile.snippet here...
    ```
 
-   Copy `claude-session-wrapper.sh`, `cage-claude.md`, `boot-fragment.json` and the
-   `init.d/` folder next to it — the `COPY` lines read from the build
-   context, which is that Dockerfile's own directory.
+   The default `rip-cage:latest` already has these lines; paste them only onto a
+   floor image. The `COPY` lines name paths from the rip-cage repo root
+   (`examples/claude/...`, `cage/agent/settings.json`,
+   `cage/agent/preference-keys`, `cage/substrate/skill-server.py`). `rc build`
+   uses the Dockerfile's own directory as the build context, so copy those files
+   next to it at the same relative paths.
 
 2. Build and point your cage config's `image:` key at the result:
 
@@ -50,9 +59,10 @@ this recipe adds session isolation on top of it.
 
 ## How the launch wrapping works
 
-The base image already moves the npm-installed `claude` binary to
-`/usr/local/lib/rip-cage/bin/claude-real` and puts its own generic per-tool
-launch wrapper at the original PATH name (ADR-031 D4). That wrapper reads the
+The snippet's `RUN rc-wrap-tool claude` moves the npm-installed `claude` binary
+to `/usr/local/lib/rip-cage/bin/claude-real` and puts the floor's generic per-tool
+launch wrapper at the original PATH name (ADR-031 D4). `rc-wrap-tool` is a floor
+helper that names no tool; any agent recipe calls it the same way. That wrapper reads the
 boot descriptor's `tools[]` entry named `claude`: if it declares a `launch`
 command, the wrapper execs that instead of the real binary directly.
 `boot-fragment.json` in this recipe is exactly that declaration — it points
@@ -66,7 +76,7 @@ entry to PATH ahead of this one.
 
 ## Session-dir resolution and seeding (carried over verbatim — hard-won)
 
-- **Resolution precedence:** an explicit `CLAUDE_CONFIG_DIR` wins (the base image's own default, `/home/agent/.claude` or `$HOME/.claude`, does not count as explicit); else
+- **Resolution precedence:** an explicit `CLAUDE_CONFIG_DIR` wins (this recipe's own `ENV` default, `/home/agent/.claude` or `$HOME/.claude`, does not count as explicit); else
   `$RC_SESSION_NAME` is the session handle (a value with a slash, or exactly `.` or `..`,
   is refused); else it falls back to `~/.claude-sessions/default` (headless / no
   multiplexer). The wrapper reads that one variable and names no multiplexer:

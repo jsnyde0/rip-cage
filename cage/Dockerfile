@@ -170,15 +170,11 @@ RUN for i in 1 2 3; do \
 # ABSOLUTE symlink to the resolved target: npm's own bin entry is a RELATIVE
 # symlink, which would dangle the moment it moved to another directory.
 COPY --chmod=0755 cage/boot/tool-launch-wrapper /usr/local/lib/rip-cage/tool-launch-wrapper
+# rc-wrap-tool <name> does those steps for one tool; it names no tool itself. Floor:
+# every agent recipe's snippet calls it after its own install (rip-cage-n7kw.11.1).
+COPY --chmod=0755 cage/boot/rc-wrap-tool /usr/local/bin/rc-wrap-tool
 RUN mkdir -p /usr/local/lib/rip-cage/bin \
-    && for _t in claude pi; do \
-         _p="$(command -v "${_t}")" || { echo "base image: ${_t} not on PATH after install" >&2; exit 1; }; \
-         _real="$(readlink -f "${_p}")"; \
-         ln -sfn "${_real}" "/usr/local/lib/rip-cage/bin/${_t}-real"; \
-         rm -f "${_p}"; \
-         cp /usr/local/lib/rip-cage/tool-launch-wrapper "${_p}"; \
-         chmod 0755 "${_p}"; \
-       done
+    && for _t in claude pi; do rc-wrap-tool "${_t}"; done
 
 # Non-root user. The sudo grant is scoped to commands that cannot run code as
 # root or hand the agent a root file (ADR-002 D12): own-agent-dir with each of

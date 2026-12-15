@@ -1,19 +1,64 @@
-# pi cage-topology doc + init hook — paste into your own Dockerfile,
-# between FROM and USER agent.
+# pi coding agent, complete — paste into a Dockerfile built FROM the rip-cage
+# floor, between FROM and the end. The default rip-cage image already carries
+# these lines; do not paste them on top of it.
 #
-# The pi binary itself is npm-installed in the base image already; this recipe
-# adds only the cage-topology doc and one init hook. USER root is required
-# (the doc is root-owned so the agent can read but not edit it). Switch BACK to
-# agent at the end of your Dockerfile — an extension that ends on root boots a
-# root shell with every mount stranded (measured, rip-cage-ely4.16).
+# Installs node (unless the image already has it), the pi binary, its config dir,
+# the floor's launch wrapper in front of it, the cage-topology doc, the init hook
+# and the boot-descriptor entry. COPY paths are relative to the rip-cage repo
+# root: build with the repo root as the context, or mirror examples/pi/ at that
+# path in yours.
 #
-# WANT THE DCG GUARD ON pi TOO? Compose examples/dcg/ as well — its own
-# boot-fragment.json owns pi's tools[].launch field. See examples/dcg/README.md
+# USER root is required (every file below is root-owned so the agent can read
+# but not edit it). The snippet ends on USER agent — an image that ends on root
+# boots a root shell with every mount stranded (measured, rip-cage-ely4.16).
+#
+# WANT THE DCG GUARD ON pi TOO? Compose examples/dcg/ AFTER this snippet — its
+# own boot-fragment.json owns pi's tools[].launch field. See examples/dcg/README.md
 # and this file's own README for how the two combine.
 
 USER root
 
-COPY cage-pi.md /etc/rip-cage/cage-pi.md
+# Node 22 LTS, shared with every npm recipe: skipped when the image already has
+# npm. The npm settings cap a stalled request at 90s so a flaky registry fails
+# fast; the retry loop below absorbs it.
+RUN command -v npm >/dev/null 2>&1 || { \
+      curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+      && apt-get install -y nodejs \
+      && rm -rf /var/lib/apt/lists/*; } \
+    && npm config set fetch-timeout 90000 \
+    && npm config set fetch-retries 1 \
+    && npm config set fetch-retry-mintimeout 5000 \
+    && npm config set fetch-retry-maxtimeout 20000
+
+# Pi coding agent — bounded retry loop survives transient registry flakiness.
+# pi's koffi dependency ships a prebuild for ~17 OS/CPU pairs; only this
+# machine's linux_<arch> one loads, so the rest (~24 MB) go in the same RUN,
+# and the RUN fails if koffi then no longer loads (rip-cage-4bvb). An arch with
+# no matching directory keeps them all.
+ARG PI_VERSION=latest
+RUN for i in 1 2 3; do \
+      npm install -g @mariozechner/pi-coding-agent@${PI_VERSION} && break; \
+      [ "$i" = 3 ] && exit 1; \
+      echo "pi-coding-agent npm install failed (attempt $i/3); retrying in 10s" && sleep 10; \
+    done \
+    && _k="$(npm root -g)/@mariozechner/pi-coding-agent/node_modules/koffi" \
+    && _keep="linux_$(node -p process.arch)" \
+    && if [ -d "${_k}/build/koffi/${_keep}" ]; then \
+         find "${_k}/build/koffi" -mindepth 1 -maxdepth 1 ! -name "${_keep}" -exec rm -rf {} +; \
+       fi \
+    && node -e "require('${_k}')" \
+    && rm -rf /root/.npm
+
+# pi's config dir, container-local. Equals pi's own default; set explicitly so
+# 20-pi links the staged pi substrate into it (ADR-019 D1/D3).
+ENV PI_CODING_AGENT_DIR=/home/agent/.pi/agent
+
+# The floor's launch wrapper goes in front of `pi`; the real binary moves to
+# /usr/local/lib/rip-cage/bin/pi-real. The floor probe requires it for every
+# boot-descriptor tools[] name (check "path-resolution pi").
+RUN rc-wrap-tool pi
+
+COPY examples/pi/cage-pi.md /etc/rip-cage/cage-pi.md
 RUN mkdir -p /etc/rip-cage \
     && chown root:root /etc/rip-cage/cage-pi.md && chmod 0644 /etc/rip-cage/cage-pi.md
 
@@ -21,6 +66,15 @@ RUN mkdir -p /etc/rip-cage \
 # logs pi's version and refuses the boot when pi is missing, at every boot. COPY files are
 # root-owned whatever USER is; 0555 keeps it unwritable by the agent (the floor probe
 # checks the folder).
-COPY --chmod=0555 init.d/20-pi /etc/rip-cage/init.d/20-pi
+COPY --chmod=0555 examples/pi/init.d/20-pi /etc/rip-cage/init.d/20-pi
+
+# The boot-descriptor entry: { "name": "pi" }, no launch, so the wrapper execs
+# pi-real directly. rc-boot-merge replaces a tools[] entry by name, wholesale, so
+# this merge is skipped when the descriptor already names pi: it must never wipe
+# a launch line a guard recipe merged earlier.
+COPY examples/pi/boot-fragment.json /tmp/pi-boot.json
+RUN { jq -e '(.tools // []) | any(.name == "pi")' /etc/rip-cage/boot.json >/dev/null \
+      || rc-boot-merge /tmp/pi-boot.json; } \
+    && rm -f /tmp/pi-boot.json
 
 USER agent

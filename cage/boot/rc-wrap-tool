@@ -1,0 +1,53 @@
+#!/bin/sh
+# rc-wrap-tool <name> -- put the floor's generic launch wrapper in front of an
+# installed tool (ADR-027 D4, ADR-031 D4). Build-time only: a recipe's
+# Dockerfile.snippet runs `RUN rc-wrap-tool <name>` as root right after it
+# installs <name>. Names no tool itself; the caller names one.
+#
+# What it does: finds where the install put <name> (`command -v`, so no npm or
+# PATH layout is assumed), points /usr/local/lib/rip-cage/bin/<name>-real at the
+# resolved binary with an ABSOLUTE symlink (npm's own bin entry is a RELATIVE
+# symlink, which would dangle once moved), and copies the floor's
+# tool-launch-wrapper over the original name. The wrapper then resolves the real
+# binary by absolute path, never PATH order (rip-cage-ely4.16).
+#
+# Idempotent: a <name> that already IS the wrapper, with a working <name>-real,
+# is left alone, so two recipes or a recipe on top of an image that already
+# wrapped the tool do not stack wrappers. The floor probe's path-resolution
+# check is what this must satisfy: every boot-descriptor tools[] name resolves to
+# a byte copy of the wrapper.
+set -eu
+
+_wrapper=/usr/local/lib/rip-cage/tool-launch-wrapper
+_bindir=/usr/local/lib/rip-cage/bin
+
+if [ "$#" -ne 1 ] || [ -z "$1" ]; then
+  echo "usage: rc-wrap-tool <name>" >&2
+  exit 2
+fi
+_t=$1
+case "$_t" in
+  */* | . | ..) echo "rc-wrap-tool: '${_t}' is not a command name" >&2; exit 2 ;;
+esac
+[ -f "$_wrapper" ] || { echo "rc-wrap-tool: no launch wrapper at ${_wrapper}; this helper runs on a rip-cage floor image" >&2; exit 1; }
+
+_p="$(command -v "$_t")" || { echo "rc-wrap-tool: '${_t}' is not on PATH; install it before wrapping it" >&2; exit 1; }
+case "$_p" in
+  /*) ;;
+  *) echo "rc-wrap-tool: '${_t}' resolves to '${_p}', not a file (alias, function or builtin)" >&2; exit 1 ;;
+esac
+
+mkdir -p "$_bindir"
+if cmp -s "$_p" "$_wrapper"; then
+  if [ -x "${_bindir}/${_t}-real" ]; then
+    exit 0
+  fi
+  echo "rc-wrap-tool: ${_p} is already the launch wrapper but ${_bindir}/${_t}-real is missing; reinstall ${_t} first" >&2
+  exit 1
+fi
+
+_real="$(readlink -f "$_p")"
+ln -sfn "$_real" "${_bindir}/${_t}-real"
+rm -f "$_p"
+cp "$_wrapper" "$_p"
+chmod 0755 "$_p"

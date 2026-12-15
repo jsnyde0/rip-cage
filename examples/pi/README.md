@@ -1,18 +1,23 @@
-# pi recipe — cage-topology doc + init hook
+# pi recipe — the pi coding agent, installed and wired into the cage
 
-Gives the pi coding agent a topology doc (network/filesystem orientation
-inside the cage) and makes sure `~/.pi/agent/extensions/` exists before
-anything tries to write into it. The pi binary itself ships in the base image
-(`npm install`) — this recipe adds a small amount of glue on top of it.
+Installs pi on a rip-cage floor image: node (when the image lacks it), the `pi`
+binary with its koffi prune, `PI_CODING_AGENT_DIR`, the floor's launch wrapper in
+front of the binary, a topology doc (network/filesystem orientation inside the
+cage), the init hook that makes sure `~/.pi/agent/extensions/` exists before
+anything writes into it, and pi's boot-descriptor entry.
 
-Not floor, never on by default (ADR-005 D12 FIRM). This directory is a recipe
-you compose; nothing in `rc` knows it exists.
+Not floor (ADR-005 D12 FIRM). This directory is a recipe you compose; nothing in
+`rc` knows it exists. The default rip-cage image is the floor plus this recipe and
+`examples/claude/`. Until the image split (`rip-cage-n7kw.11.2`) `cage/Dockerfile`
+still holds its own copy of the pi lines; the snippet is the version that stage
+will paste.
 
 ## What is in here
 
 | file | what it is |
 |---|---|
-| `Dockerfile.snippet` | the lines to paste into your own Dockerfile |
+| `Dockerfile.snippet` | the lines to paste into your own Dockerfile: node, the npm install, `PI_CODING_AGENT_DIR`, `rc-wrap-tool pi`, the files below |
+| `boot-fragment.json` | `{"name": "pi"}` with no `launch`, so the floor probe's path-resolution check covers pi; merged only when the descriptor names no pi yet |
 | `init.d/20-pi` | the init hook: creates `~/.pi/agent` and `extensions/`, links the staged pi substrate, logs pi's version, refuses the boot when pi is missing |
 | `cage-pi.md` | the cage-topology doc, read directly by pi at its known path |
 
@@ -23,11 +28,14 @@ you compose; nothing in `rc` knows it exists.
    (ADR-031 D5(a)). `~/.config/rip-cage/images/` is a good home.
 
    ```dockerfile
-   FROM ghcr.io/jsnyde0/rip-cage:latest
+   FROM <a rip-cage floor image>
    # ...paste Dockerfile.snippet here...
    ```
 
-   Copy `cage-pi.md` and the `init.d/` folder next to it.
+   The default `rip-cage:latest` already has these lines; paste them only onto a
+   floor image. The `COPY` lines name paths from the rip-cage repo root
+   (`examples/pi/...`); `rc build` uses the Dockerfile's own directory as the
+   build context, so copy this directory next to it as `examples/pi/`.
 
 2. Build and point your cage config's `image:` key at the result:
 
@@ -39,10 +47,10 @@ you compose; nothing in `rc` knows it exists.
 
 ## Running pi with no guard needs nothing composed
 
-The base image's generic per-tool launch wrapper execs the real `pi` binary
+The floor's generic per-tool launch wrapper execs the real `pi` binary
 directly whenever the boot descriptor's `tools[]` entry for `pi` declares no
-`launch` command — which is exactly what this recipe alone ships (an init hook,
-no `launch`). pi auto-discovers its own extensions from `/workspace/.pi/extensions/`
+`launch` command — which is exactly what this recipe alone ships (a bare
+`{"name": "pi"}` entry). pi auto-discovers its own extensions from `/workspace/.pi/extensions/`
 and `~/.pi/agent/extensions/` normally. There is no separate "no-guard" fragment
 to compose — it is the out-of-the-box shape once you compose nothing more.
 
@@ -72,9 +80,7 @@ The hook's prologue maps every non-zero exit to 100, which refuses the boot. Fai
 steps, which never refuse: `own-agent-dir pi-agent` (`|| true`), the `extensions/`
 mkdir (WARNING), and a substrate link whose destination sits inside a mount (WARNING,
 link skipped). Every other failure refuses: `mkdir -p ~/.pi/agent`, a link or its
-pre-removal failing, and pi missing from the image. The same file is baked into the
-base `cage/Dockerfile` until the image split (`rip-cage-n7kw.11`), so stock images
-behave the same with or without this snippet.
+pre-removal failing, and pi missing from the image.
 
 ## Adding the DCG guard
 
@@ -83,8 +89,10 @@ Compose [`examples/dcg/`](../dcg/) alongside this recipe. Its own
 binary plus `-e <dcg-gate.ts>`) (`rc-boot-merge` replaces a `tools[]` entry by
 name; the last fragment merged for a given tool name wins wholesale, it does
 not combine fields). DCG's fragment declares only `launch`
-([`examples/dcg/boot-fragment.json`](../dcg/boot-fragment.json)); this recipe ships
-no fragment, so nothing of it is replaced. See
+([`examples/dcg/boot-fragment.json`](../dcg/boot-fragment.json)). This recipe's own
+fragment is a bare `{"name": "pi"}`, and the snippet merges it only when the
+descriptor names no pi yet, so pasting this recipe after dcg cannot wipe the guard's
+launch line. Paste dcg after this recipe anyway; that is the order that reads right. See
 [`examples/dcg/README.md`](../dcg/README.md) for the OPEN/LOCKED posture choice.
 
 ## Adding herdr's semantic-status extension
@@ -113,9 +121,9 @@ matches your own auth.
 
 ## Two things worth knowing before you change this
 
-**Resolution is by absolute path.** The base image moves the real `pi` binary
-to `/usr/local/lib/rip-cage/bin/pi-real` and puts its own generic launch
-wrapper at the original PATH name (ADR-031 D4). Any `launch` command you
+**Resolution is by absolute path.** The snippet's `RUN rc-wrap-tool pi` moves the
+real `pi` binary to `/usr/local/lib/rip-cage/bin/pi-real` and puts the floor's
+generic launch wrapper at the original PATH name (ADR-031 D4). Any `launch` command you
 declare should invoke `pi-real` at that absolute path, not `pi` — invoking `pi`
 would recurse back into the wrapper.
 

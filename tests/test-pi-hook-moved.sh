@@ -50,9 +50,14 @@ _outside=$(grep -n -E '\bpi\b|PI_CODING_AGENT_DIR' "$INIT" | grep -v -E '^[0-9]+
 [[ -z "$_outside" ]] && pass "S1 init names no pi / PI_CODING_AGENT_DIR as code" \
   || fail "S1 init pi strings (code lines)" "$_outside"
 
-# The pi boot fragment's init field is gone, and with it the fragment (nothing else in it).
-[[ ! -e "$FRAGMENT" ]] && pass "F1 examples/pi/boot-fragment.json removed (init field was its only content)" || fail "F1 fragment" "still present: $FRAGMENT"
-grep -v '^#' "$SNIPPET" | grep -q 'boot-fragment.json\|rc-boot-merge' && fail "F2 snippet" "still merges a boot fragment" || pass "F2 snippet merges no fragment"
+# The pi boot fragment's init field is gone (rip-cage-n7kw.12.7). The fragment came back
+# without it in rip-cage-n7kw.11.1: a bare {"name":"pi"} entry, so a floor image composed
+# with this recipe declares pi to the floor probe's path-resolution check.
+if [[ -e "$FRAGMENT" ]]; then
+  jq -e '[.tools[] | select(.name == "pi")] == [{"name":"pi"}]' "$FRAGMENT" >/dev/null 2>&1 \
+    && pass "F1 examples/pi/boot-fragment.json is a bare pi entry (no init, no launch)" || fail "F1 fragment" "not exactly {\"name\":\"pi\"}: $(cat "$FRAGMENT")"
+else fail "F1 fragment" "missing: $FRAGMENT"; fi
+jq -e '[.tools[]? | has("init")] | any | not' "$FRAGMENT" >/dev/null 2>&1 && pass "F2 the pi fragment carries no init field" || fail "F2 fragment" "carries init"
 
 # The fail-closed prologue, taken from the hook file itself (never retyped), run in front
 # of small bodies. An unbound variable inside a function must exit 100, which an ERR trap

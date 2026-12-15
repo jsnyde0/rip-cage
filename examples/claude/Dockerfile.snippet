@@ -1,27 +1,81 @@
-# claude session isolation — paste into your own Dockerfile, between FROM and
-# USER agent.
+# Claude Code, complete — paste into a Dockerfile built FROM the rip-cage floor,
+# between FROM and the end. The default rip-cage image already carries these lines;
+# do not paste them on top of it.
+#
+# Installs node (unless the image already has it), the claude binary, its config
+# dir, the floor's launch wrapper in front of it, the cage settings template, the
+# preference-key allowlist, the skill-discovery shim, the session-isolation
+# wrapper, the cage-topology doc, the init hook and the boot-descriptor entry.
+#
+# COPY paths are relative to the rip-cage repo root: build with the repo root as
+# the context, or mirror examples/claude/, cage/agent/ and
+# cage/substrate/skill-server.py at those paths in yours.
 #
 # No destructive-command guard here: a guard recipe wires its own Claude Code
 # hook (examples/dcg/ does, via managed-settings.json).
 #
-# USER root is required: the session wrapper and the cage-topology doc are
-# root-owned so the agent can run/read them but not replace or edit them. Switch
-# BACK to agent at the end of your Dockerfile — an extension that ends on root
-# boots a root shell with every mount stranded (measured, rip-cage-ely4.16).
-# Resolve by ABSOLUTE PATH only in anything you add here — do not prepend to
-# PATH to shadow the base image's own `claude`.
+# USER root is required: every file below is root-owned so the agent can run or
+# read it but not replace or edit it. The snippet ends on USER agent — an image
+# that ends on root boots a root shell with every mount stranded (measured,
+# rip-cage-ely4.16). Resolve by ABSOLUTE PATH only in anything you add here — do
+# not prepend to PATH to shadow `claude`.
 
 USER root
 
+# Node 22 LTS, shared with every npm recipe: skipped when the image already has
+# npm. The npm settings cap a stalled request at 90s so a flaky registry fails
+# fast; the retry loop below absorbs it.
+RUN command -v npm >/dev/null 2>&1 || { \
+      curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+      && apt-get install -y nodejs \
+      && rm -rf /var/lib/apt/lists/*; } \
+    && npm config set fetch-timeout 90000 \
+    && npm config set fetch-retries 1 \
+    && npm config set fetch-retry-mintimeout 5000 \
+    && npm config set fetch-retry-maxtimeout 20000
+
+# Claude Code — bounded retry loop survives transient registry flakiness. The npm
+# download cache goes in the same RUN (a later rm only hides bytes, rip-cage-pawn).
+ARG CLAUDE_CODE_VERSION=latest
+RUN for i in 1 2 3; do \
+      npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && break; \
+      [ "$i" = 3 ] && exit 1; \
+      echo "claude-code npm install failed (attempt $i/3); retrying in 10s" && sleep 10; \
+    done \
+    && rm -rf /root/.npm
+
+# claude reads its global config from $CLAUDE_CONFIG_DIR/.claude.json. Pointing it at
+# the default dir puts that file in the cage's own ~/.claude, a writable copy init
+# builds from its synthesised seed (rip-cage-jimf.9); the host ~/.claude.json is never
+# mounted (rip-cage-p4ss.8).
+ENV CLAUDE_CONFIG_DIR=/home/agent/.claude
+
+# The floor's launch wrapper goes in front of `claude`; the real binary moves to
+# /usr/local/lib/rip-cage/bin/claude-real. The floor probe requires it for every
+# boot-descriptor tools[] name (check "path-resolution claude").
+RUN rc-wrap-tool claude
+
+# The settings template 10-claude installs each boot: bypassPermissions, deny
+# rules, the skill-discovery MCP server. Root-owned; the floor probe checks it.
+COPY --chmod=0644 cage/agent/settings.json /etc/rip-cage/settings.json
+# The preference-key allowlist (ADR-027 D5): 10-claude copies only these top-level
+# keys from the operator's preferences file. Root-owned 0444, probe-checked. Widen it
+# with a COPY over this path in your own Dockerfile.
+COPY cage/agent/preference-keys /etc/rip-cage/preference-keys
+RUN chown root:root /etc/rip-cage/preference-keys \
+    && chmod 0444 /etc/rip-cage/preference-keys
+# The skill-discovery MCP shim settings.json registers as meta-skill.
+COPY --chmod=0644 cage/substrate/skill-server.py /usr/local/lib/rip-cage/skill-server.py
+
 # Session-isolation wrapper. Wired as the "claude" tool's tools[].launch command
-# (boot-fragment.json below), so the base image's generic per-tool launch wrapper
-# execs this in place of the real binary — see docs on cage/boot/tool-launch-wrapper.
-COPY claude-session-wrapper.sh /usr/local/lib/rip-cage/claude-session-wrapper.sh
+# (boot-fragment.json below), so the launch wrapper execs this in place of the
+# real binary — see cage/boot/tool-launch-wrapper.
+COPY examples/claude/claude-session-wrapper.sh /usr/local/lib/rip-cage/claude-session-wrapper.sh
 RUN chown root:root /usr/local/lib/rip-cage/claude-session-wrapper.sh \
     && chmod 0755 /usr/local/lib/rip-cage/claude-session-wrapper.sh
 
 # Cage-topology doc, surfaced via a reference in ~/.claude/CLAUDE.md.
-COPY cage-claude.md /etc/rip-cage/cage-claude.md
+COPY examples/claude/cage-claude.md /etc/rip-cage/cage-claude.md
 RUN mkdir -p /etc/rip-cage \
     && chown root:root /etc/rip-cage/cage-claude.md && chmod 0644 /etc/rip-cage/cage-claude.md
 
@@ -30,9 +84,13 @@ RUN mkdir -p /etc/rip-cage \
 # links, session persistence, the .claude.json seed, the claude --version refusal and the
 # no-auth warning at every boot. COPY files are root-owned whatever USER
 # is; 0555 keeps it unwritable by the agent (the floor probe checks the folder).
-COPY --chmod=0555 init.d/10-claude /etc/rip-cage/init.d/10-claude
+COPY --chmod=0555 examples/claude/init.d/10-claude /etc/rip-cage/init.d/10-claude
 
-COPY boot-fragment.json /tmp/claude-boot.json
+COPY examples/claude/boot-fragment.json /tmp/claude-boot.json
 RUN rc-boot-merge /tmp/claude-boot.json && rm -f /tmp/claude-boot.json
 
 USER agent
+# Mount targets, created as the agent so they are agent-owned; a mount msb creates
+# root-owned is handed back by 10-claude (`sudo own-agent-dir claude`). ~/.claude/projects
+# is the parent of the template's narrowed per-project mount (ADR-027 D5).
+RUN mkdir -p /home/agent/.claude /home/agent/.claude/projects /home/agent/.claude-state
