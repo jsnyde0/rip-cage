@@ -146,6 +146,16 @@
 
 set -uo pipefail
 
+# A fixed, root-owned PATH for every program this probe runs (rip-cage-byfh).
+# msb puts the agent-writable /.msb/scripts first on every exec's PATH, and
+# rc test runs this probe while agents are alive, so a bare stat/jq/sudo could
+# resolve to an agent plant and fake a pass. The inherited PATH is kept as
+# data only, for the checks that must see what the agent's own shell sees
+# (path-resolution, python3); they resolve names but run nothing.
+_rc_floor_inherited_path="${PATH:-}"
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
 _RC_FLOOR_PASS=0
 _RC_FLOOR_FAIL=0
 _RC_FLOOR_TOTAL=0
@@ -453,10 +463,10 @@ fi
 _rc_floor_rc_prepend="$HOME/.local/bin:$HOME/go/bin"
 _rc_floor_resolve() {
   if [ -x /usr/bin/zsh ]; then
-    ZDOTDIR=/nonexistent/rip-cage-floor RC_FLOOR_PREPEND="$_rc_floor_rc_prepend" \
+    PATH="$_rc_floor_inherited_path" ZDOTDIR=/nonexistent/rip-cage-floor RC_FLOOR_PREPEND="$_rc_floor_rc_prepend" \
       /usr/bin/zsh -ic 'PATH="$RC_FLOOR_PREPEND:$PATH"; command -v -- "$1"' rc-floor "$1" 2>/dev/null | tail -1
   else
-    ( PATH="$_rc_floor_rc_prepend:$PATH"; command -v -- "$1" 2>/dev/null )
+    ( PATH="$_rc_floor_rc_prepend:$_rc_floor_inherited_path"; command -v -- "$1" 2>/dev/null )
   fi
 }
 # _rc_floor_shadow_hint <resolved>: the recovery line for a shadowed name, so a
@@ -549,8 +559,10 @@ fi
 # ---------------------------------------------------------------------------
 # python3 (cage/Dockerfile: the python3 entry in the apt-get package list) — lifted out of init section 5.
 # ---------------------------------------------------------------------------
-if command -v python3 >/dev/null 2>&1; then
-  check "python3" "pass" "$(command -v python3)"
+# Resolved on the inherited PATH, the one the agent's tools use; never run.
+_rc_floor_py=$(PATH="$_rc_floor_inherited_path" command -v python3 2>/dev/null)
+if [ -n "$_rc_floor_py" ]; then
+  check "python3" "pass" "$_rc_floor_py"
 else
   check "python3" "fail" "not installed — skill discovery (skill-server.py) cannot run"
 fi

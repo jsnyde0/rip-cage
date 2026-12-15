@@ -107,6 +107,11 @@ mk() {
     'if [ "$2" = "%U:%G" ]; then o=$(while read -r p w; do [ "$p" = "$3" ] && echo "$w"; done < /stubs/owners); [ -n "$o" ] && { echo "$o"; exit 0; }; fi' \
     'exec /usr/bin/stat "$@"' > "$C/stubs/stat"
   chmod +x "$C/stubs/"*
+  # The probe sets its own fixed PATH (rip-cage-byfh), whose first dir is
+  # /usr/local/sbin, so the stubs are reached from there, not from $PATH.
+  mkdir -p "$C/usrlocal/sbin"
+  local _s
+  for _s in id getent sudo stat; do ln -s "/stubs/${_s}" "$C/usrlocal/sbin/${_s}"; done
   : > "$C/home/agent/.zshrc"
   local _t
   for _t in jq cmp head tail tr sed grep cut sort wc zsh env cat dirname; do
@@ -482,6 +487,28 @@ mk; echo mallory > "$C/stubs/user"; run_probe
 t_rc 1 "any failure"
 t_has "=== Floor: 24 passed, 1 failed (of 25) ===" "summary counts one failure"
 t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
+
+# rip-cage-byfh: a program planted first on the INHERITED PATH (as msb's
+# agent-writable /.msb/scripts is) never runs: the probe sets its own PATH.
+echo "--- inherited-PATH plant"
+mk
+for _p in jq stat sudo id getent cmp; do
+  printf '%s\n' '#!/bin/sh' ": > /workspace/plant-${_p}-ran" "exec /usr/bin/${_p} \"\$@\"" > "$C/stubs/plant-${_p}"
+  chmod +x "$C/stubs/plant-${_p}"; mkdir -p "$C/plant"; ln -sf "/stubs/plant-${_p}" "$C/plant/${_p}"
+done
+OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
+  --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+  --symlink usr/lib /lib64 --symlink usr/bin /sbin \
+  --bind "${C}/etc" /etc --bind "${C}/usrlocal" /usr/local --bind "${C}/run" /run \
+  --bind "${C}/home" /home --bind "${C}/workspace" /workspace \
+  --bind "${C}/stubs" /stubs --bind "${C}/tools" /tools --bind "${C}/plant" /plant \
+  --ro-bind "$PROBE" /probe.sh --proc /proc --dev /dev --tmpfs /tmp \
+  --setenv HOME /home/agent --setenv MISE_TRUSTED_CONFIG_PATHS /workspace \
+  --setenv PATH /plant:/stubs:/usr/local/bin:/tools /usr/bin/bash /probe.sh 2>/dev/null)
+if compgen -G "$C/workspace/plant-*-ran" >/dev/null; then
+  fail "a program planted on the inherited PATH ran: $(cd "$C/workspace" && ls plant-*-ran | tr '\n' ' ')"
+else pass "no program planted on the inherited PATH ran"; fi
+t_has "=== Floor:" "the probe still completes with a planted inherited PATH"
 
 echo ""
 if [ "$FAILURES" -eq 0 ]; then echo "=== all floor-probe-source cases PASS ==="; exit 0; fi
