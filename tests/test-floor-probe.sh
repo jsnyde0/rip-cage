@@ -25,6 +25,11 @@
 #       init with FAIL: floor: sudo-scope naming that grant (rip-cage-3s3b:
 #       the old parse read only `(ALL)` lines and passed it).
 #
+#   F5  the pane helper chmodded 0755 fails init with FAIL: floor: pane-helper
+#       (rip-cage-sk79.4).
+#   F6  the pane helper with one byte appended (hash mismatch) fails init with
+#       FAIL: floor: pane-helper, naming the recorded hash.
+#
 # Each negative case also carries a NEGATIVE CONTROL: an init that died of
 # something unrelated would satisfy "exited non-zero" vacuously, so the
 # assertions require the probe's own refusal line too.
@@ -477,6 +482,52 @@ else
   fi
 
   drop_cage
+fi
+
+# --------------------------------------------------------------------------
+# F5/F6 (rip-cage-sk79.4): the pane helper /usr/local/lib/rip-cage/as-agent is
+# the floor's one setuid-root binary. The probe refuses it at any mode but
+# root:root 4755, and when its sha256 differs from the hash the build recorded.
+# A base that predates the helper skips both, naming why.
+# helper_refusal <slug> <tag> <RUN line> <detail> -- build an extension doing
+# <RUN line> as root, boot it, and require a pane-helper refusal naming <detail>.
+helper_refusal() {
+  local _slug="$1" _tag="$2" _run="$3" _detail="$4"
+  mkdir -p "$WORK/${_slug}"
+  printf 'FROM %s\nUSER root\nRUN %s\nUSER agent\n' "$BASE_TAG" "$_run" > "$WORK/${_slug}/Dockerfile"
+  if ! build_extension "$_slug" "$_tag"; then
+    fail "building/loading the ${_slug} extension image failed"; tail -20 "$WORK/${_slug}-build.log" >&2; return
+  fi
+  boot_cage "$_slug" "$_tag"
+  if [[ "$UP_RC" -ne 0 ]]; then pass "rc up exited ${UP_RC} (non-zero) on the ${_slug} image"
+  else fail "rc up exited 0 on the ${_slug} image"; fi
+  if grep '^FAIL: floor: pane-helper /usr/local/lib/rip-cage/as-agent' "$WORK/${_slug}-up.log" | grep -qF -- "$_detail"; then
+    pass "the transcript names pane-helper and '${_detail}'"
+    grep '^FAIL: floor: pane-helper' "$WORK/${_slug}-up.log" | head -1 | cut -c1-200 | sed 's/^/    /'
+  else
+    fail "no 'FAIL: floor: pane-helper' line naming '${_detail}' in the transcript"
+    grep -E '^FAIL' "$WORK/${_slug}-up.log" >&2 | head -5
+  fi
+  if grep -q "Refusing to start the agent shell" "$WORK/${_slug}-up.log" \
+     && ! grep -q "Initialization complete" "$WORK/${_slug}-up.log"; then
+    pass "the floor probe refused the boot; init never completed"
+  else
+    fail "init did not show the probe's refusal, or completed anyway"; tail -15 "$WORK/${_slug}-up.log" >&2
+  fi
+  drop_cage
+}
+
+echo ""
+if ! docker run --rm --entrypoint sh "$BASE_TAG" -c 'test -u /usr/local/lib/rip-cage/as-agent' >/dev/null 2>&1; then
+  echo "=== F5/F6: SKIP -- ${BASE_TAG} predates the pane helper (no setuid /usr/local/lib/rip-cage/as-agent) ==="
+else
+  echo "=== F5: the pane helper at 0755 (setuid bit gone) refuses to boot ==="
+  helper_refusal helper0755 "rip-cage-x-floor-helper0755:1" \
+    'chmod 0755 /usr/local/lib/rip-cage/as-agent' "mode 755 (expected 4755)"
+  echo ""
+  echo "=== F6: a pane helper whose sha256 differs from the recorded hash refuses to boot ==="
+  helper_refusal helperhash "rip-cage-x-floor-helperhash:1" \
+    'printf x >> /usr/local/lib/rip-cage/as-agent && chmod 4755 /usr/local/lib/rip-cage/as-agent' "does not match the recorded"
 fi
 
 echo ""
