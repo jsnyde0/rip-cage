@@ -241,10 +241,8 @@ unset _rc_asset _rc_mount
 # encoded project key to unify history with sessions started outside the cage.
 # rc hands every hook the host project path as RC_HOST_WORKSPACE (ADR-027 D3);
 # Claude's key encoding is this recipe's knowledge, so it lives here, not in rc
-# (rip-cage-n7kw.16.3): every byte outside [A-Za-z0-9] becomes `-` (QA observed
-# `proj C.d_x` -> `proj-C-d-x`). The cage-config skill writes rows with the same
-# rule. Assumption (not verified): Claude maps non-ASCII per character; `tr` is
-# per byte, so a non-ASCII path can yield more `-` than Claude writes.
+# (rip-cage-n7kw.16.3): see _rc_claude_key. The cage-config skill writes rows
+# with the same rule.
 #
 # Fallback: when no bind mount is present (the cage config omits the
 # template's ~/.claude/projects/<key> line -- rc appends none since rip-cage-mxr8 --
@@ -267,9 +265,31 @@ _rc_mount_below() {
     END { exit !found }' "${2:-/proc/mounts}"
 }
 
-# _rc_claude_key HOST_PATH: print Claude's project key for a host path.
+# _rc_claude_key HOST_PATH: print Claude's project key for a host path. Claude
+# replaces each UTF-16 code unit outside [A-Za-z0-9] with `-` (JS
+# replace(/[^a-zA-Z0-9]/g, "-"); observed with claude 2.1.347: `Café 日本 x🙂y`
+# -> `Caf-----x--y`). On UTF-8 bytes that is: a 4-byte sequence (outside the
+# BMP, a surrogate pair) -> `--`; any other multi-byte sequence -> `-`; every
+# other byte outside [A-Za-z0-9] -> `-`. Newlines are kept by sed, so tr maps
+# them last. debt: Claude shortens a key over 200 characters to its first 200
+# plus `-` and a hash of the path; this does not, so such a path keys wrong
+# (the shape check below warns). Upgrade when a user hits a path that long.
 _rc_claude_key() {
-  printf '%s' "$1" | tr -c 'A-Za-z0-9' '-'
+  printf '%s' "$1" | LC_ALL=C sed -e 's/[\xF0-\xF7][\x80-\xBF]\{3\}/--/g' \
+    -e 's/[\xC0-\xEF][\x80-\xBF]*/-/g' -e 's/[^A-Za-z0-9]/-/g' | tr '\n' '-'
+}
+
+# _rc_claude_resolve_key: print this project's key. rc hands every hook the
+# host project path as RC_HOST_WORKSPACE (ADR-027 D3).
+# debt: RC_HOST_PROJECT_KEY is the name rc exported before rip-cage-n7kw.16.3;
+# a cage created by that rc keeps it until recreated. Delete this fallback in
+# the release after the one that ships RC_HOST_WORKSPACE.
+_rc_claude_resolve_key() {
+  if [ -n "${RC_HOST_WORKSPACE:-}" ]; then
+    _rc_claude_key "$RC_HOST_WORKSPACE"
+  else
+    printf '%s' "${RC_HOST_PROJECT_KEY:-}"
+  fi
 }
 
 # _rc_claude_mount_shape_warn KEY [MOUNTS_FILE]: one WARNING (stderr) for a
@@ -293,15 +313,7 @@ _rc_claude_mount_shape_warn() {
   return 0
 }
 
-_rc_key=""
-if [ -n "${RC_HOST_WORKSPACE:-}" ]; then
-  _rc_key="$(_rc_claude_key "$RC_HOST_WORKSPACE")"
-else
-  # debt: RC_HOST_PROJECT_KEY is the name rc exported before rip-cage-n7kw.16.3;
-  # a cage created by that rc keeps it until recreated. Delete this fallback in
-  # the release after the one that ships RC_HOST_WORKSPACE.
-  _rc_key="${RC_HOST_PROJECT_KEY:-}"
-fi
+_rc_key="$(_rc_claude_resolve_key)"
 _rc_claude_mount_shape_warn "$_rc_key"
 
 # The template mounts only THIS project's key dir (ADR-027 D5), so the mountpoint

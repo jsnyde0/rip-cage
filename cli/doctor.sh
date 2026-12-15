@@ -455,7 +455,9 @@ _doctor_format_host_auth_probe() {
 # (`rc up --replace`) without losing that state (_up_warn_transcript_loss
 # warns on that path and proceeds). "Couldn't check" (msb inspect or the
 # image's descriptor unreadable) is INFO, not WARN -- a transient hiccup must
-# not read as "this cage lost persistence". Shape advice specific to one tool
+# not read as "this cage lost persistence". An image that lists tools but
+# declares no state (likely built before tools[].state, whose boot steps may keep
+# state on the overlay) is WARN naming rc build (review R1). Shape advice specific to one tool
 # (a whole-~/.claude mount, a legacy whole-dir row) is that recipe's boot step's
 # to print, not rc's.
 _doctor_format_transcript_persistence_probe() {
@@ -473,6 +475,9 @@ _doctor_format_transcript_persistence_probe() {
     1)
       _tp_dirs=$(awk -F'\t' '{print $2 " (" $1 ")"}' <<<"$_RC_STATE_UNBOUND" | paste -sd',' - | sed 's/,/, /g')
       echo "WARN — declared state is NOT host-bound on this cage: ${_tp_dirs}; add a host mount row for each to its config (the cage-config skill writes them; the shipped template carries the default image's), then 'rc up --replace' to gain persistence — that recreate warns loudly first, because it would lose the state now on the cage's overlay"
+      ;;
+    3)
+      echo "WARN — $(_up_state_undeclared_msg "${_UP_STATE_DECLS_IMG:-}")"
       ;;
     *)
       echo "INFO — could not determine whether the declared state dirs are host-bound (msb inspect or the image's boot descriptor could not be read)"

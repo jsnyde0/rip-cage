@@ -193,6 +193,46 @@ else
   fail "S9: exit=${EX} err=${ERR}"
 fi
 
+echo "=== S10: tools but no state key (image predates tools[].state) -> create and recreate warn, name rc build ==="
+# rip-cage-n7kw.16.3 review R1: an image built before this change still runs
+# the old claude hook, which reads RC_HOST_PROJECT_KEY (rc no longer exports
+# it) and so keeps transcripts on the overlay. rc cannot see that, so it says
+# it cannot check and names rc build -- on create, on recreate, in doctor.
+mk_conf "$T/conf/s10.yaml"
+FAKE_DOCKER_BOOT_DESCRIPTOR_FILE="${T}/boot-nostate.json" run_up up --dry-run --conf "$T/conf/s10.yaml" "$T/ws"
+_s10c="$EX|$ERR"
+guard '{"type":"bind","host":"/h/ft","guest":"/home/agent/.faketool"}' "${T}/boot-nostate.json"
+if [[ "$_s10c" == 0\|* && "$_s10c" == *"cannot check"*"rc build"* && "$_s10c" == *'"state": []'* \
+      && "$GRC" == 3 && "$GOUT" == *"WARNING:"*"cannot check"*"rc build"* && "$GOUT" == *"WARNRC=0"* && "$GOUT" != *"LOST"* ]]; then
+  pass "S10: create warns (exit 0) and the recreate guard returns 3, warns naming rc build, proceeds"
+else
+  fail "S10: create=${_s10c} pred=${GRC} guard=${GOUT}"
+fi
+
+echo "=== S11: a tool declaring \"state\": [] or no tools at all -> no such warning ==="
+printf '{"tools":[{"name":"faketool","state":[]}]}\n' > "${T}/boot-empty.json"
+printf '{"daemons":[]}\n' > "${T}/boot-notools.json"
+FAKE_DOCKER_BOOT_DESCRIPTOR_FILE="${T}/boot-empty.json" run_up up --dry-run --conf "$T/conf/s10.yaml" "$T/ws"
+_s11a="$EX|$ERR"
+FAKE_DOCKER_BOOT_DESCRIPTOR_FILE="${T}/boot-notools.json" run_up up --dry-run --conf "$T/conf/s10.yaml" "$T/ws"
+_s11b="$EX|$ERR"
+guard '{"type":"bind","host":"/h/ws","guest":"/workspace"}' "${T}/boot-empty.json"
+if [[ "$_s11a" == 0\|* && "$_s11b" == 0\|* && "$_s11a$_s11b" != *"cannot check"* && "$GRC" == 0 ]]; then
+  pass "S11: state [] and no tools: no cannot-check warning, guard 0"
+else
+  fail "S11: empty=${_s11a} notools=${_s11b} pred=${GRC}"
+fi
+
+echo "=== S12: malformed descriptor -> could not check (2), never 'declares nothing' ==="
+printf '{"tools":[{"name":"faketool","state":["%s"\n' "$FAKE_DIR" > "${T}/boot-bad.json"
+guard '{"type":"bind","host":"/h/ws","guest":"/workspace"}' "${T}/boot-bad.json"
+_rd=$(bash -c 'source "$1"; _rc_state_decls "$(cat "$2")"; echo "RC=$?"' _ "$RC" "${T}/boot-bad.json" 2>/dev/null)
+if [[ "$GRC" == 2 && "$GOUT" == *"could not determine"* && "$_rd" == *"RC=1"* ]]; then
+  pass "S12: _rc_state_decls fails on malformed JSON; guard returns 2 'could not determine'"
+else
+  fail "S12: pred=${GRC} decls=${_rd} guard=${GOUT}"
+fi
+
 echo ""
 if [[ "$FAILURES" -eq 0 ]]; then echo "All checks passed"; exit 0; fi
 echo "${FAILURES} check(s) FAILED"; exit 1

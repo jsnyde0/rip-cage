@@ -22,7 +22,12 @@
 #   T5  whole ~/.claude -> OK (persisted); the UNSUPPORTED-shape warning moved
 #       to the claude hook's boot output (rip-cage-n7kw.16.3, stamped)
 #   T6  descriptor unreadable -> INFO
-#   T7  image declares no state -> OK, says nothing is declared
+#   T7  image declares tools but no tool has a state key -> WARN naming rc
+#       build (an image built before tools[].state: its boot step may keep
+#       state on the overlay; rip-cage-n7kw.16.3 review R1)
+#   T8  no tools at all -> OK, says nothing is declared
+#   T9  a tool declares "state": [] (keeps none) -> OK
+#   T10 malformed descriptor -> INFO, never "declares nothing" (review R3)
 
 set -uo pipefail
 
@@ -40,6 +45,9 @@ echo "=== test-doctor-transcript-persistence.sh ==="
 STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dtp-stub-XXXXXX")
 trap 'rm -rf "$STUB_DIR"' EXIT
 printf '{"tools":[{"name":"claude"}]}\n' > "${STUB_DIR}/nostate.json"
+printf '{"daemons":[]}\n' > "${STUB_DIR}/notools.json"
+printf '{"tools":[{"name":"faketool","state":[]}]}\n' > "${STUB_DIR}/emptystate.json"
+printf '{"tools":[{"name":"claude","state":["/home/agent/.claude/projects"\n' > "${STUB_DIR}/malformed.json"
 
 # probe MOUNTS_JSON|FAIL [DESC_FILE] -> OUT
 probe() {
@@ -83,8 +91,17 @@ probe '{"type":"bind","host":"/h/.claude","guest":"/home/agent/.claude"}'
 probe "$WS" "${STUB_DIR}/absent.json"
 [[ "$OUT" == INFO* ]] && pass "T6 descriptor unreadable -> INFO" || fail "T6" "got: $OUT"
 
-probe "$WS" "${STUB_DIR}/nostate.json"
-[[ "$OUT" == OK* && "$OUT" == *"declares no agent state"* ]] && pass "T7 no declared state -> OK, says so" || fail "T7" "got: $OUT"
+probe "$NARROW" "${STUB_DIR}/nostate.json"
+[[ "$OUT" == WARN* && "$OUT" == *"rc build"* && "$OUT" != *"NOT host-bound"* ]] && pass "T7 tools but no state key (an image built before tools[].state) -> WARN naming rc build, even with the rows present" || fail "T7" "got: $OUT"
+
+probe "$WS" "${STUB_DIR}/notools.json"
+[[ "$OUT" == OK* && "$OUT" == *"declares no agent state"* ]] && pass "T8 no tools at all -> OK, says nothing is declared" || fail "T8" "got: $OUT"
+
+probe "$WS" "${STUB_DIR}/emptystate.json"
+[[ "$OUT" == OK* && "$OUT" == *"declares no agent state"* ]] && pass "T9 a tool declaring \"state\": [] -> OK (keeps no state, says so)" || fail "T9" "got: $OUT"
+
+probe "$WS" "${STUB_DIR}/malformed.json"
+[[ "$OUT" == INFO* ]] && pass "T10 malformed descriptor -> INFO (could not check), not OK" || fail "T10" "got: $OUT"
 
 echo ""
 if [[ "$FAILURES" -gt 0 ]]; then

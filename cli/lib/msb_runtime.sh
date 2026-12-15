@@ -645,13 +645,27 @@ _msb_secret_violations_from_trace_log() {
 # entry of a boot descriptor (rip-cage-n7kw.16.3): the guest dirs a recipe
 # declares its tool keeps state in that must outlive a recreate. Only absolute
 # paths without a `..` component are printed (rc-boot-merge refuses the others
-# at build time; this read skips them rather than trusting the build).
+# at build time; this read skips them rather than trusting the build). Returns 1
+# when DESC_JSON is not a JSON object: a malformed descriptor is "cannot tell",
+# never "declares nothing" (review R3).
 _rc_state_decls() {
+  jq -e 'type == "object"' <<<"$1" >/dev/null 2>&1 || return 1
   jq -r '(.tools // [])[] | select((.name // "") != "") | .name as $n
          | (.state // []) | if type == "array" then .[] else empty end
          | select(type == "string") | sub("/+$"; "") | select(. != "")
          | [$n, .] | @tsv' <<<"$1" 2>/dev/null \
     | awk -F'\t' '$2 ~ /^\// && $2 !~ /(^|\/)\.\.(\/|$)/'
+}
+
+# _rc_state_undeclared DESC_JSON -- 0 when the descriptor lists tools but no
+# tool carries a state key: an image built before tools[].state existed
+# (rip-cage-n7kw.16.3 review R1). Its boot steps may keep agent state on the
+# overlay where rc cannot see it (the old claude boot step read a variable rc no
+# longer sets), so callers say they cannot check and name rc build. A tool that
+# keeps no state declares "state": [] to say so.
+_rc_state_undeclared() {
+  jq -e '((.tools // []) | length > 0) and ([(.tools // [])[] | select(has("state"))] | length == 0)' \
+    <<<"$1" >/dev/null 2>&1
 }
 
 # _rc_state_dir_persisted DIR GUESTS -- 0 when a host bind's guest path in

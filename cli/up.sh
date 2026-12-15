@@ -1440,16 +1440,25 @@ _up_check_conf_secrets() {
 _UP_STATE_DECLS=""
 _UP_STATE_DECLS_KNOWN=0
 _UP_STATE_DECLS_IMG=""
+_UP_STATE_UNDECLARED=""
 _up_state_decls_load() {
   local _img="$1" _desc
   if [[ "$_UP_STATE_DECLS_KNOWN" == 1 && "$_UP_STATE_DECLS_IMG" == "$_img" ]]; then
     return 0
   fi
   _desc=$(_up_read_boot_descriptor "$_img" "${2:-never}") || return 1
-  _UP_STATE_DECLS=$(_rc_state_decls "$_desc")
+  _UP_STATE_DECLS=$(_rc_state_decls "$_desc") || { _UP_STATE_DECLS=""; return 1; }
+  _UP_STATE_UNDECLARED=""
+  _rc_state_undeclared "$_desc" && _UP_STATE_UNDECLARED=1
   _UP_STATE_DECLS_KNOWN=1
   _UP_STATE_DECLS_IMG="$_img"
   return 0
+}
+
+# _up_state_undeclared_msg IMG -- the generic "cannot check" sentence for an
+# image whose descriptor lists tools but no state (_rc_state_undeclared).
+_up_state_undeclared_msg() {
+  echo "cannot check whether agent state persists across a recreate: image '${1}' lists tools in its boot descriptor but none declares where it keeps state (tools[].state), so it was likely built before rc read those declarations, and its boot steps may keep an agent's conversation transcripts on the cage's ephemeral overlay. Run 'rc build' (and rebuild any image you build FROM rip-cage) before the next create or 'rc up --replace'. A tool that keeps no state can declare \"state\": [] in its boot fragment to silence this."
 }
 
 # _up_image_local IMG -- 0 when docker or msb holds IMG locally (no pull).
@@ -1560,6 +1569,10 @@ _up_precreate_one() {
 # state. Warns, never refuses. Unknown declarations (image unreadable): silent.
 _up_warn_unpersisted_state() {
   local _conf="$1" _rows="$2" _guests _t _d
+  if [[ -n "${_UP_STATE_UNDECLARED:-}" ]]; then
+    echo "Warning: $(_up_state_undeclared_msg "${_UP_STATE_DECLS_IMG:-$(_up_conf_image "$_conf")}")" >&2
+    return 0
+  fi
   [[ -n "${_UP_STATE_DECLS:-}" ]] || return 0
   _guests=$(cut -f2 <<<"$_rows")
   while IFS=$'\t' read -r _t _d; do
@@ -1739,7 +1752,7 @@ _up_check_mount_sources() {
   _img=$(_up_conf_image "$_conf")
   if [[ "${_UP_STATE_DECLS_KNOWN:-0}" != 1 ]] && ! _up_state_decls_load "$_img" \
       && _up_image_local "$_img"; then
-    _UP_STATE_DECLS_KNOWN=1 _UP_STATE_DECLS="" _UP_STATE_DECLS_IMG="$_img"
+    _UP_STATE_DECLS_KNOWN=1 _UP_STATE_DECLS="" _UP_STATE_UNDECLARED="" _UP_STATE_DECLS_IMG="$_img"
   fi
   while IFS=$'\t' read -r _h _g _m; do
     [[ "$_h" == /* ]] || continue
@@ -2069,7 +2082,8 @@ _up_warn_uncovered_symlinks() {
 # whose config omits the template's two session lines.
 #
 # A check that cannot reach msb says so and stays quiet about the rest — a
-# transient inspect hiccup must not produce a scary line about data loss.
+# transient inspect hiccup must not produce a scary line about data loss. An
+# image that lists tools but declares no state gets the rc build line instead.
 _up_warn_transcript_loss() {
   local _name="$1"
   local _tl_rc=0 _t _d
@@ -2081,6 +2095,9 @@ _up_warn_transcript_loss() {
         [[ -n "$_d" ]] || continue
         log "WARNING: ${_name} has no host mount at ${_d}, where its image declares ${_t} keeps state -- this recreate discards the guest's ephemeral overlay, so that state (an agent's in-flight conversation transcripts, say) is LOST. The recreated cage keeps it only if its config mounts that dir from the host (rc up warns, before any msb call, when the config lacks such a row)."
       done <<<"$_RC_STATE_UNBOUND"
+      ;;
+    3)
+      log "WARNING: ${_name}: $(_up_state_undeclared_msg "${_UP_STATE_DECLS_IMG:-}") Proceeding with the recreate."
       ;;
     *)
       log "WARNING: could not determine whether ${_name}'s declared state dirs are host-bound (msb inspect or the image's boot descriptor could not be read) -- proceeding with the recreate without the state-loss check."
@@ -2106,8 +2123,10 @@ _up_warn_transcript_loss() {
 #
 # Returns 0 every declared dir persisted (or none declared); 1 some not, named
 # in _RC_STATE_UNBOUND ("TOOL<TAB>DIR" lines); 2 could not check (inspect or
-# descriptor unreadable) -- kept distinct from 1 so callers warn-and-proceed
-# instead of crying data loss on a transient hiccup.
+# descriptor unreadable or malformed) -- kept distinct from 1 so callers
+# warn-and-proceed instead of crying data loss on a transient hiccup; 3 the
+# image lists tools but declares no state (_rc_state_undeclared: likely built
+# before tools[].state), so callers name rc build.
 _cage_state_host_bound() {
   local name="$1" raw guests img
   _RC_STATE_UNBOUND=""
@@ -2117,6 +2136,7 @@ _cage_state_host_bound() {
   if [[ -z "$img" ]] || ! _up_state_decls_load "$img"; then
     _up_state_decls_load "$(_up_conf_image "${_UP_CAGE_CONF:-}")" || return 2
   fi
+  [[ -n "${_UP_STATE_UNDECLARED:-}" ]] && return 3
   _RC_STATE_UNBOUND=$(_rc_state_unpersisted "$_UP_STATE_DECLS" "$guests")
   [[ -z "$_RC_STATE_UNBOUND" ]] && return 0
   return 1
