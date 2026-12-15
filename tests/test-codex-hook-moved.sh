@@ -47,7 +47,7 @@ else pass "A2 init has no tools[].init eval loop"; fi
 _s1b="$(mktemp -d "${TMPDIR:-/tmp}/rc-codex-s1b-XXXXXX")"
 # shellcheck disable=SC2016  # the echoed lines are script text for the child bash
 { echo 'set -euo pipefail'
-  sed -n '/^_rc_boot_require() {/,/^}/p' "$INIT"
+  sed -n '/^_rc_boot_require() {/,/^}/p' "${REPO}/cage/init/daemon-lib.sh"  # init sources it
   echo '_rc_boot_descriptor="$1"'
   sed -n '/^# 1b\./,/^# ssh-agent forwarding/p' "$INIT"
   echo 'echo SECTION-1B-DONE'; } > "$_s1b/run.sh"

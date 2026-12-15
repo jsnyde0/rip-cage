@@ -16,7 +16,7 @@
 # with --keep-env and overrides only PATH), except the fixed exclusion list
 # below: those describe a process or a user, not the sandbox. Each line is
 # `export NAME='value'` with every ' written as '\'' so a sourcing shell
-# expands nothing: a placeholder like $MSB_CCTOK stays literal. A name that
+# expands nothing: an msb secret placeholder stays literal. A name that
 # is not a shell identifier is skipped.
 #
 # WHO READS IT. root:agent 0440: root and agent's group. agent can read these
