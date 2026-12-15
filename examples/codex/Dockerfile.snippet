@@ -1,9 +1,11 @@
 # Codex CLI on the ChatGPT subscription — paste into your own Dockerfile,
 # between FROM and USER agent. Copy boot-fragment.json and init.d/ next to it.
+# Works FROM the rip-cage floor or the default image.
 #
-# Installs the `codex` npm package and an init hook (init.d/50-codex) that copies the
-# host-written PLACEHOLDER auth.json into CODEX_HOME at every boot. The real token never
-# enters the image or the guest: msb injects it on the wire toward chatgpt.com.
+# Installs node (unless the image already has it), the `codex` npm package and an
+# init hook (init.d/50-codex) that copies the host-written PLACEHOLDER auth.json
+# into CODEX_HOME at every boot. The real token never enters the image or the
+# guest: msb injects it on the wire toward chatgpt.com.
 # The config lines and the host helper step live in this directory's README.
 #
 # Pin CODEX_VERSION: the recipe was proven on 0.167.0 (rip-cage-bygi.1). A newer
@@ -15,6 +17,18 @@
 # mount stranded (measured, rip-cage-ely4.16).
 
 USER root
+
+# Node 22 LTS, shared with every npm recipe: skipped when the image already has
+# npm. The npm settings cap a stalled request at 90s so a flaky registry fails
+# fast; the retry loop below absorbs it.
+RUN command -v npm >/dev/null 2>&1 || { \
+      curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+      && apt-get install -y nodejs \
+      && rm -rf /var/lib/apt/lists/*; } \
+    && npm config set fetch-timeout 90000 \
+    && npm config set fetch-retries 1 \
+    && npm config set fetch-retry-mintimeout 5000 \
+    && npm config set fetch-retry-maxtimeout 20000
 
 ARG CODEX_VERSION=0.167.0
 RUN for i in 1 2 3; do \

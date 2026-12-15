@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The floor probe gains an `owned-dirs` check: every entry must name a non-root user and a path strictly under that user's home. `rc-boot-merge` refuses a fragment whose `owned_dirs` is malformed.
   - A hook of your own that calls `sudo own-agent-dir` now fails, since the grant is gone. Declare the folder in its boot fragment's `owned_dirs` instead, then `rc build`.
 
+### Fixed
+
+- **The codex recipe builds on the floor image** (rip-cage-n7kw.11.8). `examples/codex/Dockerfile.snippet` now carries the same guarded node install as the claude and pi snippets, so `FROM ghcr.io/jsnyde0/rip-cage:floor` plus the snippet builds alone. On an image that already has node it installs nothing more.
+
 ## [0.15.0] - 2026-12-15
 
 A minor release: the base image splits into an agent-free **floor** stage and a default stage that pastes the claude and pi recipes, and the floor is now published too (`:floor`), agent boot wiring moves into recipe **init hooks** (`/etc/rip-cage/init.d`), and `rc` names no agent or secret in its own code. Several changes need action on upgrade; each carries an **UPGRADE NOTE**. **After upgrading, run `rc build`, and rebuild any image you build `FROM rip-cage`.** Three floor-probe and root-exec hardening fixes ride along.

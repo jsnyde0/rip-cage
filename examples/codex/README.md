@@ -48,6 +48,9 @@ read differently shaped `auth.json` files carrying the same placeholder.
    # ...paste Dockerfile.snippet here...
    ```
 
+   `FROM ghcr.io/jsnyde0/rip-cage:floor` works too: the snippet installs node
+   when the image has none, and skips it when another recipe already did.
+
    ```bash
    RC_IMAGE=my-codex-cage:latest rc build --file ~/.config/rip-cage/images/Dockerfile
    ```
