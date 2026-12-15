@@ -9,6 +9,8 @@
 # builds an extension image FROM the base, boots a cage on it with `rc up`, and
 # reads what init did.
 #
+#   H0  host-side, runs without docker: the boot transcript keeps a stdout
+#       line whole when stderr writes in the middle of it (rip-cage-n7kw.11.2).
 #   H1  two executable hooks run in file-name order, as the agent, after the
 #       floor probe, each seeing the shared variables; a non-executable file is
 #       skipped; a failing hook warns and init continues (fail-warn); a hook
@@ -42,14 +44,6 @@ pass() { echo "  PASS: $1"; }
 fail() { echo "  FAIL: $1" >&2; FAILURES=$((FAILURES + 1)); }
 
 BASE_TAG="${RC_INITHOOKS_BASE_TAG:-rip-cage:latest}"
-if ! command -v docker >/dev/null 2>&1 || ! command -v msb >/dev/null 2>&1; then
-  echo "SKIP: docker and msb are both required for the init hook folder contract (NEEDS_CONTAINER)."
-  exit 0
-fi
-if ! docker image inspect "$BASE_TAG" >/dev/null 2>&1; then
-  echo "SKIP: no ${BASE_TAG} to extend -- run 'rc build' first (NEEDS_CONTAINER)."
-  exit 0
-fi
 
 WORK=$(_host_scratch_mktemp_d inithooks)
 BUILT_TAGS=()
@@ -81,6 +75,12 @@ build_extension() {
 
 # boot_cage <slug> <tag> -- launch a cage on <tag>; the boot transcript lands
 # in $WORK/<slug>-up.log and UP_RC holds rc up's exit status.
+# stdout and stderr are captured to separate files, then joined (stdout first)
+# into <slug>-up.log. msb relays the guest's two streams in chunks, so with one
+# shared file a stderr warning can land inside a stdout line ("[rip-cage] Ini"
+# ... WARNING ... "tialization complete"; Live-cage run 49597288518,
+# rip-cage-n7kw.11.2). Every check below is a presence grep, or orders two
+# stdout lines, so the join loses nothing it reads. H0 pins this on the host.
 UP_RC=0
 boot_cage() {
   local _slug="$1" _tag="$2"
@@ -91,8 +91,45 @@ boot_cage() {
   LIVE_CAGE="$(basename "$(dirname "$_proj")")-$(basename "$_proj")"
   scratch_cage_register "$LIVE_CAGE"
   UP_RC=0
-  RC_CAGE_CONF="$_conf" "$RC" up "$_proj" </dev/null >"${WORK}/${_slug}-up.log" 2>&1 || UP_RC=$?
+  RC_CAGE_CONF="$_conf" "$RC" up "$_proj" </dev/null >"${WORK}/${_slug}-up.out" 2>"${WORK}/${_slug}-up.err" || UP_RC=$?
+  cat "${WORK}/${_slug}-up.out" "${WORK}/${_slug}-up.err" >"${WORK}/${_slug}-up.log"
 }
+
+# --------------------------------------------------------------------------
+# H0 (host-side, runs before the live-tier skip): boot_cage keeps a stdout line
+# whole when stderr writes in the middle of it. The stub rc splits
+# "Initialization complete" around a stderr warning, as msb did in CI. A
+# subshell, so the stubs and the stub cage name never reach cleanup.
+echo "=== H0: a stderr line written mid-way through a stdout line does not split it ==="
+_h0=$(
+  # shellcheck disable=SC2329  # stubs, called by boot_cage
+  cage_conf_for() { echo "${WORK}/h0-conf.yaml"; }
+  # shellcheck disable=SC2329
+  scratch_cage_register() { :; }
+  RC="${WORK}/h0-stub-rc"
+  cat >"$RC" <<'STUB'
+#!/usr/bin/env bash
+printf '[rip-cage] Ini'; sleep 0.2
+echo '[rip-cage] WARNING: a stderr line' >&2; sleep 0.2
+printf 'tialization complete\n'
+STUB
+  chmod +x "$RC"
+  boot_cage h0 tag
+  if grep -qx '\[rip-cage\] Initialization complete' "${WORK}/h0-up.log" \
+     && grep -qF 'WARNING: a stderr line' "${WORK}/h0-up.log"; then echo ok
+  else echo "bad: $(cat "${WORK}/h0-up.log")"; fi
+)
+if [[ "$_h0" == ok ]]; then pass "H0 boot_cage keeps 'Initialization complete' whole past a mid-line stderr write"
+else fail "H0 boot_cage transcript split a stdout line: ${_h0}"; fi
+
+if ! command -v docker >/dev/null 2>&1 || ! command -v msb >/dev/null 2>&1; then
+  echo "SKIP: docker and msb are both required for the init hook folder contract (NEEDS_CONTAINER)."
+  exit "$((FAILURES > 0))"
+fi
+if ! docker image inspect "$BASE_TAG" >/dev/null 2>&1; then
+  echo "SKIP: no ${BASE_TAG} to extend -- run 'rc build' first (NEEDS_CONTAINER)."
+  exit "$((FAILURES > 0))"
+fi
 
 drop_cage() {
   [[ -n "$LIVE_CAGE" ]] && "$RC" destroy "$LIVE_CAGE" >/dev/null 2>&1 && scratch_cage_deregister "$LIVE_CAGE"
