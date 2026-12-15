@@ -6,7 +6,9 @@
 #      so the image's file modes do not depend on the checkout's umask (a
 #      umask-002 clone used to ship settings.json 0664 and bd 0775, which the
 #      floor probe refuses). COPY --from=<stage> is exempt: its mode comes
-#      from the builder stage, not the checkout.
+#      from the builder stage, not the checkout. So is a COPY into /tmp/: a
+#      recipe's boot fragment staged there is read by the next root RUN and
+#      deleted in it (rip-cage-n7kw.11.2), so no mode of it reaches the image.
 #   M2 no COPY into a root-owned path grants group or world write
 #   S1 (rip-cage-zqjz.2.1) line 1 is a `# syntax=` directive pinning the
 #      frontend by version AND sha256 digest, never a floating tag alone
@@ -29,6 +31,7 @@ missing=""
 while IFS= read -r row; do
   [[ "$row" == *"--chmod="* ]] && continue
   n="${row%%:*}"; dst="${row##* }"
+  [[ "$dst" == /tmp/* ]] && continue
   if ! sed -n "$((n + 1)),$((n + 3))p" "$DF" | grep -qE "chmod 0[0-7]{3} ([^ ]+ )*${dst}( |\$)"; then
     missing+="${row}"$'\n'
   fi

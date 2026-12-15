@@ -39,7 +39,17 @@ elif [[ -f "${CLAUDE_BASE}/.claude.json.seed" ]]; then
 else
   # No seed present (init never wrote one, or it was removed). Claude then creates
   # a fresh .claude.json and shows onboarding; make that observable rather than silent.
-  echo "[claude-wrapper] WARNING: no ~/.claude/.claude.json.seed found; the session starts with no config and Claude shows onboarding (R4, rip-cage-p1p)" >&2
+  # Once per cage boot, not per launch (rip-cage-n7kw.11.2): a whole-~/.claude mount
+  # with no seed is a legitimate shape. The marker holds the boot id it warned for;
+  # RC_P1P_BOOT_ID is a test hook. A marker that cannot be written only means the
+  # warning repeats.
+  _rc_boot_id="${RC_P1P_BOOT_ID:-$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)}"
+  _rc_warned="${SESSIONS_BASE}/.no-seed-warned"
+  if [[ -z "$_rc_boot_id" || "$(cat "$_rc_warned" 2>/dev/null || true)" != "$_rc_boot_id" ]]; then
+    echo "[claude-wrapper] WARNING: no ~/.claude/.claude.json.seed found; the session starts with no config and Claude shows onboarding (R4, rip-cage-p1p). Shown once per cage boot." >&2
+    { mkdir -p "$SESSIONS_BASE" && printf '%s\n' "$_rc_boot_id" > "$_rc_warned"; } 2>/dev/null || true
+  fi
+  unset _rc_boot_id _rc_warned
   CLAUDE_JSON_BASE=""
 fi
 

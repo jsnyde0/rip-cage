@@ -3,12 +3,12 @@
 # install, env, wrap and config lines, and the floor's generic rc-wrap-tool helper puts the
 # launch wrapper in front of each (rip-cage-n7kw.11.1).
 #
-# S-cases (host-only, always): the helper names no agent; cage/Dockerfile installs it and
-# its wrap loop calls it; each snippet installs, sets its env, wraps through the helper,
+# S-cases (host-only, always): the helper names no agent; cage/Dockerfile's floor stage
+# installs it; each snippet installs, sets its env, wraps through the helper,
 # merges its boot fragment and COPYs only paths that exist from the repo root.
 #
-# B-cases (docker build, self-skip without docker or under RC_HOST_ONLY=1): builds a
-# floor from cage/Dockerfile with every claude/pi/node/bun instruction removed, then
+# B-cases (docker build, self-skip without docker or under RC_HOST_ONLY=1): builds
+# cage/Dockerfile's floor stage (`--target floor`, rip-cage-n7kw.11.2), then
 # floor + each snippet on its own, under scratch tags only (rip-cage-scratch:n7kw11-1-*,
 # never rip-cage:latest). Proves the floor has no claude, pi or node (so a passing
 # snippet cannot lean on the base: the bead's invalidation clause), that each binary
@@ -34,9 +34,8 @@ _named=$(grep -n -i -E '\b(claude|pi|codex)\b' "$HELPER" || true)
 [[ -z "$_named" ]] && pass "S2 rc-wrap-tool names no agent" || fail "S2 helper names an agent" "$_named"
 grep -qE '^COPY --chmod=0755 cage/boot/rc-wrap-tool /usr/local/bin/rc-wrap-tool$' "$DOCKERFILE" \
   && pass "S3 cage/Dockerfile installs rc-wrap-tool 0755" || fail "S3 cage/Dockerfile" "no COPY of rc-wrap-tool"
-# shellcheck disable=SC2016  # literal Dockerfile text
-grep -qF 'for _t in claude pi; do rc-wrap-tool "${_t}"; done' "$DOCKERFILE" \
-  && pass "S4 cage/Dockerfile's wrap loop body is the helper" || fail "S4 wrap loop" "loop does not call rc-wrap-tool"
+_floor_wraps=$(awk '/^FROM debian:trixie AS floor$/ { on = 1 } /^FROM floor AS default$/ { on = 0 } on' "$DOCKERFILE" | grep -n 'rc-wrap-tool [a-z]' | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
+[[ -z "$_floor_wraps" ]] && pass "S4 the floor stage wraps no tool itself (each snippet does)" || fail "S4 floor wraps" "$_floor_wraps"
 
 _snippet_checks() { # TOOL PACKAGE ENVVAR
   local t="$1" pkg="$2" env="$3" s="${REPO}/examples/$1/Dockerfile.snippet" code
@@ -73,22 +72,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The floor: cage/Dockerfile minus every logical instruction (continuation lines joined)
-# that installs or configures an agent, node or bun. debt: a filter over today's single-
-# stage file; rip-cage-n7kw.11.2 gives cage/Dockerfile a real floor stage, and this
-# becomes `--target floor`.
-_drop='^ARG (CLAUDE_CODE_VERSION|PI_VERSION|BUN_VERSION)|^ENV CLAUDE_CONFIG_DIR|deb\.nodesource\.com|npm config set|npm install -g|for _t in claude pi|cage/agent/settings\.json|preference-keys|init\.d/(10-claude|20-pi)|skill-server\.py|/home/agent/\.claude '
-RC_DROP="$_drop" awk '
-  BEGIN { drop = ENVIRON["RC_DROP"] }
-  { buf = buf $0 "\n"; joined = joined $0 " " }
-  /\\$/ { next }
-  { if (joined !~ drop) printf "%s", buf; buf = ""; joined = "" }
-' "$DOCKERFILE" > "${WORK}/Dockerfile"
-sed -i -E '0,/^FROM debian:trixie$/s//FROM debian:trixie AS floor/' "${WORK}/Dockerfile"
-grep -q '^FROM debian:trixie AS floor$' "${WORK}/Dockerfile" && pass "B0 floor stage generated from cage/Dockerfile" \
-  || { fail "B0 floor" "no runtime FROM line to name"; finish; }
-_left=$(grep -n -E 'claude-code|pi-coding|nodesource|npm |CLAUDE_CONFIG_DIR|init\.d/(10-claude|20-pi)' "${WORK}/Dockerfile" | grep -v -E '^[0-9]+:\s*#' || true)
-[[ -z "$_left" ]] && pass "B0b generated floor has no agent, node or npm instruction" || fail "B0b floor" "$_left"
+# The floor is cage/Dockerfile's own floor stage. Its later stages stay in the generated
+# file; --target never builds them.
+cp "$DOCKERFILE" "${WORK}/Dockerfile"
+grep -q '^FROM debian:trixie AS floor$' "${WORK}/Dockerfile" && pass "B0 cage/Dockerfile has a floor stage" \
+  || { fail "B0 floor" "no 'FROM debian:trixie AS floor' line"; finish; }
 for t in claude pi; do
   { echo; echo "FROM floor AS with-${t}"; cat "${REPO}/examples/${t}/Dockerfile.snippet"; } >> "${WORK}/Dockerfile"
 done

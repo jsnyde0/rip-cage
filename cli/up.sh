@@ -428,14 +428,6 @@ _up_prepare_docker_mounts() {
   # config that mounts it, and init synthesises the in-cage copy
   # (rip-cage-p4ss.8, ADR-027 D5 floor row).
 
-  # agent-name-allowlist: PI_CODING_AGENT_DIR stays until rip-cage-n7kw.11.2 lands its ENV in the stock image (examples/pi/Dockerfile.snippet carries it).
-  # debt: rc sets one recipe's env var because the committed stock image
-  # installs pi without the recipe's ENV line; 20-pi and 80-dcg-guard gate on
-  # it. Upgrade trigger: rip-cage-n7kw.11.2's default stage pastes the pi
-  # snippet's ENV, then delete this line (rip-cage-n7kw.16.1 (c)). The value
-  # equals pi's own default, so a pi-less cage behaves identically.
-  _UP_RUN_ARGS+=(-e PI_CODING_AGENT_DIR=/home/agent/.pi/agent)
-
   # CAGE_HOST_ADDR explicit pass-through for non-interactive pi -p runs.
   # Resolve on the host side so the value is never empty inside the container.
   # rip-cage-rj68 (S6): default swapped from docker's host.docker.internal

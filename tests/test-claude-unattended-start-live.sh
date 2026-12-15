@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # tests/test-claude-unattended-start-live.sh -- container-tier proof that
-# claude on the BASE image (no recipe) clears the bypass-permissions accept
-# dialog on every cold boot of a template-shaped cage (rip-cage-jimf), and
-# that init leaves the auto-mode nudge and the /workspace trust dialog open.
-# Since rip-cage-n7kw.5 those two are the claude recipe's to answer (see
-# tests/test-claude-recipe-dialogs-live.sh), so a bare base image stops at the
-# trust dialog. Each check tests ONE dialog: the bypass-accept legs run in a
+# claude clears the bypass-permissions accept dialog on every cold boot of a
+# template-shaped cage (rip-cage-jimf), and that init leaves the auto-mode
+# nudge and the /workspace trust dialog open. Since rip-cage-n7kw.5 those two
+# are the claude recipe's session wrapper's to answer (see
+# tests/test-claude-recipe-dialogs-live.sh), so claude-real launched past the
+# wrapper stops at the trust dialog. Since rip-cage-n7kw.11.2 the default image
+# carries the claude recipe, wrapper included. Each check tests ONE dialog: the bypass-accept legs run in a
 # guest config dir the test itself pre-answers for trust and nudge, so the
 # accept dialog is reachable whatever order claude shows its dialogs in.
 #
@@ -27,8 +28,8 @@
 #   U11    the host ~/.claude.json fixture is absent in the guest (floor row)
 #   U12    control: the pre-answered dir minus skipDangerousModePermissionPrompt
 #          DOES show the accept dialog -- proves U3/U8 can catch it
-#   U13    control through the image ENV, no pre-answer: the inherited-env
-#          claude on the bare base image DOES stop at the workspace-trust dialog
+#   U13    control through the image ENV, no pre-answer: claude-real, launched
+#          past the recipe's wrapper, DOES stop at the workspace-trust dialog
 #          (init's file is first checked to lack the key) -- the answer is the
 #          recipe's, not init's
 #   U14    third boot (stop + resume): init's rewritten ~/.claude/.claude.json
@@ -203,24 +204,28 @@ else
   fail "U12 control: the probe did not catch the accept dialog with the key absent -- U3/U8 prove nothing" "$CTRL"
 fi
 
-# --- U13: control -- on the base image (no recipe) the trust dialog shows ----
+# --- U13: control -- past the recipe's wrapper, the trust dialog shows ------
 # init's ~/.claude/.claude.json no longer carries the /workspace answer
-# (rip-cage-n7kw.5). The inherited-env claude must therefore render the
-# workspace-trust dialog: proves the probe catches it, and that claude reads
-# $CLAUDE_CONFIG_DIR/.claude.json (the file init wrote). The pre-check makes
-# the absence real before the screen is read.
+# (rip-cage-n7kw.5). claude-real with the inherited env, no launch wrapper, must
+# therefore render the workspace-trust dialog: proves the probe catches it, and
+# that claude reads $CLAUDE_CONFIG_DIR/.claude.json (the file init wrote). The
+# pre-check makes the absence real before the screen is read. The probe execs
+# `claude` from PATH, so a guest dir holding a `claude` link to claude-real goes
+# first (rip-cage-n7kw.11.2: the default image routes `claude` through the
+# wrapper, which answers the dialog).
 CTRL2="${LOG_DIR}/probe-control-trust.txt"
 _u13_pre=$(gexec 30 jq -r '(.projects // {}) | has("/workspace")' /home/agent/.claude/.claude.json 2>/dev/null | tr -d '\r\n')
 if [[ "$_u13_pre" != "false" ]]; then
   fail "U13 control: init's ~/.claude/.claude.json already names /workspace" "has=${_u13_pre:-<none>}"
 else
-  gexec 60 python3 -c "$(cat "$PROBE")" 25 /workspace > "$CTRL2" 2>&1
+  # shellcheck disable=SC2016  # $1 expands in the guest sh
+  gexec 60 sh -c 'mkdir -p /tmp/rc-u13-bin && ln -sf /usr/local/lib/rip-cage/bin/claude-real /tmp/rc-u13-bin/claude && PATH=/tmp/rc-u13-bin:$PATH python3 -c "$1" 25 /workspace' _ "$(cat "$PROBE")" > "$CTRL2" 2>&1
   if ! grep -qE "Claude Code|trust this folder|Quick safety check|bypass permissions on" "$CTRL2"; then
     fail "U13 control: probe captured no claude screen (no positive sentinel)" "$(head -c 200 "$CTRL2" | tr '\n' ' ')"
   elif grep -qiE "trust this folder|Quick safety check|trust the files" "$CTRL2"; then
-    pass "U13 control: the base image alone renders the workspace-trust dialog -- the answer is the recipe's"
+    pass "U13 control: claude-real past the wrapper renders the workspace-trust dialog -- the answer is the recipe's"
   else
-    fail "U13 control: no workspace-trust dialog on the base image with no /workspace answer" "$CTRL2"
+    fail "U13 control: no workspace-trust dialog from claude-real with no /workspace answer" "$CTRL2"
   fi
 fi
 

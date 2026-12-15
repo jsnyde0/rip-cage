@@ -184,10 +184,12 @@ guard_verdict() { # MODE
 guard_v_ok="$(guard_verdict 444)"; guard_v_bad="$(guard_verdict 666)"
 [[ "$guard_v_ok" == pass && "$guard_v_bad" == fail ]] \
   && pass "P4 guard check: 0444 passes, 0666 fails (stubbed stat)" || fail "P4 guard mechanics" "ok=$guard_v_ok bad=$guard_v_bad"
-_guard_list() { grep -v '^[[:space:]]*#' "$1" | awk '/^_rc_floor_guard_paths=\(/{f=1} f&&/^\)/{exit} f'; }
+# The allowlist ships with the claude recipe, so the probe checks it when present
+# (rip-cage-n7kw.11.2: the agent-free floor stage has none).
+_guard_list() { grep -v '^[[:space:]]*#' "$1" | awk '/^_rc_floor_guard_optional=\(/{f=1} f&&/^\)/{exit} f'; }
 _guard_list "$PROBE" | grep -q '^  /etc/rip-cage/preference-keys$' \
-  && pass "P4 the probe's required guard list names /etc/rip-cage/preference-keys" \
-  || fail "P4 probe list" "/etc/rip-cage/preference-keys not in _rc_floor_guard_paths"
+  && pass "P4 the probe's present-only guard list names /etc/rip-cage/preference-keys" \
+  || fail "P4 probe list" "/etc/rip-cage/preference-keys not in _rc_floor_guard_optional"
 # Mutation: drop the line from a copy of the probe, the list check must go red.
 grep -v '^[[:space:]]*/etc/rip-cage/preference-keys$' "$PROBE" > "$T/probe-mutant.sh"
 if _guard_list "$T/probe-mutant.sh" | grep -q 'preference-keys'; then

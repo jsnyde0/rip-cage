@@ -47,6 +47,19 @@ jobs:
         # non-zero and fails the job (rip-cage-1as6.7).
         run: docker run --rm --entrypoint /usr/local/lib/rip-cage/floor-probe.sh rip-cage:ci-test
 
+      - name: Build the floor stage alone
+        # cage/Dockerfile's agent-free floor stage (rip-cage-n7kw.11.2). A cache
+        # hit on the build above: --target only stops earlier.
+        run: docker build --target floor -t rip-cage:ci-floor -f cage/Dockerfile .
+
+      - name: Floor probe on the floor stage, and no agent in it
+        # The floor must hold on its own, without the claude and pi recipes the
+        # default stage pastes on top; and it must carry no agent or node.
+        run: |
+          docker run --rm --entrypoint /usr/local/lib/rip-cage/floor-probe.sh rip-cage:ci-floor
+          left=$(docker run --rm --entrypoint /bin/sh rip-cage:ci-floor -c 'for c in claude pi node npm bun; do command -v "$c"; done; true')
+          if [ -n "$left" ]; then echo "::error::floor stage carries: $left"; exit 1; fi
+
   # ---------------------------------------------------------------------------
   # Job 3: Test (host-only) — single driver: tests/run-host.sh with --host-only
   #

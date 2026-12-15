@@ -114,14 +114,23 @@ else
   fail "L1 no layer removes npm leftovers apart from its install" "$(printf '%s' "$stray" | cut -c1-200)"
 fi
 
-echo "=== T1: every touched tool still answers ==="
-for tool in claude pi bun uv uvx bd; do
+# The default image's tool set (rip-cage-n7kw Q2 ruling, 2026-12-15): the floor plus the
+# claude and pi recipes, with bd/Dolt, mise and bun kept. Nothing the single-stage image
+# carried is lost in the floor/default split (rip-cage-n7kw.11.2).
+echo "=== T1: every default-image tool still answers ==="
+for tool in claude pi bun uv uvx bd mise node gh; do
   if out=$(docker run --rm --entrypoint "$tool" "$IMAGE" --version 2>&1) && [[ -n "$out" ]]; then
     pass "T1 $tool --version: $(printf '%s' "$out" | head -1)"
   else
     fail "T1 $tool --version exits 0" "$out"
   fi
 done
+# Dolt (bd's storage engine) takes a subcommand, not a flag.
+if out=$(docker run --rm --entrypoint dolt "$IMAGE" version 2>&1) && [[ -n "$out" ]]; then
+  pass "T1 dolt version: $(printf '%s' "$out" | head -1)"
+else
+  fail "T1 dolt version exits 0" "$out"
+fi
 
 echo "=== T2: koffi still loads the way pi loads it ==="
 if out=$(docker run --rm --entrypoint node "$IMAGE" -e "require('$KOFFI'); console.log('koffi ok')" 2>&1) && [[ "$out" == *"koffi ok"* ]]; then

@@ -46,11 +46,15 @@ run_probe() {
   RC=$?
 }
 
-GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/cage-env /etc/rip-cage/boot.json /etc/rip-cage/settings.json
-/etc/rip-cage/preference-keys /usr/local/bin/bd /usr/local/bin/bd-real
+GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/cage-env /etc/rip-cage/boot.json
+/usr/local/bin/bd /usr/local/bin/bd-real
 /usr/local/bin/init-rip-cage.sh /usr/local/bin/host-tool
 /usr/local/lib/rip-cage/own-agent-dir /usr/local/lib/rip-cage/floor-probe.sh
 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf"
+# The claude recipe's two baked files: checked when present (the default image and
+# this fixture have them), silent when absent (the agent-free floor stage,
+# rip-cage-n7kw.11.2).
+GUARD_CLAUDE="/etc/rip-cage/settings.json /etc/rip-cage/preference-keys"
 OWN=/usr/local/lib/rip-cage/own-agent-dir
 SUDO_LINE="    (ALL) NOPASSWD: ${OWN} claude, ${OWN} claude-state, ${OWN} mise, ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0, /usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1"
 # What `sudo -n -l` really prints on the stock image (captured from rip-cage:latest,
@@ -81,7 +85,7 @@ mk() {
   local _p
   printf 'root:x:0:0:root:/root:/bin/sh\n' > "$C/etc/passwd"
   printf 'root:x:0:\n' > "$C/etc/group"
-  for _p in $GUARD_REQ; do : > "$(g "$_p")"; done
+  for _p in $GUARD_REQ $GUARD_CLAUDE; do : > "$(g "$_p")"; done
   printf '#!/bin/sh\necho bd\n' > "$(g /usr/local/bin/bd)"
   : > "$(g /usr/local/bin/bd-real)"
   printf '#!/bin/sh\n' > "$(g /usr/local/bin/host-tool)"
@@ -148,7 +152,7 @@ for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "pat
 t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
 t_has "no in-guest file covers recorded" "file-covers with no record"
 t_has "7 scoped command(s), file root:root 0440" "sudo-scope detail"
-for p in $GUARD_REQ; do t_pass "guard-file $p"; done
+for p in $GUARD_REQ $GUARD_CLAUDE; do t_pass "guard-file $p"; done
 t_pass "guard-file /etc/rip-cage/init.d"
 t_absent "guard-file /etc/rip-cage/pi"
 
@@ -231,15 +235,20 @@ t_fail sudo-scope "cannot read this line of sudo -n -l"
 echo "--- guard-file"
 mk; for p in $GUARD_REQ; do rm "$(g "$p")"; done; run_probe
 for p in $GUARD_REQ; do t_fail "guard-file $p" "missing from the image"; done
-mk; for p in $GUARD_REQ; do owner "$p" agent:agent; done; run_probe
-for p in $GUARD_REQ; do t_fail "guard-file $p" "owned by agent:agent (expected root:root)"; done
+# The agent-free floor stage: no claude recipe files at all is a sound floor.
+mk; for p in $GUARD_CLAUDE; do rm "$(g "$p")"; done; run_probe
+for p in $GUARD_CLAUDE; do t_absent "guard-file $p"; done
+t_absent git-hooks-deny
+t_rc 0 "a floor without the claude recipe's settings template and key allowlist passes"
+mk; for p in $GUARD_REQ $GUARD_CLAUDE; do owner "$p" agent:agent; done; run_probe
+for p in $GUARD_REQ $GUARD_CLAUDE; do t_fail "guard-file $p" "owned by agent:agent (expected root:root)"; done
 for m in 666 664 646 622 620 602 4775 2757; do
-  mk; for p in $GUARD_REQ; do chmod "$m" "$(g "$p")"; done; run_probe
-  for p in $GUARD_REQ; do t_fail "guard-file $p" "group/other-writable"; done
+  mk; for p in $GUARD_REQ $GUARD_CLAUDE; do chmod "$m" "$(g "$p")"; done; run_probe
+  for p in $GUARD_REQ $GUARD_CLAUDE; do t_fail "guard-file $p" "group/other-writable"; done
 done
 for m in 444 555 4755 640 755; do
-  mk; for p in $GUARD_REQ; do chmod "$m" "$(g "$p")"; done; run_probe
-  for p in $GUARD_REQ; do t_pass "guard-file $p"; done
+  mk; for p in $GUARD_REQ $GUARD_CLAUDE; do chmod "$m" "$(g "$p")"; done; run_probe
+  for p in $GUARD_REQ $GUARD_CLAUDE; do t_pass "guard-file $p"; done
 done
 mk; chmod 755 "$(g /etc/rip-cage/release)"; run_probe
 t_pass "guard-file /etc/rip-cage/release" "root:root 0755"
@@ -405,6 +414,8 @@ t_fail git-hooks-deny
 mk; printf 'garbage' > "$(g /etc/rip-cage/settings.json)"; run_probe
 t_fail git-hooks-deny
 mk; rm "$(g /etc/rip-cage/settings.json)"; run_probe
+t_absent git-hooks-deny
+mk; rm "$(g /etc/rip-cage/settings.json)"; ln -s /nonexistent "$(g /etc/rip-cage/settings.json)"; run_probe
 t_fail git-hooks-deny
 mk; printf '%s\n' '{"permissions":{"deny":["Bash(rm *)","Edit(.git/hooks/**)"]}}' > "$(g /etc/rip-cage/settings.json)"; run_probe
 t_pass git-hooks-deny "/etc/rip-cage/settings.json"

@@ -23,8 +23,6 @@ rc.session.multiplexer=none
 --workdir
 /workspace
 -e
-PI_CODING_AGENT_DIR=/home/agent/.pi/agent
--e
 CAGE_HOST_ADDR=host.microsandbox.internal
 -e
 RC_HOST_WORKSPACE=<TEST_HOME>/workspace

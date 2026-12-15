@@ -71,12 +71,15 @@
 #                            COPY (the in-cage client) and the `tool-launch-wrapper`
 #                            COPY + RUN loop (the generic launch wrapper) in cage/Dockerfile. The tool names come from the boot
 #                            descriptor, so this file names no tool (ADR-005 D12).
-#   git-hooks-deny           The baked settings template still denies writes to
-#                            .git/hooks. The `COPY cage/agent/settings.json
-#                            /etc/rip-cage/settings.json` line in cage/Dockerfile. Init copies this
-#                            template into the agent's home on EVERY boot and
-#                            every resume, so an agent-editable template is a
-#                            live vector, not a build-time one.
+#   git-hooks-deny           The baked settings template, when present, still
+#                            denies writes to .git/hooks. The `COPY cage/agent/settings.json
+#                            /etc/rip-cage/settings.json` line in examples/claude/Dockerfile.snippet
+#                            (pasted into cage/Dockerfile's default stage). The claude
+#                            recipe's init hook copies this template into the agent's
+#                            home on EVERY boot and every resume, so an agent-editable
+#                            template is a live vector, not a build-time one. A floor
+#                            image without the claude recipe has no template and
+#                            skips the check (rip-cage-n7kw.11.2).
 #   ssh-host-key-pin         The image-baked system-path github.com host key is
 #                            still pinned. the `ssh_known_hosts` COPY + chmod lines in
 #                            cage/Dockerfile. ADR-029 D3
@@ -319,8 +322,6 @@ fi
 #   /etc/rip-cage/release            `: > /etc/rip-cage/release` RUN: the unforgeable "inside a cage" marker
 #   /etc/rip-cage/cage-env           `: > /etc/rip-cage/cage-env` RUN: sourced by every shell; rc writes it as root before init (rip-cage-73qm)
 #   /etc/rip-cage/boot.json          `COPY cage/boot/boot.json`: declares what STARTS inside the cage
-#   /etc/rip-cage/settings.json      `COPY cage/agent/settings.json`: the settings template init copies each boot
-#   /etc/rip-cage/preference-keys    `COPY cage/agent/preference-keys`: the allowlist of operator taste keys init may copy into settings (ADR-027 D5)
 #   /usr/local/bin/bd                `COPY ...bd-wrapper.sh`: the bd wrapper (see bd-wrapper below)
 #   /usr/local/bin/bd-real           `COPY --from=go-builder`: the real binary the wrapper defers to
 #   /usr/local/bin/init-rip-cage.sh  `COPY cage/init/init-rip-cage.sh`: this probe's own caller
@@ -330,14 +331,16 @@ fi
 #
 # Paths a composed recipe provisions — checked only when present, because a
 # minimal cage has none of them and that is a valid cage, not a broken one.
-# These are the paths the dcg recipe's init hook 80-dcg-guard asserts ownership on (ADR-027 D1/D3);
-# this loop is what adds the mode-bit half for them.
+# The claude recipe's two (its snippet's `COPY cage/agent/settings.json` and
+# `COPY cage/agent/preference-keys`; rip-cage-n7kw.11.2 made them present-only so
+# the agent-free floor stage passes): the settings template its init hook copies
+# each boot, and the allowlist of operator taste keys it may copy (ADR-027 D5).
+# The rest are the paths the dcg recipe's init hook 80-dcg-guard asserts ownership
+# on (ADR-027 D1/D3); this loop is what adds the mode-bit half for them.
 _rc_floor_guard_paths=(
   /etc/rip-cage/release
   /etc/rip-cage/cage-env
   /etc/rip-cage/boot.json
-  /etc/rip-cage/settings.json
-  /etc/rip-cage/preference-keys
   /usr/local/bin/bd
   /usr/local/bin/bd-real
   /usr/local/bin/init-rip-cage.sh
@@ -348,6 +351,8 @@ _rc_floor_guard_paths=(
   /etc/ssh/ssh_config.d/00-rip-cage.conf
 )
 _rc_floor_guard_optional=(
+  /etc/rip-cage/settings.json
+  /etc/rip-cage/preference-keys
   /etc/rip-cage/pi
   /etc/rip-cage/pi/dcg-gate.ts
   /usr/local/lib/rip-cage/bin/dcg-guard
@@ -511,13 +516,17 @@ if [ -f "$_rc_floor_wrapper" ] && [ -f "$_rc_floor_descriptor" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# git-hooks-deny (cage/Dockerfile: `COPY cage/agent/settings.json /etc/rip-cage/settings.json`)
+# git-hooks-deny (examples/claude/Dockerfile.snippet: `COPY cage/agent/settings.json /etc/rip-cage/settings.json`)
 # ---------------------------------------------------------------------------
 _rc_floor_settings=/etc/rip-cage/settings.json
 # Edit(), not Write(): Claude Code 2.1.x matches file writes only against
 # Edit(path) rules and warns on every start "Write(.git/hooks/*) is not matched
 # by file permission checks — only Edit(path) rules are" (rip-cage-rw00).
-if jq -e '.permissions.deny[]? | select(startswith("Edit(.git/hooks"))' "$_rc_floor_settings" >/dev/null 2>&1; then
+# Present-only: no template means no claude recipe, so nothing copies one. A
+# path that exists but is not a regular file still fails (-e, not -f).
+if [ ! -e "$_rc_floor_settings" ] && [ ! -L "$_rc_floor_settings" ]; then
+  :
+elif jq -e '.permissions.deny[]? | select(startswith("Edit(.git/hooks"))' "$_rc_floor_settings" >/dev/null 2>&1; then
   check "git-hooks-deny" "pass" "$_rc_floor_settings"
 else
   check "git-hooks-deny" "fail" \
