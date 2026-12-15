@@ -107,8 +107,10 @@ NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
 [[ -n "$NAME" ]] || { echo "FATAL: could not derive cage name"; exit 1; }
 
 # rip-cage-0czy: the template's projects row carries <HOST_PROJECT_KEY>; fill it
-# with rc's own derivation so the template is the post-1spv, fully-filled shape.
-PKEY=$(bash -c "source '${RC}' 2>/dev/null; _rc_host_project_key '$WS'")
+# with the claude recipe's derivation (its 10-claude hook: tr -c 'A-Za-z0-9' '-'
+# on the host project path; rc no longer computes the key, rip-cage-n7kw.16.3)
+# so the template is the post-1spv, fully-filled shape.
+PKEY=$(printf '%s' "$WS" | tr -c 'A-Za-z0-9' '-')
 [[ -n "$PKEY" ]] || { echo "FATAL: could not derive project key"; exit 1; }
 
 mkdir -p "${XDG_CONFIG_HOME}/rip-cage/projects" "${XDG_CONFIG_HOME}/rip-cage/secrets"
@@ -157,7 +159,10 @@ fi
 if [[ $up_rc -eq 0 ]]; then pass "M1 rc up (init included) exit 0 on the template config"; else fail "M1 rc up exit ${up_rc}" "log tail: $(tail -5 "$UP_LOG" | tr '\n' ' ')"; fi
 skills_link=$(gexec 30 readlink /home/agent/.claude/skills 2>/dev/null)
 if [[ "$skills_link" != "/home/agent/.rc-context/skills" ]]; then pass "M2 rc makes no skills projection of its own (~/.claude/skills readlink='${skills_link:-<none>}', not the .rc-context link)"; else fail "M2 ~/.claude/skills is an rc-made projection symlink -- rc projects again (pre-1spv behaviour)" "readlink=${skills_link}"; fi
-if grep -q "does not mount ~/.claude\|mounts ~/.claude/skills itself" "$UP_LOG"; then fail "M3 rc up warned about Claude-home mounts on the template" "$(grep 'Warning: cage config' "$UP_LOG" | head -2 | tr '\n' ' ')"; else pass "M3 no Claude-home mount warning on the template"; fi
+# rip-cage-n7kw.16.3: the state warning is rc's generic "mounts nothing there"
+# (the image declares claude's state dirs); the mount-shape warnings are the
+# claude hook's boot output, "WARNING: the cage config mounts ...".
+if grep -q "mounts nothing there from the host\|WARNING: the cage config mounts\|mounts ~/.claude/skills itself" "$UP_LOG"; then fail "M3 a Claude-home mount warning fired on the template" "$(grep -i 'warning' "$UP_LOG" | head -2 | cut -c1-200 | tr '\n' ' ')"; else pass "M3 no Claude-home mount warning on the template"; fi
 
 # L1
 gexec 30 test -e /home/agent/.claude/.credentials.json >/dev/null 2>&1
@@ -217,7 +222,8 @@ if gexec 30 getent hosts example.com >/dev/null 2>&1; then fail "E2 example.com 
 
 # M4 (rip-cage-mxr8): a PRE-mxr8 config -- no session lines, the old skills
 # line still present -- boots, and rc up names both problems before msb
-# instead of init failing. Same cage name, recreated via --replace.
+# instead of init failing (the state lines by the image's declared state dirs,
+# rip-cage-n7kw.16.3). Same cage name, recreated via --replace.
 LEGACY_CONF="${T}/legacy.yaml"
 sed -e '\#/.claude/projects/.*:/home/agent/.claude/projects/.*"#d' \
     -e '\#/.claude/sessions/.*:/home/agent/.claude/sessions"#d' \
@@ -231,7 +237,8 @@ if grep -qF "${HOME}/.claude/skills:/home/agent/.claude/skills:ro" "$LEGACY_CONF
   "$RC" up --replace "$WS" < /dev/null > "$LEG_LOG" 2>&1
   leg_rc=$?
   if [[ $leg_rc -eq 0 ]]; then pass "M4a legacy config boots, rc up exit 0"; else fail "M4a legacy config rc up exit ${leg_rc}" "log tail: $(tail -5 "$LEG_LOG" | tr '\n' ' ')"; fi
-  if grep -q "does not mount ~/.claude/projects" "$LEG_LOG" && grep -q "does not mount ~/.claude/sessions" "$LEG_LOG"; then pass "M4b rc up names both missing session lines"; else fail "M4b missing-session-line warning absent"; fi
+  # rip-cage-n7kw.16.3: rc names each declared state dir the config leaves unmounted.
+  if grep -q "claude keeps state at /home/agent/.claude/projects, but .* mounts nothing there" "$LEG_LOG" && grep -q "claude keeps state at /home/agent/.claude/sessions, but .* mounts nothing there" "$LEG_LOG"; then pass "M4b rc up names both missing session lines"; else fail "M4b missing-session-line warning absent" "$(grep -m3 'Warning' "$LEG_LOG" | cut -c1-200 | tr '\n' ' ')"; fi
   # rip-cage-0czy: post-1spv rc no longer says "mounts ~/.claude/skills itself"; a
   # config with no .rc-context/skills row (not even a commented one) gets the
   # missing-projection-row warning naming skills and the exact line to add.
