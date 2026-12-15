@@ -66,7 +66,7 @@ run_probe() {
 GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/cage-env /etc/rip-cage/boot.json
 /usr/local/bin/bd /usr/local/bin/bd-real
 /usr/local/bin/init-rip-cage.sh /usr/local/bin/host-tool
-/usr/local/lib/rip-cage/floor-probe.sh /usr/local/lib/rip-cage/as-agent.sha256
+/usr/local/lib/rip-cage/floor-probe.sh /usr/local/lib/rip-cage/daemon-lib.sh /usr/local/lib/rip-cage/as-agent.sha256
 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf"
 # The claude recipe's two baked files: checked when present (the default image and
 # this fixture have them), silent when absent (the agent-free floor stage,
@@ -176,7 +176,7 @@ esac
 
 echo "--- baseline (all pass)"
 t_rc 0 baseline
-t_has "=== Floor: 30 passed, 0 failed (of 30) ===" "baseline summary counts 30 passing checks"
+t_has "=== Floor: 31 passed, 0 failed (of 31) ===" "baseline summary counts 31 passing checks"
 for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
   git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers owned-dirs \
   "pane-helper $HELPER" "setuid-promise NoNewPrivs" "setuid-promise / not nosuid" "setuid-promise /proc no hidepid"; do t_pass "$p"; done
@@ -328,7 +328,7 @@ mk_opt() {
 mk; mk_opt; run_probe
 t_rc 0 "optional guard paths present and sound"
 for p in $OPT; do t_pass "guard-file $p"; done
-t_has "=== Floor: 35 passed, 0 failed (of 35) ===" "optional paths add five checks"
+t_has "=== Floor: 36 passed, 0 failed (of 36) ===" "optional paths add five checks"
 mk; mk_opt; for p in $OPT; do owner "$p" agent:agent; done; run_probe
 for p in $OPT; do t_fail "guard-file $p" "owned by agent:agent"; done
 mk; mk_opt
@@ -455,7 +455,7 @@ printf '{"tools":[{"name":"alpha"}]}\n' > "$C/workspace/d.json"; run_probe RC_BO
 t_pass "path-resolution alpha"
 mk; mk_tools; printf '{"tools":[{"x":1},{"name":""},{"name":"alpha"}]}\n' > "$(g /etc/rip-cage/boot.json)"
 wrapcopy alpha; run_probe
-t_pass "path-resolution alpha"; t_has "=== Floor: 31 passed, 0 failed (of 31) ===" "nameless and empty entries skipped"
+t_pass "path-resolution alpha"; t_has "=== Floor: 32 passed, 0 failed (of 32) ===" "nameless and empty entries skipped"
 mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 0 "null tools"
 mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
@@ -562,7 +562,7 @@ t_fail file-covers "expected root:root"
 echo "--- exit contract"
 mk; echo mallory > "$C/stubs/user"; run_probe
 t_rc 1 "any failure"
-t_has "=== Floor: 29 passed, 1 failed (of 30) ===" "summary counts one failure"
+t_has "=== Floor: 30 passed, 1 failed (of 31) ===" "summary counts one failure"
 t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
 
 # rip-cage-byfh: a program planted first on the INHERITED PATH (as msb's

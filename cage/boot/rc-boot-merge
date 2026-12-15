@@ -59,6 +59,21 @@ for _frag in "$@"; do
     exit 1
   fi
 
+  # user (rip-cage-sk79 D2): daemons[] and multiplexers[] may name a passwd user
+  # rc up starts the entry as, after init; tools[] may not, since a tool is what
+  # agent runs and the agent holds no switch to another user. The user's passwd
+  # properties are checked at boot by the floor probe and the launcher.
+  if jq -e '(.tools // []) | any(type == "object" and has("user"))' "$_frag" >/dev/null 2>&1; then
+    echo "rc-boot-merge: ERROR: fragment '$_frag' has a tools[].user field. A tool runs as agent; only a daemons[] or multiplexers[] entry may declare a user." >&2
+    exit 1
+  fi
+  if ! jq -e '[(.daemons // [])[], (.multiplexers // [])[]] | all(
+        type != "object" or (has("user") | not)
+        or ((.user | type) == "string" and (.user | test("^[a-z_][a-z0-9_-]*$"))))' "$_frag" >/dev/null 2>&1; then
+    echo "rc-boot-merge: ERROR: fragment '$_frag' has a daemons[] or multiplexers[] user that is not a passwd user name (a non-empty string like \"svc\")." >&2
+    exit 1
+  fi
+
   # owned_dirs[] (rip-cage-sk79.3): folders rc hands to their user, as guest root,
   # before init. own-dir re-checks every entry against passwd at boot; this is
   # the build-time half of the same shape check (fail loud, not at first boot).

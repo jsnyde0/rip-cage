@@ -343,6 +343,7 @@ fi
 #   /usr/local/bin/init-rip-cage.sh  `COPY cage/init/init-rip-cage.sh`: this probe's own caller
 #   /usr/local/bin/host-tool         `COPY cage/substrate/host-tool`: the host-tool line's in-cage client (ADR-032 D6)
 #   /usr/local/lib/rip-cage/floor-probe.sh     `COPY cage/floor/floor-probe.sh`: this probe itself
+#   /usr/local/lib/rip-cage/daemon-lib.sh      `COPY cage/init/daemon-lib.sh`: daemon code init and declared users run (rip-cage-sk79.5.4)
 #
 # Paths a composed recipe provisions — checked only when present, because a
 # minimal cage has none of them and that is a valid cage, not a broken one.
@@ -361,6 +362,7 @@ _rc_floor_guard_paths=(
   /usr/local/bin/init-rip-cage.sh
   /usr/local/bin/host-tool
   /usr/local/lib/rip-cage/floor-probe.sh
+  /usr/local/lib/rip-cage/daemon-lib.sh
   /usr/local/lib/rip-cage/as-agent.sha256
   /etc/ssh/ssh_known_hosts
   /etc/ssh/ssh_config.d/00-rip-cage.conf

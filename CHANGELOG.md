@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **A pane helper that can only become agent, and floor checks for the setuid promise** (rip-cage-sk79.4). The image now carries `/usr/local/lib/rip-cage/as-agent`, a small setuid-root program: whoever runs it ends as agent's login shell in agent's home, with a clean environment and no inherited file handles, in the same process; if the setuid bit is not honoured it exits without starting a shell. A multiplexer run as a declared non-root user points its pane shell at it. The floor probe gains two checks: `pane-helper` (root:root 4755, its sha256 equal to the hash the build recorded in `as-agent.sha256`) and `setuid-promise` (NoNewPrivs 0, `/` not mounted nosuid, `/proc` without hidepid). An extension image that chmods or replaces the helper now refuses to boot; rebuild with `rc build`.
+- **Boot entries can declare a user other than agent** (rip-cage-sk79.5). A `daemons[]` or `multiplexers[]` entry in the boot descriptor may carry `user`, a passwd user the recipe creates. Init no longer starts such an entry; `rc up` starts it after init (see the following slices). `rc-boot-merge` refuses `user` on a `tools[]` entry. The daemon start, health and restart code moved out of init into `/usr/local/lib/rip-cage/daemon-lib.sh`, root-owned and checked by the floor probe; init behaves as before.
 
 ### Changed
 

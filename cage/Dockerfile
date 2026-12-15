@@ -221,6 +221,11 @@ RUN chown root:root /usr/local/lib/rip-cage/as-agent \
     && chown root:root /usr/local/lib/rip-cage/as-agent.sha256 \
     && chmod 0444 /usr/local/lib/rip-cage/as-agent.sha256
 COPY --chmod=0755 cage/init/init-rip-cage.sh /usr/local/bin/init-rip-cage.sh
+# The boot descriptor's daemon start/health/restart code (rip-cage-sk79.5.4):
+# init sources it as agent, and the declared-user supervisor run-declared as
+# its user. Root-owned 0444 and probe-checked (guard-file): code a declared
+# user runs must not be agent-writable.
+COPY --chmod=0444 cage/init/daemon-lib.sh /usr/local/lib/rip-cage/daemon-lib.sh
 # The init hook folder (rip-cage-n7kw.3, ADR-027 D3): init runs every executable
 # file here, in name order, as the agent, on every boot. A recipe adds one with
 # `COPY --chmod=0555 <hook> /etc/rip-cage/init.d/NN-name` (COPY files are
