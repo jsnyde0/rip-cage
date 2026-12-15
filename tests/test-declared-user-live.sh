@@ -165,7 +165,8 @@ check_owned U2
 echo "=== U3: attach as svc ==="
 if command -v script >/dev/null 2>&1; then
   RC_CAGE_CONF="$CONF" timeout 120 script -qec "'$RC' up '$PROJ'" /dev/null >"$WORK/attach.log" 2>&1
-  tr -d '\r\000' < "$WORK/attach.log" > "$WORK/attach.txt"
+  # The guest pty echoes a stray NUL either raw or as the two characters ^@.
+  tr -d '\r\000' < "$WORK/attach.log" | sed 's/\^@//g' > "$WORK/attach.txt"
   sed 's/^/    /' "$WORK/attach.txt" | tail -15
   keys=$(grep -E '^[A-Z_]+=' "$WORK/attach.txt" | cut -d= -f1 | sort -u | tr '\n' ' ')
   if grep -qx svc "$WORK/attach.txt" && grep -qx /home/svc "$WORK/attach.txt"; then
