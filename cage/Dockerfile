@@ -275,7 +275,7 @@ ARG RC_VERSION=""
 LABEL org.opencontainers.image.version="${RC_VERSION}"
 
 # Stage 4: default — rip-cage:latest, what `rc build` builds (ADR-031 D4,
-# rip-cage-n7kw.11.2): the floor plus the claude and pi recipes, and bun. Each
+# rip-cage-n7kw.11.2): the floor plus the recipe blocks below, and bun. Each
 # recipe block between its BEGIN/END markers is its examples/<r>/Dockerfile.snippet
 # pasted byte for byte; tests/test-default-stage-recipe-drift.sh fails when one
 # drifts. Edit the snippet, then re-paste it here. A Dockerfile built FROM the floor

@@ -208,7 +208,7 @@ _protected_paths_path_match() {
   local _path="$1"
   local _entries _lentries _entry _lpath _lentry _last
   # Names compare case-insensitively (QA F6): on a case-insensitive volume
-  # (macOS default) ~/.Claude.json is the same file. tr, never a bash-4 expansion: bash 3.2.
+  # (macOS default) ~/.SSH is the same dir. tr, never a bash-4 expansion: bash 3.2.
   # The whole list is lowercased in ONE tr and read in lockstep with the
   # original (fd 3): a tr per entry forked ~40 times per path and made a
   # 100-mount launch spend ~10 s here (rip-cage-1as6.33). A per-mount scan
@@ -714,8 +714,8 @@ _beads_redirect_dotdir_hit() {
 #      advice, because pointing at the main repo's .beads is no fix there.
 #
 # The target would be mounted READ-WRITE at /workspace/.beads, and the
-# redirect file is workspace content (ADR-024), so "../../.claude" must never
-# reach host ~/.claude hooks. Checked in this order, first hit wins:
+# redirect file is workspace content (ADR-024), so "../../.<agent-dir>" must never
+# reach a host agent dir's hooks. Checked in this order, first hit wins:
 #   1. the realpath carries no control characters (msb argv is one token per
 #      line, so a newline would inject mount tokens) -- rip-cage-p4ss.1;
 #   2. it is a beads dir: named .beads and holding metadata.json;
@@ -1322,7 +1322,7 @@ _protected_paths_enforce() {
     # the mount's contents.
     _real="$(cd "$(dirname "${_host}")" 2>/dev/null && printf '%s/%s\n' "$(pwd -P)" "$(basename "${_host}")")" || _real="${_host}"
     # A symlinked FINAL component is followed too (QA F1): msb follows a
-    # symlinked file source, so /tmp/x -> ~/.claude.json must match on the
+    # symlinked file source, so /tmp/x -> ~/.netrc must match on the
     # resolved path, not only on the link's own name.
     _resolved="$(_protected_paths_walk_path "${_host}")" || true
     if [[ "${_tmpfs_only}" != true ]] && { _entry="$(_protected_paths_path_match "${_real}")" || _entry="$(_protected_paths_path_match "${_resolved}")"; }; then

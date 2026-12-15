@@ -684,7 +684,7 @@ _rc_state_decls() {
 # _rc_state_undeclared DESC_JSON -- 0 when the descriptor lists tools but no
 # tool carries a state key: an image built before tools[].state existed
 # (rip-cage-n7kw.16.3 review R1). Its boot steps may keep agent state on the
-# overlay where rc cannot see it (the old claude boot step read a variable rc no
+# overlay where rc cannot see it (an old recipe boot step read a variable rc no
 # longer sets), so callers say they cannot check and name rc build. A tool that
 # keeps no state declares "state": [] to say so.
 _rc_state_undeclared() {
@@ -694,7 +694,7 @@ _rc_state_undeclared() {
 
 # _rc_state_dir_persisted DIR GUESTS -- 0 when a host bind's guest path in
 # GUESTS (one per line) equals DIR, is an ancestor of it, or lies under it.
-# Below counts because a narrowed row (the claude template's projects/<key>)
+# Below counts because a narrowed row (a template's per-project subdir)
 # persists the part of the dir that matters; whether the tool writes there is
 # the recipe's to check at boot. Named volumes are not in GUESTS. debt: msb
 # volumes survive a recreate too; widen if a recipe wants one.

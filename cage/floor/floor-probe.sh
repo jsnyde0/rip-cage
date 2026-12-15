@@ -19,7 +19,7 @@
 # the block that chowns the bind-mounted dirs. That is deliberate and it costs
 # nothing, because NO CHECK BELOW STATS ANYTHING UNDER THE MOUNTED HOME. The
 # settings-template check reads the image's baked /etc/rip-cage/settings.json,
-# not the agent's ~/.claude/settings.json, precisely so the probe never has to
+# not the runtime copy in the agent's home, precisely so the probe never has to
 # tolerate pre-chown state. Keep it that way: a check that needs the mounted
 # home belongs in test-safety-stack.sh, not here.
 #
@@ -39,8 +39,8 @@
 #                            (measured, rip-cage-ely4.16 Q2).
 #   agent-home               $HOME is the floor user's passwd home. Same
 #                            Dockerfile constructs, plus the `RUN mkdir -p
-#                            /home/agent/.claude ...` line that pre-creates
-#                            the mount targets under it. This is the check that
+#                            /home/agent/...` lines that pre-create
+#                            dirs under it. This is the check that
 #                            names the REAL damage of a changed USER: every host
 #                            mount stays stranded at /home/agent while the shell
 #                            reads an empty config from somewhere else. It
@@ -83,12 +83,12 @@
 #                            descriptor, so this file names no tool (ADR-005 D12).
 #   git-hooks-deny           The baked settings template, when present, still
 #                            denies writes to .git/hooks. The `COPY cage/agent/settings.json
-#                            /etc/rip-cage/settings.json` line in examples/claude/Dockerfile.snippet
-#                            (pasted into cage/Dockerfile's default stage). The claude
+#                            /etc/rip-cage/settings.json` line in a recipe's Dockerfile.snippet
+#                            (the shipped one is pasted into cage/Dockerfile's default stage). That
 #                            recipe's init hook copies this template into the agent's
 #                            home on EVERY boot and every resume, so an agent-editable
 #                            template is a live vector, not a build-time one. A floor
-#                            image without the claude recipe has no template and
+#                            image without that recipe has no template and
 #                            skips the check (rip-cage-n7kw.11.2).
 #   ssh-host-key-pin         The image-baked system-path github.com host key is
 #                            still pinned. the `ssh_known_hosts` COPY + chmod lines in
@@ -128,7 +128,7 @@
 #
 # DELIBERATELY NOT CHECKED, so a later reader does not "fix" the omission:
 #
-#   ~/.claude/settings.json  The RUNTIME copy init lays down each boot. The
+#   the home settings copy   The RUNTIME copy init lays down each boot. The
 #                            probe checks the baked TEMPLATE instead (see
 #                            git-hooks-deny) — a different artifact, not a
 #                            duplicate. test-safety-stack.sh still checks the
@@ -191,7 +191,7 @@ echo "=== Rip Cage floor probe (ADR-031 D5b) ==="
 
 # ---------------------------------------------------------------------------
 # runtime-user + agent-home (cage/Dockerfile: the `useradd` RUN, `USER agent`,
-# and the `mkdir -p /home/agent/.claude ...` RUN)
+# and the `mkdir -p /home/agent/...` RUNs)
 # ---------------------------------------------------------------------------
 # The floor user is read out of /etc/passwd rather than assumed, so the two
 # checks below compare the image against itself: who is running, versus who the
@@ -346,7 +346,7 @@ fi
 #
 # Paths a composed recipe provisions — checked only when present, because a
 # minimal cage has none of them and that is a valid cage, not a broken one.
-# The claude recipe's two (its snippet's `COPY cage/agent/settings.json` and
+# The settings recipe's two (its snippet's `COPY cage/agent/settings.json` and
 # `COPY cage/agent/preference-keys`; rip-cage-n7kw.11.2 made them present-only so
 # the agent-free floor stage passes): the settings template its init hook copies
 # each boot, and the allowlist of operator taste keys it may copy (ADR-027 D5).
@@ -591,13 +591,13 @@ if [ -f "$_rc_floor_descriptor" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# git-hooks-deny (examples/claude/Dockerfile.snippet: `COPY cage/agent/settings.json /etc/rip-cage/settings.json`)
+# git-hooks-deny (a recipe snippet's `COPY cage/agent/settings.json /etc/rip-cage/settings.json`)
 # ---------------------------------------------------------------------------
 _rc_floor_settings=/etc/rip-cage/settings.json
 # Edit(), not Write(): Claude Code 2.1.x matches file writes only against
 # Edit(path) rules and warns on every start "Write(.git/hooks/*) is not matched
 # by file permission checks — only Edit(path) rules are" (rip-cage-rw00).
-# Present-only: no template means no claude recipe, so nothing copies one. A
+# Present-only: no template means no settings recipe, so nothing copies one. A
 # path that exists but is not a regular file still fails (-e, not -f).
 if [ ! -e "$_rc_floor_settings" ] && [ ! -L "$_rc_floor_settings" ]; then
   :

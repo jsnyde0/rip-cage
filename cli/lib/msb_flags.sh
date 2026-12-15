@@ -34,7 +34,7 @@
 #     {"source_env": "GH_TOKEN", "hosts": ["github.com", "api.github.com"]},
 #     {"source_env": "<NAME>", "source_file": "/abs/host/token-file",
 #      "hosts": ["api.anthropic.com"],
-#      "target_env": ["CLAUDE_CODE_OAUTH_TOKEN"]}
+#      "target_env": ["<TOOL_TOKEN_VAR>"]}
 #   ],
 #   # source_file (optional, rip-cage-9dlw): read the real value from a host
 #   #   FILE instead of a pre-exported host env var named source_env -- source
@@ -254,8 +254,8 @@ _msb_flags_generate() {
 
   # 2b. Guest-env bridge (rip-cage-9dlw): for each credential that declares a
   # target_env, emit one `-e <TARGET>=` + `$` + `MSB_<synth>` per target name. This
-  # populates the FIXED guest env var a tool reads (e.g. claude's
-  # CLAUDE_CODE_OAUTH_TOKEN) with the SAME placeholder string msb watches for
+  # populates the FIXED guest env var a tool reads (e.g. an agent's
+  # OAuth-token var) with the SAME placeholder string msb watches for
   # on the wire toward the bound host (msb's placeholder for a --secret NAME is
   # the literal string (a `$` then `MSB_<NAME>`) -- proven end-to-end in rip-cage-cmqb,
   # docs/2026-07-09-msb-spike-claude-nonpossession.md, where the guest var held
@@ -294,10 +294,10 @@ _msb_flags_generate() {
 
   # 3. Possession mounts (D5 mixed posture -- a possession mount may sit
   # beside a non-possession default elsewhere).
-  local pmount_count pi
+  local pmount_count pm_i
   pmount_count=$(jq '.possession_mounts // [] | length' <<<"$cfg")
-  for (( pi=0; pi<pmount_count; pi++ )); do
-    _msb_flags_emit_mount "$cfg" "possession_mounts" "$pi"
+  for (( pm_i=0; pm_i<pmount_count; pm_i++ )); do
+    _msb_flags_emit_mount "$cfg" "possession_mounts" "$pm_i"
   done
 
   # 4. General mount declarations.

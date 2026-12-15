@@ -344,7 +344,7 @@ Folder handoff and starting entries under a declared non-root user are done by `
 
 Nothing the floor ships, through sudo or setuid, runs caller-chosen code as root or as any user other than agent. The one setuid binary the floor ships, `/usr/local/lib/rip-cage/as-agent` (root:root 4755), takes no input, inherits no fd above 2, verifies its drop and aborts on any failure, and execs agent's login shell as agent. It exists so a multiplexer run as a declared user can start pane shells as agent; anyone running it ends as agent, so agent gains nothing. The floor probe pins it by owner, mode and a sha256 recorded at base build. Like every image-content check (ADR-031 D5(b)), that catches an accident, not a hostile extension Dockerfile, which lives host-side (ADR-031 D5(a)). The floor refuses no setuid binary a recipe adds; a recipe's setuid door is the recipe's to prove (rip-cage-sk79 D8).
 
-System packages are installed at build time in the operator's `FROM rip-cage:latest` Dockerfile ([ADR-031](ADR-031-opinionated-distribution-of-microsandbox.md) D4).
+System packages are installed at build time in the operator's `FROM ghcr.io/jsnyde0/rip-cage:latest` (or `:floor`) Dockerfile ([ADR-031](ADR-031-opinionated-distribution-of-microsandbox.md) D4).
 
 **Rationale:** Blanket sudo lets the agent disable its own safety stack: rewrite `/etc/claude-code/managed-settings.json`, the command guard and its config, `/etc/rip-cage/boot.json`, the release marker. A scoped grant is only scoped if no granted command runs arbitrary code as root. `apt-get` (`-o APT::Update::Pre-Invoke::=<cmd>`) and `dpkg` (`-i` a package with a maintainer script, `--root`) each do, with no egress needed — the same root-lifecycle-script vector the 2026-03-27 amendment removed `npm install -g` for. Verified live on the pre-fix image: the Pre-Invoke hook wrote `uid=0(root)`. So the original list did not meet its own premise. Runtime installs were also never durable: they live in the ephemeral rootfs overlay and vanish on `rc up --replace`, so the image Dockerfile was already their real home. User-level installs (`mise`, `uv`, `npm` without `-g`, `cargo`) need no root. A caged agent that needs a missing package asks the host, the same loop as a denied egress host.
 
@@ -405,7 +405,7 @@ This merges the previous Phase 1a (devcontainer) and Phase 1b (`rc` CLI) into a 
 | Copy Dockerfile into each project | Self-contained per project | N copies to keep in sync, defeats "one image" principle |
 | No `rc init`, manual setup | Less code | Poor UX, error-prone, blocks adoption |
 
-**What would invalidate this:** Per-project Dockerfile customization becomes necessary (e.g., projects need different system deps baked into the image). In that case, consider a layered image approach (project Dockerfile `FROM rip-cage:latest`).
+**What would invalidate this:** Per-project Dockerfile customization becomes necessary (e.g., projects need different system deps baked into the image). In that case, consider a layered image approach (project Dockerfile `FROM ghcr.io/jsnyde0/rip-cage:latest`).
 
 ### D14: Container self-detection in `rc`
 

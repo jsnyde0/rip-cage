@@ -378,8 +378,8 @@ _doctor_secret_env_targets() {
 # no agent's variable. It reads this cage's config (the rc.cage-conf label
 # `rc up` stamps), takes every env: line that carries a declared secret's
 # placeholder (_doctor_secret_env_targets), and checks each such variable is
-# set in the guest. The Claude login is one instance: the shipped template
-# binds CCTOK to CLAUDE_CODE_OAUTH_TOKEN. n/a when the config binds no secret
+# set in the guest. The shipped template's CCTOK login is one instance.
+# n/a when the config binds no secret
 # to an env var (a cage that passes a key with --env-file has nothing to
 # check here); WARN when the config cannot be read.
 _doctor_format_auth_probe() {
@@ -447,8 +447,8 @@ _doctor_format_host_auth_probe() {
 # _doctor_format_transcript_persistence_probe NAME
 #
 # rip-cage-aa4t, generic since rip-cage-n7kw.16.3: reports whether every state
-# dir this cage's image declares (boot descriptor tools[].state; the claude
-# recipe declares ~/.claude/projects and ~/.claude/sessions) is host-bound on
+# dir this cage's image declares (boot descriptor tools[].state, where a recipe
+# lists its tool's session dirs) is host-bound on
 # the live cage, via _cage_state_host_bound (cli/up.sh). The cage CONFIG
 # declares those mounts (rc appends nothing), so "not host-bound" names a
 # config that lacks the row, or an old cage predating it.
@@ -459,7 +459,7 @@ _doctor_format_host_auth_probe() {
 # not read as "this cage lost persistence". An image that lists tools but
 # declares no state (likely built before tools[].state, whose boot steps may keep
 # state on the overlay) is WARN naming rc build (review R1). Shape advice specific to one tool
-# (a whole-~/.claude mount, a legacy whole-dir row) is that recipe's boot step's
+# (a whole-tool-dir mount, a legacy whole-dir row) is that recipe's boot step's
 # to print, not rc's.
 _doctor_format_transcript_persistence_probe() {
   local name="$1"

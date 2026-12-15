@@ -367,7 +367,7 @@ _up_prepare_docker_mounts() {
 
   # THE WORKSPACE MOUNT, THE CONFIG SHADOW-MOUNT AND mounts.mask ALL LEFT HERE
   # (ADR-031 D2). The cage's own msb config file declares the workspace mount,
-  # the session-surviving ~/.claude mounts, the skills mount and any masking
+  # the session-surviving state mounts, the skills mount and any masking
   # line, and it lives host-side outside every cage mount -- so there is no
   # in-tree policy file left to shadow read-only, and no mask list for rc to
   # read. What rc still generates here is only what no config file can hold:
@@ -408,8 +408,8 @@ _up_prepare_docker_mounts() {
     log "Worktree: mounted main .git/ and corrected .git pointer for ${wt_name}"
   fi
 
-  # No credential-mount switch remains: neither the Claude config file nor pi's
-  # auth.json is mounted by rc. A cage that wants a credential declares a
+  # No credential-mount switch remains: rc mounts no agent's config or auth
+  # file. A cage that wants a credential declares a
   # `secrets:` binding in its own config — msb injects the real value on the
   # wire and the guest holds only the placeholder (ADR-031 D2; ADR-029 D3/D5).
   # See the mount block in share/rip-cage/cage.yaml.template.
@@ -419,16 +419,16 @@ _up_prepare_docker_mounts() {
   # extraction step for `rc up` to perform before the mount block below.
 
   # rip-cage-ely4.7.17: the OAuth credential-file health check and the
-  # read-write Claude credentials-file mount that used to live here are
-  # DELETED, no fallback (ADR-031 D1/D5(a)). The Claude login now reaches the
+  # read-write credentials-file mount that used to live here are
+  # DELETED, no fallback (ADR-031 D1/D5(a)). A login now reaches the
   # guest only as a placeholder (`$` then `MSB_<NAME>`) that msb substitutes on the wire
-  # toward api.anthropic.com -- there is no file to health-check or mount.
-  # The host Claude config file (~/.claude.json) never reaches the guest
-  # either: it is on share/rip-cage/protected-paths, so rc up refuses any
+  # toward its bound host -- there is no file to health-check or mount.
+  # A host agent config file never reaches the guest
+  # either: each is on share/rip-cage/protected-paths, so rc up refuses any
   # config that mounts it, and init synthesises the in-cage copy
   # (rip-cage-p4ss.8, ADR-027 D5 floor row).
 
-  # CAGE_HOST_ADDR explicit pass-through for non-interactive pi -p runs.
+  # CAGE_HOST_ADDR explicit pass-through for non-interactive agent runs.
   # Resolve on the host side so the value is never empty inside the container.
   # rip-cage-rj68 (S6): default swapped from docker's host.docker.internal
   # to msb's equivalent synthetic host-gateway hostname,
@@ -456,7 +456,7 @@ _up_prepare_docker_mounts() {
   # the host source of each row that sits at or under a dir the image declares
   # as persistent state (tools[].state), so a fresh project's rows can bind.
   # RC_HOST_WORKSPACE hands init hooks the host project path (ADR-027 D3); the
-  # claude recipe's init step derives Claude's project key from it.
+  # a recipe's init step may derive its tool's per-project key from it.
   _up_precreate_state_sources "${_UP_CAGE_CONF:-}" "${_UP_MOUNT_ROWS:-}"
   _UP_RUN_ARGS+=(-e "RC_HOST_WORKSPACE=${_path}")
 
@@ -1402,7 +1402,7 @@ _up_check_conf_secrets() {
 # rip-cage-n7kw.16.3, the persistent agent-state seam. A recipe declares, in
 # its boot-descriptor fragment, the guest dirs where its tool keeps state that
 # must outlive a cage recreate: tools[].state, a list of absolute guest paths
-# (the claude recipe declares ~/.claude/projects and ~/.claude/sessions). rc
+# (a recipe lists its tool's session dirs there). rc
 # names no tool here: it reads whatever the image declares (ADR-005 D12).
 #
 # Sets _UP_STATE_DECLS to one "TOOL<TAB>DIR" line per declared dir and returns
@@ -1706,7 +1706,7 @@ _up_guest_path_reaches() {
 # rip-cage-1spv: REFUSES (return 1, before anything is created or started) a
 # config whose bind row names a host source that does not exist. msb fails
 # that boot anyway, naming only a mount hash, so the refusal costs nothing and
-# names the row. Since rc stopped projecting ~/.claude/skills and friends
+# names the row. Since rc stopped projecting the host's skills and friends
 # itself, a row for a piece the host no longer has is the common way to hit
 # it. Exempt: a row at or under a state dir the image declares
 # (tools[].state), whose source _up_precreate_state_sources creates before
@@ -1781,7 +1781,7 @@ _up_check_mount_sources() {
 # _up_warn_missing_projection_rows CONF ROWS
 #
 # rip-cage-1spv: rc no longer projects the host's skills, commands, agents,
-# CLAUDE.md files and pi text pieces; a config row at the piece's
+# context files and other agent text pieces; a config row at the piece's
 # /home/agent/.rc-context/<name> path does. A config written before that has
 # no such rows, so its cage silently loses the pieces. WARNS (never refuses:
 # the cage still boots, and a deleted row is the off switch) once, naming
@@ -1789,8 +1789,8 @@ _up_check_mount_sources() {
 # with the exact line to add. A COMMENTED row counts as mentioned: it is the
 # operator's visible "off on purpose".
 #
-# A piece that is itself a symlink (dotpi's ~/.pi/agent/skills, a dotfiles-
-# managed ~/.claude/skills) needs its row written at the RESOLVED path: msb
+# A piece that is itself a symlink (a dotfiles-managed skills dir, say)
+# needs its row written at the RESOLVED path: msb
 # does not follow a host symlink in a mount source. A row that sources the
 # symlink itself is named with the line that replaces it.
 #
@@ -2055,9 +2055,9 @@ _up_warn_uncovered_symlinks() {
 # rip-cage-ely4.10: the surviving half of `rc reload`'s transcript-persistence
 # guard (rip-cage-aa4t). Every recreate path — `--replace` and the stopped-cage
 # converge — destroys the guest's ephemeral rootfs overlay. A cage created
-# before rc host-bound ~/.claude/projects keeps its caged-claude conversation
+# before rc host-bound its tool's state dir keeps its conversation
 # transcripts only there, so the recreate loses them silently: the multiplexer restores
-# the pane layout faithfully and the operator finds out when `claude --resume`
+# the pane layout faithfully and the operator finds out when the agent's resume
 # reports no conversation.
 #
 # WARNS, never refuses. `rc reload` refused unless --allow-transcript-loss was
@@ -2065,7 +2065,7 @@ _up_warn_uncovered_symlinks() {
 # actually needed; the refusal made an operation they had already named by hand
 # require a second flag to complete, which is the interruption shape ADR-031 D3
 # is removing. Since rip-cage-mxr8 the config, not rc, declares the
-# ~/.claude/projects host-bind, so this fires for old cages AND for any cage
+# state-dir host-bind, so this fires for old cages AND for any cage
 # whose config omits the template's two session lines.
 #
 # A check that cannot reach msb says so and stays quiet about the rest — a
@@ -3625,7 +3625,7 @@ _up_image_sync() {
   # SAYS it would resync on drift (status 1). The emitter stays in the real
   # branch: its status-3/4 warnings are about a load that ran, and a dry run
   # runs none. (Host-side prep -- the
-  # ~/.claude dir seeds, the worktree gitfile -- still runs under --dry-run;
+  # state-dir host sources, the worktree gitfile -- still runs under --dry-run;
   # docker's and msb's image stores are what stay untouched.)
   #
   # rip-cage-sygz.4: both branches need docker's copy to compare against and
@@ -3794,8 +3794,8 @@ _up_replace_existing() {
     else
       # rip-cage-ely4.10: the transcript-persistence warning `rc reload` used to
       # own. A recreate destroys the guest's ephemeral rootfs overlay, and a
-      # cage predating the host-bound ~/.claude/projects mount keeps its
-      # caged-claude conversation transcripts only there. reload REFUSED unless
+      # cage predating the host-bound state-dir mount keeps its
+      # conversation transcripts only there. reload REFUSED unless
       # --allow-transcript-loss was passed; --replace WARNS instead. The
       # refusal's override flag was one more surface, and a flag an operator
       # must pass to complete an operation they already asked for by name is
@@ -4342,7 +4342,7 @@ _up_create_cage() {
   # auth.per_tool) retired with the schema (ADR-031 D2), and no agent
   # credential file is ever mounted; a cage that wants a credential declares a
   # `secrets:` binding in its own config (ADR-029 D3/D5). The per-agent
-  # labels (.claude/.pi=none) are deleted (rip-cage-n7kw.16.1 (d)); nothing in
+  # credential labels are deleted (rip-cage-n7kw.16.1 (d)); nothing in
   # rc reads them, and a cage created before keeps them harmlessly.
   _UP_RUN_ARGS+=(--label "rc.auth.credential-mounts=real")
 
