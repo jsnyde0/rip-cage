@@ -2588,11 +2588,53 @@ _up_init_container() {
     echo "Error: could not write /etc/rip-cage/cage-env as guest root (share/rip-cage/guest-cage-env.sh). Refusing to run init." >&2
     _UP_INIT_OK=false; return 0
   fi
+  # rip-cage-sk79.3 (sk79 D3): the floor probe as agent, then own-dir as guest
+  # root, then init. own-dir hands each owned_dirs[] folder of the baked boot
+  # descriptor to its user, so the agent holds no ownership sudo door; the probe
+  # runs first because own-dir trusts the descriptor the probe vets. Either one
+  # failing stops the cage before init (fail closed). Init still runs the probe
+  # as its own first act.
+  # Quiet on success: init prints the probe's PASS lines moments later.
+  local _probe_out
+  if ! _probe_out=$(_msb_exec "$_name" -- /usr/local/lib/rip-cage/floor-probe.sh 2>&1); then
+    if [[ "$OUTPUT_FORMAT" != "json" ]]; then
+      printf '%s\n' "$_probe_out" | grep -v '^PASS ' | _rc_sanitize_stream >&2
+    fi
+    echo "Error: the containment floor probe failed in the cage (lines above name each FAIL). Refusing to hand over folders or run init (ADR-031 D5b, fail closed)." >&2
+    _UP_INIT_OK=false; return 0
+  fi
+  _up_apply_owned_dirs "$_name" || { _UP_INIT_OK=false; return 0; }
   log "Running init script..."
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh >/dev/null 2>&1 || _UP_INIT_OK=false
   else
     _rc_exec_sanitized _msb_exec "$_name" -- /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false   # guest output, filtered (rip-cage-zpvb)
+  fi
+}
+
+
+# _up_apply_owned_dirs NAME (rip-cage-sk79.3) — run own-dir, the text of
+# share/rip-cage/guest-own-dir.py, as guest root: it hands each folder the
+# cage's baked /etc/rip-cage/boot.json declares in owned_dirs[] to its user.
+# Host-side text like the covers, never baked into the image. PATH-proof
+# (rip-cage-byfh): env -i, fixed PATH, cwd /, /usr/bin/python3 -I, so no
+# planted module or binary runs. Runs before init, when no agent process is
+# alive. Returns non-zero, naming the step, when own-dir refuses or fails.
+# Globals read: SCRIPT_DIR, OUTPUT_FORMAT
+_up_apply_owned_dirs() {
+  local _name="$1" _script="${SCRIPT_DIR}/share/rip-cage/guest-own-dir.py" _text _rc=0
+  if ! _text=$(cat "$_script" 2>/dev/null) || [[ -z "$_text" ]]; then
+    echo "Error: cannot read ${_script}, own-dir (hands declared folders to their users). Refusing to run init. Reinstall rc." >&2
+    return 1
+  fi
+  if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+    _msb_exec_root "$_name" -- /usr/bin/python3 -I -c "$_text" >/dev/null 2>&1 || _rc=$?
+  else
+    _msb_exec_root "$_name" -- /usr/bin/python3 -I -c "$_text" || _rc=$?
+  fi
+  if [[ "$_rc" -ne 0 ]]; then
+    echo "Error: own-dir refused or failed (exit ${_rc}) handing the boot descriptor's owned_dirs to their users; the line above names the entry. Refusing to run init (fail closed)." >&2
+    return 1
   fi
 }
 

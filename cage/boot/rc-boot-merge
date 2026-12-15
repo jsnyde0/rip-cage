@@ -8,8 +8,8 @@
 #   RUN rc-boot-merge /tmp/f.json && rm /tmp/f.json
 #
 # WHY THIS EXISTS AND WHY IT IS NOT "AUTO-WIRING" (ADR-005 D12): the merge rule
-# is mechanical and identical every run — append each fragment's daemons and
-# multiplexers, replace a tools[] entry of the same name. What to declare stays
+# is mechanical and identical every run — append each fragment's daemons,
+# multiplexers and owned_dirs, replace a tools[] entry of the same name. What to declare stays
 # entirely the composing agent's judgment; this tool names no tool and blesses
 # none. Without it every recipe would copy-paste the same 200-character jq
 # expression, where one typo silently drops a daemon.
@@ -59,14 +59,31 @@ for _frag in "$@"; do
     exit 1
   fi
 
+  # owned_dirs[] (rip-cage-sk79.3): folders rc hands to their user, as guest root,
+  # before init. own-dir re-checks every entry against passwd at boot; this is
+  # the build-time half of the same shape check (fail loud, not at first boot).
+  if ! jq -e '(has("owned_dirs") | not)
+        or ((.owned_dirs | type) == "array"
+            and (.owned_dirs | all(
+                  type == "object"
+                  and ((keys - ["user", "path", "recursive"]) | length) == 0
+                  and ((.user | type) == "string") and (.user | length) > 0
+                  and ((.path | type) == "string") and (.path | startswith("/"))
+                  and (.path | test("(^|/)\\.\\.?(/|$)|//") | not)
+                  and ((has("recursive") | not) or ((.recursive | type) == "boolean")))))' "$_frag" >/dev/null 2>&1; then
+    echo "rc-boot-merge: ERROR: fragment '$_frag' has an owned_dirs that is not a list of {\"user\": NAME, \"path\": \"/home/NAME/...\", \"recursive\": true|false} (absolute, normalised, no '..'; no other keys)." >&2
+    exit 1
+  fi
+
   _out="${DESC}.merging.$$"
-  # daemons/multiplexers append; tools replace-by-name (so an extension can give
+  # daemons/multiplexers/owned_dirs append; tools replace-by-name (so an extension can give
   # an existing tool a launch wrapper without duplicating its entry).
   if ! jq -s '
         .[0] as $b | .[1] as $f
         | $b
         | .daemons      = (($b.daemons      // []) + ($f.daemons      // []))
         | .multiplexers = (($b.multiplexers // []) + ($f.multiplexers // []))
+        | .owned_dirs   = (($b.owned_dirs   // []) + ($f.owned_dirs   // []))
         | .tools        = (
             [ ($b.tools // [])[]
               | . as $t
