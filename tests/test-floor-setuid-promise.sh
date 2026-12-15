@@ -58,6 +58,7 @@ expect() {
      && { [ -z "$_detail" ] || printf '%s' "$_lines" | grep -qF -- "$_detail"; }; then
     pass "${CASE}: ${_prop} → ${_want}${_detail:+ (${_detail})}"
   else
+    # shellcheck disable=SC2016 # the single quotes are literal text in a message
     fail "${CASE}: expected ${_prop} to ${_want}${_detail:+ naming '${_detail}'}; got: ${_lines:-<no line>}"
   fi
 }

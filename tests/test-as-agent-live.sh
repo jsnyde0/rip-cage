@@ -53,6 +53,8 @@ FAILURES=0
 pass() { echo "  PASS: $1"; }
 fail() { echo "  FAIL: $1" >&2; FAILURES=$((FAILURES + 1)); }
 info() { echo "  INFO: $1"; }
+# verdict PASS_MSG FAIL_MSG: pass or fail on the status of the command just before it.
+verdict() { local _s=$?; if [ "$_s" -eq 0 ]; then pass "$1"; else fail "$2"; fi; }
 
 if ! command -v docker >/dev/null 2>&1 || ! command -v msb >/dev/null 2>&1; then
   echo "SKIP: docker and msb are both required for the as-agent contract (NEEDS_CONTAINER)."
@@ -170,28 +172,27 @@ markers() { msb exec "$LIVE_CAGE" -- /bin/sh -c 'ls /tmp/rc-preload-ran.* 2>/dev
 # check_run <label> <output> <rc>: the A1-A3 assertions on one run's output.
 check_run() {
   local _l="$1" _o="$2" _rc="$3"
-  local _pre _post _env _fds
+  local _pre _post _env _fds _g _t=$'\t'
   if [[ "$_rc" -eq 0 ]] && grep -qx OBS_DONE <<<"$_o"; then pass "${_l}: the helper exec'd a shell that ran the observer"
   else fail "${_l}: no shell ran (exit ${_rc}): $(head -5 <<<"$_o")"; return; fi
-  ! grep -q PWNED <<<"$_o" && pass "${_l}: extra argv ignored (no -c ran)" || fail "${_l}: argv reached the shell"
+  ! grep -q PWNED <<<"$_o"; verdict "${_l}: extra argv ignored (no -c ran)" "${_l}: argv reached the shell"
   _pre=$(sed -n 's/^PRE=//p' <<<"$_o"); _post=$(sed -n 's/^POST=//p' <<<"$_o")
-  [[ -n "$_pre" && "$_pre" == "$_post" ]] && pass "${_l}: same pid (${_pre})" || fail "${_l}: pid changed (${_pre} -> ${_post})"
-  local _t=$'\t'
-  grep -qx "Uid:${_t}${AGENT_UID}${_t}${AGENT_UID}${_t}${AGENT_UID}${_t}${AGENT_UID}" <<<"$_o" \
-    && pass "${_l}: uid is agent's in every slot" || fail "${_l}: uid wrong: $(grep ^Uid <<<"$_o")"
-  grep -qx "Gid:${_t}${AGENT_GID}${_t}${AGENT_GID}${_t}${AGENT_GID}${_t}${AGENT_GID}" <<<"$_o" \
-    && pass "${_l}: gid is agent's in every slot" || fail "${_l}: gid wrong: $(grep ^Gid <<<"$_o")"
-  local _g
-  _g=$(sed -n 's/^Groups:[[:space:]]*//p' <<<"$_o" | tr ' \t' '\n\n' | grep . | sort -n | tr '\n' ' ')
-  [[ "$_g" == "$AGENT_GROUPS" ]] && pass "${_l}: groups are agent's (${_g% })" || fail "${_l}: groups '${_g}' != agent's '${AGENT_GROUPS}'"
+  [[ -n "$_pre" && "$_pre" == "$_post" ]]; verdict "${_l}: same pid (${_pre})" "${_l}: pid changed (${_pre} -> ${_post})"
+  grep -qx "Uid:${_t}${AGENT_UID}${_t}${AGENT_UID}${_t}${AGENT_UID}${_t}${AGENT_UID}" <<<"$_o"
+  verdict "${_l}: uid is agent's in every slot" "${_l}: uid wrong: $(grep ^Uid <<<"$_o")"
+  grep -qx "Gid:${_t}${AGENT_GID}${_t}${AGENT_GID}${_t}${AGENT_GID}${_t}${AGENT_GID}" <<<"$_o"
+  verdict "${_l}: gid is agent's in every slot" "${_l}: gid wrong: $(grep ^Gid <<<"$_o")"
+  _g=$(sed -n 's/^Groups:[[:space:]]*//p' <<<"$_o" | tr '[:space:]' '\n' | grep . | sort -n | tr '\n' ' ')
+  [[ "$_g" == "$AGENT_GROUPS" ]]; verdict "${_l}: groups are agent's (${_g% })" "${_l}: groups '${_g}' != agent's '${AGENT_GROUPS}'"
   _env=$(sed -n 's/^ENV://p' <<<"$_o" | LC_ALL=C sort)
-  [[ "$_env" == "$EXPECT_ENV" ]] && pass "${_l}: environment is exactly the five variables" \
-    || fail "${_l}: environment differs: $(tr '\n' ' ' <<<"$_env")"
-  grep -qx "CWD=${AGENT_HOME}" <<<"$_o" && pass "${_l}: cwd is ${AGENT_HOME}" || fail "${_l}: $(grep ^CWD <<<"$_o")"
+  [[ "$_env" == "$EXPECT_ENV" ]]
+  verdict "${_l}: environment is exactly the five variables" "${_l}: environment differs: $(tr '\n' ' ' <<<"$_env")"
+  grep -qx "CWD=${AGENT_HOME}" <<<"$_o"; verdict "${_l}: cwd is ${AGENT_HOME}" "${_l}: $(grep ^CWD <<<"$_o")"
   _fds=$(sed -n 's/^FDS: //p' <<<"$_o" | tr ' ' '\n' | sed 's|.*/||' | sort -n | tr '\n' ' ')
-  [[ "$_fds" == "0 1 2 3 " ]] && pass "${_l}: no fd above 2 (fd 5 closed; 3 is the glob's own)" || fail "${_l}: open fds '${_fds}' (3 is the glob's own)"
-  grep -qx "MAPS_PRELOAD=0" <<<"$_o" && pass "${_l}: LD_PRELOAD's library is not in the shell" \
-    || fail "${_l}: the preload library is mapped in the shell"
+  [[ "$_fds" == "0 1 2 3 " ]]
+  verdict "${_l}: no fd above 2 (fd 5 closed; 3 is the glob's own)" "${_l}: open fds '${_fds}' (3 is the glob's own)"
+  grep -qx "MAPS_PRELOAD=0" <<<"$_o"
+  verdict "${_l}: LD_PRELOAD's library is not in the shell" "${_l}: the preload library is mapped in the shell"
 }
 
 # ---------------------------------------------------------------------------
@@ -205,20 +206,20 @@ echo "=== A2: a test user runs it ==="
 clear_markers
 OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "echo PRE=\$\$; exec 5</etc/rc-test-rootonly; exec /usr/bin/setpriv --reuid rctester --regid rctester --init-groups ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
 check_run A2 "$OUT" "$RCODE"
-M=$(markers); [[ -z "$M" ]] && pass "A2: LD_PRELOAD had no effect (its constructor never ran)" || fail "A2: the preload ran: ${M}"
+M=$(markers); [[ -z "$M" ]]; verdict "A2: LD_PRELOAD had no effect (its constructor never ran)" "A2: the preload ran: ${M}"
 
 echo "=== A3: agent runs it ==="
 clear_markers
 OUT=$(msb exec "$LIVE_CAGE" -- /bin/bash -c "echo PRE=\$\$; exec 5</dev/null; exec ${HOSTILE}" </dev/null 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
 check_run A3 "$OUT" "$RCODE"
-M=$(markers); [[ -z "$M" ]] && pass "A3: LD_PRELOAD had no effect (its constructor never ran)" || fail "A3: the preload ran: ${M}"
+M=$(markers); [[ -z "$M" ]]; verdict "A3: LD_PRELOAD had no effect (its constructor never ran)" "A3: the preload ran: ${M}"
 
 echo "=== A4: the test user under NoNewPrivs (setuid bit not honoured) ==="
 OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "exec /usr/bin/setpriv --reuid rctester --regid rctester --init-groups --no-new-privs ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
-[[ "$RCODE" -ne 0 ]] && pass "A4: exits non-zero (${RCODE})" || fail "A4: exited 0"
-! grep -q -e OBS_DONE -e '^POST=' <<<"$OUT" && pass "A4: no shell was exec'd" || fail "A4: a shell ran: ${OUT}"
-grep -q '^as-agent: .*refusing, no shell started' <<<"$OUT" && pass "A4: the helper names its refusal: $(grep ^as-agent: <<<"$OUT")" \
-  || fail "A4: no refusal line: ${OUT}"
+[[ "$RCODE" -ne 0 ]]; verdict "A4: exits non-zero (${RCODE})" "A4: exited 0"
+! grep -q -e OBS_DONE -e '^POST=' <<<"$OUT"; verdict "A4: no shell was exec'd" "A4: a shell ran: ${OUT}"
+grep -q '^as-agent: .*refusing, no shell started' <<<"$OUT"
+verdict "A4: the helper names its refusal: $(grep ^as-agent: <<<"$OUT")" "A4: no refusal line: ${OUT}"
 
 echo ""
 if [[ "$FAILURES" -eq 0 ]]; then echo "=== as-agent live: all cases PASS ==="; exit 0; fi
