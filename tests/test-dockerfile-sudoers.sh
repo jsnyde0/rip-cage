@@ -66,6 +66,26 @@ else
   echo "  Probe:      $(echo "$PROBE_GRANT" | tr '\n' '|')"
 fi
 
+# --- Test 5b: the probe's runas + tag spec IS the Dockerfile's ---
+# The probe compares whole "<runas> <tags> <command>" grants (rip-cage-3s3b), so
+# the runas and tag it pairs with the literal list must be what the Dockerfile
+# line grants, as `sudo -n -l` prints it: `agent ALL=(ALL) NOPASSWD:` prints
+# as `(ALL) NOPASSWD:`.
+echo ""
+echo "-- Test 5b: floor probe's runas + tag spec matches the Dockerfile --"
+DOCKERFILE_SPEC=$(echo "$SUDOERS_LINE" \
+  | sed -n 's/.*"agent ALL=\(([^)]*)\)[[:space:]]*\(NOPASSWD:\).*/\1 \2/p')
+PROBE_SPEC=$(sed -n "s/^_rc_floor_sudo_spec='\(.*\)'$/\1/p" "$PROBE")
+if [[ -z "$DOCKERFILE_SPEC" ]]; then
+  fail "could not parse 'agent ALL=(<runas>) NOPASSWD:' out of the Dockerfile — Test 5b is vacuous"
+elif [[ -z "$PROBE_SPEC" ]]; then
+  fail "could not parse _rc_floor_sudo_spec out of ${PROBE} — Test 5b is vacuous"
+elif [[ "$DOCKERFILE_SPEC" == "$PROBE_SPEC" ]]; then
+  pass "floor probe's runas + tag spec matches the Dockerfile (${PROBE_SPEC})"
+else
+  fail "floor probe's runas + tag spec '${PROBE_SPEC}' is not the Dockerfile's '${DOCKERFILE_SPEC}'"
+fi
+
 # --- Test 6: the grant carries no root-code-execution path ---
 # apt-get (-o APT::Update::Pre-Invoke::=<cmd>) and dpkg (-i <deb with a
 # maintainer script>, --root) each run arbitrary commands as root, which hands a

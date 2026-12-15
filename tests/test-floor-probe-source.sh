@@ -53,6 +53,14 @@ GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/cage-env /etc/rip-cage/boot.json 
 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf"
 OWN=/usr/local/lib/rip-cage/own-agent-dir
 SUDO_LINE="    (ALL) NOPASSWD: ${OWN} claude, ${OWN} claude-state, ${OWN} mise, ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0, /usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1"
+# What `sudo -n -l` really prints on the stock image (captured from rip-cage:latest,
+# sudo 1.9.16p2): a Defaults section, then the header, then one line per runas.
+SUDO_HEAD='Matching Defaults entries for agent on cage:
+    env_reset, mail_badpass, secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin, use_pty
+
+User agent may run the following commands on cage:'
+# sudo_out <entry line>...: the stub's sudo output, stock header plus the given lines.
+sudo_out() { printf '%s\n' "$SUDO_HEAD" "$@" > "$C/stubs/sudo.out"; }
 
 # g <guest path>: where that path lives on the host, inside the stub root $C.
 g() {
@@ -82,7 +90,7 @@ mk() {
   printf 'agent ALL=(root) NOPASSWD: x\n' > "$(g /etc/sudoers.d/agent)"; chmod 440 "$(g /etc/sudoers.d/agent)"
   printf '{"tools":[]}\n' > "$(g /etc/rip-cage/boot.json)"
   chmod 755 "$(g /usr/local/bin/bd)" "$(g /usr/local/bin/bd-real)" "$(g /usr/local/bin/host-tool)"
-  printf '%s\n' "$SUDO_LINE" > "$C/stubs/sudo.out"
+  sudo_out "$SUDO_LINE"
   printf 'agent\n' > "$C/stubs/user"; printf '1000\n' > "$C/stubs/uid"
   printf '/home/agent\n' > "$C/stubs/home"; : > "$C/stubs/owners"
   printf '%s\n' '#!/bin/sh' \
@@ -167,20 +175,58 @@ mk; chmod 640 "$(g /etc/sudoers.d/agent)"; run_probe
 t_fail sudo-scope "mode is 0640 (expected 0440)"
 mk; chmod 444 "$(g /etc/sudoers.d/agent)"; run_probe
 t_fail sudo-scope "mode is 0444"
-mk; printf '    (ALL) NOPASSWD: ALL\n' > "$C/stubs/sudo.out"; run_probe
+mk; sudo_out '    (ALL) NOPASSWD: ALL'; run_probe
 t_fail sudo-scope "unrestricted command ALL"
-mk; printf '%s, ALL\n' "$SUDO_LINE" > "$C/stubs/sudo.out"; run_probe
+mk; sudo_out "${SUDO_LINE}, ALL"; run_probe
 t_fail sudo-scope "unrestricted command ALL"
 mk; printf 'User agent may run:\n' > "$C/stubs/sudo.out"; run_probe
-t_fail sudo-scope "reported no NOPASSWD grant"
-mk; printf '%s\n    (ALL) NOPASSWD: /bin/extra\n' "$SUDO_LINE" > "$C/stubs/sudo.out"; run_probe
-t_fail sudo-scope "effective: /bin/extra|"
-mk; printf '    (ALL) NOPASSWD: %s claude\n' "$OWN" > "$C/stubs/sudo.out"; run_probe
+t_fail sudo-scope "no 'may run the following commands' section"
+mk; : > "$C/stubs/sudo.out"; run_probe
+t_fail sudo-scope "no 'may run the following commands' section"
+mk; printf '%s\n' "$SUDO_LINE" > "$C/stubs/sudo.out"; run_probe
+t_fail sudo-scope "no 'may run the following commands' section"
+mk; sudo_out; run_probe
+t_fail sudo-scope "lists no command"
+mk; sudo_out "$SUDO_LINE" '    (ALL) NOPASSWD: /bin/extra'; run_probe
+t_fail sudo-scope "effective: (ALL) NOPASSWD: /bin/extra|"
+mk; sudo_out "    (ALL) NOPASSWD: ${OWN} claude"; run_probe
 t_fail sudo-scope "not the floor's grant"
-mk; printf '    (ALL)   NOPASSWD:   %s claude ,%s claude-state,%s mise, %s pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0 ,/usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1 \n' "$OWN" "$OWN" "$OWN" "$OWN" > "$C/stubs/sudo.out"; run_probe
+mk; sudo_out "    (ALL)   NOPASSWD:   ${OWN} claude ,${OWN} claude-state,${OWN} mise, ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0 ,/usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1 "; run_probe
 t_pass sudo-scope "7 scoped command(s)"
-mk; printf '%s\n    (root) NOPASSWD: /bin/sneaky\n' "$SUDO_LINE" > "$C/stubs/sudo.out"; run_probe
+# The stock grant split over two sudoers lines prints as two (ALL) lines: same grant.
+mk; sudo_out "    (ALL) NOPASSWD: ${OWN} claude, ${OWN} claude-state, ${OWN} mise" \
+  "    (ALL) NOPASSWD: ${OWN} pi-agent, /usr/sbin/sysctl -w dev.tty.legacy_tiocsti\\=0, /usr/sbin/sysctl -w vm.drop_caches\\=3, /usr/sbin/sysctl -w vm.compact_memory\\=1"; run_probe
 t_pass sudo-scope "7 scoped command(s)"
+# rip-cage-3s3b: a grant under any runas but the floor's, or any tag but
+# NOPASSWD, widens the scope. Each shape is what sudo 1.9.16 really prints.
+mk; sudo_out "$SUDO_LINE" '    (owner) NOPASSWD: /bin/x'; run_probe
+t_fail sudo-scope "(owner) NOPASSWD: /bin/x"
+mk; sudo_out "$SUDO_LINE" '    (root) NOPASSWD: /bin/sneaky'; run_probe
+t_fail sudo-scope "(root) NOPASSWD: /bin/sneaky"
+mk; sudo_out "$SUDO_LINE" '    (nobody) NOPASSWD: /bin/true'; run_probe
+t_fail sudo-scope "(nobody) NOPASSWD: /bin/true"
+mk; sudo_out "$SUDO_LINE" '    (ALL : ALL) NOPASSWD: /bin/y'; run_probe
+t_fail sudo-scope "(ALL : ALL) NOPASSWD: /bin/y"
+mk; sudo_out "$SUDO_LINE" '    (agent : agent) NOPASSWD: /bin/g'; run_probe
+t_fail sudo-scope "(agent : agent) NOPASSWD: /bin/g"
+mk; sudo_out "$SUDO_LINE" '    (ALL) /bin/pw'; run_probe
+t_fail sudo-scope "(ALL) /bin/pw"
+mk; sudo_out "${SUDO_LINE}, PASSWD: /bin/b"; run_probe
+t_fail sudo-scope "(ALL) PASSWD: /bin/b"
+mk; sudo_out "$SUDO_LINE" '    (ALL) SETENV: NOPASSWD: /bin/s'; run_probe
+t_fail sudo-scope "(ALL) SETENV: NOPASSWD: /bin/s"
+# A stock command re-granted under a second runas is still a widening.
+mk; sudo_out "$SUDO_LINE" "    (nobody) NOPASSWD: ${OWN} claude"; run_probe
+t_fail sudo-scope "(nobody) NOPASSWD: ${OWN} claude"
+# Fail closed: a line the parser cannot classify refuses, naming the line.
+mk; sudo_out "$SUDO_LINE" '    something sudo never printed'; run_probe
+t_fail sudo-scope "cannot read this line of sudo -n -l: something sudo never printed"
+mk; sudo_out "$SUDO_LINE" '    (ALL) NOPASSWD: CWD=/tmp /bin/x'; run_probe
+t_fail sudo-scope "cannot read this line of sudo -n -l"
+mk; sudo_out "$SUDO_LINE" '    (ALL) NOPASSWD: '; run_probe
+t_fail sudo-scope "cannot read this line of sudo -n -l"
+mk; sudo_out "$SUDO_LINE" 'User agent may run the following commands on other:' '    (ALL) NOPASSWD: /bin/z'; run_probe
+t_fail sudo-scope "cannot read this line of sudo -n -l"
 
 echo "--- guard-file"
 mk; for p in $GUARD_REQ; do rm "$(g "$p")"; done; run_probe

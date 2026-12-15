@@ -218,27 +218,88 @@ _rc_floor_sudo_expected='/usr/local/lib/rip-cage/own-agent-dir claude
 /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0
 /usr/sbin/sysctl -w vm.compact_memory=1
 /usr/sbin/sysctl -w vm.drop_caches=3'
+# Every command in that list is granted under this runas and these tags, as
+# `sudo -n -l` prints the Dockerfile's `agent ALL=(ALL) NOPASSWD:` line. The
+# comparison is over whole "<runas> <tags> <command>" grants, so a command
+# granted as another user, as (ALL : ALL), with a password, or with an extra tag
+# such as SETENV is a different grant and fails the check (rip-cage-3s3b).
+_rc_floor_sudo_spec='(ALL) NOPASSWD:'
 _rc_floor_sudoers=/etc/sudoers.d/agent
+
+# _rc_floor_sudo_grants: read `sudo -n -l` on stdin, print one normalized
+# "<runas> <tags> <command>" line per granted command. Only the lines after
+# sudo's "may run the following commands" header are grants. Each is
+# "(<runas>) [TAG: ...] <cmd>, [TAG: ...] <cmd>, ..."; a tag change mid-line
+# carries over to the commands after it, and sudo prints a runas change as a
+# new line. FAIL CLOSED: a line it cannot classify prints "!bad <line>" and
+# stops, and a missing header prints "!bad <no header>", so a shape this parser
+# does not know refuses instead of being skipped. Every grant line starts with
+# "(", so the marker cannot collide with one.
+_rc_floor_sudo_grants() {
+  local _line _in=0 _runas _rest _tags _item _cmd
+  local _re_entry='^[[:space:]]+\(([^()]*)\)[[:space:]]*(.*)$'
+  local _re_tag='^([A-Z_]+:)[[:space:]]*(.*)$'
+  while IFS= read -r _line; do
+    if [ "$_in" = 0 ]; then
+      case "$_line" in "User "*" may run the following commands"*) _in=1 ;; esac
+      continue
+    fi
+    [[ "$_line" =~ ^[[:space:]]*$ ]] && continue
+    if ! [[ "$_line" =~ $_re_entry ]]; then
+      printf '!bad %s\n' "$(printf '%s' "$_line" | sed 's/^[[:space:]]*//')"; return 1
+    fi
+    # Collapse runas whitespace; `(ALL : ALL)` stays distinct from `(ALL)`.
+    _runas="($(printf '%s' "${BASH_REMATCH[1]}" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'))"
+    # A comma inside a command prints as `\,`; hide it while splitting the list.
+    _rest="${BASH_REMATCH[2]//\\,/$'\001'}"
+    _tags=""
+    while IFS= read -r _item; do
+      _item=$(printf '%s' "$_item" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+      if [[ "$_item" =~ $_re_tag ]]; then
+        _tags=""
+        while [[ "$_item" =~ $_re_tag ]]; do
+          _tags="${_tags}${BASH_REMATCH[1]} "; _item="${BASH_REMATCH[2]}"
+        done
+      fi
+      # A command is an absolute path or ALL. Anything else (an option such as
+      # CWD=, an alias name, a digest, an empty item) is a shape this does not read.
+      case "$_item" in
+        /*|ALL) ;;
+        *) printf '!bad %s\n' "$(printf '%s' "$_line" | sed 's/^[[:space:]]*//')"; return 1 ;;
+      esac
+      # Drop sudo's backslash escaping (`\=`, `\:`) and restore hidden commas.
+      _cmd="${_item//\\/}"
+      printf '%s %s%s\n' "$_runas" "$_tags" "${_cmd//$'\001'/,}"
+    done < <(printf '%s\n' "$_rest" | tr ',' '\n')
+  done
+  if [ "$_in" = 0 ]; then printf '!bad <no header>\n'; return 1; fi
+  return 0
+}
+
 if [ ! -f "$_rc_floor_sudoers" ]; then
   check "sudo-scope" "fail" "${_rc_floor_sudoers} is missing — the agent's scoped grant is gone"
 else
   _rc_floor_sudoers_owner=$(stat -c '%U:%G' "$_rc_floor_sudoers" 2>/dev/null || echo "?")
   _rc_floor_sudoers_mode=$(stat -c '%a' "$_rc_floor_sudoers" 2>/dev/null || echo "?")
   # `sudo -n -l` lists the grants that actually apply, from every sudoers file.
-  # Commands are comma-separated on the NOPASSWD line; normalize to one per
-  # line, drop sudo's backslash escaping of the `agent\:agent` colons, and trim.
-  _rc_floor_sudo_effective=$(sudo -n -l 2>/dev/null \
-    | sed -n 's/^[[:space:]]*(ALL)[[:space:]]*NOPASSWD:[[:space:]]*//p' \
-    | tr ',' '\n' | sed 's/\\//g; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | sort)
-  _rc_floor_sudo_baked=$(printf '%s\n' "$_rc_floor_sudo_expected" | sort)
+  # LC_ALL=C pins sudo's own text to the header the parser looks for.
+  _rc_floor_sudo_parsed=$(LC_ALL=C sudo -n -l 2>/dev/null | _rc_floor_sudo_grants)
+  _rc_floor_sudo_bad=$(printf '%s\n' "$_rc_floor_sudo_parsed" | sed -n 's/^!bad //p' | head -1)
+  _rc_floor_sudo_effective=$(printf '%s\n' "$_rc_floor_sudo_parsed" | grep -v '^!bad ' | grep -v '^$' | sort)
+  _rc_floor_sudo_baked=$(printf '%s\n' "$_rc_floor_sudo_expected" \
+    | while IFS= read -r _c; do printf '%s %s\n' "$_rc_floor_sudo_spec" "$_c"; done | sort)
   if [ "$_rc_floor_sudoers_owner" != "root:root" ]; then
     check "sudo-scope" "fail" "${_rc_floor_sudoers} is owned by ${_rc_floor_sudoers_owner} (expected root:root) — the agent can rewrite its own grant"
   elif [ "$_rc_floor_sudoers_mode" != "440" ]; then
     check "sudo-scope" "fail" "${_rc_floor_sudoers} mode is 0${_rc_floor_sudoers_mode} (expected 0440)"
-  elif printf '%s\n' "$_rc_floor_sudo_effective" | grep -qx 'ALL'; then
+  elif [ "$_rc_floor_sudo_bad" = "<no header>" ]; then
+    check "sudo-scope" "fail" "sudo -n -l printed no 'may run the following commands' section — cannot verify the scope is unwidened"
+  elif [ -n "$_rc_floor_sudo_bad" ]; then
+    check "sudo-scope" "fail" "cannot read this line of sudo -n -l: ${_rc_floor_sudo_bad} — refusing rather than skipping a grant this probe cannot classify"
+  elif printf '%s\n' "$_rc_floor_sudo_effective" | grep -q ' ALL$'; then
     check "sudo-scope" "fail" "the agent's effective sudo grant includes the unrestricted command ALL — the scope is gone"
   elif [ -z "$_rc_floor_sudo_effective" ]; then
-    check "sudo-scope" "fail" "sudo -n -l reported no NOPASSWD grant — cannot verify the scope is unwidened"
+    check "sudo-scope" "fail" "sudo -n -l lists no command — cannot verify the scope is unwidened"
   elif [ "$_rc_floor_sudo_effective" != "$_rc_floor_sudo_baked" ]; then
     check "sudo-scope" "fail" \
       "the agent's effective sudo grant is not the floor's grant — something under /etc/sudoers.d changed it. effective: $(printf '%s' "$_rc_floor_sudo_effective" | tr '\n' '|')"

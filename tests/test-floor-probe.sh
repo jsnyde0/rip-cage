@@ -21,6 +21,9 @@
 #       FAIL: floor: guard-file <path>. This case IS rip-cage-ely4.15's test:
 #       the old check asserted owner and never mode bits, so a root-owned but
 #       world-writable guard passed.
+#   F4  a second sudoers file granting `(nobody) NOPASSWD: /bin/true` fails
+#       init with FAIL: floor: sudo-scope naming that grant (rip-cage-3s3b:
+#       the old parse read only `(ALL)` lines and passed it).
 #
 # Each negative case also carries a NEGATIVE CONTROL: an init that died of
 # something unrelated would satisfy "exited non-zero" vacuously, so the
@@ -419,6 +422,58 @@ else
     pass "init never reached 'Initialization complete'"
   else
     fail "init completed anyway -- the probe warned instead of refusing"
+  fi
+
+  drop_cage
+fi
+
+# --------------------------------------------------------------------------
+echo ""
+echo "=== F4: a second sudoers file granting another runas refuses to boot (rip-cage-3s3b) ==="
+# The old sudo-scope parse read only `(ALL)` lines, so a grant to run as another
+# user was invisible to it and this image booted green. A second drop-in is the
+# shape an extension Dockerfile would really use.
+mkdir -p "$WORK/sudorunas"
+cat > "$WORK/sudorunas/Dockerfile" <<DOCKER
+FROM ${BASE_TAG}
+USER root
+RUN echo 'agent ALL=(nobody) NOPASSWD: /bin/true' > /etc/sudoers.d/zz-runas \\
+    && chmod 0440 /etc/sudoers.d/zz-runas && visudo -c
+USER agent
+DOCKER
+
+RUNAS_TAG="rip-cage-x-floor-sudorunas:1"
+if ! build_extension sudorunas "$RUNAS_TAG"; then
+  fail "building/loading the second-sudoers-file extension image failed"
+  tail -20 "$WORK/sudorunas-build.log" >&2
+else
+  # Prove the fixture is the case we mean: sudo itself lists the extra grant.
+  if docker run --rm --entrypoint sh "$RUNAS_TAG" -c 'sudo -n -l' 2>/dev/null \
+     | grep -q '(nobody) NOPASSWD: /bin/true'; then
+    pass "the fixture image's sudo -n -l lists (nobody) NOPASSWD: /bin/true"
+  else
+    fail "the fixture image's sudo -n -l does not list the extra grant -- F4 would prove the wrong thing"
+  fi
+
+  boot_cage sudorunas "$RUNAS_TAG"
+  if [[ "$UP_RC" -ne 0 ]]; then
+    pass "rc up exited ${UP_RC} (non-zero) on the extra-runas image"
+  else
+    fail "rc up exited 0 with an extra (nobody) sudo grant -- rip-cage-3s3b is still open"
+  fi
+  if grep '^FAIL: floor: sudo-scope' "$WORK/sudorunas-up.log" | grep -qF '(nobody) NOPASSWD: /bin/true'; then
+    pass "the transcript names sudo-scope and the extra grant"
+    grep '^FAIL: floor: sudo-scope' "$WORK/sudorunas-up.log" | head -1 | cut -c1-200 | sed 's/^/    /'
+  else
+    fail "no 'FAIL: floor: sudo-scope' line naming (nobody) NOPASSWD: /bin/true in the transcript"
+    grep -E '^FAIL' "$WORK/sudorunas-up.log" >&2 | head -5
+  fi
+  if grep -q "Refusing to start the agent shell" "$WORK/sudorunas-up.log" \
+     && ! grep -q "Initialization complete" "$WORK/sudorunas-up.log"; then
+    pass "the floor probe refused the boot; init never completed"
+  else
+    fail "init did not show the probe's refusal, or completed anyway"
+    tail -15 "$WORK/sudorunas-up.log" >&2
   fi
 
   drop_cage
