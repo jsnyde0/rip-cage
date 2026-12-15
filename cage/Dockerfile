@@ -33,12 +33,12 @@ COPY --chmod=0644 cage/substrate/as-agent.c /src/as-agent.c
 RUN mkdir /out && gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -fstack-protector-strong \
     -Wl,-z,relro,-z,now -o /out/as-agent /src/as-agent.c
 
-# Stage 2: floor — the agent-free image every cage builds on (rip-cage-n7kw.11.2,
+# Stage 2: floor-base — the agent-free image every cage builds on (rip-cage-n7kw.11.2,
 # ADR-031 D4). It installs and configures no agent: no agent binary, config dir,
 # settings template or init hook. `docker build --target floor` stops here, and the
 # floor probe passes on it alone. An agent arrives by its recipe's snippet, pasted
 # into the default stage at the end of this file.
-FROM debian:trixie AS floor
+FROM debian:trixie AS floor-base
 
 # Terminal / locale — needed for agent TUIs to render correctly in a terminal multiplexer
 ENV TERM=xterm-256color
@@ -262,13 +262,25 @@ RUN mkdir -p /home/agent/.config/mise \
 COPY --chown=agent:agent --chmod=0644 cage/agent/zshrc /home/agent/.zshrc
 CMD ["zsh"]
 
-# Stage 3: default — rip-cage:latest, what `rc build` builds (ADR-031 D4,
+# Stage 3: floor — floor-base plus the version label, and nothing else: what
+# `docker build --target floor` builds and release.yml publishes as :floor
+# (rip-cage-n7kw.11.7). The label sits in its own stage because BuildKit carries
+# a stage's ARG into every stage built FROM it: an ARG in floor-base would put
+# RC_VERSION in each default-stage step's cache key, so every release would
+# rebuild and re-ship the agent layers. The default stage builds FROM floor-base
+# too and labels itself; tests/test-default-stage-recipe-drift.sh holds this
+# stage to these two lines. ADR-008 D6.
+FROM floor-base AS floor
+ARG RC_VERSION=""
+LABEL org.opencontainers.image.version="${RC_VERSION}"
+
+# Stage 4: default — rip-cage:latest, what `rc build` builds (ADR-031 D4,
 # rip-cage-n7kw.11.2): the floor plus the claude and pi recipes, and bun. Each
 # recipe block between its BEGIN/END markers is its examples/<r>/Dockerfile.snippet
 # pasted byte for byte; tests/test-default-stage-recipe-drift.sh fails when one
 # drifts. Edit the snippet, then re-paste it here. A Dockerfile built FROM the floor
 # composes its own set instead.
-FROM floor AS default
+FROM floor-base AS default
 
 # BEGIN recipe examples/claude/Dockerfile.snippet
 # Claude Code, complete — paste into a Dockerfile built FROM the rip-cage floor,

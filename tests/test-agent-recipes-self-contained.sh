@@ -36,7 +36,7 @@ _named=$(grep -n -i -E '\b(claude|pi|codex)\b' "$HELPER" || true)
 [[ -z "$_named" ]] && pass "S2 rc-wrap-tool names no agent" || fail "S2 helper names an agent" "$_named"
 grep -qE '^COPY --chmod=0755 cage/boot/rc-wrap-tool /usr/local/bin/rc-wrap-tool$' "$DOCKERFILE" \
   && pass "S3 cage/Dockerfile installs rc-wrap-tool 0755" || fail "S3 cage/Dockerfile" "no COPY of rc-wrap-tool"
-_floor_wraps=$(awk '/^FROM debian:trixie AS floor$/ { on = 1 } /^FROM floor AS default$/ { on = 0 } on' "$DOCKERFILE" | grep -n 'rc-wrap-tool [a-z]' | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
+_floor_wraps=$(awk '/^FROM debian:trixie AS floor-base$/ { on = 1 } /^FROM floor-base AS default$/ { on = 0 } on' "$DOCKERFILE" | grep -n 'rc-wrap-tool [a-z]' | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
 [[ -z "$_floor_wraps" ]] && pass "S4 the floor stage wraps no tool itself (each snippet does)" || fail "S4 floor wraps" "$_floor_wraps"
 
 _snippet_checks() { # TOOL PACKAGE ENVVAR ("-": the recipe sets no ENV) CONTEXT
@@ -80,6 +80,7 @@ if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
 fi
 
 TAG=rip-cage-scratch:n7kw11-1
+LABEL_VERSION=0.0.0-recipes-test   # a scratch version; B11 reads it back off the floor image
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/rc-agent-recipes-XXXXXX")"
 cleanup() {
   rm -rf "$WORK"
@@ -91,15 +92,15 @@ trap cleanup EXIT
 # The floor is cage/Dockerfile's own floor stage. Its later stages stay in the generated
 # file; --target never builds them.
 cp "$DOCKERFILE" "${WORK}/Dockerfile"
-grep -q '^FROM debian:trixie AS floor$' "${WORK}/Dockerfile" && pass "B0 cage/Dockerfile has a floor stage" \
-  || { fail "B0 floor" "no 'FROM debian:trixie AS floor' line"; finish; }
+grep -q '^FROM floor-base AS floor$' "${WORK}/Dockerfile" && pass "B0 cage/Dockerfile has a floor stage" \
+  || { fail "B0 floor" "no 'FROM floor-base AS floor' line"; finish; }
 for t in claude pi; do
   { echo; echo "FROM floor AS with-${t}"; cat "${REPO}/examples/${t}/Dockerfile.snippet"; } >> "${WORK}/Dockerfile"
 done
 
 _build() { # TARGET TAG
   local log="${WORK}/build-$1.log"
-  if docker build -f "${WORK}/Dockerfile" --target "$1" -t "$2" "$REPO" >"$log" 2>&1; then return 0; fi
+  if docker build -f "${WORK}/Dockerfile" --target "$1" --build-arg "RC_VERSION=${LABEL_VERSION}" -t "$2" "$REPO" >"$log" 2>&1; then return 0; fi
   echo "--- tail of $log ---"; tail -n 30 "$log"; return 1
 }
 # _build_codex BASE TAG: BASE + the codex snippet verbatim, built the way its README says
@@ -127,6 +128,9 @@ _probe_wrapped() {
     || fail "B6 ${t} --version" "$_out"
 }
 _build floor "${TAG}-floor" && pass "B1 floor builds" || { fail "B1 floor" "docker build failed"; finish; }
+_lbl=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "${TAG}-floor" 2>&1)
+[[ "$_lbl" == "$LABEL_VERSION" ]] && pass "B11 --target floor carries the version label (${_lbl})" \
+  || fail "B11 floor version label" "got '${_lbl}', want ${LABEL_VERSION} (rip-cage-n7kw.11.7)"
 _absent=$(docker run --rm --entrypoint /bin/sh "${TAG}-floor" -c 'for c in claude pi node npm; do command -v $c; done; true')
 [[ -z "$_absent" ]] && pass "B2 floor has no claude, pi, node or npm (snippets cannot lean on the base)" \
   || fail "B2 floor" "still has: ${_absent}"

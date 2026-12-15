@@ -43,12 +43,19 @@ _d=$(_drift "$DF")
 [[ -z "$_d" ]] && pass "D1 every recipe block in the default stage is its snippet, byte for byte" || fail "D1 drift" "$_d"
 
 _froms=$(grep -E '^FROM ' "$DF")
-grep -qxE 'FROM debian:trixie AS floor' <<<"$_froms" && pass "D2 a named floor stage exists" || fail "D2 floor stage" "$_froms"
-[[ "$(tail -n1 <<<"$_froms")" == "FROM floor AS default" ]] \
-  && pass "D3 the last stage (what rc build's argv builds, no --target) is FROM floor" || fail "D3 last stage" "$(tail -n1 <<<"$_froms")"
+grep -qxE 'FROM debian:trixie AS floor-base' <<<"$_froms" && grep -qxE 'FROM floor-base AS floor' <<<"$_froms" \
+  && pass "D2 named floor-base and floor stages exist" || fail "D2 floor stages" "$_froms"
+[[ "$(tail -n1 <<<"$_froms")" == "FROM floor-base AS default" ]] \
+  && pass "D3 the last stage (what rc build's argv builds, no --target) is FROM floor-base" || fail "D3 last stage" "$(tail -n1 <<<"$_froms")"
 
-floor_stage() { awk '/^FROM debian:trixie AS floor$/ { on = 1 } /^FROM floor AS default$/ { on = 0 } on' "$1"; }
-default_stage() { awk '/^FROM floor AS default$/ { on = 1 } on' "$1"; }
+# floor_stage spans floor-base and the floor label stage; default_stage is the rest.
+floor_stage() { awk '/^FROM debian:trixie AS floor-base$/ { on = 1 } /^FROM floor-base AS default$/ { on = 0 } on' "$1"; }
+default_stage() { awk '/^FROM floor-base AS default$/ { on = 1 } on' "$1"; }
+# _label_stage FILE -> the floor stage's instructions (comments and blanks dropped).
+_label_stage() { awk '/^FROM floor-base AS floor$/ { on = 1; next } /^FROM / { on = 0 } on' "$1" | grep -v -E '^[[:space:]]*(#|$)'; }
+# shellcheck disable=SC2016  # the literal Dockerfile text, ${RC_VERSION} unexpanded
+_LABEL_LINES='ARG RC_VERSION=""
+LABEL org.opencontainers.image.version="${RC_VERSION}"'
 
 # The floor names no agent in any instruction, with no allowlisted line: the sudoers
 # grant names no agent folder since rip-cage-sk79.3.
@@ -61,6 +68,24 @@ _hits=$(floor_stage "$DF" | grep -n -i -E "$_agent_re" | grep -v -E '^[0-9]+:[[:
 _outside=$(default_stage "$DF" | awk '/^# BEGIN recipe / { skip = 1 } !skip { print } /^# END recipe / { skip = 0 }' \
   | grep -v -E '^[[:space:]]*(#|$)' | grep -i -E '\b(claude|pi)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING' || true)
 [[ -z "$_outside" ]] && pass "D5 no agent instruction in the default stage outside a recipe block" || fail "D5 unpasted agent line" "$_outside"
+
+# D6 (rip-cage-n7kw.11.7): floor and default share floor-base. The floor stage is
+# floor-base plus the version label and nothing else, so the published :floor and the
+# default image cannot fork; the label stays out of floor-base, whose ARG would leak into
+# every default-stage step's cache key and rebuild the agent layers on each release.
+_d6() { # FILE -> one line per broken property
+  [[ "$(_label_stage "$1")" == "$_LABEL_LINES" ]] || echo "floor stage is not exactly the ARG RC_VERSION + version LABEL lines: $(_label_stage "$1" | tr '\n' ';')"
+  # Instructions only (the floor stage's own comment sits above its FROM); no grep -q, which
+  # would exit early and, under pipefail, turn a match into a failed pipeline.
+  awk '/^FROM debian:trixie AS floor-base$/ { on = 1 } /^FROM floor-base AS floor$/ { on = 0 } on' "$1" \
+    | grep -v -E '^[[:space:]]*#' | grep 'RC_VERSION' >/dev/null \
+    && echo "floor-base mentions RC_VERSION (its ARG would reach every default-stage step)"
+  [[ "$(default_stage "$1" | grep -v -E '^[[:space:]]*(#|$)' | tail -n3)" == "${_LABEL_LINES}"$'\n''CMD ["zsh"]' ]] \
+    || echo "the default stage does not end on its own ARG RC_VERSION + version LABEL + CMD"
+  return 0
+}
+_p=$(_d6 "$DF")
+[[ -z "$_p" ]] && pass "D6 floor = floor-base + version label only; default FROM floor-base labels itself" || fail "D6 shared floor-base" "$_p"
 
 # --- R: the checker goes red ------------------------------------------------------------
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/rc-drift-XXXXXX")"; trap 'rm -rf "$WORK"' EXIT
@@ -76,9 +101,17 @@ cp "${REPO}/examples/claude/Dockerfile.snippet" "${WORK}/repo/examples/claude/"
 { cat "${REPO}/examples/pi/Dockerfile.snippet"; echo 'RUN true'; } > "${WORK}/repo/examples/pi/Dockerfile.snippet"
 [[ -n "$(REPO="${WORK}/repo" _drift "$DF")" ]] && pass "R3 a snippet changed without a re-paste is reported" || fail "R3 checker" "snippet drift not reported"
 # D4's grep catches an agent install put back into the floor.
-awk '{ print } /^FROM debian:trixie AS floor$/ { print "RUN npm install -g @anthropic-ai/claude-code" }' "$DF" > "${WORK}/agent-in-floor"
+awk '{ print } /^FROM debian:trixie AS floor-base$/ { print "RUN npm install -g @anthropic-ai/claude-code" }' "$DF" > "${WORK}/agent-in-floor"
 floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -qv -E '^[[:space:]]*#' \
   && pass "R4 an agent install in the floor stage is caught" || fail "R4 floor grep" "agent install not caught"
+# D6 goes red: a RUN added to the floor label stage, the label moved into floor-base
+# (the pre-rip-cage-n7kw.11.7 cost shape), and a default stage that drops its own label.
+awk '{ print } /^FROM floor-base AS floor$/ { print "RUN true" }' "$DF" > "${WORK}/floor-extra"
+[[ -n "$(_d6 "${WORK}/floor-extra")" ]] && pass "R5 an extra instruction in the floor stage is caught" || fail "R5 D6" "extra floor line not caught"
+awk '{ print } /^FROM debian:trixie AS floor-base$/ { print "ARG RC_VERSION=\"\"" }' "$DF" > "${WORK}/arg-in-base"
+[[ -n "$(_d6 "${WORK}/arg-in-base")" ]] && pass "R6 RC_VERSION in floor-base is caught" || fail "R6 D6" "ARG in floor-base not caught"
+grep -v -F 'LABEL org.opencontainers.image.version=' "$DF" > "${WORK}/no-label"
+[[ -n "$(_d6 "${WORK}/no-label")" ]] && pass "R7 a missing version label is caught" || fail "R7 D6" "missing label not caught"
 
 echo "--- Results: ${FAILURES} failure(s) ---"
 [[ $FAILURES -eq 0 ]]

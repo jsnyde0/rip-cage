@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The codex recipe builds on the floor image** (rip-cage-n7kw.11.8). `examples/codex/Dockerfile.snippet` now carries the same guarded node install as the claude and pi snippets, so `FROM ghcr.io/jsnyde0/rip-cage:floor` plus the snippet builds alone. On an image that already has node it installs nothing more.
 
+- **The floor image carries its version label** (rip-cage-n7kw.11.7). `docker build --target floor` and the published `:floor` now set `org.opencontainers.image.version`, and an image built `FROM` the floor inherits it. `cage/Dockerfile` gains a `floor-base` stage: the floor stage is `floor-base` plus the label, and the default stage builds `FROM floor-base` and labels itself, so a release no longer rebuilds the agent layers just to change the label. `--target floor` is unchanged.
+
 ## [0.15.0] - 2026-12-15
 
 A minor release: the base image splits into an agent-free **floor** stage and a default stage that pastes the claude and pi recipes, and the floor is now published too (`:floor`), agent boot wiring moves into recipe **init hooks** (`/etc/rip-cage/init.d`), and `rc` names no agent or secret in its own code. Several changes need action on upgrade; each carries an **UPGRADE NOTE**. **After upgrading, run `rc build`, and rebuild any image you build `FROM rip-cage`.** Three floor-probe and root-exec hardening fixes ride along.
