@@ -689,9 +689,19 @@ RH_LEAKERS=()
 # not test scratch; deleting them here could tear down another live VM.
 # Require BOTH the six-character name and the runtime's directory layout.
 # Everything else remains visible (including an empty .tmpXXXXXX test dir).
+# rip-cage-n7kw.12.10: list with a glob, not find. The scratch root is shared with other seats'
+# gates; find exits 1 when an entry vanishes mid-walk, and under pipefail that aborted the whole
+# gate through _rh_leak_snapshot's $(...). A glob just omits a vanished entry; an entry that
+# persists is still listed, so a real leak is still reported.
 _rh_leak_ls() {
-  find "${TMPDIR:-/tmp}" -mindepth 1 -maxdepth 1 2>/dev/null | while IFS= read -r p; do
+  local root="${TMPDIR:-/tmp}" p
+  root="${root%/}"
+  (
+    shopt -s nullglob dotglob
+    for p in "$root"/*; do printf '%s\n' "$p"; done
+  ) | while IFS= read -r p; do
     case "${p##*/}" in
+      . | ..) continue ;;
       .tmp??????)
         if [[ -d "$p/newroot" && -d "$p/.msb" && -d "$p/proc" && -d "$p/sys" && -d "$p/dev" ]]; then
           continue
@@ -994,6 +1004,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-daemon-restart-policy.sh"        # rip-cage-vpxk: boot-descriptor daemons[].restart — always respawns with a WARNING, never/default starts once, fake daemon via RC_INIT_LIB_ONLY-guarded sourcing, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-cage-host-bridge-probe.sh"       # rip-cage-woox: _rc_probe_host_bridge preset-honoring + msb-first probe order, stubbed getent via RC_INIT_LIB_ONLY-guarded sourcing, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-live-scratch-leak-report.sh"
+  run_test "${SCRIPT_DIR}/test-run-host-leak-snapshot-churn.sh"  # rip-cage-n7kw.12.10: leak snapshot survives a concurrent gate deleting scratch entries
   run_test "${SCRIPT_DIR}/test-host-scratch-root.sh"            # rip-cage-6v34.6: the suite's own scratch root stays short enough for msb's 104-byte socket budget and symlink-free; host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-msb-home-not-pinned.sh"          # rip-cage-uljh: no test pins MSB_HOME to a .microsandbox home unconditionally -- each takes the caller's MSB_HOME first, so a side-by-side run never drives the host's real msb store; host-only static grep
   run_test "${SCRIPT_DIR}/test-rc-test-suite-continuation.sh" # rip-cage-83y6: rc test runs all six in-cage suites (floor-probe, test-safety-stack, test-skills, test-bd-roundtrip, run-recipe-smokes, test-host-tool) even when an earlier one fails; rip-cage-1as6.13/.23: the JSON arm, a zero-check suite and a crashed host preflight each fail it — stubbed msb, host-only, no live cage needed
