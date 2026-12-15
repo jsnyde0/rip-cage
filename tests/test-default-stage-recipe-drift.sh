@@ -50,11 +50,11 @@ grep -qxE 'FROM debian:trixie AS floor' <<<"$_froms" && pass "D2 a named floor s
 floor_stage() { awk '/^FROM debian:trixie AS floor$/ { on = 1 } /^FROM floor AS default$/ { on = 0 } on' "$1"; }
 default_stage() { awk '/^FROM floor AS default$/ { on = 1 } on' "$1"; }
 
-# The floor names no agent in any instruction. One allowlisted line: the sudoers grant's
-# own-agent-dir targets, pending the sudo-pin design (rip-cage-sk79).
+# The floor names no agent in any instruction, with no allowlisted line: the sudoers
+# grant names no agent folder since rip-cage-sk79.3.
 _agent_re='\b(claude|pi)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING|nodesource|npm |\bbun\b|settings\.json|preference-keys|skill-server|init\.d/[0-9]+-'
-_hits=$(floor_stage "$DF" | grep -n -i -E "$_agent_re" | grep -v -E '^[0-9]+:[[:space:]]*#' | grep -v 'own-agent-dir' || true)
-[[ -z "$_hits" ]] && pass "D4 the floor stage has no agent, node or bun instruction (sudoers targets allowlisted)" || fail "D4 floor names an agent" "$_hits"
+_hits=$(floor_stage "$DF" | grep -n -i -E "$_agent_re" | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
+[[ -z "$_hits" ]] && pass "D4 the floor stage has no agent, node or bun instruction" || fail "D4 floor names an agent" "$_hits"
 
 # Outside the pasted blocks, the default stage adds only bun and the version label: an
 # agent line written there instead of in its snippet escapes D1, so it fails here.
@@ -77,7 +77,7 @@ cp "${REPO}/examples/claude/Dockerfile.snippet" "${WORK}/repo/examples/claude/"
 [[ -n "$(REPO="${WORK}/repo" _drift "$DF")" ]] && pass "R3 a snippet changed without a re-paste is reported" || fail "R3 checker" "snippet drift not reported"
 # D4's grep catches an agent install put back into the floor.
 awk '{ print } /^FROM debian:trixie AS floor$/ { print "RUN npm install -g @anthropic-ai/claude-code" }' "$DF" > "${WORK}/agent-in-floor"
-[[ -n "$(floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -v -E '^[[:space:]]*#' | grep -v own-agent-dir)" ]] \
+[[ -n "$(floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -v -E '^[[:space:]]*#')" ]] \
   && pass "R4 an agent install in the floor stage is caught" || fail "R4 floor grep" "agent install not caught"
 
 echo "--- Results: ${FAILURES} failure(s) ---"

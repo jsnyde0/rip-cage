@@ -101,17 +101,18 @@ else
 fi
 
 # --- Test 4: Dockerfile sudoers grants no raw chown ---
-# A raw chown grant follows a symlink at the granted path (rip-cage-rsh9.1);
-# ownership fixes go through the fixed-target own-agent-dir helper instead.
+# A raw chown grant follows a symlink at the granted path (rip-cage-rsh9.1).
+# The agent holds no ownership grant at all: rc hands declared folders over as
+# guest root before init (rip-cage-sk79.3); the grant is the three sysctl argvs.
 echo ""
-echo "-- Test 4: Dockerfile sudoers grants ownership only via own-agent-dir --"
+echo "-- Test 4: Dockerfile sudoers grants no ownership command --"
 SUDOERS_LINE=$(grep 'sudoers.d/agent' "${REPO_ROOT}/cage/Dockerfile")
 if echo "$SUDOERS_LINE" | grep -q '/usr/bin/chown'; then
   fail "sudoers still grants a raw /usr/bin/chown"
-elif echo "$SUDOERS_LINE" | grep -q '/usr/local/lib/rip-cage/own-agent-dir claude'; then
-  pass "sudoers grants ownership only via own-agent-dir (static check)"
+elif echo "$SUDOERS_LINE" | grep -q '/usr/local/lib/rip-cage/'; then
+  fail "sudoers still grants a rip-cage helper: $SUDOERS_LINE"
 else
-  fail "sudoers does not contain the own-agent-dir grant"
+  pass "sudoers grants no ownership command (static check)"
 fi
 if echo "$SUDOERS_LINE" | grep -q 'npm install'; then
   fail "sudoers still contains npm install"
@@ -175,11 +176,13 @@ else
     else
       fail "runtime: sudo chown on /usr/local/bin/dcg was NOT denied (rc=$dcg_rc, out=$dcg_out)"
     fi
-    # Should succeed: the granted ownership helper on its fixed target
-    if msb exec "$CONTAINER" -- sudo -n /usr/local/lib/rip-cage/own-agent-dir claude </dev/null 2>/dev/null; then
-      pass "runtime: sudo own-agent-dir claude allowed"
+    # The agent's whole grant is the three sysctl argvs (rip-cage-sk79.3).
+    _sl=$(msb exec "$CONTAINER" -- sudo -n -l </dev/null 2>/dev/null | sed -n '/may run the following/,$p' | grep -o '/usr/[^,]*' | sed 's/[[:space:]]*$//' | sort)
+    _want=$(printf '%s\n' '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti\=0' '/usr/sbin/sysctl -w vm.compact_memory\=1' '/usr/sbin/sysctl -w vm.drop_caches\=3' | sort)
+    if [[ "$_sl" == "$_want" ]]; then
+      pass "runtime: sudo -n -l lists exactly the three sysctl argvs"
     else
-      fail "runtime: sudo own-agent-dir claude denied"
+      fail "runtime: sudo -n -l is not the three sysctl argvs: $(echo "$_sl" | tr '\n' '|')"
     fi
   fi
 fi

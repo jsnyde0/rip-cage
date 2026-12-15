@@ -33,10 +33,9 @@ trap 'exit 100' TERM INT HUP PIPE
 # init's own copy is gone). Upgrade trigger: a third hook needing it, then a shared floor
 # helper is considered.
 
-# Fix ownership of the mount parent msb may create as root. own-agent-dir is the floor's
-# only ownership grant (ADR-002 D12): it refuses a symlink anywhere in the path, so a
-# caller-side -L check is not needed. Runs first: every step below writes ~/.claude.
-sudo -n /usr/local/lib/rip-cage/own-agent-dir claude 2>/dev/null || true
+# ~/.claude and ~/.claude-state, when msb creates them root-owned for a mount, are handed
+# to agent before init by rc's own-dir step (owned_dirs[] in this recipe's boot fragment,
+# rip-cage-sk79.3); the agent holds no ownership sudo grant (ADR-002 D12).
 
 # _rc_mount_holding PATH: prints the nearest mountpoint at PATH or at one of
 # its ancestors below "/", and returns 0; returns 1 when none is. A path under
@@ -337,7 +336,6 @@ if _is_mountpoint /home/agent/.claude/projects \
     echo "[rip-cage] Warning: RC_HOST_WORKSPACE unset — sessions will land under -workspace/ on host (not unified with host project key)" >&2
   fi
 elif [ -d /home/agent/.claude-state ]; then
-  sudo -n /usr/local/lib/rip-cage/own-agent-dir claude-state 2>/dev/null || true
   for dir in projects sessions; do
     # Under a whole-~/.claude mount these are the HOST's own dirs: sessions
     # already persist there, and a link would land inside them (rip-cage-5fny).

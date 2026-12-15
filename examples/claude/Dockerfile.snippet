@@ -91,6 +91,7 @@ RUN rc-boot-merge /tmp/claude-boot.json && rm -f /tmp/claude-boot.json
 
 USER agent
 # Mount targets, created as the agent so they are agent-owned; a mount msb creates
-# root-owned is handed back by 10-claude (`sudo own-agent-dir claude`). ~/.claude/projects
+# root-owned is handed back before init by rc's own-dir step (owned_dirs[] in
+# boot-fragment.json). ~/.claude/projects
 # is the parent of the template's narrowed per-project mount (ADR-027 D5).
 RUN mkdir -p /home/agent/.claude /home/agent/.claude/projects /home/agent/.claude-state

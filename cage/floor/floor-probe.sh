@@ -224,11 +224,7 @@ fi
 # host-side that this list and that Dockerfile line still say the same thing —
 # so the two cannot drift apart without a red host suite. Change one, change
 # both.
-_rc_floor_sudo_expected='/usr/local/lib/rip-cage/own-agent-dir claude
-/usr/local/lib/rip-cage/own-agent-dir claude-state
-/usr/local/lib/rip-cage/own-agent-dir mise
-/usr/local/lib/rip-cage/own-agent-dir pi-agent
-/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0
+_rc_floor_sudo_expected='/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0
 /usr/sbin/sysctl -w vm.compact_memory=1
 /usr/sbin/sysctl -w vm.drop_caches=3'
 # Every command in that list is granted under this runas and these tags, as
@@ -336,7 +332,6 @@ fi
 #   /usr/local/bin/bd-real           `COPY --from=go-builder`: the real binary the wrapper defers to
 #   /usr/local/bin/init-rip-cage.sh  `COPY cage/init/init-rip-cage.sh`: this probe's own caller
 #   /usr/local/bin/host-tool         `COPY cage/substrate/host-tool`: the host-tool line's in-cage client (ADR-032 D6)
-#   /usr/local/lib/rip-cage/own-agent-dir      `COPY cage/substrate/own-agent-dir`: what the agent's ownership sudo grant runs
 #   /usr/local/lib/rip-cage/floor-probe.sh     `COPY cage/floor/floor-probe.sh`: this probe itself
 #
 # Paths a composed recipe provisions — checked only when present, because a
@@ -355,7 +350,6 @@ _rc_floor_guard_paths=(
   /usr/local/bin/bd-real
   /usr/local/bin/init-rip-cage.sh
   /usr/local/bin/host-tool
-  /usr/local/lib/rip-cage/own-agent-dir
   /usr/local/lib/rip-cage/floor-probe.sh
   /etc/ssh/ssh_known_hosts
   /etc/ssh/ssh_config.d/00-rip-cage.conf
@@ -523,6 +517,66 @@ if [ -f "$_rc_floor_wrapper" ] && [ -f "$_rc_floor_descriptor" ]; then
         "'${_rc_floor_tool}' resolves to '${_rc_floor_tool_resolved}', which is not the floor's launch wrapper — the wrapper is shadowed or replaced$(_rc_floor_shadow_hint "$_rc_floor_tool_resolved")"
     fi
   done <<<"$(jq -r '(.tools // [])[] | .name // empty' "$_rc_floor_descriptor" 2>/dev/null)"
+fi
+
+# ---------------------------------------------------------------------------
+# owned-dirs (cage/boot/boot.json and recipes' fragments: the top-level
+# owned_dirs[]; rip-cage-sk79.3, sk79 D6)
+# ---------------------------------------------------------------------------
+# rc up runs this probe, then own-dir as guest root over owned_dirs[], handing
+# each folder to its user. own-dir refuses a bad entry itself; this is the
+# floor's own fail-closed check on the built image, so a descriptor that names a
+# path outside its user's home refuses the boot before own-dir ever runs.
+# Each entry: an object with a user in passwd that is not root or uid 0, whose
+# home is a direct child of /home, and a normalised absolute path with no '..'
+# that is component-wise strictly under that home (/home/agent2 is not under
+# /home/agent).
+if [ -f "$_rc_floor_descriptor" ]; then
+  if ! _rc_floor_od=$(jq -r '
+        if (has("owned_dirs") | not) then empty
+        elif (.owned_dirs | type) != "array" then "!bad\towned_dirs is not a list"
+        else .owned_dirs[]
+          | if type == "object"
+               and ((keys - ["user", "path", "recursive"]) | length) == 0
+               and (.user | type) == "string" and (.user | test("^[A-Za-z0-9._][A-Za-z0-9._-]*$"))
+               and (.path | type) == "string" and (.path | test("^/[^\n\t]*$"))
+               and ((has("recursive") | not) or (.recursive | type) == "boolean")
+            then "\(.user)\t\(.path)"
+            else "!bad\tmalformed entry \(tojson)" end
+        end' "$_rc_floor_descriptor" 2>/dev/null); then
+    _rc_floor_od=$'!bad\tthe boot descriptor does not parse'
+  fi
+  _rc_floor_od_n=0
+  _rc_floor_od_bad=""
+  while IFS=$'\t' read -r _rc_floor_od_u _rc_floor_od_p; do
+    [ -z "${_rc_floor_od_u}${_rc_floor_od_p}" ] && continue
+    _rc_floor_od_n=$((_rc_floor_od_n + 1))
+    if [ "$_rc_floor_od_u" = "!bad" ]; then
+      _rc_floor_od_bad+="${_rc_floor_od_p}; "; continue
+    fi
+    _rc_floor_od_pw=$(getent passwd "$_rc_floor_od_u" 2>/dev/null || true)
+    _rc_floor_od_uid=$(printf '%s' "$_rc_floor_od_pw" | cut -d: -f3)
+    _rc_floor_od_home=$(printf '%s' "$_rc_floor_od_pw" | cut -d: -f6)
+    if [ -z "$_rc_floor_od_pw" ]; then
+      _rc_floor_od_bad+="${_rc_floor_od_p}: user ${_rc_floor_od_u} is not in passwd; "
+    elif [ "$_rc_floor_od_u" = "root" ] || [ "$_rc_floor_od_uid" = "0" ]; then
+      _rc_floor_od_bad+="${_rc_floor_od_p}: user ${_rc_floor_od_u} is root or uid 0; "
+    elif ! [[ "$_rc_floor_od_home" =~ ^/home/[^/]+$ ]] || [[ "$_rc_floor_od_home" =~ ^/home/\.\.?$ ]]; then
+      _rc_floor_od_bad+="${_rc_floor_od_p}: home ${_rc_floor_od_home} of ${_rc_floor_od_u} is not a direct child of /home; "
+    elif [[ "/${_rc_floor_od_p}/" == */../* ]]; then
+      _rc_floor_od_bad+="${_rc_floor_od_p}: contains '..'; "
+    elif [[ "${_rc_floor_od_p}/" == *//* || "${_rc_floor_od_p}/" == */./* ]]; then
+      _rc_floor_od_bad+="${_rc_floor_od_p}: has an empty or '.' component; "
+    elif [[ "$_rc_floor_od_p" != "${_rc_floor_od_home}/"?* ]]; then
+      _rc_floor_od_bad+="${_rc_floor_od_p}: not under ${_rc_floor_od_u}'s home ${_rc_floor_od_home}; "
+    fi
+  done <<<"$_rc_floor_od"
+  if [ -z "$_rc_floor_od_bad" ]; then
+    check "owned-dirs" "pass" "${_rc_floor_od_n} entr$([ "$_rc_floor_od_n" = 1 ] && echo y || echo ies) under their users' homes"
+  else
+    check "owned-dirs" "fail" \
+      "the boot descriptor's owned_dirs would hand over a folder rc must not: ${_rc_floor_od_bad%; } — fix the fragment that declares it (rc-boot-merge)"
+  fi
 fi
 
 # ---------------------------------------------------------------------------

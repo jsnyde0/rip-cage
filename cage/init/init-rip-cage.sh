@@ -492,12 +492,8 @@ if [ -r /workspace ]; then
   fi
   if [ -n "$_found_tool" ]; then
     echo "[rip-cage] Toolchain: detected /workspace/$_found_tool — running mise install"
-    # Ensure cache volume is writable by agent — guard on actual ownership mismatch to
-    # avoid a recursive chown on every boot once the shared cache grows large.
-    if [ ! -L /home/agent/.local/share/mise ] \
-       && [ "$(stat -c %U /home/agent/.local/share/mise 2>/dev/null)" != "agent" ]; then
-      sudo -n /usr/local/lib/rip-cage/own-agent-dir mise 2>/dev/null || true
-    fi
+    # The mise cache volume was handed to agent before init by rc's own-dir step
+    # (owned_dirs[] in /etc/rip-cage/boot.json, rip-cage-sk79.3).
     # Fail-loud on install errors so the agent sees them; but don't block container start —
     # a broken lockfile shouldn't render the whole cage unusable.
     if (cd /workspace && mise install 2>&1 | tee /tmp/mise-install.log); then

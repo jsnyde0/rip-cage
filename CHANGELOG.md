@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **UPGRADE NOTE: the agent's sudo is now three sysctl commands; rc hands mount folders to the agent before init** (rip-cage-sk79.3). A folder msb creates root-owned (a mount's parent, a named volume) used to be handed back by init and the claude and pi hooks through `sudo own-agent-dir`. Now the boot descriptor declares them in a top-level `owned_dirs[]` (`{user, path, recursive}`; the base image declares `~/.local/share/mise`, the claude fragment `~/.claude` and `~/.claude-state`, the pi fragment `~/.pi/agent`), and `rc up` runs the floor probe and then hands each folder to its user as guest root, before init. The `own-agent-dir` helper and its four sudo lines are gone; `sudo -n -l` lists only the three sysctl argvs. What you see changes:
+  - `rc up` runs the floor probe before init as well as inside it. A probe failure, or an `owned_dirs` entry own-dir refuses, stops `rc up` before init with an `Error:` line; the old hooks only warned. A symlink planted where a declared folder should be now refuses the boot.
+  - The floor probe gains an `owned-dirs` check: every entry must name a non-root user and a path strictly under that user's home. `rc-boot-merge` refuses a fragment whose `owned_dirs` is malformed.
+  - A hook of your own that calls `sudo own-agent-dir` now fails, since the grant is gone. Declare the folder in its boot fragment's `owned_dirs` instead, then `rc build`.
+
 - **rc names no agent in four more places; the agent names two safety checks read are now a shipped list** (rip-cage-n7kw.16.1). What you see changes:
   - **`rc doctor`'s in-cage `auth` probe checks every `env:` variable your cage config binds to a secret** (any value carrying `$` then `MSB_<NAME>` for a declared secret), instead of looking for `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` by name. With the shipped template it still checks `CLAUDE_CODE_OAUTH_TOKEN`. A cage whose config binds no secret to an env var (an API key passed with `--env-file`) now reads `n/a` where it read OK or FAIL.
   - **`rc up` no longer forwards `PI_SKIP_VERSION_CHECK` or `PI_CACHE_RETENTION` from your shell.** Put them in the cage config's `env:` block; the template shows the lines.
