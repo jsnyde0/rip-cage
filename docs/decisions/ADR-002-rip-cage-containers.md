@@ -334,7 +334,7 @@ The base image includes `bd` CLI and Dolt, enabling beads-based issue tracking i
 
 > [ADR-029: UNAFFECTED — the scoped-sudo posture is an in-guest floor item independent of the container-vs-microVM boundary and is not itself reversed or retired.]
 
-**Firmness: FIRM** *(evolved 2026-11-09, rip-cage-rsh9.1 — human ruling option A: apt-get/dpkg dropped; the raw `chown` lines replaced by the no-follow `own-agent-dir` helper; the grant admits no root-code-execution path. Evolved 2026-12-15, rip-cage-sk79 design D7 — human ruling YES recorded on rip-cage-sk79's notes: the four `own-agent-dir` lines leave the grant; folder handoff and declared-user starts move to host-run root steps; the floor ships the `as-agent` setuid helper)*
+**Firmness: FIRM** *(evolved 2026-11-09, rip-cage-rsh9.1 — human ruling option A: apt-get/dpkg dropped; the raw `chown` lines replaced by the no-follow `own-agent-dir` helper; the grant admits no root-code-execution path. Evolved 2026-12-15, rip-cage-sk79 design D7 — human ruling YES recorded on rip-cage-sk79's notes: the four `own-agent-dir` lines leave the grant; folder handoff and declared-user starts move to host-run root steps; the floor ships the `as-agent` setuid helper. **Implementation status:** decided, not yet shipped. Release 0.15.0 still ships the four `own-agent-dir` lines and no `as-agent`; the code lands with epic rip-cage-sk79, release 0.16.0)*
 
 **Added:** 2026-03-26 (review finding). **Evolved** 2026-11-09 and 2026-12-15 (above).
 
