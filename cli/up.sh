@@ -1618,7 +1618,10 @@ _up_projection_rows_load() {
   fi
   while IFS= read -r _line || [[ -n "$_line" ]]; do
     _n=$((_n + 1))
-    _line="${_line%%#*}"
+    if [[ "$_line" == *$'\r'* ]]; then _bad+="  line ${_n}: carries a carriage return (CRLF line ending?); save the list with LF endings"$'\n'; continue; fi
+    # '#' starts a comment only at line start or after whitespace, so a path may hold one
+    [[ "$_line" == \#* ]] && _line=""
+    _line="${_line%%[[:space:]]#*}"
     read -r _verb _a _b _c _d <<<"$_line"
     [[ -n "$_verb" ]] || continue
     case "$_verb" in
@@ -1642,6 +1645,9 @@ _up_projection_rows_load() {
       /?*) ;;
       *) _bad+="  line ${_n}: PATH '${_p}' is neither ~/... nor absolute"$'\n'; continue ;;
     esac
+    case "/${_p}/" in
+      */../*) _bad+="  line ${_n}: PATH '${_p}' holds a '..' segment; write the path without it"$'\n'; continue ;;
+    esac
     _p="${_p%/}"
     case "$_verb" in
       offer) _tbl+="offer"$'\t'"${_a}"$'\t'"${_b}"$'\t'"${_p}"$'\n' ;;
@@ -1658,13 +1664,17 @@ _up_projection_rows_load() {
 
 # _up_projection_table -- the loaded list: _UP_PROJECTION_ROWS when rc up has
 # loaded it (the refusal point, cmd_up), else a fresh load (a direct caller).
+# A failed fresh load returns non-zero (a caller must not read it as an empty
+# list: the never/narrow predicates would fail open).
 _up_projection_table() {
+  local _t
   # $(...) strips the last newline of the stored copy; put it back so a reader
   # sees the final entry.
   if [[ -n "${_UP_PROJECTION_ROWS+x}" ]]; then
     [[ -z "$_UP_PROJECTION_ROWS" ]] || printf '%s\n' "$_UP_PROJECTION_ROWS"
   else
-    _up_projection_rows_load
+    _t=$(_up_projection_rows_load) || return 1
+    [[ -z "$_t" ]] || printf '%s\n' "$_t"
   fi
 }
 
@@ -1673,10 +1683,11 @@ _up_projection_table() {
 # adds none of these to the create argv (rip-cage-1spv); it only reads the
 # list to tell the operator which config rows a host has a source for.
 _up_projection_pieces() {
-  local _v _a _b _c
+  local _v _a _b _c _tbl
+  _tbl=$(_up_projection_table) || return 1
   while IFS=$'\t' read -r _v _a _b _c; do
     [[ "$_v" == offer ]] && printf '%s\t%s\t%s\n' "$_a" "$_b" "$_c"
-  done < <(_up_projection_table)
+  done <<<"$_tbl"
   return 0
 }
 
@@ -1882,9 +1893,10 @@ _up_home_forms() {
 # lies inside a `never` path of the projection-rows list (ADR-027 D5: the
 # shipped list names the agent stores and credentials no row is offered for).
 # HOST as written and resolved are both compared, against the listed path with
-# HOME as written and resolved.
+# HOME as written and resolved. A list that cannot load answers 0 (fail closed).
 _up_agent_state_forbidden() {
-  local _src="$1" _real _v _p _why _hf _pf
+  local _src="$1" _real _v _p _why _hf _pf _tbl
+  _tbl=$(_up_projection_table) || { _UP_ROW_WHY="the projection-rows list could not be loaded"; return 0; }
   _real=$(realpath "$_src" 2>/dev/null) || _real="$_src"
   while IFS=$'\t' read -r _v _p _why; do
     [[ "$_v" == never ]] || continue
@@ -1896,7 +1908,7 @@ _up_agent_state_forbidden() {
         return 0
       fi
     done < <(_up_home_forms)
-  done < <(_up_projection_table)
+  done <<<"$_tbl"
   return 1
 }
 
@@ -1939,8 +1951,10 @@ _up_row_suggestable() {
 # HOME (~/code), inside or equal ~/.config, $XDG_CONFIG_HOME or a `narrow`
 # path of the projection-rows list (the agent-state dirs), or the guest side
 # is .rc-context or an ancestor of it (a row there would hide the staging dir).
+# A list that cannot load answers 0 (fail closed: narrower is the safe side).
 _up_row_narrow_p() {
-  local _tp="$1" _rp="$2" _hf _xdg _v _p
+  local _tp="$1" _rp="$2" _hf _xdg _v _p _tbl
+  _tbl=$(_up_projection_table) || return 0
   [[ "/home/agent/.rc-context/" == "${_rp}/"* ]] && return 0
   _xdg="${XDG_CONFIG_HOME:-}"
   while IFS= read -r _hf; do
@@ -1951,7 +1965,7 @@ _up_row_narrow_p() {
       [[ "$_v" == narrow ]] || continue
       [[ "$_p" == "${HOME}/"* ]] && _p="${_hf}/${_p#"${HOME}"/}"
       _up_in_or_under "$_tp" "$_p" && return 0
-    done < <(_up_projection_table)
+    done <<<"$_tbl"
   done < <(_up_home_forms)
   [[ -n "$_xdg" ]] && _up_in_or_under "$_tp" "${_xdg%/}" && return 0
   return 1

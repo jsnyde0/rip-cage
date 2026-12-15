@@ -25,8 +25,11 @@
 # another copy or silently skips a line. A file with no entries is valid: rc
 # then offers nothing and withholds nothing.
 #
-# GRAMMAR — one entry per line, fields split on whitespace, `#` starts a
-# comment. PATH is `~/...` (under $HOME) or absolute, with no whitespace.
+# GRAMMAR — one entry per line, fields split on whitespace. `#` starts a
+# comment only at the start of a line or after whitespace; inside a PATH it is
+# part of the path. PATH is `~/...` (under $HOME) or absolute, with no
+# whitespace and no `..` segment. A line holding a carriage return (CRLF
+# endings) is malformed.
 #
 #   offer NAME KIND PATH
 #       Offer the host PATH as the row "<resolved PATH>:/home/agent/.rc-context/NAME:ro".

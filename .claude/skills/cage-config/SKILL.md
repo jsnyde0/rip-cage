@@ -208,6 +208,8 @@ line in your copy plus a commented row for it in the config; no `rc` edit.
 [ -f "${CONF:-}" ] || { echo "set CONF to your cage config file first"; exit 1; }
 LIST="${RC_PROJECTION_ROWS:-${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/projection-rows}"
 [ -n "${RC_PROJECTION_ROWS:-}" ] || [ -f "$LIST" ] \
+  || command -v "${RC:-rc}" >/dev/null || { echo "rc not on PATH: set RC=/path/to/rc"; exit 1; }
+[ -n "${RC_PROJECTION_ROWS:-}" ] || [ -f "$LIST" ] \
   || LIST="$(dirname "$(realpath "$(command -v "${RC:-rc}")")")/share/rip-cage/projection-rows"
 [ -r "$LIST" ] || { echo "no readable projection-rows list at $LIST"; exit 1; }
 MAP="$(mktemp)"; DONE="$(mktemp)"

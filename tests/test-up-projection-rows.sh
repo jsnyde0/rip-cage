@@ -590,7 +590,9 @@ RC_PROJECTION_ROWS="$T/no-such-rows" run_up --output json up --dry-run --conf "$
 _n_ok=1
 for _bad in "offer skills dir" "offer sk/ills dir ~/.claude/skills" "offer skills folder ~/.claude/skills" \
             "offer skills dir .claude/skills" "never ~/.claude/projects" "narrow" "narrow ~/a ~/b" "mount skills dir ~/x" \
-            "offer skills dir ~/.claude/skills extra"; do
+            "offer skills dir ~/.claude/skills extra" \
+            $'offer skills dir ~/.claude/skills\r' $'never ~/.claude/projects why\r' $'narrow ~/a\r' \
+            "offer skills dir ~/../etc" "never ~/a/../.ssh why" "narrow /x/../y" "narrow ~/.."; do
   printf '# header\n%s\n' "$_bad" > "$T/rows-bad"
   RC_PROJECTION_ROWS="$T/rows-bad" run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
   if [[ "$EX" -eq 0 || "$ERR" != *"$T/rows-bad"* || "$ERR" != *"line 2"* || -n "$(msb_calls)" ]]; then
@@ -598,6 +600,30 @@ for _bad in "offer skills dir" "offer sk/ills dir ~/.claude/skills" "offer skill
   fi
 done
 [[ "$_n_ok" == 1 ]] && pass "N8: every malformed line refuses before any msb call, naming the file and line" || fail "N8"
+# '#' starts a comment only at line start or after whitespace: a '#' inside a path is kept
+printf 'offer x dir ~/a#b\nnever ~/c#d why # trailing\nnarrow ~/e#f # note\n' > "$T/rows-hash"
+_hash=$(RC_PROJECTION_ROWS="$T/rows-hash" bash -c 'source "$1/rc"; _up_projection_rows_load' _ "$REPO_ROOT" 2>&1)
+_want=$(printf 'offer\tx\tdir\t%s/a#b\nnever\t%s/c#d\twhy\nnarrow\t%s/e#f' "$HOME" "$HOME" "$HOME")
+[[ "$_hash" == "$_want" ]] && pass "N8b: '#' inside a path is kept; a comment after whitespace is stripped" || fail "N8b: got ${_hash}"
+# an unreadable list refuses (skipped as root: root reads anything)
+if [[ "$(id -u)" -eq 0 ]]; then
+  echo "SKIP: N8c (root reads a chmod 000 file)"
+else
+  printf 'narrow ~/a\n' > "$T/rows-000"; chmod 000 "$T/rows-000"
+  RC_PROJECTION_ROWS="$T/rows-000" run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
+  chmod 600 "$T/rows-000"
+  if [[ "$EX" -ne 0 && "$ERR" == *"not a readable file"* && "$ERR" == *"$T/rows-000"* && -z "$(msb_calls)" ]]; then
+    pass "N8c: an unreadable list refuses before any msb call, naming the file"
+  else
+    fail "N8c: exit=${EX} err=${ERR}"
+  fi
+fi
+# the predicates fail closed when the list cannot load and no table is preloaded
+printf 'narrow\n' > "$T/rows-malformed"
+_r=$(RC_PROJECTION_ROWS="$T/rows-malformed" bash -c 'source "$1/rc"; unset _UP_PROJECTION_ROWS
+  _up_agent_state_forbidden "$HOME/anything" && echo forbidden-closed || echo forbidden-OPEN
+  _up_row_narrow_p "$HOME/code/x/y" /home/agent/x && echo narrow-closed || echo narrow-OPEN' _ "$REPO_ROOT" 2>/dev/null)
+[[ "$_r" == $'forbidden-closed\nnarrow-closed' ]] && pass "N8d: with the list unloadable and no preloaded table, forbidden/narrow answer yes (fail closed)" || fail "N8d: ${_r}"
 # the cage-config skill's step 1 reads the same list: a data-only piece is filled too
 if [[ -n "${STEP1:-}" ]]; then
   mk_conf "$T/conf/n11.yaml"
@@ -607,6 +633,13 @@ if [[ -n "${STEP1:-}" ]]; then
     pass "N11: skill step 1 uncomments a made-up tool's row from the data file"
   else
     fail "N11: $(cat "$T/n11.out"; grep -n mytool "$T/conf/n11.yaml")"
+  fi
+  # rc off PATH, RC unset, no operator list: the step says what to set, not a relative-path error
+  _x=0; env -u RC -u RC_PROJECTION_ROWS PATH="/usr/bin:/bin" CONF="$T/conf/n11.yaml" bash -c "set -euo pipefail; $STEP1" >"$T/n12.out" 2>&1 || _x=$?
+  if [[ "$_x" -ne 0 ]] && grep -qF "rc not on PATH: set RC=/path/to/rc" "$T/n12.out"; then
+    pass "N12: skill step 1 with rc off PATH prints the RC hint"
+  else
+    fail "N12: exit=${_x} out=$(cat "$T/n12.out")"
   fi
 fi
 # fail closed: no list anywhere (an install missing its shipped copy)
