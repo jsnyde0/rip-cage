@@ -78,11 +78,11 @@ A cage already running does not pick this up live — the value is read once, at
 ### `rc doctor`
 
 ```
-  auth           : OK — CLAUDE_CODE_OAUTH_TOKEN present (msb --secret-injected, non-possession)
+  auth           : OK — CLAUDE_CODE_OAUTH_TOKEN present (msb --secret placeholder, non-possession)
   auth (host)    : OK — CCTOK (0600 files or exported)
 ```
 
-`auth` is the in-cage probe: OK when `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` is present in-cage, FAIL otherwise (needs a live cage). `auth (host)` is the host-side counterpart: the same check `rc auth` runs, looping every secret the cage's config declares (`n/a` when it declares none, so an API-key cage never shows FAIL; FAIL names the first bad one). JSON: `probes.host_auth`, next to `probes.auth`. `rc doctor` needs an existing cage; before anything boots, run `rc auth` directly.
+`auth` is the in-cage probe (needs a live cage). It reads the cage's config and checks every `env:` variable that carries a declared secret's placeholder (`$` then `MSB_<NAME>`): OK when each is set in-cage, FAIL naming the missing ones. With the shipped template that is `CLAUDE_CODE_OAUTH_TOKEN`, bound to `CCTOK`. `n/a` when the config binds no secret to an env var (a cage that passes `ANTHROPIC_API_KEY` with `--env-file` has nothing for it to check); WARN when the config cannot be read. rc names no agent's variable here. `auth (host)` is the host-side counterpart: the same check `rc auth` runs, looping every secret the cage's config declares (`n/a` when it declares none, so an API-key cage never shows FAIL; FAIL names the first bad one). JSON: `probes.host_auth`, next to `probes.auth`. `rc doctor` needs an existing cage; before anything boots, run `rc auth` directly.
 
 ---
 
@@ -98,13 +98,13 @@ Full model for credentials you nominate yourself, including the shapes `--secret
 
 ## pi auth
 
-**rc never mounts the host's `~/.pi/agent/auth.json`.** That file holds every login the operator's pi has made, the Anthropic subscription included, and a read-write bind would let the guest rewrite a host file. `rc up` sets `PI_CODING_AGENT_DIR=/home/agent/.pi/agent` (a cage-local dir, [ADR-019](../decisions/ADR-019-pi-coding-agent-support.md) D1) and stamps the constant label `rc.auth.credential-mounts.pi=none`; the cage-config skill never writes a row for it either.
+**rc never mounts the host's `~/.pi/agent/auth.json`.** That file holds every login the operator's pi has made, the Anthropic subscription included, and a read-write bind would let the guest rewrite a host file. pi's state dir is `PI_CODING_AGENT_DIR=/home/agent/.pi/agent`, cage-local ([ADR-019](../decisions/ADR-019-pi-coding-agent-support.md) D1; the pi recipe's Dockerfile snippet sets it, and `rc up` still sets it until the stock image carries that line). The cage-config skill never writes a row for `auth.json` either.
 
 **Provider API keys ride msb `secrets:`** in the project config, the same mechanism as the Claude login above: a `secrets:` entry binds the key to the provider's host, an `env:` line exposes the placeholder under the variable name pi reads (for example `OPENROUTER_API_KEY`), and `network.allow` carries the provider's `:tcp:443` line. The guest holds only the placeholder. How to write the entry and where the value lives on the host: the [`cage-config`](../../.claude/skills/cage-config/SKILL.md) skill.
 
 **Subscription logins** (openai-codex) ride the same `secrets:` path: the operator's host pi keeps the real token fresh, and `examples/pi-providers/codex-secret.sh` copies it into a secret file and writes the placeholder `auth.json` the cage mounts `:ro`. Recipe: [`pi-providers.md`](../../.claude/skills/cage-config/recipes/pi-providers.md).
 
-**Providers.** pi supports OpenAI, Gemini, Mistral, Groq, Cerebras, xAI, OpenRouter, Azure OpenAI and more — see [pi's provider docs](https://github.com/mariozechner/pi-coding-agent/blob/main/docs/providers.md). A provider key exported in the host shell does **not** reach the guest: `rc up` forwards no provider API-key variable, so a `secrets:` binding is the non-possession path for a provider key ([ADR-019](../decisions/ADR-019-pi-coding-agent-support.md) D5). Two explicit acts put the real key in the guest (possession): `rc up --env-file` ("API key — still possession" above), or a literal value in the config's `env:` block — rc does not check that an `env:` value is an msb placeholder. `rc up` forwards only the non-secret pi knobs `PI_SKIP_VERSION_CHECK` and `PI_CACHE_RETENTION`.
+**Providers.** pi supports OpenAI, Gemini, Mistral, Groq, Cerebras, xAI, OpenRouter, Azure OpenAI and more — see [pi's provider docs](https://github.com/mariozechner/pi-coding-agent/blob/main/docs/providers.md). A provider key exported in the host shell does **not** reach the guest: `rc up` forwards no provider API-key variable, so a `secrets:` binding is the non-possession path for a provider key ([ADR-019](../decisions/ADR-019-pi-coding-agent-support.md) D5). Two explicit acts put the real key in the guest (possession): `rc up --env-file` ("API key — still possession" above), or a literal value in the config's `env:` block — rc does not check that an `env:` value is an msb placeholder. `rc up` forwards no pi variable from your shell; a knob such as `PI_SKIP_VERSION_CHECK` is an `env:` line in the cage config (the template shows it).
 
 **A cage created before this change** carries the old read-write `auth.json` mount until `rc up --replace` recreates it; `rc up` on such a cage resumes it as-is and does not flag the mount.
 

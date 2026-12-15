@@ -314,8 +314,10 @@ _p_expect() { printf '%s\n' "$POP_ARGV" | grep -qxF -- "$1" || _p_missing+=" [$1
 _p_absent() { ! printf '%s\n' "$POP_ARGV" | grep -qF -- "$1" || _p_missing+=" [unexpected: $1]"; }
 _p_expect "GIT_AUTHOR_NAME=Fixture User"
 _p_expect "GIT_AUTHOR_EMAIL=fixture@example.invalid"
-_p_expect "PI_SKIP_VERSION_CHECK=1"
-_p_expect "PI_CACHE_RETENTION=short"
+_p_absent "PI_SKIP_VERSION_CHECK="   # rc forwards no agent knob (rip-cage-n7kw.16.1 (c)); the fixture exports it
+_p_absent "PI_CACHE_RETENTION="
+_p_absent "rc.auth.credential-mounts.claude"  # no per-agent posture label (rip-cage-n7kw.16.1 (d))
+_p_absent "rc.auth.credential-mounts.pi"
 _p_expect "BEADS_DOLT_SERVER_MODE=1"
 _p_expect "BEADS_DOLT_SERVER_HOST=host.microsandbox.internal"
 _p_expect "BEADS_DOLT_SERVER_PORT=3307"

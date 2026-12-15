@@ -253,9 +253,7 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 | `-e RC_MULTIPLEXER=*` | mechanic | - | always: the multiplexer name, `none` by default |
 | `-e RC_HOST_WORKSPACE=*` | mechanic | - | always: the host project path; an init hook may derive what it needs from it (the claude hook derives Claude's project key, to unify the session key) |
 | `-e CAGE_HOST_ADDR=host.microsandbox.internal` | mechanic | - | always: the host-gateway hostname |
-| `-e PI_CODING_AGENT_DIR=/home/agent/.pi/agent` | mechanic | - | always: `/home/agent/.pi/agent`, pi's own default made visible |
-| `-e PI_SKIP_VERSION_CHECK=*` | mechanic | - | only when set in your shell: forwarded as is |
-| `-e PI_CACHE_RETENTION=*` | mechanic | - | only when set in your shell: forwarded as is |
+| `-e PI_CODING_AGENT_DIR=/home/agent/.pi/agent` | mechanic | - | always: pi's own default made visible; goes once the stock image carries the pi recipe's ENV line (rip-cage-n7kw.11.2) |
 | `-e GIT_AUTHOR_NAME=*` | mechanic | - | only when `git config user.name` is set on the host |
 | `-e GIT_AUTHOR_EMAIL=*` | mechanic | - | only when `git config user.email` is set on the host |
 | `-e BEADS_DOLT_SERVER_MODE=1` | mechanic | - | the project's `.beads/metadata.json` names a Dolt server mode |
@@ -270,8 +268,6 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 | `--label rc.session.multiplexer=*` | mechanic | - | always |
 | `--label rc.egress.config-override=*` | mechanic | - | always |
 | `--label rc.auth.credential-mounts=real` | mechanic | - | always: a constant posture label |
-| `--label rc.auth.credential-mounts.claude=none` | mechanic | - | always: a constant posture label |
-| `--label rc.auth.credential-mounts.pi=none` | mechanic | - | always: a constant posture label |
 
 **Not on the argv, so not rows.** Your agent setup: `~/.claude/skills`, `commands`, `agents`, both `CLAUDE.md` files, the pi instruction text (`skills`, `prompts`, `roles`, `AGENTS.md`, `SYSTEM.md`, `APPEND_SYSTEM.md`) and the targets of symlinks inside them are lines in **your config** ([Agent setup](#agent-setup-skills-commands-agents-claudemd-pi)), never `rc` additions. Reading and exporting the CCTOK setup-token for msb `--secret` happens in `rc`'s own process, not on the command line. A protected file inside a read-only mount is covered in-guest after boot and never reaches msb (`Would cover <path> in-guest`). The Claude preferences file, `~/.claude/output-styles` and the `~/.claude/projects` and `~/.claude/sessions` mounts are lines in your config, never `rc` additions ([ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D5). `--env-file` lines you pass to `rc up` become `-e` arguments of your own naming, which the matcher does not know.
 

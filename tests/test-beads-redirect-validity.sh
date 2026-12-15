@@ -8,7 +8,7 @@ set -uo pipefail
 # writes ../../.claude into it used to get host ~/.claude (settings.json hooks)
 # writable at the next cage create -- host code execution. rc now mounts the
 # target only when it is a .beads dir holding metadata.json, sits outside
-# every $HOME dotdir, is no ancestor of ~/.claude or ~/.pi, and its realpath
+# every $HOME dotdir, is no ancestor of an agent dotdir (agent-config-paths list), and its realpath
 # carries no control characters. Any miss refuses the run, no mount.
 #
 #   L   redirect -> a sibling repo's real .beads           -> mounted rw

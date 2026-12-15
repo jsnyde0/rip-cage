@@ -2,60 +2,56 @@
 # cli/up.sh -- extracted from rc (behavior-preserving decomposition, rip-cage-gto1).
 # NOTE: sourced by the rc shim; must NOT set -euo pipefail (shim owns strict mode once).
 
+# _workspace_config_base_url_is_hostile WORKSPACE
 #
-# Returns 0 if the workspace settings are HOSTILE (caller should refuse).
-# Returns 1 if the workspace settings are OK.
+# ADR-024 D1 workspace-trust check: a workspace file that sets a provider
+# base-URL env var would send the agent's traffic to a host the operator never
+# chose. Which files and keys is data, the `redirect FILE KEY` entries of the
+# agent-config-paths list (cli/lib/protected_paths.sh, rip-cage-n7kw.16.1
+# (e)); the check is rc's and fails closed.
 #
-# Sets WS_CONFIG_HOSTILE_KEY and WS_CONFIG_HOSTILE_VAL on hostile detection.
+# Returns 0 if a workspace file is HOSTILE (caller refuses), 1 if none is,
+# 2 if the list cannot be read (error on stderr; caller refuses).
+# Sets WS_CONFIG_HOSTILE_FILE, _KEY and _VAL on a hostile hit.
+WS_CONFIG_HOSTILE_FILE=""
 WS_CONFIG_HOSTILE_KEY=""
 WS_CONFIG_HOSTILE_VAL=""
 
 _workspace_config_base_url_is_hostile() {
-  local _ws="$1"
-  local _settings="${_ws}/.claude/settings.json"
+  local _ws="$1" _tbl _kind _file _key _val
+  WS_CONFIG_HOSTILE_FILE=""
   WS_CONFIG_HOSTILE_KEY=""
   WS_CONFIG_HOSTILE_VAL=""
-
-  # No settings.json → ok
-  [[ -f "$_settings" ]] || return 1
-
-  # Keys to check (provider base-URL env vars):
-  local _hostile_keys=(
-    ANTHROPIC_BASE_URL
-    OPENAI_BASE_URL
-    ANTHROPIC_API_URL
-    OPENAI_API_BASE
-  )
-
-  local _key _val
-  for _key in "${_hostile_keys[@]}"; do
-    _val=$(jq -r --arg k "$_key" '.env[$k] // empty' "$_settings" 2>/dev/null)
+  _tbl=$(_agent_config_paths_load) || return 2
+  while IFS=$'\t' read -r _kind _file _key; do
+    [[ "$_kind" == redirect && -f "${_ws}/${_file}" ]] || continue
+    _val=$(jq -r --arg k "$_key" '.env[$k] // empty' "${_ws}/${_file}" 2>/dev/null)
     if [[ -n "$_val" ]]; then
+      WS_CONFIG_HOSTILE_FILE="$_file"
       WS_CONFIG_HOSTILE_KEY="$_key"
       WS_CONFIG_HOSTILE_VAL="$_val"
       return 0  # hostile
     fi
-  done
-
+  done <<<"$_tbl"
   return 1  # ok
 }
 
 
-# _emit_workspace_config_base_url_error <key> <value>
+# _emit_workspace_config_base_url_error <key> <value> <file>
 #
 # Print the ADR-024 D1 / ADR-001 fail-loud error message to stderr.
 # Does not exit — caller must exit.
 _emit_workspace_config_base_url_error() {
-  local _key="$1" _val
+  local _key="$1" _val _file="$3"
   _val=$(_rc_sanitize "$2")   # guest/workspace-derived: no raw control bytes in the human line
-  echo "Error: workspace .claude/settings.json sets ${_key}=${_val}" >&2
+  echo "Error: workspace ${_file} sets ${_key}=${_val}" >&2
   echo "  This redirects all agent traffic to a non-official host, bypassing the egress firewall." >&2
   echo "  Hostile base-URL redirect is a documented prompt-injection attack vector (ADR-024 D1)." >&2
   echo "" >&2
   echo "  To allow this for this invocation (emit a warning instead):" >&2
   echo "    rc up --allow-config-override ..." >&2
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    jq -nc --arg error "workspace .claude/settings.json sets ${_key}=${_val} — hostile base-URL redirect detected (ADR-024 D1)" \
+    jq -nc --arg error "workspace ${_file} sets ${_key}=${_val} — hostile base-URL redirect detected (ADR-024 D1)" \
            --arg code "WORKSPACE_CONFIG_BASE_URL_REDIRECT" \
            --arg key "$_key" \
            --arg val "$2" \
@@ -64,13 +60,13 @@ _emit_workspace_config_base_url_error() {
 }
 
 
-# _emit_workspace_config_base_url_warning <key> <value>
+# _emit_workspace_config_base_url_warning <key> <value> <file>
 #
 # Print the --allow-config-override warning to stderr (warn but proceed).
 _emit_workspace_config_base_url_warning() {
-  local _key="$1" _val
+  local _key="$1" _val _file="$3"
   _val=$(_rc_sanitize "$2")
-  echo "Warning: --allow-config-override: workspace .claude/settings.json sets ${_key}=${_val}" >&2
+  echo "Warning: --allow-config-override: workspace ${_file} sets ${_key}=${_val}" >&2
   echo "  Proceeding despite hostile base-URL redirect. Agent traffic may be routed to a non-official host." >&2
 }
 
@@ -432,16 +428,12 @@ _up_prepare_docker_mounts() {
   # config that mounts it, and init synthesises the in-cage copy
   # (rip-cage-p4ss.8, ADR-027 D5 floor row).
 
-  # Pi state: container-local cage-owned dir (ADR-019 D1 evolved). The host's
-  # auth.json is NEVER mounted: it carries the operator's real logins (including
-  # the Anthropic subscription) and a read-write bind would let the guest rewrite
-  # a host file. Pi credentials ride msb `secrets:` in the cage config instead
-  # (docs/reference/auth.md, cage-config skill). bin/ is intentionally NOT
-  # mounted: host macOS binaries (fd/rg) don't work in Linux; the container
-  # regenerates them on first pi run.
-  # PI_CODING_AGENT_DIR: explicit set equals pi's own default (config.ts getAgentDir()
-  # returns join(homedir(), ".pi", "agent") when the env var is unset), so a pi-less
-  # cage behaves identically — the explicit set just makes the value visible in `env`.
+  # agent-name-allowlist: PI_CODING_AGENT_DIR stays until rip-cage-n7kw.11.2 lands its ENV in the stock image (examples/pi/Dockerfile.snippet carries it).
+  # debt: rc sets one recipe's env var because the committed stock image
+  # installs pi without the recipe's ENV line; 20-pi and 80-dcg-guard gate on
+  # it. Upgrade trigger: rip-cage-n7kw.11.2's default stage pastes the pi
+  # snippet's ENV, then delete this line (rip-cage-n7kw.16.1 (c)). The value
+  # equals pi's own default, so a pi-less cage behaves identically.
   _UP_RUN_ARGS+=(-e PI_CODING_AGENT_DIR=/home/agent/.pi/agent)
 
   # CAGE_HOST_ADDR explicit pass-through for non-interactive pi -p runs.
@@ -462,20 +454,9 @@ _up_prepare_docker_mounts() {
   # reachability; only the identifier name is fixed here.
   _UP_RUN_ARGS+=(-e "CAGE_HOST_ADDR=${CAGE_HOST_ADDR:-host.microsandbox.internal}")
 
-  # pi env-var passthrough (ADR-019 D5 FLEXIBLE — fixed list, skip empty values).
-  # Non-secret knobs only. Provider API keys are NOT forwarded: a host-exported
-  # key would reach the guest as a real value (rip-cage-rsh9.4, ADR-031 D1).
-  # A provider key rides a secrets: binding in the cage config instead.
-  # PI_PACKAGE_DIR excluded: host dev path, breaks pi startup in cage
-  local _pi_env_vars
-  local _pi_var
-  _pi_env_vars=(PI_SKIP_VERSION_CHECK PI_CACHE_RETENTION)
-  for _pi_var in "${_pi_env_vars[@]}"; do
-    if [[ -n "${!_pi_var:-}" ]]; then
-      _UP_RUN_ARGS+=(-e "${_pi_var}=${!_pi_var}")
-    fi
-  done
-  unset _pi_env_vars _pi_var
+  # rc forwards no agent's variable from the host shell (rip-cage-n7kw.16.1
+  # (c), ADR-019 D5): an agent knob is an env: line in the cage config, which
+  # the shipped template shows; a provider key rides a secrets: binding.
 
   # Agent-state persistence (rip-cage-dn2; generic since rip-cage-n7kw.16.3).
   # THE CONFIG OWNS THE MOUNTS (rip-cage-mxr8, ADR-031 D2/D3): rc appends none.
@@ -3468,14 +3449,20 @@ _up_preflight_workspace() {
     env_file="$resolved_env"
   fi
 
-  # ADR-024 D1 / rip-cage-hhh.5: workspace-trust preflight — refuse hostile
-  # base-URL redirect in workspace .claude/settings.json BEFORE container start.
-  if _workspace_config_base_url_is_hostile "$path"; then
+  # ADR-024 D1 / rip-cage-hhh.5: workspace-trust preflight — refuse a hostile
+  # base-URL redirect in a workspace agent file BEFORE container start. An
+  # unreadable agent-config-paths list refuses too, override or not.
+  local _ws_rc=0
+  _workspace_config_base_url_is_hostile "$path" || _ws_rc=$?
+  if [[ $_ws_rc -eq 2 ]]; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "The agent-config-paths list is missing or malformed -- see stderr" "AGENT_CONFIG_PATHS_INVALID"
+    exit 1
+  elif [[ $_ws_rc -eq 0 ]]; then
     if [[ -n "$rc_allow_config_override" ]]; then
       # --allow-config-override: warn and proceed (per-invocation escape hatch)
-      _emit_workspace_config_base_url_warning "$WS_CONFIG_HOSTILE_KEY" "$WS_CONFIG_HOSTILE_VAL"
+      _emit_workspace_config_base_url_warning "$WS_CONFIG_HOSTILE_KEY" "$WS_CONFIG_HOSTILE_VAL" "$WS_CONFIG_HOSTILE_FILE"
     else
-      _emit_workspace_config_base_url_error "$WS_CONFIG_HOSTILE_KEY" "$WS_CONFIG_HOSTILE_VAL"
+      _emit_workspace_config_base_url_error "$WS_CONFIG_HOSTILE_KEY" "$WS_CONFIG_HOSTILE_VAL" "$WS_CONFIG_HOSTILE_FILE"
       exit 1
     fi
   fi
@@ -4301,20 +4288,13 @@ _up_create_cage() {
   mkdir -p "$_rc_cache_dir"
 
 
-  # Credential-mount labels, emitted unconditionally so resume and readers can
-  # tell the posture. All three are constants: the switches (auth.credential_mounts,
-  # auth.per_tool) retired with the schema (ADR-031 D2), and neither the Claude
-  # credentials file nor pi's auth.json is ever mounted — a cage that wants a
-  # credential declares a `secrets:` binding in its own config (ADR-029 D3/D5).
-  # The global label stays "real" (byte-identical to today); the per-tool labels
-  # are "none". Readers that gate possession-only checks on the claude one
-  # (test-claude-concurrency.sh, the cc-managed-settings probes) take "none" as
-  # non-possession; cli/doctor.sh no longer reads it (rip-cage-b8kd.45). A cage
-  # created before the pi change carries pi=real and the old auth.json bind
-  # until `rc up --replace`; nothing reads the label on resume.
+  # Credential-mount label, a constant: the switches (auth.credential_mounts,
+  # auth.per_tool) retired with the schema (ADR-031 D2), and no agent
+  # credential file is ever mounted; a cage that wants a credential declares a
+  # `secrets:` binding in its own config (ADR-029 D3/D5). The per-agent
+  # labels (.claude/.pi=none) are deleted (rip-cage-n7kw.16.1 (d)); nothing in
+  # rc reads them, and a cage created before keeps them harmlessly.
   _UP_RUN_ARGS+=(--label "rc.auth.credential-mounts=real")
-  _UP_RUN_ARGS+=(--label "rc.auth.credential-mounts.claude=none")
-  _UP_RUN_ARGS+=(--label "rc.auth.credential-mounts.pi=none")
 
   # The rc.config-mode and rc.config-loaded labels are gone with the file they
   # described (ADR-031 D2). rc.cage-conf replaces them: which config file this

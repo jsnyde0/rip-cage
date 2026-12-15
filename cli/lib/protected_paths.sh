@@ -600,6 +600,105 @@ EOF_DIRS
 }
 
 # --------------------------------------------------------------------------
+# _agent_config_paths_resolve / _agent_config_paths_load
+#
+# The agent file, key and directory names two safety checks read
+# (rip-cage-n7kw.16.1 (e), ADR-031 D3): the workspace-trust base-URL check
+# (cli/up.sh, ADR-024 D1) and the beads-redirect dotdir rule below. The checks
+# stay here and fail closed; only the names are data. Precedence and failure
+# shape match _protected_paths_resolve: $RC_AGENT_CONFIG_PATHS, then
+# $XDG_CONFIG_HOME/rip-cage/agent-config-paths, then the shipped copy. A named
+# override that does not exist, no list at all, an unreadable file, a
+# malformed line or a list with no entries is an error on stderr, return 1.
+#
+# _agent_config_paths_load prints one TAB-separated entry per line:
+# `redirect FILE KEY` or `dotdir PATH` (PATH with `~/` expanded against
+# $HOME, trailing `/` dropped). Grammar: the shipped file's header.
+# --------------------------------------------------------------------------
+_agent_config_paths_resolve() {
+  local _op _sh
+  if [[ -n "${RC_AGENT_CONFIG_PATHS:-}" ]]; then
+    if [[ ! -e "$RC_AGENT_CONFIG_PATHS" ]]; then
+      echo "Error: RC_AGENT_CONFIG_PATHS names '${RC_AGENT_CONFIG_PATHS}', which does not exist. Refusing to launch: falling back to another agent-config-paths list would apply checks you did not ask for." >&2
+      return 1
+    fi
+    printf '%s\n' "$RC_AGENT_CONFIG_PATHS"; return 0
+  fi
+  _op="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/agent-config-paths"
+  [[ -e "$_op" ]] && { printf '%s\n' "$_op"; return 0; }
+  _sh="${SCRIPT_DIR}/share/rip-cage/agent-config-paths"
+  [[ -e "$_sh" ]] && { printf '%s\n' "$_sh"; return 0; }
+  echo "Error: no agent-config-paths list found. Looked at \$RC_AGENT_CONFIG_PATHS, ${_op}, and the shipped default ${_sh}. Refusing to launch: the rc install is missing a file it ships; reinstall, or copy the list to ${_op}." >&2
+  return 1
+}
+
+_agent_config_paths_load() {
+  local _f _line _n=0 _verb _a _b _c _bad="" _tbl="" _p
+  _f=$(_agent_config_paths_resolve) || return 1
+  if [[ ! -r "$_f" || -d "$_f" ]]; then
+    echo "Error: the agent-config-paths list ${_f} is not a readable file. Refusing to launch: fix its permissions, or point \$RC_AGENT_CONFIG_PATHS at a readable copy." >&2
+    return 1
+  fi
+  while IFS= read -r _line || [[ -n "$_line" ]]; do
+    _n=$((_n + 1))
+    _line="${_line%%#*}"
+    _verb="" _a="" _b="" _c=""
+    read -r _verb _a _b _c <<<"$_line"
+    [[ -n "$_verb" ]] || continue
+    case "$_verb" in
+      redirect)
+        if [[ -z "$_b" || -n "$_c" ]]; then _bad+="  line ${_n}: 'redirect' takes FILE KEY"$'\n'; continue; fi
+        case "/${_a}/" in
+          //*|*/../*|*/./*) _bad+="  line ${_n}: FILE '${_a}' must be relative to the project, with no '.' or '..' component"$'\n'; continue ;;
+        esac
+        [[ "$_b" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+          || { _bad+="  line ${_n}: KEY '${_b}' is not an env var name"$'\n'; continue; }
+        _tbl+="redirect"$'\t'"${_a}"$'\t'"${_b}"$'\n' ;;
+      dotdir)
+        if [[ -z "$_a" || -n "$_b" ]]; then _bad+="  line ${_n}: 'dotdir' takes one PATH"$'\n'; continue; fi
+        _p="$_a"
+        case "$_p" in
+          \~/?*) _p="${HOME}/${_p#\~/}" ;;
+          /?*) ;;
+          *) _bad+="  line ${_n}: PATH '${_p}' is neither ~/... nor absolute"$'\n'; continue ;;
+        esac
+        _tbl+="dotdir"$'\t'"${_p%/}"$'\t'"${_a%/}"$'\n' ;;
+      *) _bad+="  line ${_n}: '${_verb}' is not redirect or dotdir"$'\n' ;;
+    esac
+  done <"$_f"
+  if [[ -n "$_bad" ]]; then
+    { echo "Error: the agent-config-paths list ${_f} has malformed line(s). Refusing to launch before any msb call: a line rc cannot read would drop a safety check in silence. The grammar is in the shipped copy's header (share/rip-cage/agent-config-paths):"; printf '%s' "$_bad"; } >&2
+    return 1
+  fi
+  if [[ -z "$_tbl" ]]; then
+    echo "Error: the agent-config-paths list ${_f} has no entries. Refusing to launch: an empty list switches off the workspace-trust and beads-redirect checks in silence. Restore the entries (the shipped copy has them), or delete the lines you mean to drop one by one." >&2
+    return 1
+  fi
+  printf '%s' "$_tbl"
+}
+
+# _beads_redirect_dotdir_hit TARGET -- echo the display form of the first
+# `dotdir` (agent-config-paths list) that TARGET is, lies inside, or is an
+# ancestor of, compared by realpath (rip-cage-p4ss.12: a dotfiles repo can
+# make one a symlink), lowercased on macOS (case-insensitive APFS). Echo
+# nothing on no hit. Return 1 when the list cannot be loaded.
+_beads_redirect_dotdir_hit() {
+  local _t="$1" _tbl _k _abs _disp _real
+  _tbl=$(_agent_config_paths_load) || return 1
+  [[ "$(uname -s)" == "Darwin" ]] && _t=$(printf '%s' "$_t" | tr '[:upper:]' '[:lower:]')
+  while IFS=$'\t' read -r _k _abs _disp; do
+    [[ "$_k" == dotdir ]] || continue
+    _real=$(realpath "$_abs" 2>/dev/null) || _real="$_abs"
+    [[ "$(uname -s)" == "Darwin" ]] && _real=$(printf '%s' "$_real" | tr '[:upper:]' '[:lower:]')
+    if [[ "$_t" == "$_real" || "$_t" == "$_real"/* || "$_real" == "$_t"/* ]]; then
+      printf '%s\n' "$_disp"
+      return 0
+    fi
+  done <<<"$_tbl"
+  return 0
+}
+
+# --------------------------------------------------------------------------
 # _beads_redirect_refusal RESOLVED_TARGET
 #
 # The one home of the .beads/redirect refusal rule. RESOLVED_TARGET is the
@@ -620,7 +719,9 @@ EOF_DIRS
 #   1. the realpath carries no control characters (msb argv is one token per
 #      line, so a newline would inject mount tokens) -- rip-cage-p4ss.1;
 #   2. it is a beads dir: named .beads and holding metadata.json;
-#   3. it is not inside a $HOME dotdir, and no ancestor of ~/.claude or ~/.pi;
+#   3. it is not inside a $HOME dotdir, and is not, is not inside and is no
+#      ancestor of a `dotdir` the agent-config-paths list names (by realpath);
+#      a list rc cannot read refuses, return 2 (fail closed);
 #   4. no component matches the protected-paths list;
 #   5. it does not expose the secrets dir (ADR-031 D5(a));
 #   6. it does not equal or contain an rc authority directory, nor lie inside
@@ -631,27 +732,19 @@ EOF_DIRS
 #      (rip-cage-wz81): the workspace's .git gets covers, this mount none.
 # --------------------------------------------------------------------------
 _beads_redirect_refusal() {
-  local _target="$1" _home_real _pat _list _bd_git
+  local _target="$1" _home_real _pat _list _bd_git _bd_dot=""
   _home_real=$(realpath "$HOME" 2>/dev/null) || _home_real="$HOME"
-  # rip-cage-p4ss.12: ~/.claude and ~/.pi may be symlinks (a dotfiles repo);
-  # compare their realpaths, lowercased on macOS (case-insensitive APFS).
-  local _bd_t="$_target" _bd_cl _bd_pi
-  _bd_cl=$(realpath "${_home_real}/.claude" 2>/dev/null) || _bd_cl="${_home_real}/.claude"
-  _bd_pi=$(realpath "${_home_real}/.pi" 2>/dev/null) || _bd_pi="${_home_real}/.pi"
-  if [[ "$(uname -s)" == "Darwin" ]]; then
-    _bd_t=$(printf '%s' "$_bd_t" | tr '[:upper:]' '[:lower:]')
-    _bd_cl=$(printf '%s' "$_bd_cl" | tr '[:upper:]' '[:lower:]')
-    _bd_pi=$(printf '%s' "$_bd_pi" | tr '[:upper:]' '[:lower:]')
-  fi
   if [[ "$_target" =~ [[:cntrl:]] ]]; then
     echo "its resolved path contains control characters"
   elif [[ "$(basename "$_target")" != ".beads" || ! -f "${_target}/metadata.json" ]]; then
     echo "${_target} is not a .beads dir (needs the name .beads and a metadata.json)"
   elif [[ "$_target" == "${_home_real}"/.* ]]; then
     echo "${_target} is inside a home dotdir"
-  elif [[ "${_bd_t}" == "${_bd_cl}" || "${_bd_t}" == "${_bd_cl}"/* || "${_bd_t}" == "${_bd_pi}" || "${_bd_t}" == "${_bd_pi}"/* \
-         || "${_bd_cl}" == "${_bd_t}"/* || "${_bd_pi}" == "${_bd_t}"/* ]]; then
-    echo "${_target} is, is inside, or is an ancestor of ~/.claude or ~/.pi (compared by realpath, so a symlinked ~/.claude counts)"
+  elif ! _bd_dot=$(_beads_redirect_dotdir_hit "$_target"); then
+    echo "rc cannot read its agent-config-paths list, so it cannot check ${_target} against the agent dotdirs (see the error above). Fix the list, then retry"
+    return 2
+  elif [[ -n "$_bd_dot" ]]; then
+    echo "${_target} is, is inside, or is an ancestor of ${_bd_dot} (compared by realpath, so a symlinked dotdir counts; the agent-config-paths list names it)"
   elif _pat=$(_protected_paths_path_match "$_target"); then
     _list=$(_protected_paths_resolve 2>/dev/null) || _list="your protected-paths list"
     echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there; otherwise point the redirect at a .beads outside every protected path, or delete it"

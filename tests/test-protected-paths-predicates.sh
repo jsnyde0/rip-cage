@@ -157,6 +157,27 @@ expect_refusal "authority_dir_mount with CONF only parses the config and refuses
 
 echo "--- beads redirect ---"
 export RC_PROTECTED_PATHS="$LIST"
+# The agent dotdirs come from data (rip-cage-n7kw.16.1 (e)); this install dir
+# is empty, so name a list explicitly.
+AGENT_LIST="${T}/agent-config-paths"
+printf 'dotdir ~/.claude\ndotdir ~/.pi\ndotdir ~/.myagent\n' > "$AGENT_LIST"
+export RC_AGENT_CONFIG_PATHS="$AGENT_LIST"
+mkdir -p "${T}/MyDots/sub/.beads" "${T}/up/MyAgentReal"
+printf '{}\n' > "${T}/MyDots/sub/.beads/metadata.json"
+ln -s "${T}/MyDots" "${HOME}/.myagent"
+_res="$(_beads_redirect_refusal "${T}/MyDots/sub/.beads")"; rc=$?
+if [[ "$rc" -eq 1 && "$_res" == *"~/.myagent"* ]]; then pass "beads redirect refuses a target inside a data-named dotdir's realpath (made-up agent)"; else fail "data-named dotdir: rc=$rc res=$_res"; fi
+rm -f "${HOME}/.myagent"
+ln -s "${T}/up/MyAgentReal" "${HOME}/.myagent"
+mkdir -p "${T}/up/.beads"; printf '{}\n' > "${T}/up/.beads/metadata.json"
+_res="$(_beads_redirect_refusal "${T}/up/.beads")"; rc=$?
+if [[ "$rc" -eq 0 ]]; then pass "a sibling of a data-named dotdir's realpath is not refused"; else fail "sibling refused: rc=$rc res=$_res"; fi
+mkdir -p "${T}/up/MyAgentReal/.beads"; printf '{}\n' > "${T}/up/MyAgentReal/.beads/metadata.json"
+_res="$(_beads_redirect_refusal "${T}/up/MyAgentReal/.beads")"; rc=$?
+if [[ "$rc" -eq 1 && "$_res" == *"~/.myagent"* ]]; then pass "beads redirect refuses inside the symlinked dotdir's realpath"; else fail "inside symlinked realpath: rc=$rc res=$_res"; fi
+rm -f "${HOME}/.myagent"
+_res="$( RC_AGENT_CONFIG_PATHS="${T}/no-such-list" _beads_redirect_refusal "${T}/MyDots/sub/.beads" 2>/dev/null)"; rc=$?
+if [[ "$rc" -eq 2 && "$_res" == *"agent-config-paths"* ]]; then pass "beads redirect refuses (rc 2) when the agent-config-paths list cannot be read (fail closed)"; else fail "unreadable list: rc=$rc res=$_res"; fi
 mkdir -p "${T}/bd/.beads" "${T}/notbeads"
 printf '{}\n' > "${T}/bd/.beads/metadata.json"
 _res="$(_beads_redirect_refusal "${T}/bd/.beads")"; rc=$?

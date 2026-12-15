@@ -203,6 +203,10 @@ secrets:
 env:
   CLAUDE_CODE_OAUTH_TOKEN: "\x24MSB_CCTOK"
   # OPENROUTER_API_KEY: "\x24MSB_OPENROUTER"
+  # An agent's own knobs go here too; rc forwards nothing from your shell.
+  # For pi, e.g.:
+  # PI_SKIP_VERSION_CHECK: "1"
+  # PI_CACHE_RETENTION: "short"
 
 # --- egress --------------------------------------------------------------
 # `policy: none` is msb's default-DENY: nothing leaves the cage except the

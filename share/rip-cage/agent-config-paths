@@ -1,0 +1,45 @@
+# rip-cage agent-config paths — the agent file, key and directory names two of
+# rc's safety checks read. The checks are rc's and fail closed; only the names
+# live here, so a new agent is a line in your copy, never an `rc` change.
+#
+# WHERE rc READS THIS FROM: the first of $RC_AGENT_CONFIG_PATHS,
+# ~/.config/rip-cage/agent-config-paths, then this shipped default beside the
+# rc script itself (<rc install dir>/share/rip-cage/agent-config-paths).
+#
+# This is DEFAULT CONFIGURATION, not code. Copy it to
+# ~/.config/rip-cage/agent-config-paths and edit it there. rc never merges the
+# two: when this shipped list changes, re-sync your copy from it by hand.
+# Removing a line removes that protection; it is your call, made knowingly.
+#
+# FAILURE: a file named by $RC_AGENT_CONFIG_PATHS that does not exist, an
+# unreadable file, no file at all, a malformed line, or a list with no entries
+# makes `rc up` refuse before any msb call, naming the file and the line. It
+# never falls back to another copy or skips a line.
+#
+# GRAMMAR — one entry per line, fields split on whitespace, `#` starts a
+# comment.
+#
+#   redirect FILE KEY
+#       The workspace-trust check (ADR-024 D1): `rc up` refuses a workspace
+#       whose FILE (a JSON file, relative to the project directory) sets
+#       .env[KEY]. A provider base-URL override there would send the agent's
+#       traffic to a host the operator never chose. FILE has no leading `/`,
+#       no `..` component and no whitespace; KEY is an env var name.
+#       `rc up --allow-config-override` turns one launch's refusal into a
+#       warning.
+#
+#   dotdir PATH
+#       A `.beads/redirect` target (workspace content, mounted read-write) is
+#       refused when it is, lies inside, or is an ancestor of PATH, compared
+#       by realpath so a symlinked dotdir counts. PATH is `~/...` or absolute.
+#       Every $HOME dotdir is refused anyway; this adds the symlinked case.
+
+# Claude Code
+redirect .claude/settings.json ANTHROPIC_BASE_URL
+redirect .claude/settings.json OPENAI_BASE_URL
+redirect .claude/settings.json ANTHROPIC_API_URL
+redirect .claude/settings.json OPENAI_API_BASE
+dotdir ~/.claude
+
+# pi
+dotdir ~/.pi

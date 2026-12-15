@@ -9,10 +9,6 @@ rc.source.path=<TEST_HOME>/workspace
 --label
 rc.auth.credential-mounts=real
 --label
-rc.auth.credential-mounts.claude=none
---label
-rc.auth.credential-mounts.pi=none
---label
 rc.cage-conf=<TEST_HOME>/.rc-test-cage-workspace.yaml
 --label
 rc.cage-conf-sha=<SHA256>
@@ -30,10 +26,6 @@ rc.session.multiplexer=none
 PI_CODING_AGENT_DIR=/home/agent/.pi/agent
 -e
 CAGE_HOST_ADDR=host.microsandbox.internal
--e
-PI_SKIP_VERSION_CHECK=1
--e
-PI_CACHE_RETENTION=short
 -e
 RC_HOST_WORKSPACE=<TEST_HOME>/workspace
 -e

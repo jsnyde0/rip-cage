@@ -5,7 +5,7 @@
 #
 # What this tests:
 #   1. the host's ~/.pi/agent/auth.json is NOT visible inside the container
-#   2. the rc.auth.credential-mounts.pi label is the constant none
+#   2. no rc.auth.credential-mounts.pi label is stamped (rip-cage-n7kw.16.1)
 #   3. PI_CODING_AGENT_DIR=/home/agent/.pi/agent set in container env
 #   4. CAGE_HOST_ADDR passed through explicitly (for non-interactive pi -p)
 #   5. (retired, rip-cage-rsh9.4: provider keys are no longer forwarded; see tests/test-up-provider-env-not-forwarded.sh)
@@ -213,16 +213,16 @@ else
 fi
 
 # ================================================================
-# Test 2: credential-mounts.pi label is the constant none
+# Test 2: no per-agent credential-mount label (rip-cage-n7kw.16.1 (d))
 # ================================================================
 echo ""
-echo "=== Test 2: rc.auth.credential-mounts.pi label is none ==="
+echo "=== Test 2: no rc.auth.credential-mounts.pi label ==="
 
 pi_label=$(msb inspect "$CONTAINER" --format json 2>/dev/null | jq -r '.config.labels["rc.auth.credential-mounts.pi"] // empty')
-if [[ "$pi_label" == "none" ]]; then
-  pass "rc.auth.credential-mounts.pi=none"
+if [[ -z "$pi_label" ]]; then
+  pass "no rc.auth.credential-mounts.pi label"
 else
-  fail "rc.auth.credential-mounts.pi label is '$pi_label' (expected none)"
+  fail "rc.auth.credential-mounts.pi label is '$pi_label' (expected none stamped)"
 fi
 
 # ================================================================

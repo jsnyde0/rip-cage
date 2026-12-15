@@ -65,27 +65,14 @@
 #       from both the atomic-rename FAIL and the "deleted, not renamed" WARN
 #       (source here is neither a plain file nor missing -- it exists as a
 #       non-regular file).
-#   D8  dead handle WITH a non-empty destination-sibling seed snapshot
-#       (<dirname(dst)>/.claude/<basename(dst)>.seed, matching
-#       init-rip-cage.sh:576-580's R4 naming convention) -> raw helper reports
-#       SEEDED not DEAD; formatted probe is INFO, not FAIL, and drops the
-#       "rc down/rc up" re-bind advice (rip-cage-i7s9: the dead live handle is
-#       benign when a snapshot already exists and runtime reads it).
-#   D9  dead handle WITHOUT a seed sibling -> still DEAD/FAIL (regression pin:
-#       the new seed-check must not swallow the genuine atomic-rename FAIL,
-#       e.g. .credentials.json where the live mount IS the refresh channel).
-#   D10 dead handle WITH an EMPTY seed sibling -> still DEAD/FAIL (an empty
-#       snapshot is not a working fallback -- `test -s`, not `test -e`).
+#   D8  dead handle -> DEAD even when the guest answers every `test -s`:
+#       the agent-named seed-sibling class is deleted (rip-cage-n7kw.16.1).
 #
-# Also tests a THIRD pure helper (rip-cage-ebdd, posture-aware auth probe),
-# co-located here because it shares the same msb-stub idiom:
-#   _doctor_format_auth_probe <name> -- doctor-probe auth display string
-#   A1  rc.auth.credential-mounts.claude=none label present, neither auth
-#       env var in-cage -> still FAIL (the label is inert, no longer consulted).
-#   A2  CLAUDE_CODE_OAUTH_TOKEN present in-cage, no recognized label -> OK,
-#       posture named informatively, not FAIL.
-#   A3  no label, no CLAUDE_CODE_OAUTH_TOKEN, no credentials file, no
-#       ANTHROPIC_API_KEY -> still FAIL (regression pin).
+# Also tests a THIRD pure helper, co-located here because it shares the same
+# msb-stub idiom:
+#   _doctor_format_auth_probe <name> -- the in-cage auth probe, generic since
+#   rip-cage-n7kw.16.1: it checks each env var the cage config binds to a
+#   secret placeholder. A1-A5 feed a made-up secret, never an agent's name.
 
 set -uo pipefail
 
@@ -646,30 +633,25 @@ fi
 rm -rf "${D7_STUB_DIR}"
 
 # ---------------------------------------------------------------------------
-# D8: dead handle WITH a non-empty destination-sibling seed snapshot ->
-# SEEDED not DEAD; formatted probe is INFO, drops the re-bind advice
-# (rip-cage-i7s9).
+# D8: no seed-sibling softening (rip-cage-n7kw.16.1 (b)). The SEEDED class
+# keyed on one agent's naming (<dir>/.claude/<base>.seed) and its only
+# producer, a ~/.claude.json file mount, is refused by protected-paths, so it
+# is deleted. A dead handle is DEAD even when the guest would answer every
+# `test -s` with success.
 # ---------------------------------------------------------------------------
 echo ""
-echo "-- D8: dead handle with non-empty seed sibling -> INFO not FAIL --"
+echo "-- D8: dead handle stays DEAD; no seed lookup --"
 
-D8_HOST_FILE="${DOCTOR_DM_TMP}/d8-claude.json"
-printf '{"fake":"claude-json"}' > "$D8_HOST_FILE"
-D8_DST="/home/agent/.claude.json"
-D8_SEED="/home/agent/.claude/.claude.json.seed"
-
-D8_MOUNTS_JSON=$(cat <<JSON
-[{"type":"bind","host":"${D8_HOST_FILE}","guest":"${D8_DST}"}]
-JSON
-)
-
+D8_HOST_FILE="${DOCTOR_DM_TMP}/d8-config.json"
+printf '{"x":1}' > "$D8_HOST_FILE"
+D8_DST="/home/agent/.tool.json"
 D8_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dm-d8-stub-XXXXXX")
 cat > "${D8_STUB_DIR}/msb" <<STUB
 #!/usr/bin/env bash
 case " \$* " in
-  *" inspect "*) echo '{"config":{"mounts":${D8_MOUNTS_JSON}}}'; exit 0 ;;
+  *" inspect "*) echo '{"config":{"mounts":[{"type":"bind","host":"${D8_HOST_FILE}","guest":"${D8_DST}"}]}}'; exit 0 ;;
   *"test -e ${D8_DST}"*) exit 1 ;;
-  *"test -s ${D8_SEED}"*) exit 0 ;;
+  *"test -s "*) exit 0 ;;
   *) echo "stub: unhandled args: \$*" >&2; exit 1 ;;
 esac
 STUB
@@ -684,301 +666,136 @@ D8_RAW=$(PATH="${D8_STUB_DIR}:$PATH" bash -c "
   ' '$RC')\"
   _doctor_dead_file_mounts 'd8-cage'
 ")
-
-if [[ "$D8_RAW" == *"SEEDED ${D8_DST}"* ]]; then
-  pass "D8a raw helper reports SEEDED (not DEAD) when a non-empty seed sibling exists"
-else
-  fail "D8a raw helper reports SEEDED for the seed-backed destination" "got: $D8_RAW"
-fi
-if [[ "$D8_RAW" != *"DEAD ${D8_DST}"* ]]; then
-  pass "D8b raw helper does not ALSO report plain DEAD for the same destination"
-else
-  fail "D8b raw helper does not report plain DEAD" "got: $D8_RAW"
-fi
-
-D8_FMT_EXIT=0
-D8_FMT=$(PATH="${D8_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  eval \"\$(awk '
-    /^_doctor_dead_file_mounts\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  eval \"\$(awk '
-    /^_doctor_format_dead_mounts\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  _doctor_format_dead_mounts 'd8-cage' '/some/workspace/path'
-") || D8_FMT_EXIT=$?
-
-if [[ "$D8_FMT" == INFO* ]]; then
-  pass "D8c formatted probe reports INFO (not FAIL) for a seed-backed dead handle"
-else
-  fail "D8c formatted probe reports INFO for a seed-backed dead handle" "got: $D8_FMT"
-fi
-if [[ "$D8_FMT" != *FAIL* ]]; then
-  pass "D8d formatted probe contains no FAIL wording"
-else
-  fail "D8d formatted probe contains no FAIL wording" "got: $D8_FMT"
-fi
-if [[ "$D8_FMT" != *"rc down"* && "$D8_FMT" != *"rc up"* ]]; then
-  pass "D8e formatted probe drops the re-bind advice (rc down / rc up) for the seed-backed mount"
-else
-  fail "D8e formatted probe drops the re-bind advice" "got: $D8_FMT"
-fi
-if [[ "$D8_FMT_EXIT" -eq 0 ]]; then
-  pass "D8f formatter exits 0 (exit contribution 0 for the seed-backed case)"
-else
-  fail "D8f formatter exits 0" "got exit $D8_FMT_EXIT"
-fi
 rm -rf "${D8_STUB_DIR}"
+if [[ "$D8_RAW" == "DEAD ${D8_DST}" ]]; then
+  pass "D8a raw helper reports DEAD with no seed lookup"
+else
+  fail "D8a raw helper reports DEAD with no seed lookup" "got: $D8_RAW"
+fi
+if ! grep -n 'SEEDED\|\.seed' "$RC" >/dev/null; then
+  pass "D8b cli/doctor.sh carries no seed-sibling class"
+else
+  fail "D8b cli/doctor.sh carries no seed-sibling class" "$(grep -n 'SEEDED\|\.seed' "$RC" | head -3)"
+fi
 rm -f "$D8_HOST_FILE"
 
 # ---------------------------------------------------------------------------
-# D9: dead handle WITHOUT a seed sibling -> still DEAD/FAIL (regression pin).
+# A1-A5: the in-cage auth probe is generic (rip-cage-n7kw.16.1 (a)). It reads
+# the cage's config (the rc.cage-conf label), finds each env: line whose value
+# carries a declared secret's placeholder ($MSB_<NAME>), and checks that env
+# var in the guest. No agent's variable is named in rc: these cases feed a
+# made-up secret ZZTOK bound to MY_AGENT_KEY and expect the same behaviour
+# the Claude login (CCTOK -> CLAUDE_CODE_OAUTH_TOKEN) gets.
 # ---------------------------------------------------------------------------
-echo ""
-echo "-- D9: dead handle with NO seed sibling -> still FAIL --"
-
-D9_HOST_FILE="${DOCTOR_DM_TMP}/d9-claude.json"
-printf '{"fake":"claude-json"}' > "$D9_HOST_FILE"
-D9_DST="/home/agent/.claude.json"
-D9_SEED="/home/agent/.claude/.claude.json.seed"
-
-D9_MOUNTS_JSON=$(cat <<JSON
-[{"type":"bind","host":"${D9_HOST_FILE}","guest":"${D9_DST}"}]
-JSON
-)
-
-D9_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dm-d9-stub-XXXXXX")
-cat > "${D9_STUB_DIR}/msb" <<STUB
+_a_stub() { # _a_stub DIR CONF PRESENT_VARS...
+  local _dir="$1" _conf="$2"; shift 2
+  local _present="$*"
+  mkdir -p "$_dir"
+  cat > "${_dir}/msb" <<STUB
 #!/usr/bin/env bash
 case " \$* " in
-  *" inspect "*) echo '{"config":{"mounts":${D9_MOUNTS_JSON}}}'; exit 0 ;;
-  *"test -e ${D9_DST}"*) exit 1 ;;
-  *"test -s ${D9_SEED}"*) exit 1 ;;
+  *" inspect "*) printf '{"config":{"labels":{"rc.cage-conf":"%s"}}}\n' "${_conf}"; exit 0 ;;
+  *" exec "*)
+    _var="\${*: -1}"
+    for _p in ${_present}; do [[ "\$_p" == "\$_var" ]] && exit 0; done
+    exit 1 ;;
   *) echo "stub: unhandled args: \$*" >&2; exit 1 ;;
 esac
 STUB
-chmod +x "${D9_STUB_DIR}/msb"
+  chmod +x "${_dir}/msb"
+}
+_a_run() { # _a_run STUBDIR -- run the probe against the stub
+  PATH="${1}:$PATH" bash -c "
+    source '$MSB_LIB'
+    eval \"\$(awk '
+      /^_doctor_secret_env_targets\(\)/ || /^_doctor_format_auth_probe\(\)/ { found=1 }
+      found { print }
+      found && /^\}\$/ { found=0 }
+    ' '$RC')\"
+    _doctor_format_auth_probe 'a-cage'
+  " 2>&1
+}
 
-D9_RAW=$(PATH="${D9_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  eval \"\$(awk '
-    /^_doctor_dead_file_mounts\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  _doctor_dead_file_mounts 'd9-cage'
-")
-
-if [[ "$D9_RAW" == *"DEAD ${D9_DST}"* ]]; then
-  pass "D9a raw helper still reports DEAD when no seed sibling exists"
-else
-  fail "D9a raw helper still reports DEAD with no seed sibling" "got: $D9_RAW"
-fi
-
-D9_FMT=$(PATH="${D9_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  eval \"\$(awk '
-    /^_doctor_dead_file_mounts\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  eval \"\$(awk '
-    /^_doctor_format_dead_mounts\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  _doctor_format_dead_mounts 'd9-cage' '/some/workspace/path'
-")
-
-if [[ "$D9_FMT" == FAIL* ]]; then
-  pass "D9b formatted probe still FAILs with no seed sibling (regression pin)"
-else
-  fail "D9b formatted probe still FAILs with no seed sibling" "got: $D9_FMT"
-fi
-rm -rf "${D9_STUB_DIR}"
-rm -f "$D9_HOST_FILE"
-
-# ---------------------------------------------------------------------------
-# D10: dead handle WITH an EMPTY seed sibling -> still DEAD/FAIL (an empty
-# snapshot is not a working fallback).
-# ---------------------------------------------------------------------------
 echo ""
-echo "-- D10: dead handle with EMPTY seed sibling -> still FAIL --"
-
-D10_HOST_FILE="${DOCTOR_DM_TMP}/d10-claude.json"
-printf '{"fake":"claude-json"}' > "$D10_HOST_FILE"
-D10_DST="/home/agent/.claude.json"
-D10_SEED="/home/agent/.claude/.claude.json.seed"
-
-D10_MOUNTS_JSON=$(cat <<JSON
-[{"type":"bind","host":"${D10_HOST_FILE}","guest":"${D10_DST}"}]
-JSON
-)
-
-D10_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dm-d10-stub-XXXXXX")
-cat > "${D10_STUB_DIR}/msb" <<STUB
-#!/usr/bin/env bash
-case " \$* " in
-  *" inspect "*) echo '{"config":{"mounts":${D10_MOUNTS_JSON}}}'; exit 0 ;;
-  *"test -e ${D10_DST}"*) exit 1 ;;
-  *"test -s ${D10_SEED}"*) exit 1 ;;
-  *) echo "stub: unhandled args: \$*" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "${D10_STUB_DIR}/msb"
-
-D10_FMT=$(PATH="${D10_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  eval \"\$(awk '
-    /^_doctor_dead_file_mounts\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  eval \"\$(awk '
-    /^_doctor_format_dead_mounts\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  _doctor_format_dead_mounts 'd10-cage' '/some/workspace/path'
-")
-
-if [[ "$D10_FMT" == FAIL* ]]; then
-  pass "D10a formatted probe still FAILs when the seed sibling exists but is EMPTY"
+echo "-- A1: a non-Claude secret bound to an env var, present in-cage -> OK --"
+A_DIR="${DOCTOR_DM_TMP}/a"
+mkdir -p "$A_DIR"
+cat > "${A_DIR}/one.yaml" <<'YAML'
+secrets:
+  ZZTOK:
+    allow: ["api.example.test"]
+env:
+  MY_AGENT_KEY: "\x24MSB_ZZTOK"
+  PLAIN_KNOB: "1"
+YAML
+_a_stub "${A_DIR}/s1" "${A_DIR}/one.yaml" MY_AGENT_KEY
+A1_FMT=$(_a_run "${A_DIR}/s1")
+if [[ "$A1_FMT" == OK* && "$A1_FMT" == *MY_AGENT_KEY* && "$A1_FMT" != *PLAIN_KNOB* ]]; then
+  pass "A1 probe reports OK naming the bound env var MY_AGENT_KEY (and not the unbound PLAIN_KNOB)"
 else
-  fail "D10a formatted probe still FAILs with an empty seed sibling" "got: $D10_FMT"
+  fail "A1 probe reports OK for the bound env var" "got: $A1_FMT"
 fi
-rm -rf "${D10_STUB_DIR}"
-rm -f "$D10_HOST_FILE"
 
-# ---------------------------------------------------------------------------
-# A1: the rc.auth.credential-mounts.claude=none label is no longer consulted
-# at all (rip-cage-ely4.7.17 retired the credentials-file branch AND the
-# label-recognition branch from _doctor_format_auth_probe -- ADR-031 D1/D5(a)
-# non-possession is the only mechanism now, and in-cage auth is exactly
-# CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY, nothing else). This USED to
-# pin "label present -> OK" (rip-cage-ebdd); it now pins the opposite --
-# the label alone, with neither env var set in-cage, must NOT produce OK,
-# proving the probe no longer trusts a label a prompt-injected agent could
-# never forge anyway but that also no longer reflects anything real.
-# ---------------------------------------------------------------------------
 echo ""
-echo "-- A1: auth probe ignores the retired non-possession label -- FAIL not OK --"
-
-A1_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dm-a1-stub-XXXXXX")
-cat > "${A1_STUB_DIR}/msb" <<'STUB'
-#!/usr/bin/env bash
-case " $* " in
-  *"ANTHROPIC_API_KEY"*) exit 1 ;;
-  *" inspect "*) echo '{"config":{"labels":{"rc.auth.credential-mounts.claude":"none"}}}'; exit 0 ;;
-  *"CLAUDE_CODE_OAUTH_TOKEN"*) exit 1 ;;
-  *) echo "stub: unhandled args: $*" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "${A1_STUB_DIR}/msb"
-
-A1_FMT=$(PATH="${A1_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  eval \"\$(awk '
-    /^_doctor_format_auth_probe\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  _doctor_format_auth_probe 'a1-cage'
-")
-
-if [[ "$A1_FMT" == FAIL* ]]; then
-  pass "A1a auth probe FAILs even when the retired non-possession label is present (label is inert)"
+echo "-- A2: the bound env var is missing in-cage -> FAIL naming it --"
+_a_stub "${A_DIR}/s2" "${A_DIR}/one.yaml"
+A2_FMT=$(_a_run "${A_DIR}/s2")
+if [[ "$A2_FMT" == FAIL* && "$A2_FMT" == *MY_AGENT_KEY* && "$A2_FMT" == *ZZTOK* ]]; then
+  pass "A2 probe FAILs naming MY_AGENT_KEY and its secret ZZTOK"
 else
-  fail "A1a auth probe still trusts the retired label" "got: $A1_FMT"
+  fail "A2 probe FAILs naming the missing env var" "got: $A2_FMT"
 fi
-if [[ "$A1_FMT" != *"non-possession"* ]]; then
-  pass "A1b auth probe no longer names a label-derived non-possession posture"
-else
-  fail "A1b auth probe still references the retired label posture" "got: $A1_FMT"
-fi
-rm -rf "${A1_STUB_DIR}"
 
-# ---------------------------------------------------------------------------
-# A2: CLAUDE_CODE_OAUTH_TOKEN present in-cage, no recognized label -> OK,
-# posture named informatively (rip-cage-ebdd).
-# ---------------------------------------------------------------------------
 echo ""
-echo "-- A2: auth probe, CLAUDE_CODE_OAUTH_TOKEN present -> OK not FAIL --"
-
-A2_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dm-a2-stub-XXXXXX")
-cat > "${A2_STUB_DIR}/msb" <<'STUB'
-#!/usr/bin/env bash
-case " $* " in
-  *"test -s /home/agent/.claude/.credentials.json"*) exit 1 ;;
-  *"ANTHROPIC_API_KEY"*) exit 1 ;;
-  *" inspect "*) echo '{"config":{"labels":{}}}'; exit 0 ;;
-  *"CLAUDE_CODE_OAUTH_TOKEN"*) exit 0 ;;
-  *) echo "stub: unhandled args: $*" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "${A2_STUB_DIR}/msb"
-
-A2_FMT=$(PATH="${A2_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  eval \"\$(awk '
-    /^_doctor_format_auth_probe\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  _doctor_format_auth_probe 'a2-cage'
-")
-
-if [[ "$A2_FMT" == OK* ]]; then
-  pass "A2a auth probe reports OK when CLAUDE_CODE_OAUTH_TOKEN is present in-cage"
+echo "-- A3: two bindings, one missing -> FAIL naming only the missing one --"
+cat > "${A_DIR}/two.yaml" <<'YAML'
+secrets:
+  ZZTOK:
+    allow: ["api.example.test"]
+  YYTOK:
+    allow: ["other.example.test"]
+env:
+  MY_AGENT_KEY: "\x24MSB_ZZTOK"
+  OTHER_KEY: "Bearer \x24MSB_YYTOK"
+  DECOY_KEY: "\x24MSB_ZZTOKEXTRA"
+YAML
+_a_stub "${A_DIR}/s3" "${A_DIR}/two.yaml" MY_AGENT_KEY
+A3_FMT=$(_a_run "${A_DIR}/s3")
+if [[ "$A3_FMT" == FAIL* && "$A3_FMT" == *OTHER_KEY* && "$A3_FMT" != *DECOY_KEY* ]]; then
+  pass "A3a probe FAILs naming OTHER_KEY; a lookalike placeholder (\$MSB_ZZTOKEXTRA) binds nothing"
 else
-  fail "A2a auth probe reports OK for CLAUDE_CODE_OAUTH_TOKEN" "got: $A2_FMT"
+  fail "A3a probe FAILs naming only the missing bound env var" "got: $A3_FMT"
 fi
-if [[ "$A2_FMT" != *FAIL* ]]; then
-  pass "A2b auth probe contains no FAIL wording"
+_a_stub "${A_DIR}/s3b" "${A_DIR}/two.yaml" MY_AGENT_KEY OTHER_KEY
+A3B_FMT=$(_a_run "${A_DIR}/s3b")
+if [[ "$A3B_FMT" == OK* && "$A3B_FMT" == *MY_AGENT_KEY* && "$A3B_FMT" == *OTHER_KEY* ]]; then
+  pass "A3b both bound env vars present -> OK naming both"
 else
-  fail "A2b auth probe contains no FAIL wording" "got: $A2_FMT"
+  fail "A3b both bound env vars present -> OK" "got: $A3B_FMT"
 fi
-rm -rf "${A2_STUB_DIR}"
 
-# ---------------------------------------------------------------------------
-# A3: no label, no CLAUDE_CODE_OAUTH_TOKEN, no credentials file, no
-# ANTHROPIC_API_KEY -> still FAIL (regression pin, rip-cage-ebdd).
-# ---------------------------------------------------------------------------
 echo ""
-echo "-- A3: auth probe, no posture recognized and no creds -> still FAIL --"
-
-A3_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-dm-a3-stub-XXXXXX")
-cat > "${A3_STUB_DIR}/msb" <<'STUB'
-#!/usr/bin/env bash
-case " $* " in
-  *"test -s /home/agent/.claude/.credentials.json"*) exit 1 ;;
-  *"ANTHROPIC_API_KEY"*) exit 1 ;;
-  *" inspect "*) echo '{"config":{"labels":{}}}'; exit 0 ;;
-  *"CLAUDE_CODE_OAUTH_TOKEN"*) exit 1 ;;
-  *) echo "stub: unhandled args: $*" >&2; exit 1 ;;
-esac
-STUB
-chmod +x "${A3_STUB_DIR}/msb"
-
-A3_FMT=$(PATH="${A3_STUB_DIR}:$PATH" bash -c "
-  source '$MSB_LIB'
-  eval \"\$(awk '
-    /^_doctor_format_auth_probe\(\)/ { found=1 }
-    found { print }
-    found && /^\}\$/ { exit }
-  ' '$RC')\"
-  _doctor_format_auth_probe 'a3-cage'
-")
-rm -rf "${A3_STUB_DIR}"
-
-if [[ "$A3_FMT" == FAIL* ]]; then
-  pass "A3a auth probe still FAILs with neither credentials nor a recognized posture (regression pin)"
+echo "-- A4: config binds no secret to an env var -> n/a, never FAIL --"
+cat > "${A_DIR}/none.yaml" <<'YAML'
+env:
+  PLAIN_KNOB: "1"
+YAML
+_a_stub "${A_DIR}/s4" "${A_DIR}/none.yaml"
+A4_FMT=$(_a_run "${A_DIR}/s4")
+if [[ "$A4_FMT" == n/a* ]]; then
+  pass "A4 no secret-bound env var -> n/a (an API-key cage never reads FAIL)"
 else
-  fail "A3a auth probe still FAILs with no creds and no recognized posture" "got: $A3_FMT"
+  fail "A4 no secret-bound env var -> n/a" "got: $A4_FMT"
+fi
+
+echo ""
+echo "-- A5: config unresolvable (rc.cage-conf names no file) -> WARN, not OK --"
+_a_stub "${A_DIR}/s5" "${A_DIR}/absent.yaml" MY_AGENT_KEY
+A5_FMT=$(_a_run "${A_DIR}/s5")
+if [[ "$A5_FMT" == WARN* ]]; then
+  pass "A5 unreadable config -> WARN (cannot tell which env vars a secret binds)"
+else
+  fail "A5 unreadable config -> WARN" "got: $A5_FMT"
 fi
 
 # ---------------------------------------------------------------------------

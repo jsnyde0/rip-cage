@@ -166,19 +166,15 @@ This evolves D8 of this ADR as well: D8's "Phase 1 deferred as learning project"
 - Pi's runtime architecture admits no usable hook surface (no PreToolUse equivalent, no wrapper point, no MCP gate). At that point the goal stands but requires a different layer (e.g., container-level seccomp profile) the current design doesn't scope. Research bead reports this as a structural finding if it surfaces.
 - Pi-in-cage demonstrates a class of accident in normal use that container-level mitigations DO catch (contradicting the threat-model assumption). Unlikely but would re-open the deferral question.
 
-### D5: Only non-secret pi knobs are passed through; provider keys ride msb secrets
+### D5: rc forwards no pi variable; knobs are config env: lines, provider keys ride msb secrets
 
-**Firmness: FLEXIBLE** *(revised 2026-11-03, rip-cage-rsh9.4 — the provider API-key passthrough is retired. The prior text, "Provider env vars are passed through unconditionally", forwarded fifteen provider key variables by real value; it is in git history.)*
+**Firmness: FLEXIBLE** *(revised 2026-12-15, rip-cage-n7kw.16.1 — the last passthrough, the non-secret knobs `PI_SKIP_VERSION_CHECK` and `PI_CACHE_RETENTION`, is retired too: rc names no agent (ADR-031 D3). Revised 2026-11-03, rip-cage-rsh9.4 — the provider API-key passthrough is retired; it forwarded fifteen provider key variables by real value. Both prior texts are in git history.)*
 
-`rc up` forwards a fixed list of pi env vars from host to guest **only when set to a non-empty value**, and the list holds **no credential**:
-
-```
-PI_SKIP_VERSION_CHECK, PI_CACHE_RETENTION
-```
+`rc up` forwards **no** pi env var from the host shell. A knob is an `env:` line in the cage config, which the shipped template shows commented (`PI_SKIP_VERSION_CHECK: "1"`); a host-exported knob does not reach the guest.
 
 A provider API key (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and the rest of pi's providers) exported in the host shell **does not reach the guest**. It rides an msb `secrets:` binding in the cage config instead: the binding names the provider's host, an `env:` line exposes the placeholder under the variable pi reads, and the guest holds only the placeholder (ADR-031 D1, D2 amendment; the CCTOK pattern). The `cage-config` skill's pi-providers recipe holds the lines.
 
-`PI_PACKAGE_DIR` stays **excluded** — it points at a host filesystem path used in pi development and would resolve to a non-existent path inside the cage, breaking pi startup. Empty-string vars are filtered out at forward time.
+`PI_PACKAGE_DIR` must not go in an `env:` line — it points at a host filesystem path used in pi development and would resolve to a non-existent path inside the cage, breaking pi startup.
 
 An operator who wants possession anyway names it explicitly, one of two ways: `rc up --env-file <path>` forwards that file's lines by real value (docs/reference/auth.md, "API key — still possession"), or the config's `env:` block carries a literal value (rc does not check that an `env:` value is an msb placeholder). Nothing reaches the guest by real value without such an explicit act. **Exception, until recreate:** a cage created before this revision with a provider key exported keeps that real key on every plain resume (`msb start` takes no env; a stopped cage converges only on a config-file change) until `rc up --replace`.
 

@@ -233,25 +233,12 @@ _doctor_bd_version_compare() {
 #                                socket, or regular file all count as
 #                                healthy here) — a working mount is never a
 #                                fault.
-#   "SEEDED <dst> <seed>"      — destination dead (atomic-rename hazard), BUT
-#                                a non-empty destination-sibling seed snapshot
-#                                exists in-cage at <dirname(dst)>/.claude/
-#                                <basename(dst)>.seed (rip-cage-i7s9: matches
-#                                init-rip-cage.sh's R4 naming
-#                                convention). Benign by design: init snapshots
-#                                the mount once at container start (while the
-#                                handle was intact) and all runtime consumers
-#                                read the snapshot, never the live mount, so a
-#                                post-init dead handle has zero functional
-#                                impact. Generic classifier — not keyed on any
-#                                specific mount path; keyed on the seed
-#                                sibling's existence.
 #   "DEAD <dst>"               — destination dead; host source IS a regular
-#                                file; NO usable seed sibling found. The
-#                                classic atomic-rename hazard, actionable —
-#                                any single-file mount whose live handle is
-#                                the only update channel and that carries no
-#                                init-time seed convention lands here.
+#                                file. The classic atomic-rename hazard,
+#                                actionable. (A seed-sibling class that keyed
+#                                on one agent's file naming was deleted,
+#                                rip-cage-n7kw.16.1: its only producer is a
+#                                file protected-paths refuses to mount.)
 #   "DEAD_OTHER <dst> <src>"   — destination dead; host source exists but is
 #                                NOT a regular file (socket, FIFO, etc.).
 #                                NOT the atomic-rename hazard (that requires
@@ -295,19 +282,7 @@ _doctor_dead_file_mounts() {
     fi
     # Destination is dead. Only now classify by host source state.
     if [[ -f "$src" ]]; then
-      # rip-cage-i7s9: before crying DEAD, check for a non-empty destination-
-      # sibling seed snapshot (the naming convention init-rip-cage.sh's
-      # R4 snapshot step writes: <dirname(dst)>/.claude/<basename(dst)>.seed). If present,
-      # the dead live handle is benign — init already snapshotted it once
-      # while intact, and runtime consumers read the snapshot, not the live
-      # mount. Generic classifier: not keyed on any specific mount path.
-      local _seed_path
-      _seed_path="$(dirname "$dst")/.claude/$(basename "$dst").seed"
-      if _msb_exec "$name" -- test -s "$_seed_path" >/dev/null 2>&1; then
-        echo "SEEDED ${dst} ${_seed_path}"
-      else
-        echo "DEAD ${dst}"
-      fi
+      echo "DEAD ${dst}"
     elif [[ -e "$src" ]]; then
       echo "DEAD_OTHER ${dst} ${src}"
     else
@@ -335,12 +310,11 @@ _doctor_format_dead_mounts() {
     return
   fi
 
-  local dead_list=() dead_other_list=() missing_list=() seeded_list=() healthy_count=0
+  local dead_list=() dead_other_list=() missing_list=() healthy_count=0
   local line
   while IFS= read -r line; do
     [[ -z "$line" ]] && continue
     case "$line" in
-      SEEDED\ *) seeded_list+=("${line#SEEDED }") ;;
       DEAD_OTHER\ *) dead_other_list+=("${line#DEAD_OTHER }") ;;
       DEAD\ *) dead_list+=("${line#DEAD }") ;;
       MISSING\ *) missing_list+=("${line#MISSING }") ;;
@@ -363,53 +337,80 @@ _doctor_format_dead_mounts() {
     mjoined=$(printf '%s, ' "${missing_list[@]}")
     mjoined="${mjoined%, }"
     echo "WARN — mount source no longer exists on host: ${mjoined} (deleted, not renamed — not the atomic-rename dead-handle hazard)"
-  elif [[ ${#seeded_list[@]} -gt 0 ]]; then
-    # rip-cage-i7s9: dead live handle, but init already snapshotted the mount
-    # to a destination-sibling seed file and all runtime consumers read the
-    # snapshot — benign by design. INFO, not FAIL; no re-bind advice (re-
-    # binding would not change anything runtime-observable).
-    local _sd
-    local sdst_list=()
-    for _sd in "${seeded_list[@]}"; do
-      sdst_list+=("${_sd%% *}")
-    done
-    local sjoined
-    sjoined=$(printf '%s, ' "${sdst_list[@]}")
-    sjoined="${sjoined%, }"
-    echo "INFO — seed-only mount(s), dead live handle is benign: ${sjoined} (snapshotted at init, runtime reads the snapshot; no action needed)"
   else
     echo "OK — ${healthy_count} single-file mount(s) healthy"
   fi
 }
 
 
+# _doctor_secret_env_targets CONF — one TAB-separated "ENVVAR<TAB>SECRET" line
+# per env: entry in CONF whose value carries a declared secret's placeholder
+# (`$` then MSB_<SECRET>, the token msb substitutes on the wire). A
+# lookalike with more name characters after <SECRET> binds nothing. Returns 2 when CONF cannot be read or
+# parsed, or yq is missing (nothing was checked).
+_doctor_secret_env_targets() {
+  local _conf="$1" _names _env _var _val _s _rest _ph _dollar='$'
+  command -v yq &>/dev/null || return 2
+  [[ -r "$_conf" ]] || return 2
+  _names=$(yq -r '.secrets // {} | keys | .[]' "$_conf" 2>/dev/null) || return 2
+  _env=$(yq -r '.env // {} | to_entries | .[] | .key + "	" + (.value | tostring)' "$_conf" 2>/dev/null) || return 2
+  while IFS=$'\t' read -r _var _val; do
+    [[ "$_var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    while IFS= read -r _s; do
+      [[ -n "$_s" ]] || continue
+      _rest="$_val"
+      _ph="${_dollar}MSB_${_s}"
+      while [[ "$_rest" == *"$_ph"* ]]; do
+        _rest="${_rest#*"$_ph"}"
+        if [[ ! "$_rest" =~ ^[A-Za-z0-9_] ]]; then
+          printf '%s\t%s\n' "$_var" "$_s"
+          continue 3
+        fi
+      done
+    done <<<"$_names"
+  done <<<"$_env"
+  return 0
+}
+
 # _doctor_format_auth_probe <name>
 #
-# rip-cage-ely4.7.17: the possession path (a mounted Claude credentials file,
-# and the rc.auth.credential-mounts.claude=none label that used to flag a cage
-# which deliberately skipped that mount) is retired, no fallback — ADR-031
-# D1/D5(a) non-possession is the only mechanism now, so there is no
-# credentials file left to probe and no "none" posture left to distinguish
-# from a healthy default. In-cage auth is exactly one of two env vars:
-#   1. CLAUDE_CODE_OAUTH_TOKEN — the msb --secret-injected placeholder for the
-#      Claude login binding (the same check tests/test-safety-stack.sh makes).
-#   2. ANTHROPIC_API_KEY — the alternate API-key flow.
-# A cage with neither set FAILs. Kept as its own pure/testable helper (same
-# idiom as _doctor_format_dead_mounts) so it's unit-testable without a live
-# cage.
+# The in-cage auth probe, generic (rip-cage-n7kw.16.1, ADR-031 D3): rc names
+# no agent's variable. It reads this cage's config (the rc.cage-conf label
+# `rc up` stamps), takes every env: line that carries a declared secret's
+# placeholder (_doctor_secret_env_targets), and checks each such variable is
+# set in the guest. The Claude login is one instance: the shipped template
+# binds CCTOK to CLAUDE_CODE_OAUTH_TOKEN. n/a when the config binds no secret
+# to an env var (a cage that passes a key with --env-file has nothing to
+# check here); WARN when the config cannot be read.
 _doctor_format_auth_probe() {
-  local name="$1"
-  # shellcheck disable=SC2016 # deliberately single-quoted: expands inside the GUEST shell, not the host
-  if _msb_exec "$name" -- sh -c 'test -n "${CLAUDE_CODE_OAUTH_TOKEN:-}"' >/dev/null 2>&1; then
-    echo "OK — CLAUDE_CODE_OAUTH_TOKEN present (msb --secret-injected, non-possession)"
+  local name="$1" _conf _targets _rc=0 _var _s _ok="" _bad=""
+  _conf=$(_msb_label "$name" "rc.cage-conf" 2>/dev/null || true)
+  if [[ -z "$_conf" ]]; then
+    echo "WARN — cannot tell which env vars carry a secret: the cage has no rc.cage-conf label (created before it existed; rc up --replace stamps it)"
     return
   fi
-  # shellcheck disable=SC2016 # deliberately single-quoted: expands inside the GUEST shell, not the host
-  if _msb_exec "$name" -- sh -c 'test -n "${ANTHROPIC_API_KEY:-}"' >/dev/null 2>&1; then
-    echo "OK — ANTHROPIC_API_KEY set (no OAuth token)"
+  _targets=$(_doctor_secret_env_targets "$_conf") || _rc=$?
+  if [[ $_rc -ne 0 ]]; then
+    echo "WARN — cannot tell which env vars carry a secret: ${_conf} is unreadable, does not parse, or yq is missing"
     return
   fi
-  echo "FAIL — no CLAUDE_CODE_OAUTH_TOKEN and no ANTHROPIC_API_KEY in-cage"
+  if [[ -z "$_targets" ]]; then
+    echo "n/a — config binds no secret to an env var"
+    return
+  fi
+  while IFS=$'\t' read -r _var _s; do
+    # shellcheck disable=SC2016 # deliberately single-quoted: expands inside the GUEST shell, not the host
+    if _msb_exec "$name" -- sh -c '[ -n "$(printenv "$1")" ]' sh "$_var" >/dev/null 2>&1; then
+      _ok+="${_ok:+, }${_var}"
+    else
+      _bad+="${_bad:+, }${_var} (secret ${_s})"
+    fi
+  done <<<"$_targets"
+  if [[ -n "$_bad" ]]; then
+    echo "FAIL — not set in-cage: ${_bad}; the config binds a secret to it (likely fix: rc up --replace, so the cage picks up the config's env: lines)"
+  else
+    echo "OK — ${_ok} present (msb --secret placeholder, non-possession)"
+  fi
 }
 
 # _doctor_format_host_auth_probe NAME — the host-side counterpart to
@@ -857,8 +858,8 @@ cmd_doctor() {
 
     beads_probe=$(_doctor_format_beads_server_probe "$name")
 
-    # Auth probe: CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY present in-cage
-    # (rip-cage-ely4.7.17 — see _doctor_format_auth_probe).
+    # Auth probe: each env var the config binds to a secret is set in-cage
+    # (rip-cage-n7kw.16.1 — see _doctor_format_auth_probe).
     auth_probe=$(_doctor_format_auth_probe "$name")
 
     # Dead-handle probe: generic sweep over ALL single-file bind mounts

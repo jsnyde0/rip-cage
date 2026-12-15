@@ -10,10 +10,11 @@ set -uo pipefail
 #       keys) exported: the dry-run's msb create argv carries no value, and no
 #       output line does.
 #   P2  no auth.json -v mount on the argv by default.
-#   P3  the non-secret pi knob PI_SKIP_VERSION_CHECK is still forwarded, so
-#       the argv P1 inspects is the real one (not vacuously empty of -e).
-#   P4  an empty-string knob (PI_CACHE_RETENTION="") is not forwarded
-#       (ADR-019 D5: forwarded only when non-empty).
+#   P3  the argv still carries rc's own -e CAGE_HOST_ADDR, so the argv P1
+#       inspects is the real one (not vacuously empty of -e).
+#   P4  host-exported agent knobs (PI_SKIP_VERSION_CHECK, PI_CACHE_RETENTION)
+#       are not forwarded either: rc forwards no agent's variable; a knob is
+#       an env: line in the cage config (rip-cage-n7kw.16.1 (c), ADR-019 D5).
 #
 # Every rc call runs behind fake docker + msb (tests/_fake-runtime-lib.sh).
 
@@ -55,7 +56,7 @@ PROVIDER_ENV=()
 for _k in "${PROVIDER_KEYS[@]}"; do PROVIDER_ENV+=("${_k}=fake-x-${_k}"); done
 
 OUT=$(env "${PROVIDER_ENV[@]}" \
-  PI_SKIP_VERSION_CHECK=1 PI_CACHE_RETENTION= RC_CAGE_CONF="$CONF" "$RC" up --dry-run "$WS" 2>&1)
+  PI_SKIP_VERSION_CHECK=1 PI_CACHE_RETENTION=short RC_CAGE_CONF="$CONF" "$RC" up --dry-run "$WS" 2>&1)
 ARGV=$(grep '^Would run: msb create' <<<"$OUT" | head -1 | tr ' ' '\n')
 
 echo "=== P1: exported provider keys absent from argv and output ==="
@@ -74,18 +75,18 @@ else
   pass "P2 argv carries no auth.json mount"
 fi
 
-echo "=== P3: non-secret pi knob still forwarded ==="
-if grep -qx 'PI_SKIP_VERSION_CHECK=1' <<<"$ARGV"; then
-  pass "P3 PI_SKIP_VERSION_CHECK=1 forwarded"
+echo "=== P3: rc's own -e still on the argv ==="
+if grep -q '^CAGE_HOST_ADDR=' <<<"$ARGV"; then
+  pass "P3 CAGE_HOST_ADDR forwarded"
 else
-  fail "P3 PI_SKIP_VERSION_CHECK=1 missing from argv: $(tr '\n' ' ' <<<"$ARGV" | cut -c1-300)"
+  fail "P3 CAGE_HOST_ADDR missing from argv: $(tr '\n' ' ' <<<"$ARGV" | cut -c1-300)"
 fi
 
-echo "=== P4: empty-string knob not forwarded ==="
-if grep -q '^PI_CACHE_RETENTION=' <<<"$ARGV"; then
-  fail "P4 empty PI_CACHE_RETENTION forwarded: $(grep '^PI_CACHE_RETENTION=' <<<"$ARGV")"
+echo "=== P4: host-exported agent knobs not forwarded ==="
+if grep -q '^PI_SKIP_VERSION_CHECK=\|^PI_CACHE_RETENTION=' <<<"$ARGV"; then
+  fail "P4 an agent knob was forwarded: $(grep '^PI_SKIP_VERSION_CHECK=\|^PI_CACHE_RETENTION=' <<<"$ARGV")"
 else
-  pass "P4 empty PI_CACHE_RETENTION absent from argv"
+  pass "P4 PI_SKIP_VERSION_CHECK and PI_CACHE_RETENTION absent from argv"
 fi
 
 echo ""
