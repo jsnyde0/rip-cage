@@ -23,6 +23,16 @@ RUN git clone --depth=1 --branch ${BEADS_VERSION} https://github.com/steveyegge/
  && cd /src/beads \
  && go build -ldflags='-s -w' -o /go/bin/bd ./cmd/bd
 
+# Stage: the as-agent pane helper (rip-cage-sk79 D5), compiled from
+# cage/substrate/as-agent.c. Linked dynamically on purpose: a static build
+# crashed in glibc NSS (getpwnam). Same debian:trixie as the floor, so the glibc
+# it links against is the one it runs on.
+FROM debian:trixie AS as-agent-builder
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0644 cage/substrate/as-agent.c /src/as-agent.c
+RUN mkdir /out && gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -fstack-protector-strong \
+    -Wl,-z,relro,-z,now -o /out/as-agent /src/as-agent.c
+
 # Stage 2: floor — the agent-free image every cage builds on (rip-cage-n7kw.11.2,
 # ADR-031 D4). It installs and configures no agent: no agent binary, config dir,
 # settings template or init hook. `docker build --target floor` stops here, and the
@@ -199,6 +209,17 @@ RUN chmod 0755 /usr/local/bin/rc-boot-merge \
 COPY --chmod=0555 cage/floor/floor-probe.sh /usr/local/lib/rip-cage/floor-probe.sh
 RUN chown root:root /usr/local/lib/rip-cage/floor-probe.sh \
     && chmod 0555 /usr/local/lib/rip-cage/floor-probe.sh
+# The pane helper (rip-cage-sk79 D5, ADR-002 D12): the floor's one setuid-root
+# binary. Whoever runs it ends as agent's login shell, or nothing runs, so a
+# multiplexer run as a declared user can start each pane as agent. Its sha256 is
+# recorded in the same step, root-owned 0444; the floor probe checks owner,
+# mode 4755 and that hash (pane-helper), and guards the hash file.
+COPY --from=as-agent-builder /out/as-agent /usr/local/lib/rip-cage/as-agent
+RUN chown root:root /usr/local/lib/rip-cage/as-agent \
+    && chmod 4755 /usr/local/lib/rip-cage/as-agent \
+    && sha256sum /usr/local/lib/rip-cage/as-agent | cut -d' ' -f1 > /usr/local/lib/rip-cage/as-agent.sha256 \
+    && chown root:root /usr/local/lib/rip-cage/as-agent.sha256 \
+    && chmod 0444 /usr/local/lib/rip-cage/as-agent.sha256
 COPY --chmod=0755 cage/init/init-rip-cage.sh /usr/local/bin/init-rip-cage.sh
 # The init hook folder (rip-cage-n7kw.3, ADR-027 D3): init runs every executable
 # file here, in name order, as the agent, on every boot. A recipe adds one with

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A pane helper that can only become agent, and floor checks for the setuid promise** (rip-cage-sk79.4). The image now carries `/usr/local/lib/rip-cage/as-agent`, a small setuid-root program: whoever runs it ends as agent's login shell in agent's home, with a clean environment and no inherited file handles, in the same process; if the setuid bit is not honoured it exits without starting a shell. A multiplexer run as a declared non-root user points its pane shell at it. The floor probe gains two checks: `pane-helper` (root:root 4755, its sha256 equal to the hash the build recorded in `as-agent.sha256`) and `setuid-promise` (NoNewPrivs 0, `/` not mounted nosuid, `/proc` without hidepid). An extension image that chmods or replaces the helper now refuses to boot; rebuild with `rc build`.
+
 ### Changed
 
 - **UPGRADE NOTE: the agent's sudo is now three sysctl commands; rc hands mount folders to the agent before init** (rip-cage-sk79.3). A folder msb creates root-owned (a mount's parent, a named volume) used to be handed back by init and the claude and pi hooks through `sudo own-agent-dir`. Now the boot descriptor declares them in a top-level `owned_dirs[]` (`{user, path, recursive}`; the base image declares `~/.local/share/mise`, the claude fragment `~/.claude` and `~/.claude-state`, the pi fragment `~/.pi/agent`), and `rc up` runs the floor probe and then hands each folder to its user as guest root, before init. The `own-agent-dir` helper and its four sudo lines are gone; `sudo -n -l` lists only the three sysctl argvs. What you see changes:

@@ -55,6 +55,16 @@
 #                            it agent-writable and passed the old owner-only
 #                            check (rip-cage-ely4.15). Paths and their lines are
 #                            listed at _rc_floor_guard_paths below.
+#   pane-helper              /usr/local/lib/rip-cage/as-agent, the floor's one
+#                            setuid-root binary, is root:root 4755, not
+#                            agent-writable, and its sha256 equals the hash the
+#                            build recorded in as-agent.sha256 (a guard file).
+#                            Guards the `as-agent-builder` stage and its
+#                            `COPY --from=as-agent-builder` RUN (rip-cage-sk79 D5).
+#   setuid-promise <prop>    Runtime, not image content: NoNewPrivs is 0 for the
+#                            probe, / is not mounted nosuid, /proc has no
+#                            hidepid. The pane helper and dotpi's setuid-to-owner
+#                            door need all three (rip-cage-sk79 D6).
 #   bd-wrapper               /usr/local/bin/bd is a script and /usr/local/bin/bd-real
 #                            exists executable — the indirection ADR-007 D2's
 #                            dolt-server block depends on. Guards the `COPY --from=go-builder ... bd-real` /
@@ -351,6 +361,7 @@ _rc_floor_guard_paths=(
   /usr/local/bin/init-rip-cage.sh
   /usr/local/bin/host-tool
   /usr/local/lib/rip-cage/floor-probe.sh
+  /usr/local/lib/rip-cage/as-agent.sha256
   /etc/ssh/ssh_known_hosts
   /etc/ssh/ssh_config.d/00-rip-cage.conf
 )
@@ -672,6 +683,101 @@ else
     check "file-covers" "pass" "${_rc_floor_covers_n} protected file(s) inside read-only mounts read empty"
   fi
 fi
+
+# ---------------------------------------------------------------------------
+# pane-helper (cage/Dockerfile: the `as-agent-builder` stage and the
+# `COPY --from=as-agent-builder` + RUN that sets 4755 and writes as-agent.sha256)
+# ---------------------------------------------------------------------------
+# The floor's one setuid-root binary (rip-cage-sk79 D5): whoever runs it ends
+# as agent's login shell. Owner, mode and hash are the human's Q-A ruling: a
+# helper that is not root:root 4755 cannot do its job or is not ours, and a
+# hash mismatch means the binary is not the one the build compiled. The hash
+# file itself is a guard file (the list above). Limit: an extension Dockerfile
+# runs as root and can replace both the binary and the hash; this catches an
+# accident, not a hostile Dockerfile (ADR-031 D5(b)).
+_rc_floor_helper=/usr/local/lib/rip-cage/as-agent
+_rc_floor_check_pane_helper() {
+  local _h="$1" _sumfile="$1.sha256" _owner _mode _want _have
+  if [ -L "$_h" ] || [ ! -f "$_h" ]; then
+    check "pane-helper ${_h}" "fail" "missing from the image, or not a regular file"
+    return 0
+  fi
+  _owner=$(stat -c '%U:%G' "$_h" 2>/dev/null || echo "?")
+  _mode=$(stat -c '%a' "$_h" 2>/dev/null || echo "?")
+  _want=$(cat "$_sumfile" 2>/dev/null)
+  _have=$(sha256sum "$_h" 2>/dev/null | cut -d' ' -f1)
+  if [ "$_owner" != "root:root" ]; then
+    check "pane-helper ${_h}" "fail" "owned by ${_owner} (expected root:root) — not the floor's helper"
+  elif [ "$_mode" != "4755" ]; then
+    check "pane-helper ${_h}" "fail" "mode ${_mode} (expected 4755) — without the setuid bit a pane shell cannot become agent; any write bit lets the agent replace it"
+  elif [ -w "$_h" ]; then
+    check "pane-helper ${_h}" "fail" "writable by $(id -un) — the agent could replace a setuid-root binary"
+  elif [ -z "$_want" ] || [ -z "$_have" ] || [ "$_want" != "$_have" ]; then
+    check "pane-helper ${_h}" "fail" "sha256 ${_have:-<unreadable>} does not match the recorded ${_want:-<missing>} in ${_sumfile} — not the binary the build compiled"
+  else
+    check "pane-helper ${_h}" "pass" "root:root 4755, sha256 matches ${_sumfile}"
+  fi
+}
+_rc_floor_check_pane_helper "$_rc_floor_helper"
+
+# ---------------------------------------------------------------------------
+# setuid-promise (runtime, not image content: rip-cage-sk79 D6)
+# ---------------------------------------------------------------------------
+# The pane helper, and dotpi's setuid-to-owner door, need the kernel to honour
+# a setuid bit and a process to see its peers. Three runtime properties carry
+# that, and no image can: NoNewPrivs off for this process (it is inherited by
+# every child, and it makes the kernel ignore setuid bits), / not mounted
+# nosuid (the helper lives on /), and /proc without hidepid. Measured on msb
+# 0.8.5: NoNewPrivs 0, `overlay / overlay rw,relatime,...`, `proc /proc proc
+# rw,nosuid,nodev,noexec,relatime`.
+#
+# _rc_floor_setuid_promise STATUS MOUNTS: read a /proc/<pid>/status and a
+# mounts table (the kernel's format: dev mountpoint fstype options ...). The
+# last line for a mountpoint is the mount on top, which is the one in force.
+# Fail closed: a missing NoNewPrivs line, or no / or /proc entry, refuses.
+# tests/test-floor-setuid-promise.sh drives this function on fixture text, and
+# tests/test-floor-probe-source.sh swaps the call line's two paths for fixtures
+# (keep that call one line, with these two literal paths).
+_rc_floor_setuid_promise() {
+  local _status="$1" _mounts="$2" _k _v _rest _dev _mp _fs _opts _root="" _proc="" _o
+  local _nnp=""
+  while read -r _k _v _rest; do
+    [ "$_k" = "NoNewPrivs:" ] && _nnp="$_v"
+  done < "$_status"
+  if [ "$_nnp" = "0" ]; then
+    check "setuid-promise NoNewPrivs" "pass" "0"
+  elif [ -z "$_nnp" ]; then
+    check "setuid-promise NoNewPrivs" "fail" "no NoNewPrivs line in ${_status} — cannot show the kernel honours setuid"
+  else
+    check "setuid-promise NoNewPrivs" "fail" "NoNewPrivs is ${_nnp} — the kernel ignores every setuid bit for this process and its children, so the pane helper cannot become agent"
+  fi
+  while read -r _dev _mp _fs _opts _rest; do
+    case "$_mp" in
+      /) _root="${_fs} ${_opts}" ;;
+      /proc) _proc="${_fs} ${_opts}" ;;
+    esac
+  done < "$_mounts"
+  if [ -z "$_root" ]; then
+    check "setuid-promise / not nosuid" "fail" "no / entry in ${_mounts}"
+  else
+    case ",${_root#* }," in
+      *,nosuid,*) check "setuid-promise / not nosuid" "fail" "/ is mounted nosuid (${_root}) — the kernel ignores the pane helper's setuid bit" ;;
+      *) check "setuid-promise / not nosuid" "pass" "${_root%% *}" ;;
+    esac
+  fi
+  if [ -z "$_proc" ]; then
+    check "setuid-promise /proc no hidepid" "fail" "no /proc entry in ${_mounts}"
+  else
+    _o=""
+    case ",${_proc#* }," in *,hidepid=*) _o="${_proc#* }" ;; esac
+    if [ -n "$_o" ]; then
+      check "setuid-promise /proc no hidepid" "fail" "/proc is mounted with hidepid (${_o}) — processes cannot see the peers the setuid-to-owner door must find"
+    else
+      check "setuid-promise /proc no hidepid" "pass" "${_proc#* }"
+    fi
+  fi
+}
+_rc_floor_setuid_promise /proc/self/status /proc/self/mounts
 
 # ---------------------------------------------------------------------------
 echo "=== Floor: ${_RC_FLOOR_PASS} passed, ${_RC_FLOOR_FAIL} failed (of ${_RC_FLOOR_TOTAL}) ==="

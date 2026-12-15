@@ -28,6 +28,17 @@ S=$(mktemp -d /tmp/rc-floorsrc-XXXXXX) || { echo "FAIL: cannot create a temp dir
 trap 'rm -rf "$S"' EXIT
 C="${S}/c"
 
+# The probe reads its setuid-promise inputs from /proc/self (rip-cage-sk79.4),
+# and bwrap always sets NoNewPrivs, so the probe run here is a copy whose one
+# call line reads fixture files instead. test-floor-setuid-promise.sh pins that
+# line and drives the function itself on every refusal shape.
+SP_CALL='_rc_floor_setuid_promise /proc/self/status /proc/self/mounts'
+sed "s#^${SP_CALL}\$#_rc_floor_setuid_promise /fixtures/status /fixtures/mounts#" "$PROBE" > "${S}/probe.sh"
+if grep -qx '_rc_floor_setuid_promise /fixtures/status /fixtures/mounts' "${S}/probe.sh"; then
+  pass "the probe copy reads setuid-promise fixtures"
+else fail "the probe has no '${SP_CALL}' line to point at fixtures"; fi
+HELPER=/usr/local/lib/rip-cage/as-agent
+
 # run_probe [KEY=VALUE ...]: run the probe in the stub root at $C; sets OUT, RC.
 # MISE (default /workspace) is MISE_TRUSTED_CONFIG_PATHS.
 run_probe() {
@@ -35,13 +46,19 @@ run_probe() {
               --setenv PATH /stubs:/usr/local/bin:/tools)
   local _kv
   for _kv in "$@"; do _env+=(--setenv "${_kv%%=*}" "${_kv#*=}"); done
+  # The probe runs as namespace root, for whom every file is writable; a
+  # read-only bind makes the helper's not-writable test answer as it does for
+  # agent in a cage.
+  local _ro=()
+  if [ -f "$(g "$HELPER")" ] && [ ! -L "$(g "$HELPER")" ]; then _ro=(--ro-bind "$(g "$HELPER")" "$HELPER"); fi
   OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
     --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
     --symlink usr/lib /lib64 --symlink usr/bin /sbin \
     --bind "${C}/etc" /etc --bind "${C}/usrlocal" /usr/local --bind "${C}/run" /run \
     --bind "${C}/home" /home --bind "${C}/workspace" /workspace \
     --bind "${C}/stubs" /stubs --bind "${C}/tools" /tools \
-    --ro-bind "$PROBE" /probe.sh --proc /proc --dev /dev --tmpfs /tmp \
+    --bind "${C}/fixtures" /fixtures \
+    "${_ro[@]}" --ro-bind "${S}/probe.sh" /probe.sh --proc /proc --dev /dev --tmpfs /tmp \
     "${_env[@]}" /usr/bin/bash /probe.sh 2>/dev/null)
   RC=$?
 }
@@ -49,7 +66,7 @@ run_probe() {
 GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/cage-env /etc/rip-cage/boot.json
 /usr/local/bin/bd /usr/local/bin/bd-real
 /usr/local/bin/init-rip-cage.sh /usr/local/bin/host-tool
-/usr/local/lib/rip-cage/floor-probe.sh
+/usr/local/lib/rip-cage/floor-probe.sh /usr/local/lib/rip-cage/as-agent.sha256
 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf"
 # The claude recipe's two baked files: checked when present (the default image and
 # this fixture have them), silent when absent (the agent-free floor stage,
@@ -113,6 +130,14 @@ mk() {
   local _s
   for _s in id getent sudo stat; do ln -s "/stubs/${_s}" "$C/usrlocal/sbin/${_s}"; done
   : > "$C/home/agent/.zshrc"
+  # The pane helper and its recorded hash, and the setuid-promise inputs as a
+  # live msb cage reports them (measured, rip-cage-sk79.4).
+  printf 'helper\n' > "$(g "$HELPER")"; chmod 4755 "$(g "$HELPER")"
+  sha256sum "$(g "$HELPER")" | cut -d' ' -f1 > "$(g "$HELPER").sha256"
+  mkdir -p "$C/fixtures"
+  printf 'Name:\tbash\nNoNewPrivs:\t0\nSeccomp:\t0\n' > "$C/fixtures/status"
+  printf '%s\n' 'overlay / overlay rw,relatime,lowerdir=/.msb/rootfs/lower 0 0' \
+    'proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0' > "$C/fixtures/mounts"
   local _t
   for _t in jq cmp head tail tr sed grep cut sort wc zsh env cat dirname; do
     ln -s "/usr/bin/${_t}" "$C/tools/${_t}"
@@ -151,9 +176,10 @@ esac
 
 echo "--- baseline (all pass)"
 t_rc 0 baseline
-t_has "=== Floor: 25 passed, 0 failed (of 25) ===" "baseline summary counts 25 passing checks"
+t_has "=== Floor: 30 passed, 0 failed (of 30) ===" "baseline summary counts 30 passing checks"
 for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
-  git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers owned-dirs; do t_pass "$p"; done
+  git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers owned-dirs \
+  "pane-helper $HELPER" "setuid-promise NoNewPrivs" "setuid-promise / not nosuid" "setuid-promise /proc no hidepid"; do t_pass "$p"; done
 t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
 t_has "no in-guest file covers recorded" "file-covers with no record"
 t_has "3 scoped command(s), file root:root 0440" "sudo-scope detail"
@@ -302,7 +328,7 @@ mk_opt() {
 mk; mk_opt; run_probe
 t_rc 0 "optional guard paths present and sound"
 for p in $OPT; do t_pass "guard-file $p"; done
-t_has "=== Floor: 30 passed, 0 failed (of 30) ===" "optional paths add five checks"
+t_has "=== Floor: 35 passed, 0 failed (of 35) ===" "optional paths add five checks"
 mk; mk_opt; for p in $OPT; do owner "$p" agent:agent; done; run_probe
 for p in $OPT; do t_fail "guard-file $p" "owned by agent:agent"; done
 mk; mk_opt
@@ -429,11 +455,38 @@ printf '{"tools":[{"name":"alpha"}]}\n' > "$C/workspace/d.json"; run_probe RC_BO
 t_pass "path-resolution alpha"
 mk; mk_tools; printf '{"tools":[{"x":1},{"name":""},{"name":"alpha"}]}\n' > "$(g /etc/rip-cage/boot.json)"
 wrapcopy alpha; run_probe
-t_pass "path-resolution alpha"; t_has "=== Floor: 26 passed, 0 failed (of 26) ===" "nameless and empty entries skipped"
+t_pass "path-resolution alpha"; t_has "=== Floor: 31 passed, 0 failed (of 31) ===" "nameless and empty entries skipped"
 mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 0 "null tools"
 mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 1 "unparseable descriptor"; t_fail owned-dirs "the boot descriptor does not parse"
+
+echo "--- pane-helper (rip-cage-sk79.4)"
+mk; run_probe
+t_pass "pane-helper $HELPER" "root:root 4755, sha256 matches"
+mk; chmod 0755 "$(g "$HELPER")"; run_probe
+t_fail "pane-helper $HELPER" "mode 755 (expected 4755)"
+mk; chmod 4757 "$(g "$HELPER")"; run_probe
+t_fail "pane-helper $HELPER" "mode 4757 (expected 4755)"
+mk; owner "$HELPER" agent:agent; run_probe
+t_fail "pane-helper $HELPER" "owned by agent:agent (expected root:root)"
+mk; printf 'x' >> "$(g "$HELPER")"; chmod 4755 "$(g "$HELPER")"; run_probe
+t_fail "pane-helper $HELPER" "does not match the recorded"
+mk; rm "$(g "$HELPER").sha256"; run_probe
+t_fail "pane-helper $HELPER" "does not match the recorded <missing>"
+t_fail "guard-file $HELPER.sha256" "missing from the image"
+mk; rm "$(g "$HELPER")"; run_probe
+t_fail "pane-helper $HELPER" "missing from the image"
+mk; rm "$(g "$HELPER")"; ln -s /usr/bin/true "$(g "$HELPER")"; run_probe
+t_fail "pane-helper $HELPER" "not a regular file"
+
+echo "--- setuid-promise (rip-cage-sk79.4; every refusal shape is in test-floor-setuid-promise.sh)"
+mk; printf 'NoNewPrivs:\t1\n' > "$C/fixtures/status"; run_probe
+t_fail "setuid-promise NoNewPrivs" "NoNewPrivs is 1"
+mk; printf '%s\n' 'overlay / overlay rw,nosuid 0 0' 'proc /proc proc rw 0 0' > "$C/fixtures/mounts"; run_probe
+t_fail "setuid-promise / not nosuid" "/ is mounted nosuid"; t_pass "setuid-promise /proc no hidepid"
+mk; printf '%s\n' 'overlay / overlay rw 0 0' 'proc /proc proc rw,hidepid=2 0 0' > "$C/fixtures/mounts"; run_probe
+t_fail "setuid-promise /proc no hidepid" "hidepid=2"; t_pass "setuid-promise / not nosuid"
 
 echo "--- git-hooks-deny"
 mk; printf '%s\n' '{"permissions":{"deny":["Write(.git/hooks/*)"]}}' > "$(g /etc/rip-cage/settings.json)"; run_probe
@@ -509,7 +562,7 @@ t_fail file-covers "expected root:root"
 echo "--- exit contract"
 mk; echo mallory > "$C/stubs/user"; run_probe
 t_rc 1 "any failure"
-t_has "=== Floor: 24 passed, 1 failed (of 25) ===" "summary counts one failure"
+t_has "=== Floor: 29 passed, 1 failed (of 30) ===" "summary counts one failure"
 t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
 
 # rip-cage-byfh: a program planted first on the INHERITED PATH (as msb's
