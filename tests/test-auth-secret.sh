@@ -188,110 +188,33 @@ fi
 rm -rf "$HOME_B"
 
 # =============================================================================
-# (c) rc auth, 0600 but malformed value -> fails
+# (c) rc auth takes ANY non-empty 0600 value: the setup-token shape check is
+# retired (human ruling 2026-12-15, rip-cage-n7kw.12.2; ADR-031 D3). The guest
+# holds only the msb placeholder, so rc cannot usefully judge the value; a
+# wrong value shows as a 401 on the first call (cage-config skill one-prompt
+# check). Each value below failed the old shape check.
 # =============================================================================
+_c_pass_case() {
+  local _id="$1" _desc="$2" _value="$3" _h _out _rc
+  _h=$(_fresh_home)
+  _write_cctok "$_h" 600 "$_value"
+  _out=$(HOME="$_h" XDG_CONFIG_HOME="${_h}/.config" RC_CAGE_CONF="$(_cctok_conf "$_h" "$_h/proj")" bash "$RC" auth 2>&1)
+  _rc=$?
+  if [[ $_rc -eq 0 ]]; then
+    pass "(${_id}) rc auth exits 0 on ${_desc}"
+  else
+    fail "(${_id}) rc auth exited ${_rc} on ${_desc}: $_out"
+  fi
+  rm -rf "$_h"
+}
 echo ""
-echo "=== Test (c): rc auth with a malformed 0600 CCTOK value ==="
-HOME_C=$(_fresh_home)
-_write_cctok "$HOME_C" 600 "not-a-real-token"
-out_c=$(HOME="$HOME_C" XDG_CONFIG_HOME="${HOME_C}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C" "$HOME_C/proj")" bash "$RC" auth 2>&1)
-rc_c=$?
-if [[ $rc_c -ne 0 ]]; then
-  pass "(c) rc auth exits non-zero on a malformed value"
-else
-  fail "(c) rc auth exited 0 on a malformed value"
-fi
-if echo "$out_c" | grep -qi "setup-token-shaped\|malformed\|does not hold"; then
-  pass "(c) stderr names the shape problem"
-else
-  fail "(c) stderr did not describe the shape problem: $out_c"
-fi
-rm -rf "$HOME_C"
-
-# Also cover: multi-line value is malformed (embedded newline, not just a
-# trailing one -- $(...) already strips a single trailing newline).
-echo ""
-echo "=== Test (c2): rc auth with a multi-line CCTOK value ==="
-HOME_C2=$(_fresh_home)
-_write_cctok "$HOME_C2" 600 "${DUMMY_TOKEN}
+echo "=== Test (c): rc auth accepts values the retired shape check rejected ==="
+_c_pass_case c "a short non-token value" "not-a-real-token"
+_c_pass_case c2 "a multi-line value" "${DUMMY_TOKEN}
 second-line"
-HOME="$HOME_C2" XDG_CONFIG_HOME="${HOME_C2}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C2" "$HOME_C2/proj")" bash "$RC" auth >/dev/null 2>&1
-rc_c2=$?
-if [[ $rc_c2 -ne 0 ]]; then
-  pass "(c2) rc auth exits non-zero on a multi-line value"
-else
-  fail "(c2) rc auth exited 0 on a multi-line value"
-fi
-rm -rf "$HOME_C2"
-
-# =============================================================================
-# (c3)-(c6) shape-check mutation coverage (rip-cage-ely4.7.17 fix round 1,
-# finding 2): each of (c3)-(c5) breaks exactly ONE of the three shape rules
-# in cli/auth.sh:_auth_secret_check (prefix / charset / length floor) while
-# holding the other two valid, so each test is falsified by exactly one
-# rule. (c6) is the positive control for the fourth clause -- a trailing
-# newline is TOLERATED, not a shape violation.
-# =============================================================================
-
-# (c3) wrong prefix, otherwise a long, all-valid-charset value -- breaks
-# ONLY the "sk-ant-oat" prefix rule.
-echo ""
-echo "=== Test (c3): right charset and length, WRONG prefix -> malformed ==="
-HOME_C3=$(_fresh_home)
-_write_cctok "$HOME_C3" 600 "sk-ant-xatPtYgjmUhBel31iEl2hpChYgCfrL1spNxnyVmihA-2O76UMFxFkM-R5Kjp1vRt_1fjORS-6ilI8ihN5KXSc7Tvo-hBKqFYY-kv5ZJ"
-out_c3=$(HOME="$HOME_C3" XDG_CONFIG_HOME="${HOME_C3}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C3" "$HOME_C3/proj")" bash "$RC" auth 2>&1)
-rc_c3=$?
-if [[ $rc_c3 -ne 0 ]]; then
-  pass "(c3) rc auth exits non-zero on a wrong-prefix value"
-else
-  fail "(c3) rc auth exited 0 on a wrong-prefix value"
-fi
-if echo "$out_c3" | grep -qi "malformed\|does not hold"; then
-  pass "(c3) stderr names the shape problem"
-else
-  fail "(c3) stderr did not describe the shape problem: $out_c3"
-fi
-rm -rf "$HOME_C3"
-
-# (c4) right prefix, valid charset, but only 40 characters total -- breaks
-# ONLY the length-floor rule (_AUTH_SHAPE_MIN_LEN=80, cli/auth.sh).
-echo ""
-echo "=== Test (c4): right prefix and charset, TOO SHORT -> malformed ==="
-HOME_C4=$(_fresh_home)
-_write_cctok "$HOME_C4" 600 "sk-ant-oatPtYgjmUhBel31iEl2hpChYgCfrL1sp"
-out_c4=$(HOME="$HOME_C4" XDG_CONFIG_HOME="${HOME_C4}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C4" "$HOME_C4/proj")" bash "$RC" auth 2>&1)
-rc_c4=$?
-if [[ $rc_c4 -ne 0 ]]; then
-  pass "(c4) rc auth exits non-zero on a too-short value"
-else
-  fail "(c4) rc auth exited 0 on a too-short value"
-fi
-if echo "$out_c4" | grep -qi "malformed\|does not hold"; then
-  pass "(c4) stderr names the shape problem"
-else
-  fail "(c4) stderr did not describe the shape problem: $out_c4"
-fi
-rm -rf "$HOME_C4"
-
-# (c5) right prefix, long enough, but the body contains '/' and ':' (a
-# pasted URL) -- breaks ONLY the [A-Za-z0-9_-] charset rule.
-echo ""
-echo "=== Test (c5): right prefix and length, contains '/' and ':' -> malformed ==="
-HOME_C5=$(_fresh_home)
-_write_cctok "$HOME_C5" 600 "sk-ant-oathttps://example.com/path:1234/PtYgjmUhBel31iEl2hpChYgCfrL1spNxnyVmihA-2O76UMFxFkM-R5Kjp1vR"
-out_c5=$(HOME="$HOME_C5" XDG_CONFIG_HOME="${HOME_C5}/.config" RC_CAGE_CONF="$(_cctok_conf "$HOME_C5" "$HOME_C5/proj")" bash "$RC" auth 2>&1)
-rc_c5=$?
-if [[ $rc_c5 -ne 0 ]]; then
-  pass "(c5) rc auth exits non-zero on a value containing '/' and ':'"
-else
-  fail "(c5) rc auth exited 0 on a value containing '/' and ':'"
-fi
-if echo "$out_c5" | grep -qi "malformed\|does not hold"; then
-  pass "(c5) stderr names the shape problem"
-else
-  fail "(c5) stderr did not describe the shape problem: $out_c5"
-fi
-rm -rf "$HOME_C5"
+_c_pass_case c3 "a wrong-prefix value" "sk-ant-xatPtYgjmUhBel31iEl2hpChYgCfrL1spNxnyVmihA-2O76UMFxFkM-R5Kjp1vRt_1fjORS-6ilI8ihN5KXSc7Tvo-hBKqFYY-kv5ZJ"
+_c_pass_case c4 "a too-short value" "sk-ant-oatPtYgjmUhBel31iEl2hpChYgCfrL1sp"
+_c_pass_case c5 "a value with '/' and ':'" "sk-ant-oathttps://example.com/path:1234/PtYgjmUhBel31iEl2hpChYgCfrL1spNxnyVmihA-2O76UMFxFkM-R5Kjp1vR"
 
 # (c6) positive control: a WELL-SHAPED value with one trailing newline byte
 # in the file (e.g. `echo "$TOKEN" > file` instead of `printf '%s'`) is

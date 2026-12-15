@@ -574,3 +574,12 @@ State all four, each with the command that showed it:
 
 If any of the four is not green, say which one and stop — do not start the cage
 to find out.
+
+Once the cage is up, add a fifth:
+
+5. **One real prompt works in the fresh cage.** Run the command in
+   `examples/claude/README.md`, section "Headless `claude -p` from the host"
+   (stdin closed, hooks off, minutes-long bound). rc checks no secret's shape,
+   so this is the check that the value is right. A 401 names the token: save a
+   fresh value at the secret's file. A timeout or a DNS denial names the
+   config: run `rc doctor <cage>` and add the line it prints.

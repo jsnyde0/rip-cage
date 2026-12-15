@@ -66,9 +66,9 @@ in its environment, on its disk, or in `/proc`.
 
 **`rc auth` and the `rc up` pre-check check every secret the config declares**,
 so a renamed secret like `CCTOK_WORK` gets the same before-any-msb-call refusal
-(file present, regular, mode 0600, owned by you, non-empty). Only the
-setup-token shape check (`sk-ant-oat` prefix, length) is pending a ruling and
-still applies to the literal name `CCTOK` alone.
+(file present, regular, mode 0600, owned by you, non-empty). rc checks no
+value's shape, so a wrong token shows as a 401 on the first call: run the
+one-prompt check from the skill's done condition for each account.
 
 *Done when:* each config names exactly one secret, each secret file exists
 host-side mode 600, and neither config mentions the other's name.

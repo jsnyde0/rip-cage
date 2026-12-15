@@ -13,13 +13,6 @@
 # `rc auth` never reads a keychain, never runs a login flow and never
 # prompts -- it is a no-prompt check (agent-first: no human in the loop).
 
-# Setup-token shape floor. `claude setup-token` prints a long-lived OAuth
-# token with an "sk-ant-oat" prefix followed by ~108 characters drawn only
-# from [A-Za-z0-9_-] (observed shape); real tokens run to ~118 characters
-# total. 80 is well below that while far above a truncated paste. Used only
-# for SHAPE; the value is never printed, logged, or compared.
-_AUTH_SHAPE_MIN_LEN=80
-
 # _auth_secret_file NAME — echo the host-side file for secret NAME: the
 # directory comes from _protected_paths_secrets_dir (cli/lib/protected_paths.sh),
 # the one place that derives it (ADR-031 D5(a): outside every cage mount).
@@ -60,22 +53,6 @@ _auth_file_mode() {
   return 1
 }
 
-# _auth_setup_token_shape_ok VALUE — PENDING EXCEPTION, NOT GENERIC.
-# debt: the setup-token shape check (ADR-031 D3) stays exactly as it was
-# until the human rules on it (rip-cage-n7kw.12.2 notes). It is the ONE
-# place cli/ names a secret: `_auth_secret_check` applies it to the Claude
-# login secret alone (named at its one call site). Rules: "sk-ant-oat" prefix,
-# only [A-Za-z0-9_-] after
-# it, total length >= _AUTH_SHAPE_MIN_LEN, single line. Delete this function
-# and its one call site when the ruling lands.
-_auth_setup_token_shape_ok() {
-  local _value="$1"
-  [[ "$_value" == *$'\n'* ]] && return 1
-  [[ "$_value" =~ ^sk-ant-oat[A-Za-z0-9_-]*$ ]] || return 1
-  [[ "${#_value}" -ge "$_AUTH_SHAPE_MIN_LEN" ]] || return 1
-  return 0
-}
-
 # _auth_secrets_dir_problem — the ONE predicate for the secrets directory's
 # posture, shared by this gate and `_up_prepare_conf_secret_env` (cli/up.sh),
 # which will not read a file under a directory another user owns or can write
@@ -103,7 +80,7 @@ _auth_secrets_dir_problem() {
 # exported in the host environment passes (msb reads the live variable).
 # NEVER prints the value. Sets _AUTH_SECRET_REASON on failure to one of:
 #   bad_name | dir_bad | missing | not_regular_file | not_owner | bad_mode |
-#   not_readable | empty | malformed
+#   not_readable | empty
 # Returns 0 (valid) or 1 (invalid, reason set).
 _auth_secret_check() {
   local _name="$1" _file _mode _value
@@ -151,10 +128,6 @@ _auth_secret_check() {
     _AUTH_SECRET_REASON="empty"
     return 1
   fi
-  if [[ "$_name" == "CCTOK" ]] && ! _auth_setup_token_shape_ok "$_value"; then
-    _AUTH_SECRET_REASON="malformed"
-    return 1
-  fi
   return 0
 }
 
@@ -174,7 +147,6 @@ _auth_secret_fail_message() {
     dir_bad) echo "Secret ${_name}: the secrets directory is unsafe: $(_auth_secrets_dir_problem)."; echo "Fix the directory (chown/chmod 700) before rc reads any secret under it."; return ;;
     not_readable) echo "Secret ${_name}: ${_file} exists but rc cannot read it." ;;
     empty) echo "Secret ${_name}: ${_file} is empty." ;;
-    malformed) echo "Secret ${_name}: ${_file} does not hold a setup-token-shaped value ('sk-ant-oat' prefix, only [A-Za-z0-9_-] after it, at least ${_AUTH_SHAPE_MIN_LEN} characters total)." ;;
     *) echo "Secret ${_name}: ${_file}: check failed." ;;
   esac
   echo "Save the value to ${_file} and chmod 600 it, or export ${_name} in your shell."
