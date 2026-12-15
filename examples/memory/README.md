@@ -14,7 +14,7 @@ One `mounts:` line, read-write, and one `env:` line that tells your memory tool 
 
 ## 2. The tool
 
-Installing the memory tool is a line in your own Dockerfile (`FROM rip-cage:latest`, then your install), built with `rc build --file <path>`. Pick whichever tool you use; this recipe names none.
+Installing the memory tool is a line in your own Dockerfile (`FROM ghcr.io/jsnyde0/rip-cage:latest`, then your install), built with `rc build --file <path>`. Pick whichever tool you use; this recipe names none.
 
 ## 3. Read this before you compose it: the cage trusts the folder, and the host trusts what the cage writes
 

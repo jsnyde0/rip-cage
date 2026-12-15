@@ -81,10 +81,20 @@ git push origin "v$(cat VERSION)"
 
 This triggers `release.yml`, which:
 - verifies the tag matches `VERSION`,
-- builds **native per-arch** images (amd64 on `ubuntu-latest`, arm64 on `ubuntu-24.04-arm`),
-- merges them into a multi-arch manifest and pushes `ghcr.io/jsnyde0/rip-cage:$VERSION` + `:latest`.
+- builds **native per-arch** images (amd64 on `ubuntu-latest`, arm64 on `ubuntu-24.04-arm`), two per arch: the default image and the floor image,
+- runs the floor probe on each pushed digest, so a FAIL stops every tag,
+- merges them into two multi-arch manifests and pushes the four tags below.
 
-The published image is the **base image** — `cage/Dockerfile`, built the way `rc build` builds it (ADR-031 D5(c)). Tools are `FROM rip-cage:latest` recipes the operator composes, never baked in here.
+Two images, one ghcr package ([ADR-008](../decisions/ADR-008-open-source-publication.md) D6):
+
+| Image | What it is | Tags |
+|---|---|---|
+| **default** | `cage/Dockerfile`'s last stage, built the way `rc build` builds it (ADR-031 D5(c)): the floor plus the claude and pi recipe lines and bun. `rc up` pulls this one. | `ghcr.io/jsnyde0/rip-cage:$VERSION`, `:latest` |
+| **floor** | the `floor` stage (`docker build --target floor`): the containment floor and generic mechanics, no agent. For a Dockerfile that composes its own agent set. | `ghcr.io/jsnyde0/rip-cage:$VERSION-floor`, `:floor` |
+
+Other tools are `FROM ghcr.io/jsnyde0/rip-cage:latest` (or `:floor`) recipes the operator composes, never baked in here.
+
+> **First floor publish waits for `rip-cage-n7kw.11.6`.** Until it lands, the floor stage's boot descriptor still names claude and pi, so a published `:floor` would not be the agent-free floor its users expect. Do not tag a release that would publish `:floor` before `bd show rip-cage-n7kw.11.6` reads CLOSED. Publishing at all waits for the human's word.
 
 **Watch the run.** If CI fails, see [Troubleshooting](#troubleshooting-if-ci-fails) below before doing anything else.
 
@@ -96,7 +106,7 @@ Set visibility to **Public**:
 
 > https://github.com/users/jsnyde0/packages/container/rip-cage/settings
 
-(Only needed once for the lifetime of the package, not per release.)
+(Only needed once for the lifetime of the package, not per release. The floor tags live on the same package, so they need no flip of their own.)
 
 ### 6. Pin the Homebrew formula sha
 
@@ -144,7 +154,8 @@ git push
 
 ```bash
 docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)"
-#   ^ must list BOTH linux/amd64 and linux/arm64
+docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)-floor"
+#   ^ each must list BOTH linux/amd64 and linux/arm64
 
 # On a clean macOS box (ideally a different arch than you built on):
 brew install jsnyde0/rip-cage/rip-cage
@@ -217,7 +228,7 @@ done
 
 ## canonical_refs
 
-- ADR-008 D4 (local==CI invariant; pinned-tool lint gate; release.yml-invalidation clause), D6 (GHCR multi-arch publish + visibility flip), D7 (Homebrew primary), D8 (tap-sync + url/sha coupling + brew-fetch gate)
+- ADR-008 D4 (local==CI invariant; pinned-tool lint gate; release.yml-invalidation clause), D6 (GHCR multi-arch publish of the default and floor images + visibility flip), D7 (Homebrew primary), D8 (tap-sync + url/sha coupling + brew-fetch gate)
 - ADR-013 D5 (CI tiers — full host-only suite; credential-free live-cage tier in CI; the rest a recorded local run, step 2b), D6 (host-only determinism, run-all driver)
 - ADR-001 (fail-loud — a skipped/missing publish must fail loud before shipping)
 - ADR-029 (msb migration — D2/D4 msb boundary + build-time-only Docker; the reason `docker ps`/`docker volume` no-op against cages and `msb list`/`msb inspect`/`rc destroy` are the correct verbs here)

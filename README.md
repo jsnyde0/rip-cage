@@ -47,7 +47,7 @@ rc up .          # then, in the caged shell: claude
 
 New here? [Getting Started](docs/guides/getting-started.md) walks a first run end to end.
 
-Need a tool the base image lacks? The [`cage-image`](.claude/skills/cage-image/SKILL.md) skill writes a Dockerfile that starts `FROM rip-cage:latest`. Something blocked or broken at runtime? [`cage-ops`](.claude/skills/cage-ops/SKILL.md).
+Need a tool the base image lacks? The [`cage-image`](.claude/skills/cage-image/SKILL.md) skill writes a Dockerfile that starts `FROM ghcr.io/jsnyde0/rip-cage:latest`. Something blocked or broken at runtime? [`cage-ops`](.claude/skills/cage-ops/SKILL.md).
 
 ## The safety model
 
@@ -66,7 +66,7 @@ Full stack: [safety-stack.md](docs/reference/safety-stack.md) · [egress.md](doc
 Rip cage welds a containment floor and blesses nothing above it ([ADR-005 D12](docs/decisions/ADR-005-ecosystem-tools.md)). Agents, command guards, multiplexers and plain tools are all things you compose into your own image:
 
 ```dockerfile
-FROM rip-cage:latest
+FROM ghcr.io/jsnyde0/rip-cage:latest
 RUN ...
 ```
 

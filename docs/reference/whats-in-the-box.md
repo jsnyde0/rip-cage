@@ -2,7 +2,7 @@
 
 The base image is `debian:trixie`, built by a two-stage Dockerfile: a Go builder stage that compiles `bd` (beads), then the Debian runtime.
 
-This is the **floor** — what every cage gets. Everything else is yours to add with `FROM rip-cage:latest` and a `RUN` line; see the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill.
+This is the **floor** — what every cage gets. Everything else is yours to add with `FROM ghcr.io/jsnyde0/rip-cage:latest` and a `RUN` line; see the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill.
 
 ## What the base image carries
 
@@ -30,7 +30,7 @@ The cage runs as `agent` (uid 1000), never root. Sudo is restricted to exact com
 - `/usr/sbin/sysctl -w vm.drop_caches=3` and `/usr/sbin/sysctl -w vm.compact_memory=1` — init's last step, `/usr/local/lib/rip-cage/drop-init-cache`, hands the page cache init itself filled back to the host (an idle cage ~540 → ~250 MB host memory). A default, not floor: turn it off with `RUN rm /usr/local/lib/rip-cage/drop-init-cache` (between `USER root` and `USER agent`) in your own Dockerfile
 - `/usr/local/lib/rip-cage/own-agent-dir` with one of four fixed targets — `claude`, `claude-state`, `pi-agent`, `mise` — so init and the recipe hooks can hand root-created mount dirs back to the agent. It refuses a symlink anywhere in the path and skips hardlinked files; a raw `chown` grant would follow a symlink to any root file
 
-There is no sudo for a package manager — no `apt-get`, `dpkg` or `npm -g`. Each runs arbitrary code as root, which would let a steered agent rewrite every root-owned guard ([ADR-002 D12](../decisions/ADR-002-rip-cage-containers.md)). System packages go in your `FROM rip-cage:latest` Dockerfile at build time; user-level installs (`mise`, `uv`, `npm` without `-g`, `cargo`) need no root. A caged agent that needs a missing package asks the host to add it, the same loop as a denied egress host.
+There is no sudo for a package manager — no `apt-get`, `dpkg` or `npm -g`. Each runs arbitrary code as root, which would let a steered agent rewrite every root-owned guard ([ADR-002 D12](../decisions/ADR-002-rip-cage-containers.md)). System packages go in your `FROM ghcr.io/jsnyde0/rip-cage:latest` Dockerfile at build time; user-level installs (`mise`, `uv`, `npm` without `-g`, `cargo`) need no root. A caged agent that needs a missing package asks the host to add it, the same loop as a denied egress host.
 
 A hook in the init hook folder, `/etc/rip-cage/init.d`, runs as the agent under this same scope: it gets no sudo of its own, so root reaches a hook only through the exact lines above, and the floor probe refuses an image that adds any. The folder's contract (order, exit codes, variables) is in [ADR-027](../decisions/ADR-027-agent-substrate-projection.md) D3; the how-to is the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill. Init itself names no agent: the claude, pi, codex and dcg boot wiring are hooks (`10-claude`, `20-pi`, `50-codex`, `80-dcg-guard`) under `examples/<recipe>/init.d/`. Until rip-cage-n7kw.11 the base image also carries `10-claude` and `20-pi`; the codex and dcg hooks arrive with their recipe snippets.
 

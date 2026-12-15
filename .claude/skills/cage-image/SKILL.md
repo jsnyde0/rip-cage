@@ -32,7 +32,9 @@ only multiplexer the image declares, so a new cage picks it with no
 
 ## The whole model in four lines
 
-1. Your Dockerfile starts `FROM ghcr.io/jsnyde0/rip-cage:latest`.
+1. Your Dockerfile starts `FROM ghcr.io/jsnyde0/rip-cage:latest` (the default
+   image, with claude and pi), or `FROM ghcr.io/jsnyde0/rip-cage:floor` to
+   compose your own agent set from the recipes.
 2. Anything that must be installed as root goes between `USER root` and
    `USER agent`.
 3. Anything that must **start** at boot also ships a small JSON fragment,

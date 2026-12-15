@@ -14,7 +14,7 @@ rc build
 
 This builds rip-cage's base image with `docker build`, then loads it into msb's image cache. Those are two separate stores, and **cages boot from msb's** — so `rc build`, not a bare `docker build`, is what makes a new image reach your cages.
 
-If your project needs a tool the base image lacks, this is where a Dockerfile of your own comes in. Ask your agent for the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill; it writes one that starts `FROM rip-cage:latest`, and then `rc build --file <path>` builds that instead.
+If your project needs a tool the base image lacks, this is where a Dockerfile of your own comes in. Ask your agent for the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill; it writes one that starts `FROM ghcr.io/jsnyde0/rip-cage:latest`, and then `rc build --file <path>` builds that instead.
 
 ## 2. Write the cage config
 

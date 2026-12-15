@@ -70,7 +70,7 @@ msb exec <cage> -- sh -c 'echo "${ANTHROPIC_API_KEY:0:7}..."'
 Empty means it never reached the cage. It comes in one of three ways, never
 from your host shell: a literal value in the config's `env:` block,
 `rc up --env-file <path>` (docs/reference/auth.md, "API key — still
-possession"), or an `ENV` line in your own derived image (`FROM rip-cage:latest`). Fix that and recreate. Either path is possession — the real
+possession"), or an `ENV` line in your own derived image (`FROM ghcr.io/jsnyde0/rip-cage:latest`). Fix that and recreate. Either path is possession — the real
 key is in the guest — by design; it is the alternative to the Claude login,
 not a bug.
 

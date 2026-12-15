@@ -38,12 +38,14 @@ the version that stage will paste.
    (ADR-031 D5(a)). `~/.config/rip-cage/images/` is a good home.
 
    ```dockerfile
-   FROM <a rip-cage floor image>
+   FROM ghcr.io/jsnyde0/rip-cage:floor
    # ...paste Dockerfile.snippet here...
    ```
 
-   The default `rip-cage:latest` already has these lines; paste them only onto a
-   floor image. The `COPY` lines name paths from the rip-cage repo root
+   The default image (`ghcr.io/jsnyde0/rip-cage:latest`) already has these lines;
+   paste them only onto the floor image. Until the first release publishes
+   `:floor`, build it locally under that name from a rip-cage checkout:
+   `docker build --target floor -f cage/Dockerfile -t ghcr.io/jsnyde0/rip-cage:floor .` The `COPY` lines name paths from the rip-cage repo root
    (`examples/claude/...`, `cage/agent/settings.json`,
    `cage/agent/preference-keys`, `cage/substrate/skill-server.py`). `rc build`
    uses the Dockerfile's own directory as the build context, so copy those files

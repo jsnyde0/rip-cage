@@ -1,7 +1,7 @@
 # ADR-008: Open-Source Publication
 
 **Status:** Proposed
-**Date:** 2026-04-13
+**Date:** 2026-04-13 (D6 evolved 2026-12-15 — two images per tag, default and floor, rip-cage-n7kw.11.3)
 **Design:** [Open-Source Readiness](../2026-04-13-open-source-readiness-design.md)
 **Related:** [ADR-002](ADR-002-rip-cage-containers.md) (container architecture), [ADR-003](ADR-003-agent-friendly-cli.md) (CLI design)
 
@@ -96,6 +96,15 @@ The `rc` script must work with bash 3.2 (macOS default). Any bash 4+ syntax is a
 **Implemented at v0.2.0.** Publish images to `ghcr.io/jsnyde0/rip-cage:<version>` on tagged releases (multi-arch: `linux/amd64,linux/arm64`). `rc up`'s auto-build branch tries `docker pull "${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}"` (default registry `ghcr.io/jsnyde0/rip-cage`) and retags the pulled image to `rip-cage:latest`. On pull failure (offline, unauthenticated, missing tag), falls back to local `docker build`. `RIP_CAGE_IMAGE_REGISTRY=""` (explicit empty) opts out of the pull entirely — useful for local dev. `rc build` (the explicit command) is unchanged and always builds locally.
 
 **Staleness check (added post-v0.2.0):** The Dockerfile bakes `org.opencontainers.image.version=$RC_VERSION` (via `ARG RC_VERSION` + `LABEL`) at the very end of the file so version bumps don't invalidate upstream layer cache. `rc up` calls `_image_is_current` before the provisioning gate: if the label is missing, `<no value>`, or mismatches `RC_VERSION`, the local image is treated as stale and `_pull_or_build` is invoked — same code path as a missing image. Any local `rip-cage:latest` lacking the version label — including pre-GHCR local builds and the unlabeled v0.2.0 GHCR image alike — is treated as stale; users see a one-time re-provision after upgrading to the labeled-image release. If `RC_VERSION` is `"unknown"` (VERSION file absent, e.g. malformed checkout), the staleness check is skipped and the local image is treated as current. `--dry-run` on a stale image reports the would-pull-or-build message (same as missing-image).
+
+**Evolved in place 2026-12-15 — two images per tag (`rip-cage-n7kw.11.3`; brain:rip-cage ruling Q1 (a) on `rip-cage-n7kw`).** `cage/Dockerfile` has two stages since `rip-cage-n7kw.11.2`: `floor` (the containment floor plus generic mechanics, no agent) and the default stage after it (the floor plus the claude and pi recipe lines and bun). Each tag publishes both, on the one `ghcr.io/jsnyde0/rip-cage` package:
+
+| Image | Built from | Tags | Who uses it |
+|---|---|---|---|
+| default | the last stage, as `rc build` builds it | `:<version>`, `:latest` (unchanged) | `rc up`'s pull, and every Dockerfile that starts `FROM ghcr.io/jsnyde0/rip-cage:latest` |
+| floor | `docker build --target floor` | `:<version>-floor`, `:floor` | a Dockerfile that composes its own agent set, starting `FROM ghcr.io/jsnyde0/rip-cage:floor` |
+
+`release.yml` builds both per arch, runs the floor probe on each pushed digest, and only then merges and tags, so no tag points at an unprobed image. `rc up`'s pull is unchanged: it pulls the default `:<version>` only. Tags stay suffixes on one package rather than a second package, so the visibility flip and the registry name stay single. The first floor publish waits until the floor stage carries no agent wiring (`rip-cage-n7kw.11.6`); the ceremony doc says so.
 
 **Rationale:** Building the multi-stage image (Go + Rust + Debian) takes 5-10 minutes on a clean machine. A pre-built image reduces first-use time to ~30 seconds. GHCR is free for public repos and integrates natively with GitHub Actions.
 

@@ -18,7 +18,7 @@ rip-cage is a **composable seam, not a bundler** ([ADR-005 D12](../decisions/ADR
 | **A boot descriptor fragment** | What *starts* at boot — long-running daemons, multiplexer providers | baked into your image | [in-cage-daemon.md](in-cage-daemon.md) |
 | **The project config** | What the cage *gets* — mounts, secrets, egress, resources | `~/.config/rip-cage/projects/<cage>.yaml` | [config.md](config.md) |
 
-Your Dockerfile starts `FROM rip-cage:latest` and adds `RUN` lines. There is no manifest, no codegen, no declaration validator — the floor is checked on the **built image** by a probe that inspects the artifact, because a check that reads a description can be lied to by the description ([ADR-031](../decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D4/D5).
+Your Dockerfile starts `FROM ghcr.io/jsnyde0/rip-cage:latest` and adds `RUN` lines. There is no manifest, no codegen, no declaration validator — the floor is checked on the **built image** by a probe that inspects the artifact, because a check that reads a description can be lied to by the description ([ADR-031](../decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D4/D5).
 
 Worked recipes live in [`examples/`](../../examples/README.md), outside the binary and never special-cased.
 
@@ -55,7 +55,7 @@ Worked recipes live in [`examples/`](../../examples/README.md), outside the bina
 | File | What it covers |
 |---|---|
 | [in-cage-daemon.md](in-cage-daemon.md) | The boot descriptor's schema, the daemon lifecycle contract, and the daemon-vs-simpler decision aid |
-| [`examples/base/`](../../examples/base/) | The smallest real extension image: `FROM rip-cage:latest`, one `RUN`, one `RUN which <tool>` assertion |
+| [`examples/base/`](../../examples/base/) | The smallest real extension image: `FROM ghcr.io/jsnyde0/rip-cage:latest`, one `RUN`, one `RUN which <tool>` assertion |
 
 ### Operations
 | File | What it covers |
