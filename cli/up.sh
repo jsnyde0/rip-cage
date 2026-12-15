@@ -2580,6 +2580,17 @@ _up_init_container() {
     echo "Error: could not write /etc/rip-cage/cage-env as guest root (share/rip-cage/guest-cage-env.sh). Refusing to run init." >&2
     _UP_INIT_OK=false; return 0
   fi
+  # agent-env as guest root (rip-cage-sk79.5.6, sk79 D1): the sandbox
+  # environment, root:agent 0440, for agent shells that start without it (a
+  # pane a declared-user multiplexer opens through as-agent). --keep-env: it
+  # reads msb's sandbox environment, which comes from the host, not from agent.
+  local _agent_env_text
+  if ! _agent_env_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-agent-env.py" 2>/dev/null) \
+     || [[ -z "$_agent_env_text" ]] \
+     || ! _msb_exec_root "$_name" --keep-env -- /usr/bin/python3 -I -c "$_agent_env_text"; then
+    echo "Error: could not write /etc/rip-cage/agent-env as guest root (share/rip-cage/guest-agent-env.py). Refusing to run init." >&2
+    _UP_INIT_OK=false; return 0
+  fi
   # rip-cage-sk79.3 (sk79 D3): the floor probe as agent, then own-dir as guest
   # root, then init. own-dir hands each owned_dirs[] folder of the baked boot
   # descriptor to its user, so the agent holds no ownership sudo door; the probe

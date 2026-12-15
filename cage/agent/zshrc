@@ -1,3 +1,9 @@
+# The sandbox environment (rip-cage-sk79.5.6): rc up writes it as guest root on
+# every boot, root:agent 0440, so a shell started without msb's environment (a
+# pane a declared-user multiplexer opens through as-agent) still has the API
+# placeholders and every `env:` row. Values are single-quoted: nothing expands.
+[ -r /etc/rip-cage/agent-env ] && source /etc/rip-cage/agent-env
+
 # Paths
 export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
 

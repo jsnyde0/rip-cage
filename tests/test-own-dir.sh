@@ -4,7 +4,7 @@
 # before init, and the agent holds no ownership door.
 #   O1 own-dir's refusal and no-follow core (tests/own-dir-check.py)
 #   O2 rc-boot-merge appends owned_dirs[] and refuses a malformed fragment
-#   O3 _up_init_container's order: covers -> cage-env -> floor probe as agent ->
+#   O3 _up_init_container's order: covers -> cage-env -> agent-env (sk79.5.6) -> floor probe as agent ->
 #      own-dir as guest root -> init (shimmed msb, real rc)
 #   O4 own-dir's exact argv: /usr/bin/env -i, fixed PATH, -w /, absolute
 #      /usr/bin/python3 -I, the host-side text
@@ -73,6 +73,7 @@ _drive() {
       case "$*" in
         *rc-cover*) step=covers ;;
         *rc-cage-env*) step=cage-env ;;
+        *guest-agent-env.py*) step=agent-env ;;
         *floor-probe.sh*) step=probe ;;
         *python3*) step=own-dir ;;
         *init-rip-cage.sh*) step=init ;;
@@ -90,6 +91,7 @@ _steps() {
     case "$l" in
       *rc-cover*) echo covers ;;
       *rc-cage-env*) echo cage-env ;;
+      *guest-agent-env.py*) echo agent-env ;;
       *floor-probe.sh*) echo probe ;;
       *python3*) echo own-dir ;;
       *init-rip-cage.sh*) echo init ;;
@@ -100,8 +102,8 @@ _steps() {
 
 : > "$T/calls.log"; _drive ""
 got=$(_steps)
-if [[ "$got" == "covers cage-env probe own-dir init INIT_OK=true " ]]; then
-  pass "O3: covers -> cage-env -> floor probe -> own-dir -> init"
+if [[ "$got" == "covers cage-env agent-env probe own-dir init INIT_OK=true " ]]; then
+  pass "O3: covers -> cage-env -> agent-env -> floor probe -> own-dir -> init"
 else fail "O3: order was: $got ($(cat "$T/drive.err"))"; fi
 
 probe_line=$(grep -F 'floor-probe.sh' "$T/calls.log" | head -1)
@@ -109,7 +111,7 @@ if [[ "$probe_line" == "exec cage -- /bin/bash /usr/local/lib/rip-cage/floor-pro
   pass "O3: the floor probe runs as agent (no -u), by absolute path"
 else fail "O3: floor probe argv: $probe_line"; fi
 
-own_line=$(grep -F 'python3' "$T/calls.log" | head -1)
+own_line=$(grep -F 'python3' "$T/calls.log" | grep -vF 'guest-agent-env.py' | head -1)
 want_prefix='exec cage -u root -w / -- /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/python3 -I -c '
 if [[ "$own_line" == "$want_prefix"* ]]; then
   pass "O4: own-dir runs as root under env -i, fixed PATH, cwd /, /usr/bin/python3 -I -c"
@@ -120,7 +122,7 @@ else fail "O4: the -c text is not guest-own-dir.py's"; fi
 
 : > "$T/calls.log"; _drive probe
 got=$(_steps)
-if [[ "$got" == "covers cage-env probe INIT_OK=false " ]]; then
+if [[ "$got" == "covers cage-env agent-env probe INIT_OK=false " ]]; then
   pass "O5: a failing floor probe stops before own-dir and init"
 else fail "O5: after a probe failure the steps were: $got"; fi
 if grep -q 'floor probe' "$T/drive.err"; then pass "O5: the probe failure is named"
@@ -128,7 +130,7 @@ else fail "O5: the probe failure is not named: $(cat "$T/drive.err")"; fi
 
 : > "$T/calls.log"; _drive own-dir
 got=$(_steps)
-if [[ "$got" == "covers cage-env probe own-dir INIT_OK=false " ]]; then
+if [[ "$got" == "covers cage-env agent-env probe own-dir INIT_OK=false " ]]; then
   pass "O5: a failing own-dir stops before init"
 else fail "O5: after an own-dir failure the steps were: $got"; fi
 if grep -q 'own-dir' "$T/drive.err"; then pass "O5: the own-dir failure is named"
