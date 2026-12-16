@@ -92,8 +92,16 @@ echo "# pi e2e test" > "$WS/README"
 NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
 [[ -n "$NAME" ]] || { echo "FATAL: could not derive cage name"; exit 1; }
 CONF="${XDG_CONFIG_HOME}/rip-cage/projects/${NAME}.yaml"
+# The template's session rows carry the project keys; fill them the way the
+# recipes derive them (as tests/test-auth-secret-live.sh does), or rc up
+# refuses the unfilled row's absent source (rip-cage-1spv).
+PKEY=$(printf '%s' "$WS" | tr -c 'A-Za-z0-9' '-')
+PIKEY="--$(printf '%s' "${WS#/}" | tr '/' '-')--"
+mkdir -p "$HOME/.claude/projects/${PKEY}" "$HOME/.pi/agent/sessions/${PIKEY}"
 sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${HOME}#g" \
+    -e "s#<HOST_PROJECT_KEY>#${PKEY}#g" \
+    -e "s#<PI_PROJECT_KEY>#${PIKEY}#g" \
     -e "s#<CAGE-NAME>#${NAME}#g" \
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
     "${REPO_ROOT}/share/rip-cage/cage.yaml.template" > "$CONF"
@@ -107,10 +115,24 @@ if [[ $HAVE_OR -eq 1 ]]; then
          | .env.OPENROUTER_API_KEY = "$MSB_OPENROUTER"
          | .network.allow += ["openrouter.ai:tcp:443"]' "$CONF"
 fi
+CODEX_SKIP="no openai-codex login in ${REAL_PI_AUTH}"
 if [[ $HAVE_CODEX -eq 1 ]]; then
-  if ! PI_AUTH="$REAL_PI_AUTH" "$CODEX_HELPER" >/dev/null; then
-    fail "codex-secret.sh wrote the codex host files" "see its stderr above"
+  if ! _helper_err=$(PI_AUTH="$REAL_PI_AUTH" "$CODEX_HELPER" 2>&1 >/dev/null); then
     HAVE_CODEX=0
+    # rip-cage-n6w3: an expired host login is a missing precondition, like an
+    # absent one, so the leg SKIPs with the helper's refresh hint. Any other
+    # refusal is still a FAIL.
+    if grep -q 'token expired' <<<"$_helper_err"; then
+      CODEX_SKIP="${_helper_err#codex-secret: }"
+      if [[ $HAVE_OR -eq 0 ]]; then
+        echo "SKIP: openai-codex — ${CODEX_SKIP}; no other pi provider credential on host"
+        exit 0
+      fi
+    else
+      echo "$_helper_err" >&2
+      CODEX_SKIP="codex-secret.sh refused (the FAIL above)"
+      fail "codex-secret.sh wrote the codex host files" "see its stderr above"
+    fi
   else
     # The signature segment: unique to the real token, absent from the placeholder.
     CODEX_NEEDLE=$(cut -d. -f3 "${SECRETS}/CODEX" | head -c 40)
@@ -160,7 +182,7 @@ if [[ $HAVE_CODEX -eq 1 ]]; then
   [[ "$_acc" == "rc-placeholder-no-refresh" ]] && pass "openai-codex: guest auth.json still the placeholder after the call" \
     || fail "openai-codex: guest auth.json refresh is '${_acc}'"
 else
-  echo "SKIP: openai-codex — no openai-codex login in ${REAL_PI_AUTH}"
+  echo "SKIP: openai-codex — ${CODEX_SKIP}"
 fi
 
 # --- non-possession: no real credential anywhere the guest can read ----------
