@@ -807,19 +807,26 @@ _protected_paths_conf_outside_mounts() {
   # suggests (the cage-config skill appends them), the second names what two
   # safety checks read. Each one's own loader refuses a missing or broken list,
   # so an unresolvable list is skipped here, as for protected-paths.
-  # Each entry: NAME TAB RESOLVER TAB ENV-VAR TAB WHAT-AN-EDIT-REACHES.
-  local _sd_real _spec _name _fn _env _what _l _lr _lists=()
+  # Each spec: NAME TAB RESOLVER TAB ENV-VAR TAB WHAT-AN-EDIT-REACHES (fixed
+  # text). The list paths are operator data and may hold any byte, so they sit
+  # in their own arrays, never packed into the spec.
+  local _sd_real _spec _name _fn _env _what _l _lr _i
+  local _lspecs=() _lpaths=() _lreals=()
   _sd_real="$(_protected_paths_walk_path "${SCRIPT_DIR:-/nonexistent-rc-install}")" || _sd_real=""
   for _spec in \
     "protected-paths"$'\t'"_protected_paths_resolve"$'\t'"RC_PROTECTED_PATHS"$'\t'"delete the line that protects a credential" \
     "projection-rows"$'\t'"_up_projection_rows_resolve"$'\t'"RC_PROJECTION_ROWS"$'\t'"change which mount rows rc up suggests" \
     "agent-config-paths"$'\t'"_agent_config_paths_resolve"$'\t'"RC_AGENT_CONFIG_PATHS"$'\t'"change the names two safety checks read"; do
     IFS=$'\t' read -r _name _fn _env _what <<<"${_spec}"
+    # debt: _up_projection_rows_resolve lives in cli/up.sh, so a caller that
+    # sources only this library (several tests do) skips the projection-rows
+    # leg. rc always sources both. Upgrade when the resolver can move here
+    # (tests/test-up-projection-rows.sh F4 pins it to cli/up.sh).
     _l="$("${_fn}" 2>/dev/null)" || continue
     [[ -n "${_l}" ]] || continue
     _lr="$(_protected_paths_walk_path "${_l}")" || continue
     [[ -n "${_sd_real}" && "${_lr}" == "${_sd_real}"/* ]] && continue
-    _lists+=("${_spec}"$'\t'"${_l}"$'\t'"${_lr}")
+    _lspecs+=("${_spec}"); _lpaths+=("${_l}"); _lreals+=("${_lr}")
   done
 
   local _mounts _host _guest _mode _host_real
@@ -833,8 +840,9 @@ _protected_paths_conf_outside_mounts() {
       echo "Error: the cage config ${_conf} sits inside ${_host}, which that same config mounts into the cage. Refusing to launch before any msb call: an agent inside the cage could edit the file that decides what the next cage mounts (ADR-031 D5(a)). Move the config to ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects/ and point rc at it there." >&2
       return 1
     fi
-    for _spec in ${_lists[@]+"${_lists[@]}"}; do
-      IFS=$'\t' read -r _name _fn _env _what _l _lr <<<"${_spec}"
+    for (( _i = 0; _i < ${#_lspecs[@]}; _i++ )); do
+      IFS=$'\t' read -r _name _fn _env _what <<<"${_lspecs[_i]}"
+      _l="${_lpaths[_i]}"; _lr="${_lreals[_i]}"
       if [[ "${_lr}" == "${_host_real}" || "${_lr}" == "${_host_real}"/* ]]; then
         echo "Error: the cage config ${_conf} mounts ${_host}, which is or contains the ${_name} list this run read (${_l}). Refusing to launch before any msb call: an agent inside the cage could ${_what} (ADR-031 D5(a)). Remove that mount line from ${_conf}, or move the list outside every mount (\$${_env} or ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/${_name})." >&2
         return 1
