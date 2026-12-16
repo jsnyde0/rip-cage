@@ -105,6 +105,9 @@ if ! RC_IMAGE="$TAG" "$RC" build --file "$WORK/img/Dockerfile" >"$WORK/build.log
   fail "rc build of the scratch image failed"; tail -20 "$WORK/build.log" >&2; exit 1
 fi
 pass "scratch image built and loaded"
+# Every rc up below runs against the scratch image: a resume compares the
+# cage's image with RC_IMAGE, which CI's live tier sets to its own tag.
+export RC_IMAGE="$TAG"
 
 PROJ="$WORK/proj"; mkdir -p "$PROJ"
 CONF=$(cage_conf_for "$PROJ" "$TAG")
