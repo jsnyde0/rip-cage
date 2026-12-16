@@ -15,6 +15,7 @@ name: Live-cage tier (Linux x86_64 / KVM)
 #
 #   Credentialed (need a real login or provider key; a dummy FAILs or SKIPs):
 #     test-pi-e2e.sh                     real OPENROUTER key or pi codex login + a real model call
+#     test-pi-sessions-survive-replace-live.sh  real OPENROUTER key + a real model call (pi resumes a conversation)
 #     test-auth-secret-live.sh           real CCTOK; L4 runs a real claude -p
 #     test-claude-headless-live.sh       an authed running cage (RC_HEADLESS_CAGE); real claude -p
 #     test-cc-managed-settings-probe.sh  authed cage with the claude recipe composed; real claude -p
