@@ -10,7 +10,9 @@ set -uo pipefail
 #   F   a mount whose source IS the list file                         -> refused
 #   X   the operator list at $XDG_CONFIG_HOME/rip-cage/protected-paths
 #       with $XDG_CONFIG_HOME mounted                                 -> refused
-#   C   control: the list sits outside every mount                    -> exit 0
+#   L/F/X-<list>  the same three shapes for the projection-rows and
+#       agent-config-paths lists (rip-cage-3egg, 3egg.1)              -> refused
+#   C   control: every list sits outside every mount                  -> exit 0
 #
 # Not covered here (blocked on a design call, see rip-cage-rsh9.8): the SHIPPED
 # list and rc's own install dir ($SCRIPT_DIR) against a config that mounts the
@@ -101,9 +103,39 @@ _dry_run "$T/cfg/x.yaml"
 _expect_refuse X
 rm -f "$H/.config/rip-cage/protected-paths"
 
+# rip-cage-3egg / 3egg.1: the projection-rows and agent-config-paths lists get
+# the same refusal. Each case also checks the Error names the list, so a
+# different refusal (an authority dir, say) cannot pass it.
+cp "${REPO_ROOT}/share/rip-cage/projection-rows" "$T/lists/pr"
+cp "${REPO_ROOT}/share/rip-cage/agent-config-paths" "$T/lists/acp"
+_expect_refuse_naming() { # LABEL LISTNAME
+  if [[ $RCODE -ne 0 ]] && grep -q "^Error:.*the $2 list this run read" <<<"$OUT"; then
+    pass "$1 refused (exit ${RCODE}), naming the $2 list"
+  else
+    fail "$1 not refused for the $2 list (exit ${RCODE}): $(tail -2 <<<"$OUT")"
+  fi
+}
+for _lc in "projection-rows:RC_PROJECTION_ROWS:pr" "agent-config-paths:RC_AGENT_CONFIG_PATHS:acp"; do
+  IFS=: read -r _ln _lenv _lf <<<"$_lc"
+  echo "=== L-${_ln}: list inside a mounted dir ==="
+  _write_conf "$T/cfg/l-${_lf}.yaml" "$T/lists:/lists:ro"
+  _dry_run "$T/cfg/l-${_lf}.yaml" "${_lenv}=$T/lists/${_lf}"
+  _expect_refuse_naming "L-${_ln}" "$_ln"
+  echo "=== F-${_ln}: a mount whose source is the list file ==="
+  _write_conf "$T/cfg/f-${_lf}.yaml" "$T/lists/${_lf}:/${_lf}:ro"
+  _dry_run "$T/cfg/f-${_lf}.yaml" "${_lenv}=$T/lists/${_lf}"
+  _expect_refuse_naming "F-${_ln}" "$_ln"
+  echo "=== X-${_ln}: the operator copy under \$XDG_CONFIG_HOME, mounted ==="
+  cp "$T/lists/${_lf}" "$H/.config/rip-cage/${_ln}"
+  _write_conf "$T/cfg/x-${_lf}.yaml" "$H/.config/rip-cage/${_ln}:/${_lf}:ro"
+  _dry_run "$T/cfg/x-${_lf}.yaml"
+  _expect_refuse_naming "X-${_ln}" "$_ln"
+  rm -f "$H/.config/rip-cage/${_ln}"
+done
+
 echo "=== C: list outside every mount ==="
 _write_conf "$T/cfg/c2.yaml" "$T/other:/other"
-_dry_run "$T/cfg/c2.yaml" RC_PROTECTED_PATHS="$T/lists/pp"
+_dry_run "$T/cfg/c2.yaml" RC_PROTECTED_PATHS="$T/lists/pp" RC_PROJECTION_ROWS="$T/lists/pr" RC_AGENT_CONFIG_PATHS="$T/lists/acp"
 if [[ $RCODE -eq 0 ]] && ! grep -q '^Error:' <<<"$OUT"; then pass "C exits 0 with no Error line"; else fail "C wrongly refused (exit ${RCODE}): $(grep -m2 '^Error' <<<"$OUT")"; fi
 
 echo

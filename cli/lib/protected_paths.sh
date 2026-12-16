@@ -801,12 +801,26 @@ _protected_paths_conf_outside_mounts() {
   # that resolves under rc's own install directory is the shipped default and
   # is judged separately (rip-cage-rsh9.8, the $SCRIPT_DIR question); an
   # unresolvable list is _protected_paths_enforce's refusal, not this one's.
-  local _list _list_real="" _sd_real=""
-  if _list="$(_protected_paths_resolve 2>/dev/null)" && [[ -n "${_list}" ]]; then
-    _list_real="$(_protected_paths_walk_path "${_list}")" || true
-    _sd_real="$(_protected_paths_walk_path "${SCRIPT_DIR:-/nonexistent-rc-install}")" || true
-    if [[ "${_list_real}" == "${_sd_real}"/* ]]; then _list_real=""; fi
-  fi
+  #
+  # The projection-rows list (rip-cage-3egg) and the agent-config-paths list
+  # (rip-cage-3egg.1) get the same leg: the first decides which rows rc up
+  # suggests (the cage-config skill appends them), the second names what two
+  # safety checks read. Each one's own loader refuses a missing or broken list,
+  # so an unresolvable list is skipped here, as for protected-paths.
+  # Each entry: NAME TAB RESOLVER TAB ENV-VAR TAB WHAT-AN-EDIT-REACHES.
+  local _sd_real _spec _name _fn _env _what _l _lr _lists=()
+  _sd_real="$(_protected_paths_walk_path "${SCRIPT_DIR:-/nonexistent-rc-install}")" || _sd_real=""
+  for _spec in \
+    "protected-paths"$'\t'"_protected_paths_resolve"$'\t'"RC_PROTECTED_PATHS"$'\t'"delete the line that protects a credential" \
+    "projection-rows"$'\t'"_up_projection_rows_resolve"$'\t'"RC_PROJECTION_ROWS"$'\t'"change which mount rows rc up suggests" \
+    "agent-config-paths"$'\t'"_agent_config_paths_resolve"$'\t'"RC_AGENT_CONFIG_PATHS"$'\t'"change the names two safety checks read"; do
+    IFS=$'\t' read -r _name _fn _env _what <<<"${_spec}"
+    _l="$("${_fn}" 2>/dev/null)" || continue
+    [[ -n "${_l}" ]] || continue
+    _lr="$(_protected_paths_walk_path "${_l}")" || continue
+    [[ -n "${_sd_real}" && "${_lr}" == "${_sd_real}"/* ]] && continue
+    _lists+=("${_spec}"$'\t'"${_l}"$'\t'"${_lr}")
+  done
 
   local _mounts _host _guest _mode _host_real
   _mounts="$(_protected_paths_conf_rows "$@")" || return 1
@@ -819,10 +833,13 @@ _protected_paths_conf_outside_mounts() {
       echo "Error: the cage config ${_conf} sits inside ${_host}, which that same config mounts into the cage. Refusing to launch before any msb call: an agent inside the cage could edit the file that decides what the next cage mounts (ADR-031 D5(a)). Move the config to ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects/ and point rc at it there." >&2
       return 1
     fi
-    if [[ -n "${_list_real}" && ( "${_list_real}" == "${_host_real}" || "${_list_real}" == "${_host_real}"/* ) ]]; then
-      echo "Error: the cage config ${_conf} mounts ${_host}, which is or contains the protected-paths list this run read (${_list}). Refusing to launch before any msb call: an agent inside the cage could delete the line that protects a credential (ADR-031 D5(a)). Remove that mount line from ${_conf}, or move the list outside every mount (\$RC_PROTECTED_PATHS or ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/protected-paths)." >&2
-      return 1
-    fi
+    for _spec in ${_lists[@]+"${_lists[@]}"}; do
+      IFS=$'\t' read -r _name _fn _env _what _l _lr <<<"${_spec}"
+      if [[ "${_lr}" == "${_host_real}" || "${_lr}" == "${_host_real}"/* ]]; then
+        echo "Error: the cage config ${_conf} mounts ${_host}, which is or contains the ${_name} list this run read (${_l}). Refusing to launch before any msb call: an agent inside the cage could ${_what} (ADR-031 D5(a)). Remove that mount line from ${_conf}, or move the list outside every mount (\$${_env} or ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/${_name})." >&2
+        return 1
+      fi
+    done
   done <<< "${_mounts}"
   return 0
 }

@@ -24,6 +24,9 @@
 # before any msb call, naming the file and the line; it never falls back to
 # another copy or silently skips a line. A file with no entries is valid: rc
 # then offers nothing and withholds nothing.
+# `rc up` also refuses a cage config that mounts the list it read, or a folder
+# holding it (rip-cage-3egg): a caged agent could edit what rc suggests. The
+# shipped copy beside rc is exempt.
 #
 # GRAMMAR — one entry per line, fields split on whitespace. `#` starts a
 # comment only at the start of a line or after whitespace; inside a PATH it is

@@ -15,6 +15,9 @@
 # unreadable file, no file at all, a malformed line, or a list with no entries
 # makes `rc up` refuse before any msb call, naming the file and the line. It
 # never falls back to another copy or skips a line.
+# `rc up` also refuses a cage config that mounts the list it read, or a folder
+# holding it (rip-cage-3egg.1): a caged agent could edit what the checks read.
+# The shipped copy beside rc is exempt.
 #
 # GRAMMAR — one entry per line, fields split on whitespace, `#` starts a
 # comment.
