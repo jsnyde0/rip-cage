@@ -485,13 +485,21 @@ _build_msb_load() {
     _RC_MSB_LOAD_WARNED=1
     return 1
   fi
+  # rip-cage-917a: a kill during docker save or msb load (Ctrl-C, TERM, a
+  # closed terminal) must not leave this archive behind. Every path below
+  # removes it and drops these traps. msb's own temp files in its cache dir
+  # are msb's to clean: it leaves them on any kill (upstream issue drafted on
+  # rip-cage-917a), and rc never reaches into msb's cache.
+  trap 'rm -f -- "$_tar"; exit 130' INT
+  trap 'rm -f -- "$_tar"; exit 143' TERM
+  trap 'rm -f -- "$_tar"; exit 129' HUP
 
   # CANNOT CHECK (path 3): `docker save` itself failed, so there is no
   # archive to hand to msb (rip-cage-jblx: observed as 'disk quota exceeded'
   # on a full /tmp tmpfs). Loud, naming docker's own stderr, non-fatal.
   local _save_err
   if ! _save_err=$(docker save "$IMAGE" -o "$_tar" 2>&1 >/dev/null); then
-    rm -f "$_tar"
+    rm -f "$_tar"; trap - INT TERM HUP
     echo "Warning: 'docker save ${IMAGE} -o ${_tar}' failed (docker: ${_save_err:-no output}). ${_stale_hint}" >&2
     _RC_MSB_LOAD_WARNED=1
     return 1
@@ -518,7 +526,7 @@ _build_msb_load() {
   # closely. A truncated archive ABOVE the threshold reaches `msb load`,
   # which rejects it loud below.
   if [[ -z "$_tar_bytes" || "$_tar_bytes" -lt "$_min_bytes" ]]; then
-    rm -f "$_tar"
+    rm -f "$_tar"; trap - INT TERM HUP
     local _image_bytes
     _image_bytes=$(docker image inspect "$IMAGE" --format '{{.Size}}' 2>/dev/null)
     if [[ "$_image_bytes" =~ ^[0-9]+$ && "$_image_bytes" -ge "$_min_bytes" ]]; then
@@ -531,7 +539,7 @@ _build_msb_load() {
 
   local _load_err _root_hint=""
   if ! _load_err=$(msb load --tag "$IMAGE" -i "$_tar" 2>&1 >/dev/null); then
-    rm -f "$_tar"
+    rm -f "$_tar"; trap - INT TERM HUP
     # rip-cage-14j4: msb 0.7.13 refuses a group/world-writable storage root.
     local _msb_root="${HOME}/.microsandbox" _msb_mode
     if [[ -d "$_msb_root" ]]; then
@@ -544,7 +552,7 @@ _build_msb_load() {
     _RC_MSB_LOAD_WARNED=1
     return 1
   fi
-  rm -f "$_tar"
+  rm -f "$_tar"; trap - INT TERM HUP
   # The ONLY path that sets the flag: a real-sized archive was handed to a
   # real `msb load` and it reported success. From here on, msb NOT holding
   # $IMAGE is a genuine "the load did not land" -- see rip-cage-528o's
