@@ -187,12 +187,17 @@ guard_v_ok="$(guard_verdict 444)"; guard_v_bad="$(guard_verdict 666)"
 # The allowlist ships with the claude recipe, so the probe checks it when present
 # (rip-cage-n7kw.11.2: the agent-free floor stage has none).
 _guard_list() { grep -v '^[[:space:]]*#' "$1" | awk '/^_rc_floor_guard_optional=\(/{f=1} f&&/^\)/{exit} f'; }
-_guard_list "$PROBE" | grep -q '^  /etc/rip-cage/preference-keys$' \
+# Capture, then match (rip-cage-0re5): piping into grep -q under pipefail lets
+# grep exit on the first match while the writer still writes, so the writer
+# takes SIGPIPE and the pipeline reads as a miss.
+_probe_list="$(_guard_list "$PROBE")"
+grep -q '^  /etc/rip-cage/preference-keys$' <<<"$_probe_list" \
   && pass "P4 the probe's present-only guard list names /etc/rip-cage/preference-keys" \
   || fail "P4 probe list" "/etc/rip-cage/preference-keys not in _rc_floor_guard_optional"
 # Mutation: drop the line from a copy of the probe, the list check must go red.
 grep -v '^[[:space:]]*/etc/rip-cage/preference-keys$' "$PROBE" > "$T/probe-mutant.sh"
-if _guard_list "$T/probe-mutant.sh" | grep -q 'preference-keys'; then
+_mutant_list="$(_guard_list "$T/probe-mutant.sh")"
+if grep -q 'preference-keys' <<<"$_mutant_list"; then
   fail "P4 mutation" "mutant still lists the allowlist"
 else
   pass "P4 mutation: a probe without the allowlist line fails the list check"
