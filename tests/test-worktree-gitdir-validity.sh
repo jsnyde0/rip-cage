@@ -55,6 +55,7 @@ FAKEEOF
   chmod +x "${BIN}/${_tool}"
 done
 # rip-cage-iq8m: the fake msb answers rc up's backend check (msb context .kind = local).
+# shellcheck disable=SC2016  # single-quoted on purpose: the fake expands it at call time
 { head -n 1 "${BIN}/msb"; echo '[[ "${1:-}" == "context" ]] && { echo '"'"'{"kind":"local","source":"default"}'"'"'; exit 0; }'; tail -n +2 "${BIN}/msb"; } > "${BIN}/msb.new" && mv "${BIN}/msb.new" "${BIN}/msb" && chmod +x "${BIN}/msb"
 
 H="${T}/home"
