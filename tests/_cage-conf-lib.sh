@@ -48,7 +48,7 @@ fi
 
 # _cage_conf_claude_session_lines PROJECT-DIR CAGE-NAME
 #
-# Echo the template's two Claude-session mount lines, filled the way the
+# Echo the template's Claude-session mount lines and its pi-sessions line, filled the way the
 # cage-config skill fills them (ADR-027 D5, rip-cage-p4ss.7): the cage's own
 # ~/.claude/projects/<project key> (the key is PROJECT-DIR with / and . as -,
 # as the claude recipe's hook computes it) and a per-cage ~/.claude/sessions/<name>.
@@ -68,6 +68,14 @@ _cage_conf_claude_session_lines() {
   printf '  - "%s/.claude/projects/%s:/home/agent/.claude/projects/%s"\n' "$_home" "$_key" "$_key"
   printf '  - "%s/.claude/sessions/%s:/home/agent/.claude/sessions"\n' "$_home" "$2"
   mkdir -p "${_home}/.claude/projects/${_key}" "${_home}/.claude/sessions/$2" 2>/dev/null || true
+  # The template's pi sessions line (rip-cage-78m3): the stock image declares
+  # ~/.pi/agent/sessions as state. Its host side is a scratch dir beside the
+  # project, never under the real ~/.pi (tests/test-real-home-pi-write-guard.sh):
+  # no fixture here exercises pi, only the guest path matters.
+  local _pisrc
+  _pisrc="$(dirname "$1")/.rc-test-pi-sessions-$(basename "$1")"
+  printf '  - "%s:/home/agent/.pi/agent/sessions/--workspace--"\n' "$_pisrc"
+  mkdir -p "$_pisrc" 2>/dev/null || true
 }
 
 # cage_conf_for <project-dir> [image-ref] [host ...]

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # the literal $MSB_OPENROUTER placeholder is intended
 # tests/test-pi-sessions-survive-replace-live.sh -- a pi conversation started in
 # a cage from the shipped template survives `rc up --replace` (rip-cage-78m3).
 #
