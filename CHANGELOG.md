@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **`rc test` and `rc up` run the image's baked scripts through `/bin/bash`, so a planted `bash` cannot stand in for them** (rip-cage-yv8y). The floor probe, init and the in-guest test suites start with `#!/usr/bin/env bash`, and msb puts the agent-writable `/.msb/scripts` first on every exec's PATH. On a running cage, an agent (for example one following injected instructions) could plant `/.msb/scripts/bash` and have it run in place of the probe, forging `rc test`'s floor verdict. rc now execs each as `/bin/bash <path>`. `rc up`'s boot-time probe was already safe, because that folder is empty at every create and resume.
+- **The pane helper hands agent a shell with no capabilities, refuses a group list holding gid 0, and passes a safe TERM and LANG** (rip-cage-sk79.15). A caller's inheritable capability set used to reach agent's shell; it granted nothing, but the helper now empties it and checks every set but the bounding set is empty before it starts the shell. It refuses, with no shell, if gid 0 appears in agent's group list. Agent's pane shell now gets `LANG=C.UTF-8` and the caller's `TERM` when that is a plain terminal name of up to 64 characters (`xterm-256color` otherwise), so claude and pi render properly in a pane. The helper's hash changes; rebuild with `rc build`.
 
 ## [0.15.0] - 2026-12-15
 

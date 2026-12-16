@@ -11,8 +11,12 @@
  *   1. close every fd above 2;
  *   2. initgroups(agent), setresgid, setresuid — every return checked;
  *   3. verify all three uids and gids are agent's and the group list is
- *      agent's exactly; verify setuid(0), setgid(0), seteuid(0) all fail;
- *   4. clear the environment, then set HOME, USER, LOGNAME, SHELL, PATH;
+ *      agent's exactly, with no gid 0 anywhere in it; clear the inheritable
+ *      and ambient capability sets and verify every set but the bounding set
+ *      is empty; verify setuid(0), setgid(0), seteuid(0) all fail;
+ *   4. clear the environment, then set HOME, USER, LOGNAME, SHELL, PATH,
+ *      LANG=C.UTF-8 and TERM (the caller's if it matches
+ *      ^[A-Za-z0-9._+-]{1,64}$, else xterm-256color);
  *   5. chdir to agent's home;
  *   6. execv agent's passwd shell as a login shell.
  * Any failure exits 1 WITHOUT exec. That covers a setuid bit that was not
@@ -20,8 +24,13 @@
  * as its caller and initgroups fails, so the caller never gets a shell that
  * claims to be agent's.
  *
- * It reads no argv and no environment variable, and never forks: the exec
- * keeps the caller's pid, which is how dotpi finds the calling pane.
+ * It reads no argv and one environment variable, TERM, kept only when it is a
+ * plain name (rip-cage-sk79.15 F4, so a TUI renders in a pane). It never
+ * forks: the exec keeps the caller's pid, which is how dotpi finds the calling
+ * pane.
+ *
+ * The bounding set is left as the caller had it: agent's sudo (the sysctl
+ * grants, ADR-002 D12) gains its capabilities through it.
  *
  * Linked dynamically: a static build crashed in glibc NSS (getpwnam). The
  * dynamic loader ignores LD_* variables for a non-root caller (AT_SECURE).
@@ -30,16 +39,21 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <grp.h>
+#include <linux/capability.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
 
 #define AGENT "agent"
 #define AGENT_PATH "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 #define MAX_GROUPS 256
+#define TERM_DEFAULT "xterm-256color"
+#define TERM_MAX 64
 
 static void die(const char *what) {
   /* fd 2 is the caller's; nothing above 2 is open any more. */
@@ -61,6 +75,22 @@ static int norm_groups(gid_t *g, int n) {
   return m;
 }
 
+/* A TERM worth passing: 1..TERM_MAX bytes of [A-Za-z0-9._+-]. A slash would
+ * let a terminfo lookup leave the system database; anything else is not a
+ * terminal name. */
+static int term_ok(const char *t) {
+  size_t n = 0;
+  if (t == NULL) return 0;
+  for (; t[n] != '\0'; n++) {
+    char c = t[n];
+    if (n >= TERM_MAX) return 0;
+    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+          c == '.' || c == '_' || c == '+' || c == '-'))
+      return 0;
+  }
+  return n > 0;
+}
+
 int main(void) {
   struct passwd *pw;
   uid_t uid, r, e, s;
@@ -68,6 +98,9 @@ int main(void) {
   char *home, *shell, *login;
   gid_t want[MAX_GROUPS], have[MAX_GROUPS];
   int nwant = MAX_GROUPS, nhave, i;
+  char term[TERM_MAX + 1];
+  struct __user_cap_header_struct caphdr = {_LINUX_CAPABILITY_VERSION_3, 0};
+  struct __user_cap_data_struct caps[_LINUX_CAPABILITY_U32S_3];
 
   /* 1. No inherited fd survives past stderr. */
   if (close_range(3, ~0U, 0) != 0) die("close_range");
@@ -103,20 +136,38 @@ int main(void) {
   if (getresgid(&rg, &eg, &sg) != 0 || rg != gid || eg != gid || sg != gid) die("gid not agent's in all three slots");
   nhave = getgroups(MAX_GROUPS, have);
   if (nhave < 0) die("getgroups");
+  for (i = 0; i < nhave; i++)
+    if (have[i] == 0) die("gid 0 is in the group list");
   nwant = norm_groups(want, nwant);
   nhave = norm_groups(have, nhave);
   if (nhave != nwant) die("group list is not agent's");
   for (i = 0; i < nhave; i++)
     if (have[i] != want[i]) die("group list is not agent's");
+  /* The uid drop emptied permitted, effective and ambient; inheritable
+   * survives it. Lowering a set needs no privilege. Ambient is a subset of
+   * permitted and inheritable, so both empty keeps it empty. */
+  if (prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0) != 0) die("clear the ambient set");
+  memset(caps, 0, sizeof caps);
+  if (syscall(SYS_capset, &caphdr, caps) != 0) die("capset");
+  if (syscall(SYS_capget, &caphdr, caps) != 0) die("capget");
+  for (i = 0; i < _LINUX_CAPABILITY_U32S_3; i++)
+    if (caps[i].effective != 0 || caps[i].permitted != 0 || caps[i].inheritable != 0)
+      die("a capability set is not empty after the drop");
   if (setuid(0) == 0) die("setuid(0) succeeded after the drop");
   if (setgid(0) == 0) die("setgid(0) succeeded after the drop");
   if (seteuid(0) == 0) die("seteuid(0) succeeded after the drop");
 
-  /* 4. Nothing of the caller's environment reaches the shell. */
+  /* 4. Nothing of the caller's environment reaches the shell but a TERM
+   * that is a plain name. */
+  {
+    const char *t = getenv("TERM");
+    strcpy(term, term_ok(t) ? t : TERM_DEFAULT);
+  }
   if (clearenv() != 0) die("clearenv");
   if (setenv("HOME", home, 1) != 0 || setenv("USER", AGENT, 1) != 0 ||
       setenv("LOGNAME", AGENT, 1) != 0 || setenv("SHELL", shell, 1) != 0 ||
-      setenv("PATH", AGENT_PATH, 1) != 0)
+      setenv("PATH", AGENT_PATH, 1) != 0 || setenv("LANG", "C.UTF-8", 1) != 0 ||
+      setenv("TERM", term, 1) != 0)
     die("setenv");
 
   /* 5. */
