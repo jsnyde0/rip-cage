@@ -599,6 +599,32 @@ EOF_DIRS
   return 1
 }
 
+# _up_projection_rows_resolve -- print the projection-rows list rc reads
+# (rip-cage-n7kw.16.2, ADR-027 D5): the first of $RC_PROJECTION_ROWS,
+# $XDG_CONFIG_HOME/rip-cage/projection-rows, the copy shipped beside rc. The
+# same precedence as _protected_paths_resolve, and the same fail-closed shape:
+# a named override that does not exist, or no list anywhere, is an error,
+# never a silent fall-through to another copy or to an empty list. It lives in
+# this library so _protected_paths_conf_outside_mounts reaches it whatever
+# sources the library; the loader and the checks that use the rows stay in
+# cli/up.sh (rip-cage-qc2n).
+_up_projection_rows_resolve() {
+  local _op _sh
+  if [[ -n "${RC_PROJECTION_ROWS:-}" ]]; then
+    if [[ ! -e "$RC_PROJECTION_ROWS" ]]; then
+      echo "Error: RC_PROJECTION_ROWS names '${RC_PROJECTION_ROWS}', which does not exist. Refusing to launch: falling back to another projection-rows list would offer rows you did not ask for." >&2
+      return 1
+    fi
+    printf '%s\n' "$RC_PROJECTION_ROWS"; return 0
+  fi
+  _op="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projection-rows"
+  [[ -e "$_op" ]] && { printf '%s\n' "$_op"; return 0; }
+  _sh="${SCRIPT_DIR}/share/rip-cage/projection-rows"
+  [[ -e "$_sh" ]] && { printf '%s\n' "$_sh"; return 0; }
+  echo "Error: no projection-rows list found. Looked at \$RC_PROJECTION_ROWS, ${_op}, and the shipped default ${_sh}. Refusing to launch: the rc install is missing a file it ships; reinstall, or copy the list to ${_op}." >&2
+  return 1
+}
+
 # --------------------------------------------------------------------------
 # _agent_config_paths_resolve / _agent_config_paths_load
 #
@@ -818,10 +844,6 @@ _protected_paths_conf_outside_mounts() {
     "projection-rows"$'\t'"_up_projection_rows_resolve"$'\t'"RC_PROJECTION_ROWS"$'\t'"change which mount rows rc up suggests" \
     "agent-config-paths"$'\t'"_agent_config_paths_resolve"$'\t'"RC_AGENT_CONFIG_PATHS"$'\t'"change the names two safety checks read"; do
     IFS=$'\t' read -r _name _fn _env _what <<<"${_spec}"
-    # debt: _up_projection_rows_resolve lives in cli/up.sh, so a caller that
-    # sources only this library (several tests do) skips the projection-rows
-    # leg. rc always sources both. Upgrade when the resolver can move here
-    # (tests/test-up-projection-rows.sh F4 pins it to cli/up.sh).
     _l="$("${_fn}" 2>/dev/null)" || continue
     [[ -n "${_l}" ]] || continue
     _lr="$(_protected_paths_walk_path "${_l}")" || continue

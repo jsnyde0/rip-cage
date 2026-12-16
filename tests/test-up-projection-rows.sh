@@ -680,15 +680,23 @@ if ! grep -n "_collect_symlink_parents\|_collect_dangling_symlinks\|_symlink_fol
 else
   fail "F3: a symlink-parent/follow function remains"
 fi
-# rip-cage-n7kw.16.2: the projection functions name no agent; the rows are data
+# rip-cage-n7kw.16.2: the projection functions name no agent; the rows are data.
+# rip-cage-qc2n: the resolver lives in cli/lib/protected_paths.sh, the rest in
+# cli/up.sh; each is read from its own home, so a move is seen, not missed.
 _f4=""
-for _fn in _up_projection_rows_resolve _up_projection_rows_load _up_projection_table _up_projection_pieces \
-           _up_warn_missing_projection_rows _up_agent_state_forbidden _up_row_narrow_p _up_warn_uncovered_symlinks; do
-  _body=$(awk -v f="${_fn}()" 'index($0, f " {") == 1 {p=1} p {print} p && /^}/ {exit}' "${REPO_ROOT}/cli/up.sh")
-  [[ -n "$_body" ]] || { _f4+=" ${_fn}:missing"; continue; }
+for _ent in lib:_up_projection_rows_resolve up:_up_projection_rows_load up:_up_projection_table \
+            up:_up_projection_pieces up:_up_warn_missing_projection_rows up:_up_agent_state_forbidden \
+            up:_up_row_narrow_p up:_up_warn_uncovered_symlinks; do
+  _fn="${_ent#*:}"
+  case "${_ent%%:*}" in
+    lib) _home="${REPO_ROOT}/cli/lib/protected_paths.sh" ;;
+    *)   _home="${REPO_ROOT}/cli/up.sh" ;;
+  esac
+  _body=$(awk -v f="${_fn}()" 'index($0, f " {") == 1 {p=1} p {print} p && /^}/ {exit}' "${_home}")
+  [[ -n "$_body" ]] || { _f4+=" ${_fn}:missing-from-${_home#"${REPO_ROOT}"/}"; continue; }
   printf '%s\n' "$_body" | grep -inE 'claude|\.pi\b|pi-|\bpi\b' >/dev/null && _f4+=" ${_fn}"
 done
-[[ -z "$_f4" ]] && pass "F4: the projection functions in cli/up.sh name no agent" || fail "F4: agent named in:${_f4}"
+[[ -z "$_f4" ]] && pass "F4: the projection functions (resolver in the library, the rest in cli/up.sh) name no agent" || fail "F4: agent named in:${_f4}"
 
 echo ""
 echo "--- Results: ${FAILURES} failure(s) ---"

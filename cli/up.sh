@@ -1572,29 +1572,6 @@ _up_lexical_normpath() {
   if [[ ${#_out[@]} -gt 0 ]]; then printf '/%s' "${_out[@]}"; else printf '/'; fi
 }
 
-# _up_projection_rows_resolve -- print the projection-rows list rc reads
-# (rip-cage-n7kw.16.2, ADR-027 D5): the first of $RC_PROJECTION_ROWS,
-# $XDG_CONFIG_HOME/rip-cage/projection-rows, the copy shipped beside rc. The
-# same precedence as _protected_paths_resolve, and the same fail-closed shape:
-# a named override that does not exist, or no list anywhere, is an error,
-# never a silent fall-through to another copy or to an empty list.
-_up_projection_rows_resolve() {
-  local _op _sh
-  if [[ -n "${RC_PROJECTION_ROWS:-}" ]]; then
-    if [[ ! -e "$RC_PROJECTION_ROWS" ]]; then
-      echo "Error: RC_PROJECTION_ROWS names '${RC_PROJECTION_ROWS}', which does not exist. Refusing to launch: falling back to another projection-rows list would offer rows you did not ask for." >&2
-      return 1
-    fi
-    printf '%s\n' "$RC_PROJECTION_ROWS"; return 0
-  fi
-  _op="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projection-rows"
-  [[ -e "$_op" ]] && { printf '%s\n' "$_op"; return 0; }
-  _sh="${SCRIPT_DIR}/share/rip-cage/projection-rows"
-  [[ -e "$_sh" ]] && { printf '%s\n' "$_sh"; return 0; }
-  echo "Error: no projection-rows list found. Looked at \$RC_PROJECTION_ROWS, ${_op}, and the shipped default ${_sh}. Refusing to launch: the rc install is missing a file it ships; reinstall, or copy the list to ${_op}." >&2
-  return 1
-}
-
 # _up_projection_rows_load -- print the list rc reads, one TAB-separated entry
 # per line with `~/` expanded against $HOME: `offer NAME KIND PATH`,
 # `never PATH REASON` or `narrow PATH`. The grammar is in the shipped file's
