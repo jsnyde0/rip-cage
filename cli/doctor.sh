@@ -662,13 +662,14 @@ _doctor_format_beads_server_probe() {
   fi
 }
 
-# _doctor_format_skills_mount_probe NAME — entries under ~/.claude/skills
-# (symlink to /home/agent/.rc-context/skills), broken symlinks reported.
+# _doctor_format_skills_mount_probe NAME — entries under the generic skills
+# row /home/agent/.rc-context/skills (the projection-rows `skills` piece),
+# broken symlinks reported. Reads no agent path (rip-cage-13lb).
 _doctor_format_skills_mount_probe() {
   local name="$1" skills_count=0 skills_broken=0
-  if _msb_exec "$name" -- test -d /home/agent/.claude/skills >/dev/null 2>&1; then
-    skills_count=$(_msb_exec "$name" -- sh -c 'ls -1 /home/agent/.claude/skills 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
-    skills_broken=$(_msb_exec "$name" -- sh -c 'find /home/agent/.claude/skills/ -maxdepth 2 -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
+  if _msb_exec "$name" -- test -d /home/agent/.rc-context/skills >/dev/null 2>&1; then
+    skills_count=$(_msb_exec "$name" -- sh -c 'ls -1 /home/agent/.rc-context/skills 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
+    skills_broken=$(_msb_exec "$name" -- sh -c 'find /home/agent/.rc-context/skills/ -maxdepth 2 -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
     if [[ "$skills_broken" -gt 0 ]]; then
       echo "WARN — ${skills_count} entries, ${skills_broken} broken symlink(s)"
     else

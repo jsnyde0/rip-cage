@@ -4,14 +4,9 @@
 # An entry covers that one line's text, never a whole file. Delete an entry when
 # its line goes; the test fails on an entry that matches nothing.
 
-cli/doctor.sh :: # _doctor_format_skills_mount_probe NAME — entries under ~/.claude/skills :: doctor's skills probe still reads the claude path; generic rewrite is rip-cage-13lb
-cli/doctor.sh :: if _msb_exec "$name" -- test -d /home/agent/.claude/skills >/dev/null 2>&1; then :: doctor's skills probe still reads the claude path; generic rewrite is rip-cage-13lb
-cli/doctor.sh :: skills_count=$(_msb_exec "$name" -- sh -c 'ls -1 /home/agent/.claude/skills 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0) :: doctor's skills probe still reads the claude path; generic rewrite is rip-cage-13lb
-cli/doctor.sh :: skills_broken=$(_msb_exec "$name" -- sh -c 'find /home/agent/.claude/skills/ -maxdepth 2 -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0) :: doctor's skills probe still reads the claude path; generic rewrite is rip-cage-13lb
 cli/lib/msb_flags.sh :: # docs/2026-07-09-msb-spike-claude-nonpossession.md, where the guest var held :: cites a spike doc by its exact filename; a citation is not rewordable
 cage/floor/floor-probe.sh :: /etc/rip-cage/pi :: floor safety: mode-bit guard on a root-owned path the dcg recipe provisions, checked only when present (ADR-027 D1/D3)
 cage/floor/floor-probe.sh :: /etc/rip-cage/pi/dcg-gate.ts :: floor safety: mode-bit guard on a root-owned path the dcg recipe provisions, checked only when present (ADR-027 D1/D3)
 cage/floor/floor-probe.sh :: /etc/claude-code :: floor safety: mode-bit guard on a root-owned path the dcg recipe provisions, checked only when present (ADR-027 D1/D3)
 cage/floor/floor-probe.sh :: /etc/claude-code/managed-settings.json :: floor safety: mode-bit guard on a root-owned path the dcg recipe provisions, checked only when present (ADR-027 D1/D3)
 cage/floor/floor-probe.sh :: # Edit(), not Write(): Claude Code 2.1.x matches file writes only against :: names the tool whose rule semantics the git-hooks-deny check depends on (rip-cage-rw00)
-cli/lib/output.sh :: .claude/settings.json sets a base-URL redirect :: rc up help text, pinned by the golden-master snapshots; the check now reads every agent-config-paths file, so rewording it is a user-visible change left to the driver (rip-cage-n7kw.16.5 ship-record)
