@@ -22,7 +22,8 @@
 # THE FRESH ENVIRONMENT (ADR-032 D6 shape): HOME, USER, LOGNAME, SHELL from
 # passwd; the fixed PATH below; TMPDIR = the run dir; TERM and LANG from msb's
 # sandbox environment (the image's ENV; rc keeps that environment for this
-# step only to read those two, and it comes from the host, not from agent).
+# step only to read those two, and it comes from the host, not from agent),
+# each through attach's filter, falling back to its default.
 # Nothing else carries over.
 #
 # FAIL LOUD (ADR-001): a bad declaration exits 1 naming the entry, and rc up
@@ -42,6 +43,15 @@ FIXED_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 SETPRIV = "/usr/bin/setpriv"
 ENV = "/usr/bin/env"
 RUN_DIR = ".rip-cage-run"
+# The filter attach applies to the same two values in cli/up.sh; a value that
+# fails it becomes the default (rip-cage-sk79.16).
+TERM_RE = re.compile(r"[A-Za-z0-9._+-]+")
+LANG_RE = re.compile(r"[A-Za-z0-9._@-]+")
+
+
+def safe(name, pattern, default):
+    value = os.environ.get(name, "")
+    return value if pattern.fullmatch(value) else default
 
 
 def die(msg):
@@ -103,8 +113,8 @@ def run_as(pw, run_dir, argv):
         "SHELL=" + pw.pw_shell,
         "PATH=" + FIXED_PATH,
         "TMPDIR=" + run_dir,
-        "TERM=" + os.environ.get("TERM", "xterm-256color"),
-        "LANG=" + os.environ.get("LANG", "C.UTF-8"),
+        "TERM=" + safe("TERM", TERM_RE, "xterm-256color"),
+        "LANG=" + safe("LANG", LANG_RE, "C.UTF-8"),
     ]
     cmd = [SETPRIV, "--reuid", str(pw.pw_uid), "--regid", str(pw.pw_gid), "--init-groups",
            "--inh-caps=-all", "--ambient-caps=-all", "--", ENV, "-i"] + fresh + argv

@@ -111,4 +111,25 @@ code, err = run({"multiplexers": [{"name": "m", "user": "svc", "start": "x", "at
 expect(code == 0 and calls == [], "an unselected user multiplexer must not start: %r" % calls)
 n += 1
 
+# rip-cage-sk79.16 (QA F2): TERM and LANG pass the same filter attach applies
+# in cli/up.sh (LANG ^[A-Za-z0-9._@-]+$, TERM ^[A-Za-z0-9._+-]+$); a value that
+# fails it falls back to the default, as attach does.
+one = {"daemons": [{"name": "d", "user": "svc", "start": "s", "health": "h"}]}
+for term, lang, want_term, want_lang in [
+        ("xterm-256color", "en_US.UTF-8@euro", "xterm-256color", "en_US.UTF-8@euro"),
+        ("screen.xterm+x", "C", "screen.xterm+x", "C"),
+        ("x;id", "C.UTF-8 x", "xterm-256color", "C.UTF-8"),
+        ("x\nPATH=/tmp", "a\nb", "xterm-256color", "C.UTF-8"),
+        ("", "", "xterm-256color", "C.UTF-8"),
+        ("a/b", "$(id)", "xterm-256color", "C.UTF-8"),
+        (None, None, "xterm-256color", "C.UTF-8")]:
+    environ = {k: v for k, v in (("TERM", term), ("LANG", lang)) if v is not None}
+    code, err = run(one, environ=environ)
+    expect(code == 0 and len(calls) == 1, "TERM/LANG case %r %r: code=%s err=%s" % (term, lang, code, err))
+    cmd = calls[0][0]
+    expect("TERM=" + want_term in cmd and "LANG=" + want_lang in cmd
+           and sum(a.startswith(("TERM=", "LANG=")) for a in cmd) == 2,
+           "TERM %r LANG %r should pass as %r %r: %r" % (term, lang, want_term, want_lang, cmd))
+n += 1
+
 print("launcher checks: %d groups passed" % n)

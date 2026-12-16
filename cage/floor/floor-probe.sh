@@ -616,7 +616,9 @@ fi
 # membership of the user in agent's group is allowed: the read-down grant).
 #
 # declared-user-hooks: no start/health/attach/exec/new_session/teardown string
-# of a declared-user entry names /tmp, except the exact form ${TMPDIR:-/tmp}.
+# of a declared-user entry names /tmp, except the exact form ${TMPDIR:-/tmp};
+# nor does a declared daemon's state_dir, with no exception (daemon-lib.sh runs
+# mkdir -p on it as the user, unexpanded; rip-cage-sk79.16).
 # Guest /tmp has protected_symlinks=0 and outlives a resume, so a fixed /tmp
 # name lets agent redirect the user's writes. Limit: reads hook text only; a
 # program a hook runs that hardcodes /tmp is not caught.
@@ -674,16 +676,21 @@ if [ -n "$_rc_floor_du_names" ]; then
       [(.daemons // [])[], (.multiplexers // [])[]]
       | map(select(type == "object" and has("user")))[]
       | . as $e
-      | [ "start", "health", "attach", "exec", "new_session", "teardown" ][]
+      | [ "start", "health", "attach", "exec", "new_session", "teardown", "state_dir" ][]
       | . as $k
       | ($e[$k] // "") | strings
-      | select(gsub("\\$\\{TMPDIR:-/tmp\\}"; "") | test("/tmp"))
+      | select(if $k == "state_dir" then test("/tmp")
+               else gsub("\\$\\{TMPDIR:-/tmp\\}"; "") | test("/tmp") end)
       | "\($e.name // "?")\t\($k)"' "$_rc_floor_descriptor" 2>/dev/null || echo "?	?")
   if [ -z "$_rc_floor_du_tmp" ]; then
     check "declared-user-hooks" "pass" "no declared-user hook names /tmp"
   else
     while IFS=$'\t' read -r _rc_floor_du_e _rc_floor_du_k; do
-      check "declared-user-hooks ${_rc_floor_du_e}" "fail" "its ${_rc_floor_du_k} names /tmp — agent can plant a symlink there; use \${TMPDIR:-/tmp} (the user's own run dir)"
+      if [ "$_rc_floor_du_k" = "state_dir" ]; then
+        check "declared-user-hooks ${_rc_floor_du_e}" "fail" "its state_dir names /tmp — agent can plant a symlink there; put it under the user's home"
+      else
+        check "declared-user-hooks ${_rc_floor_du_e}" "fail" "its ${_rc_floor_du_k} names /tmp — agent can plant a symlink there; use \${TMPDIR:-/tmp} (the user's own run dir)"
+      fi
     done <<<"$_rc_floor_du_tmp"
   fi
 

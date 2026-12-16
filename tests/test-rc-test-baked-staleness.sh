@@ -55,7 +55,7 @@ case " $* " in
 {"status":"Running","config":{"labels":{"rc.source.path":"${WS_SOURCE_PATH}"}}}
 JSON
     exit 0 ;;
-  *" cat /usr/local/lib/rip-cage/"*)
+  *" /usr/bin/cat /usr/local/lib/rip-cage/"*)
     suite="${!#}"; suite="${suite##*/}"
     if [[ "$suite" == "${RTC_STALE_SUITE:-}" ]]; then
       echo "# stale baked copy of ${suite}"
@@ -67,7 +67,7 @@ JSON
     esac
     cat "$src"
     exit 0 ;;
-  *" test -x "*)
+  *" /usr/bin/test -x "*)
     exit 0 ;;
   *"/usr/local/lib/rip-cage/"*)
     echo "PASS  [1] stub suite"; exit 0 ;;

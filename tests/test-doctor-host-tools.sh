@@ -69,7 +69,7 @@ if [[ "\${1:-}" == "exec" && "\$*" == *"/usr/local/bin/host-tool --list --json"*
 fi
 # An in-guest suite run prints one PASS line: rc test fails a suite that
 # reported nothing (rip-cage-1as6.13).
-if [[ "\${1:-}" == "exec" && "\$*" == *"/usr/local/lib/rip-cage/"* && "\$*" != *" cat "* ]]; then
+if [[ "\${1:-}" == "exec" && "\$*" == *"/usr/local/lib/rip-cage/"* && "\$*" != *" /usr/bin/cat "* ]]; then
   echo "msb \$*" >> "$LOG"
   _s="\${*##*/usr/local/lib/rip-cage/}"; echo "PASS  [1] stub: \${_s%% *}"; exit 0
 fi

@@ -22,7 +22,7 @@
 # and not a skip -- same posture init takes at boot.
 _test_floor_probe_missing_line() {
   local _name="$1"
-  if _msb_exec "$_name" -- test -x /usr/local/lib/rip-cage/floor-probe.sh >/dev/null 2>&1; then
+  if _msb_exec "$_name" -- /usr/bin/test -x /usr/local/lib/rip-cage/floor-probe.sh >/dev/null 2>&1; then
     return 1
   fi
   echo "FAIL  [0] floor: probe-present — this cage's image has no /usr/local/lib/rip-cage/floor-probe.sh, so its containment floor is unverified (ADR-031 D5b). Rebuild the image with 'rc build' and recreate the cage."
@@ -287,7 +287,7 @@ cmd_test() {
       # The baked copy is streamed out and hashed host-side, so every hash
       # routes through _up_sha256 (tests/test-sha256-fallback.sh H4).
       st_tmp=$(mktemp "${TMPDIR:-/tmp}/rc-test-baked.XXXXXX") || continue
-      if ! _msb_exec "$name" -- cat "/usr/local/lib/rip-cage/${st_suite}" > "$st_tmp" 2>/dev/null \
+      if ! _msb_exec "$name" -- /usr/bin/cat "/usr/local/lib/rip-cage/${st_suite}" > "$st_tmp" 2>/dev/null \
          || [[ ! -s "$st_tmp" ]]; then
         rm -f "$st_tmp"; continue
       fi

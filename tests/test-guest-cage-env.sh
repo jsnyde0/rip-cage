@@ -108,6 +108,14 @@ for _site in 'floor-probe.sh' 'init-rip-cage.sh'; do
   if grep -qE -- "-- /bin/bash /usr/local/(lib/rip-cage|bin)/${_site}" "${SCRIPT_DIR}/../cli/up.sh"; then pass "rc up runs ${_site} through /bin/bash"
   else fail "rc up does not run ${_site} through /bin/bash"; fi
 done
+# rip-cage-sk79.16 (QA F3): a bare program name in an rc msb exec resolves
+# through the agent-writable /.msb/scripts too, so a planted `test` could fake
+# rc test's probe-present line. Every msb exec in cli/test.sh names its
+# program by absolute path.
+_bare=$(grep -nE -- '(_msb_exec|msb exec)[^#]* -- [^/"$ ]' "${SCRIPT_DIR}/../cli/test.sh" \
+  | grep -v '^[0-9]*: *#' || true)
+if [[ -z "$_bare" ]]; then pass "every msb exec in cli/test.sh names its program by absolute path"
+else fail "cli/test.sh runs a bare program name through msb exec (a planted /.msb/scripts copy wins): $_bare"; fi
 if grep -qF -- '-- /bin/bash "/usr/local/lib/rip-cage/${_suite}"' "${SCRIPT_DIR}/../cli/test.sh"; then pass "rc test runs each baked suite through /bin/bash"
 else fail "rc test does not run baked suites through /bin/bash"; fi
 

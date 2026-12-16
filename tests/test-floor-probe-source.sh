@@ -225,6 +225,28 @@ t_fail owned-dirs "owned_dirs is not a list"
 mk; echo /home/x/agent > "$C/stubs/home"; od '[{"user":"agent","path":"/home/x/agent/y"}]'; run_probe
 t_fail owned-dirs "is not a direct child of /home"
 
+echo "--- declared-user-hooks: a declared daemon's state_dir (rip-cage-sk79.16)"
+# daemon-lib.sh runs mkdir -p on state_dir as the declared user, unexpanded, so
+# a /tmp state_dir is a plant point even in the ${TMPDIR:-/tmp} spelling. The
+# getent stub answers every name with agent's line, so "declared-user svc"
+# fails here too; these cases read only the hooks line.
+# dud START STATE_DIR: one declared-user daemon d (no state_dir when empty).
+dud() {
+  jq -n --arg s "$1" --arg d "$2" \
+    '{tools: [], daemons: [{name: "d", user: "svc", start: $s, health: "true"} + (if $d == "" then {} else {state_dir: $d} end)]}' \
+    > "$(g /etc/rip-cage/boot.json)"
+}
+# shellcheck disable=SC2016  # literal ${TMPDIR:-/tmp}, as a recipe writes it
+TD='${TMPDIR:-/tmp}'
+mk; dud 'exec sleep 1' /tmp/svc-state; run_probe
+t_fail "declared-user-hooks d" "its state_dir names /tmp"
+mk; dud 'exec sleep 1' "${TD}/svc-state"; run_probe
+t_fail "declared-user-hooks d" "its state_dir names /tmp"
+mk; dud 'exec sleep 1' /home/svc/state; run_probe
+t_pass declared-user-hooks "no declared-user hook names /tmp"
+mk; dud "exec sleep 1 >${TD}/log" ''; run_probe
+t_pass declared-user-hooks "no declared-user hook names /tmp"
+
 echo "--- sudo-scope"
 mk; rm "$(g /etc/sudoers.d/agent)"; run_probe
 t_fail sudo-scope "/etc/sudoers.d/agent is missing"
