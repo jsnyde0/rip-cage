@@ -107,6 +107,10 @@ fi
 if [[ "${1:-}" == "inspect" && -n "${FAKE_MSB_INSPECT_FILE:-}" && ( ! -e "${FAKE_MSB_INSPECT_FILE}" || -e "${FAKE_MSB_INSPECT_FILE}.removed" ) ]]; then exit 1; fi
 FAKE
   cat "${_bin}/msb.part" >> "${_bin}/msb"; rm -f "${_bin}/msb.part"
+  # rip-cage-iq8m: `msb context --format json` answers the local backend, so
+  # rc up's fail-closed backend check passes (tests/test-msb-backend-local.sh
+  # appends its own answers for the other kinds).
+  printf '[[ "${1:-}" == "context" ]] && { echo '"'"'{"kind":"local","source":"default"}'"'"'; exit 0; }\n' >> "${_bin}/msb"
   # rip-cage-n7kw.16.3: `docker run ... -c 'cat /etc/rip-cage/boot.json'` (rc reading
   # the image's boot descriptor through docker, tried before msb) prints
   # $FAKE_DOCKER_BOOT_DESCRIPTOR_FILE when that file exists; otherwise the empty

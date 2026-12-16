@@ -56,6 +56,7 @@ chmod +x "$FAKE_BIN/docker"
 # msb. `--version` passes rc's preflight; everything else is empty/absent.
 cat > "$FAKE_BIN/msb" <<'FAKEEOF'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 case "${1:-}" in
   --version) echo "msb 0.8.5-fake"; exit 0 ;;
   inspect) exit 1 ;;

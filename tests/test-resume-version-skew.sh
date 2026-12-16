@@ -36,6 +36,7 @@ IMG="sha256:$(printf 'a%.0s' $(seq 1 64))"
 
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 printf 'msb %s %s\n' "${1:-}" "${2:-}" >> "${SKEW_LOG}"
 case "${1:-}" in
   --version) echo "microsandbox 0.8.5 (fake)"; exit 0 ;;

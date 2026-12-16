@@ -30,6 +30,12 @@ case "${1:-}" in
     exit 0
     ;;
 
+  context)
+    # rip-cage-iq8m: rc up's fail-closed backend check reads .kind.
+    echo '{"kind":"local","source":"default"}'
+    exit 0
+    ;;
+
   inspect)
     shift
     if [[ "${GM_DOCKER_STATE:-absent}" == "absent" ]]; then

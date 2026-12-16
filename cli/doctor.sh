@@ -84,6 +84,20 @@ _doctor_host() {
     esac
   fi
 
+  # rip-cage-iq8m: msb's active backend; rc up refuses any but local.
+  local _msb_backend="" _msb_backend_status _msb_backend_bad=0
+  if [[ "$_msb_rc" -ne 0 ]]; then
+    _msb_backend_status="n/a — msb not reachable"
+  else
+    _msb_backend=$(_msb_backend_verdict)
+    if [[ "$_msb_backend" == "local" ]]; then
+      _msb_backend_status="OK — local"
+    else
+      _msb_backend_bad=1
+      _msb_backend_status="FAIL — rc up refuses: $(_msb_backend_refusal "$_msb_backend")"
+    fi
+  fi
+
   # rip-cage-j86: prerequisite checks — yq and global config (non-fatal; surface
   # fresh-device gaps at once instead of discovering them one rc up at a time).
   local _yq_path _yq_status
@@ -119,9 +133,10 @@ _doctor_host() {
       --arg msb_path "${_msb_path:-}" \
       --arg msb_version "$_msb_version" \
       --arg msb_floor "$RC_MSB_MIN_VERSION" \
+      --arg msb_backend "$_msb_backend_status" \
       --arg yq "$_yq_status" \
       --arg global_config "$_global_cfg_status" \
-      '{scope: $scope, daemon: $daemon, docker_info_rc: $rc, timeout_seconds: $timeout, docker_path: $docker_path, msb: $msb, msb_rc: $msb_rc, msb_path: $msb_path, msb_version: $msb_version, msb_floor: $msb_floor, yq: $yq, global_config: $global_config}'
+      '{scope: $scope, daemon: $daemon, docker_info_rc: $rc, timeout_seconds: $timeout, docker_path: $docker_path, msb: $msb, msb_rc: $msb_rc, msb_path: $msb_path, msb_version: $msb_version, msb_floor: $msb_floor, msb_backend: $msb_backend, yq: $yq, global_config: $global_config}'
   else
     printf "Scope:        host (daemon/runtime liveness)\n"
     printf "Docker path:  %s\n" "${_docker_path:-<not installed>}"
@@ -129,6 +144,7 @@ _doctor_host() {
     printf "msb path:     %s\n" "${_msb_path:-<not installed>}"
     printf "msb:          %s\n" "$_msb_status"
     printf "msb version:  %s\n" "$_msb_version_status"
+    printf "msb backend:  %s\n" "$_msb_backend_status"
     printf "yq:           %s\n" "$_yq_status"
     printf "Global config: %s\n" "$_global_cfg_status"
     if [[ "$_docker_installed" -eq 0 ]]; then
@@ -145,7 +161,7 @@ _doctor_host() {
       printf "\nRemedy: 'msb update' (it restarts running cages).\n"
     fi
   fi
-  if [[ "$_rc" -ne 0 || "$_msb_rc" -ne 0 || "$_msb_floor_bad" -eq 1 ]]; then
+  if [[ "$_rc" -ne 0 || "$_msb_rc" -ne 0 || "$_msb_floor_bad" -eq 1 || "$_msb_backend_bad" -eq 1 ]]; then
     exit 1
   fi
 }

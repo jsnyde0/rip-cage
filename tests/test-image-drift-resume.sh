@@ -130,6 +130,7 @@ STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-drift-stub-XXXXXX")
 LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-drift-logs-XXXXXX")   # rip-cage-1as6.17: every RC_LOG lives here; cleanup removes the dir
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 set -u
 printf '%s\n' "${1:-}" >> "${DRIFT_LOG}"
 
@@ -490,6 +491,7 @@ setup_sandbox
 _t4_stub_dir=$(mktemp -d "${TMPDIR:-/tmp}/rc-t4-stub-XXXXXX")
 cat > "${_t4_stub_dir}/msb" <<STUB
 #!/usr/bin/env bash
+[[ "\${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 set -u
 case "\${1:-} \${2:-}" in
   "image list")
@@ -566,6 +568,7 @@ _t4b_conf_composed="${_t4b_stub_dir}/composed.yaml"; printf 'image: fiab-spike:l
 _t4b_conf_default="${_t4b_stub_dir}/default.yaml"; printf 'image: rip-cage:latest\n' > "$_t4b_conf_default"
 cat > "${_t4b_stub_dir}/msb" <<STUB
 #!/usr/bin/env bash
+[[ "\${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 set -u
 case "\${1:-} \${2:-}" in
   "image list")

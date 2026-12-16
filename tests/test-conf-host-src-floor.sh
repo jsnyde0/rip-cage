@@ -75,7 +75,7 @@ run_up() {
   OUT=$(cd "$T/cwd" && "$RC" "$@" 2>&1)
   EX=$?
 }
-msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' || true; }
+msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' | grep -v '^msb context --format json$' || true; }
 
 # refused LABEL CONF NEEDLE... -- real and --dry-run: non-zero, one Error:
 # line, needles present, no msb call.

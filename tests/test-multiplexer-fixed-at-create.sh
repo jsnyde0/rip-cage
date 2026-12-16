@@ -56,6 +56,7 @@ trap cleanup EXIT
 # rc.cage-conf-sha. After `remove`, the cage reads absent (--replace).
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 set -u
 printf '%s\n' "$*" >> "${MUX_LOG}"
 case "${1:-}" in

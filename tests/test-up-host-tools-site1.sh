@@ -89,7 +89,7 @@ run_up() {
 }
 
 # msb_calls -- every msb call except the preflight --version.
-msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' || true; }
+msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' | grep -v '^msb context --format json$' || true; }
 
 # assert_refused LABEL NEEDLE... -- exit non-zero, one Error: line, needles
 # present, no msb call.

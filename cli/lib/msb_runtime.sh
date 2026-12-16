@@ -88,6 +88,44 @@ _msb_version_verdict() {
 }
 
 
+# _msb_backend_verdict -- which backend msb's active context selects
+# (rip-cage-iq8m). msb 0.7.9 added saved backend profiles ('msb context use'),
+# and rc passes no backend flag, so a remote context would take a cage's host
+# mounts, host-tool vsock link and secrets to a backend that cannot honour
+# them. Reads `msb context --format json` .kind once. Echoes "local",
+# "remote <kind>" for any other kind, or "unreadable <why>" when the read
+# fails, times out or is not JSON with a string .kind -- the caller treats
+# both of the last two as a refusal (fail closed). The one home of the rule: a
+# future remote mode (the hosted-cages fog, rip-cage-38k1) lifts it here.
+_msb_backend_verdict() {
+  local _t="${RC_MSB_PREFLIGHT_TIMEOUT:-5}" _raw _rc=0 _kind
+  _raw=$(_run_with_timeout "$_t" msb context --format json 2>/dev/null) || _rc=$?
+  if [[ "$_rc" -eq 124 ]]; then
+    echo "unreadable 'msb context --format json' gave no reply within ${_t}s"; return 0
+  elif [[ "$_rc" -ne 0 ]]; then
+    echo "unreadable 'msb context --format json' exited ${_rc}"; return 0
+  fi
+  if ! _kind=$(printf '%s' "$_raw" | jq -er '.kind | strings' 2>/dev/null) || [[ -z "$_kind" ]]; then
+    echo "unreadable 'msb context --format json' printed no JSON .kind"; return 0
+  fi
+  if [[ "$_kind" == "local" ]]; then
+    echo "local"
+  else
+    echo "remote ${_kind}"
+  fi
+}
+
+# _msb_backend_refusal VERDICT -- the refusal text for a non-local verdict.
+_msb_backend_refusal() {
+  local _what
+  case "$1" in
+    remote\ *) _what="msb's active backend is '${1#remote }', not local" ;;
+    *) _what="rc could not confirm msb's active backend is local (${1#unreadable })" ;;
+  esac
+  echo "${_what}. rip-cage runs cages on the local msb backend only; remote backends are not supported yet (they cannot honour host mounts, the host-tool link or secrets). Switch back with 'msb context reset', or 'msb context use <local profile>'."
+}
+
+
 # check_msb_floor -- `rc up`'s version floor; runs after check_msb, reading
 # the version string check_msb captured. Below the floor it refuses: the
 # shipped template runs strict with a secret bound, where such an msb passes
@@ -101,15 +139,31 @@ check_msb_floor() {
   _verdict=$(_msb_version_verdict "${_RC_MSB_VERSION_RAW:-}")
   _ver="${_verdict#* }"
   case "$_verdict" in
-    ok\ *) return 0 ;;
+    ok\ *) _check_msb_backend_local; return 0 ;;
     unknown)
       echo "Warning: could not read an msb version from 'msb --version'; rip-cage needs msb >= ${RC_MSB_MIN_VERSION} (${RC_MSB_FLOOR_ISSUE})." >&2
+      _check_msb_backend_local
       return 0
       ;;
   esac
   local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: below 0.8.4, inside an intercepted TLS connection it forwards non-HTTP bytes to an allowed host and substitutes bound secrets into them (superradcompany/microsandbox#2186), the exact shape the shipped config template runs (strict on, a secret bound); below 0.8.5, a program built in the cage onto a mount fails with Permission denied (#2121). Upgrade with 'msb update' (it restarts running cages)."
   if [[ "${OUTPUT_FORMAT:-human}" == "json" ]]; then
     json_error "$_msg" "MSB_BELOW_FLOOR"
+  fi
+  echo "Error: $_msg" >&2
+  exit 1
+}
+
+# _check_msb_backend_local -- `rc up` refuses unless msb's active backend is
+# local (_msb_backend_verdict, fail closed). Part of check_msb_floor, so it
+# runs wherever the version floor does.
+_check_msb_backend_local() {
+  local _verdict _msg
+  _verdict=$(_msb_backend_verdict)
+  [[ "$_verdict" == "local" ]] && return 0
+  _msg=$(_msb_backend_refusal "$_verdict")
+  if [[ "${OUTPUT_FORMAT:-human}" == "json" ]]; then
+    json_error "$_msg" "MSB_BACKEND_NOT_LOCAL"
   fi
   echo "Error: $_msg" >&2
   exit 1

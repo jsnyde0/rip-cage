@@ -92,7 +92,7 @@ run_up() {
   rm -f "$_o" "$_e"
 }
 # a read-only `msb inspect` (the cage-state probe) is not a launch call
-msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' | grep -v '^msb inspect ' || true; }
+msb_calls() { grep '^msb ' "$LOG" | grep -v '^msb --version$' | grep -v '^msb context --format json$' | grep -v '^msb inspect ' || true; }
 
 # ---------------------------------------------------------------------------
 echo "=== A: a mount row whose host source is absent is refused before any msb call ==="

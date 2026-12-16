@@ -126,6 +126,7 @@ chmod +x "${STUB_DIR}/docker"
 # the docker-side check above.
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 set -u
 case "${1:-}" in
   image)

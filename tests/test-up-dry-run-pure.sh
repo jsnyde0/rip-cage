@@ -70,6 +70,7 @@ FAKEEOF
 
 cat > "${BIN}/msb" <<FAKEEOF
 #!/usr/bin/env bash
+[[ "\${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 echo "msb \$*" >> "${CALL_LOG}"
 case "\${1:-}" in
   --version) echo "msb 0.8.5"; exit 0 ;;

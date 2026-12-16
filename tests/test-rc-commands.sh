@@ -302,6 +302,7 @@ _make_fake_msb_dir() {
   local ref="${2:-$RC_IMAGE}"
   cat > "${dir}/msb" <<FAKE_MSB
 #!/usr/bin/env bash
+[[ "\${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 case "\${1:-}" in
   image)
     case "\${2:-}" in
@@ -1042,6 +1043,7 @@ printf 'not-a-real-key\n' > "${E49_PROJ}/.ssh/id_ed25519"
 
 cat > "${E49_BIN}/msb" <<'E49_SHIM'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 printf '%s\n' "$*" >> "${E49_LOG}"
 case "${1:-}" in
   --version) echo "msb 0.8.5-test-shim"; exit 0 ;;
@@ -1251,6 +1253,7 @@ mkdir -p "$T61_BIN" "$T61_PROJ" "${T61_ROOT}/home"
 # logging every subcommand it is asked for.
 cat > "${T61_BIN}/msb" <<'T61_SHIM'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 printf '%s\n' "${1:-}" >> "${T61_LOG}"
 case "${1:-}" in
   --version) echo "msb 0.8.5-test-shim"; exit 0 ;;
@@ -1487,6 +1490,7 @@ mkdir -p "$T63_HOME" "$T63_PROJ" "$T63_BIN"
 
 cat > "${T63_BIN}/msb" <<'T63_SHIM'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 printf '%s\n' "$*" >> "${T63_LOG}"
 case "${1:-}" in
   --version) echo "msb 0.8.5-test-shim"; exit 0 ;;
@@ -1646,6 +1650,7 @@ DG_CAGE="dg-registered-cage"
 
 cat > "${DG_DIR}/msb" <<DG_STUB
 #!/usr/bin/env bash
+[[ "\${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 printf '%s\n' "\$*" >> "${DG_LOG}"
 case "\$1" in
   --version) echo 'msb 0.8.5-dg-stub'; exit 0 ;;

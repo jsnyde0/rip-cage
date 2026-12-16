@@ -130,6 +130,7 @@ mkdir -p "$T2_BIN" "$T2_PROJ" "${T2_ROOT}/home"
 
 cat > "${T2_BIN}/msb" <<'T2_SHIM'
 #!/usr/bin/env bash
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
 printf '%s\n' "$*" >> "${T2_LOG}"
 case "${1:-}" in
   --version) echo "msb 0.8.5-test-shim"; exit 0 ;;
