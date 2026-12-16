@@ -126,10 +126,9 @@ Run it with stdin closed and a bound of minutes, not seconds:
 msb exec <cage> -- bash -lc 'claude -p "<prompt>" --output-format text' < /dev/null
 ```
 
-- **Stdin closed is required.** When stdin is a pipe or socket (an agent's
-  shell, a harness), msb waits for it to reach end-of-file before it starts
-  the command (cage-ops step 1). If the caller never closes it, a timeout
-  reports exit 124 with empty output.
+- **Close stdin.** With stdin an open pipe (an agent's shell, a harness),
+  `claude -p` waits 3 s for input, prints "no stdin data received", then
+  runs. `< /dev/null` skips that wait and the warning (cage-ops step 1).
 - **Give it ten minutes.** In one cage (2 vCPUs, host at 6% free memory),
   the same one-word `claude -p` took 6 s to 8.3 min over two hours, and every
   run returned `ok` when given the time (rip-cage-2dyy). That cage also held

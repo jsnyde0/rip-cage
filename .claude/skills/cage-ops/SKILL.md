@@ -193,13 +193,13 @@ child has no record of who sent it, and its reports wait inside the cage until
 you come and read them. (Design from rip-cage-8jg5; its first real run,
 rip-cage-8jg5.4, used steps 1-4 as written.)
 
-1. **Reach in with stdin closed.** Every command you run in the child's cage
-   goes through `msb exec`, with `< /dev/null` on the end. When your stdin is
-   a pipe or socket, msb does not start the command until it reaches
-   end-of-file — which an agent's shell or a harness pipe never does. You see no output at all, and a
-   timeout reports exit 124 with nothing printed, which looks like the command
-   hung (measured on msb 0.7.4, rip-cage-2dyy; `tests/test-claude-headless-live.sh`
-   H1 fails if msb changes this):
+1. **Reach in with `msb exec`, stdin closed.** Every command you run in the
+   child's cage goes through `msb exec`. msb runs the command at once and
+   returns when it exits, even if your stdin is a pipe that never closes
+   (msb 0.7.8 on; `tests/test-claude-headless-live.sh` H1 guards it). Put
+   `< /dev/null` on the end anyway: a guest command that reads stdin waits for
+   end-of-file your shell never sends, and `claude -p` stalls 3 s and warns
+   before it gives up on stdin:
 
    ```bash
    msb exec <cage> -- <cmd> < /dev/null

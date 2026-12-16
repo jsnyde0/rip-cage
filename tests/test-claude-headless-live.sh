@@ -6,18 +6,18 @@ set -uo pipefail
 # host-side mistake that makes it look hung.
 #
 # Measured on msb 0.7.4 (rip-cage-2dyy): a non-interactive `msb exec` whose
-# stdin is a pipe does not START the guest command until that stdin hits EOF
-# (a marker-file probe showed the command had not run; see the bead notes). A caller that
-# leaves stdin open (an agent's shell, a harness pipe) sees nothing at all and
-# its timeout reports exit 124 with empty output -- which reads as "claude -p
-# hangs". With stdin closed, claude -p returns, but slowly: 6s to 8.3min in one
-# cage over two hours, driven by load in the cage and on the host.
+# stdin was a pipe did not START the guest command until that stdin hit EOF,
+# so a caller that left stdin open saw nothing and its timeout read as
+# "claude -p hangs". msb 0.7.8 dropped that wait (rip-cage-k56d; measured
+# again on 0.8.5: output at once, msb exits when the guest does). With stdin
+# closed, claude -p returns, but slowly: 6s to 8.3min in one cage over two
+# hours, driven by load in the cage and on the host.
 #
-#   H1  msb exec with an open stdin pipe prints nothing within 5s (the msb
-#       behaviour the docs warn about). This checks output, not start: an msb
-#       that ran the command but held its output would still pass. If H1
-#       FAILS with the guest's "started" line, msb changed and the caveat in
-#       cage-ops step 1 and examples/claude can go.
+#   H1  msb exec with an open stdin pipe runs a guest command that does not
+#       read stdin, prints its line and exits 0 within 5s while the pipe is
+#       still open (it stays open 8s). If H1 FAILS with nothing printed, msb
+#       waits for stdin EOF again: restore the caveat in cage-ops step 1 and
+#       examples/claude/README.md.
 #   H2  msb exec ... claude -p ... < /dev/null exits 0 with non-empty stdout
 #       within RC_HEADLESS_BOUND seconds (default 600)
 #
@@ -52,16 +52,17 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/rc-headless-XXXXXX") || { echo "FAIL: mktemp"; ex
 trap 'rm -f "$T"/out "$T"/err; rmdir "$T"' EXIT
 
 # H1 -- perl alarm bounds the call (macOS has no timeout(1)); 142 = SIGALRM.
-# The guest command only echoes; its line within 5s means msb ran it.
+# The pipe stays open 8s, past the 5s bound: exit 0 with the guest's line
+# means msb ran the command and returned without waiting for stdin EOF.
 sleep 8 | perl -e 'alarm 5; exec @ARGV' \
   msb exec "$CAGE" -- sh -c 'echo started' > "$T/out" 2>&1
 h1_rc=${PIPESTATUS[1]}
-if [[ $h1_rc -eq 142 && ! -s "$T/out" ]]; then
-  pass "H1 open stdin: msb exec printed nothing after 5s (exit 142)"
-elif grep -qx started "$T/out"; then
-  fail "H1 open stdin: the guest command ran and printed within 5s (exit ${h1_rc}) -- msb no longer waits for stdin EOF; retire the caveat in .claude/skills/cage-ops step 1 and examples/claude/README.md"
+if [[ $h1_rc -eq 0 ]] && grep -qx started "$T/out"; then
+  pass "H1 open stdin: msb exec ran the guest command and returned within 5s (exit 0)"
+elif [[ $h1_rc -eq 142 && ! -s "$T/out" ]]; then
+  fail "H1 open stdin: msb exec printed nothing within 5s (exit 142) -- msb waits for stdin EOF again; restore the caveat in .claude/skills/cage-ops step 1 and examples/claude/README.md"
 else
-  fail "H1 open stdin: msb exec itself failed (exit ${h1_rc}): $(head -c 200 "$T/out" | tr '\n' ' ') -- not evidence about stdin; check the cage"
+  fail "H1 open stdin: msb exec exit ${h1_rc}, output: $(head -c 200 "$T/out" | tr '\n' ' ') -- check the cage"
 fi
 
 # H2 -- the shape every caller should use: stdin closed, a generous bound.
