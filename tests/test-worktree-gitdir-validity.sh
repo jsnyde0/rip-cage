@@ -66,7 +66,7 @@ _git() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@" >/
 # them, as a host that has run Claude already has them.
 _mk_session_sources() {
   local _d
-  grep -oE '"[^"]*/\.claude/(projects|sessions)/[^":]*:' "$1" | tr -d '"' | sed 's/:$//' \
+  grep -oE '"[^"]*/(\.claude/(projects|sessions)|\.pi/agent/sessions)/[^":]*:' "$1" | tr -d '"' | sed 's/:$//' \
     | while IFS= read -r _d; do mkdir -p "$_d"; done
 }
 

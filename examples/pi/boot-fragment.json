@@ -1,8 +1,9 @@
 {
   "tools": [
-    { "name": "pi", "state": [] }
+    { "name": "pi", "state": ["/home/agent/.pi/agent/sessions"] }
   ],
   "owned_dirs": [
-    { "user": "agent", "path": "/home/agent/.pi/agent" }
+    { "user": "agent", "path": "/home/agent/.pi/agent" },
+    { "user": "agent", "path": "/home/agent/.pi/agent/sessions" }
   ]
 }

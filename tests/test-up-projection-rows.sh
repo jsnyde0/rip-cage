@@ -306,11 +306,11 @@ else
   cp "$TEMPLATE" "$T/conf/e.yaml"
   # fill the template's own placeholders the way the skill's earlier sections do
   _key=$(printf '%s' "$T/ws" | tr -c 'A-Za-z0-9' '-')
-  sed -i.bak -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#$T/ws#" -e "s#<HOST_PROJECT_KEY>#${_key}#g" -e "s#<CAGE-NAME>#t#g" "$T/conf/e.yaml"
+  sed -i.bak -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#$T/ws#" -e "s#<HOST_PROJECT_KEY>#${_key}#g" -e "s#<PI_PROJECT_KEY>#--pi-key--#g" -e "s#<CAGE-NAME>#t#g" "$T/conf/e.yaml"
   # the three env-prefixed lines (home placeholder) that are live in the template
   sed -i.bak -e "/^  - \"<ABSOLUTE_PATH_TO_YOUR_HOME>/s#<ABSOLUTE_PATH_TO_YOUR_HOME>#$H#" "$T/conf/e.yaml"
   rm -f "$T/conf/e.yaml.bak"
-  mkdir -p "$H/.claude/projects/${_key}" "$H/.claude/sessions/t"
+  mkdir -p "$H/.claude/projects/${_key}" "$H/.claude/sessions/t" "$H/.pi/agent/sessions/--pi-key--"
   CONF="$T/conf/e.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >"$T/step1.out" 2>&1; _s1=$?
   if [[ "$_s1" == 0 ]]; then pass "E1: step 1 (projections) runs clean on the fixture HOME"; else fail "E1: step 1 exit ${_s1}: $(cat "$T/step1.out")"; fi
   _e_ok=1
@@ -511,8 +511,8 @@ fi
 echo "=== L: the pristine template draws one note ==="
 cp "$TEMPLATE" "$T/conf/l.yaml"
 _key=$(printf '%s' "$T/ws" | tr -c 'A-Za-z0-9' '-')
-sed -i.bak -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#$T/ws#" -e "s#<HOST_PROJECT_KEY>#${_key}#g" -e "s#<CAGE-NAME>#t#g" -e "/^  - \"<ABSOLUTE_PATH_TO_YOUR_HOME>/s#<ABSOLUTE_PATH_TO_YOUR_HOME>#$Q#" "$T/conf/l.yaml"; rm -f "$T/conf/l.yaml.bak"
-mkdir -p "$Q/.claude/projects/${_key}" "$Q/.claude/sessions/t"
+sed -i.bak -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#$T/ws#" -e "s#<HOST_PROJECT_KEY>#${_key}#g" -e "s#<PI_PROJECT_KEY>#--pi-key--#g" -e "s#<CAGE-NAME>#t#g" -e "/^  - \"<ABSOLUTE_PATH_TO_YOUR_HOME>/s#<ABSOLUTE_PATH_TO_YOUR_HOME>#$Q#" "$T/conf/l.yaml"; rm -f "$T/conf/l.yaml.bak"
+mkdir -p "$Q/.claude/projects/${_key}" "$Q/.claude/sessions/t" "$Q/.pi/agent/sessions/--pi-key--"
 run_up up --dry-run --conf "$T/conf/l.yaml" "$T/ws"
 _n=$(printf '%s\n' "$ERR" | grep -c "cage-config skill")
 if [[ "$EX" -eq 0 && "$_n" == 1 && "$ERR" == *"no skills"* ]]; then pass "L1: pristine template: exactly one note, says no skills/commands/agents/CLAUDE.md/pi, names the skill (exit 0)"; else fail "L1: exit=${EX} n=${_n} err=${ERR}"; fi
@@ -660,8 +660,8 @@ else
 fi
 # the shipped list reproduces the rows the code used to hard-wire
 if grep -qE '^offer[[:space:]]+skills[[:space:]]+dir[[:space:]]+~/\.claude/skills$' "$SHIPPED_ROWS" \
-   && [[ "$(grep -cE '^offer ' "$SHIPPED_ROWS")" == 11 && "$(grep -cE '^never ' "$SHIPPED_ROWS")" == 5 ]]; then
-  pass "N10: the shipped list carries the 11 offered pieces and 5 never-offered stores"
+   && [[ "$(grep -cE '^offer ' "$SHIPPED_ROWS")" == 11 && "$(grep -cE '^never ' "$SHIPPED_ROWS")" == 6 ]]; then
+  pass "N10: the shipped list carries the 11 offered pieces and 6 never-offered stores"
 else
   fail "N10: $(grep -E '^(offer|never) ' "$SHIPPED_ROWS")"
 fi

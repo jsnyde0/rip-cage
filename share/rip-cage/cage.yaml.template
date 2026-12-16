@@ -59,6 +59,16 @@ mounts:
   - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/projects/<HOST_PROJECT_KEY>:/home/agent/.claude/projects/<HOST_PROJECT_KEY>"
   - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/sessions/<CAGE-NAME>:/home/agent/.claude/sessions"
 
+  # The same for pi: its conversations for this project, so `pi --resume`
+  # finds them after a recreate. NARROW like the Claude lines: one project's
+  # pi sessions, never the whole ~/.pi/agent/sessions dir. <PI_PROJECT_KEY> is
+  # pi's own name for the project dir: `--`, the project path without its
+  # leading `/` and every `/` turned into `-`, then `--` (the dir name under
+  # ~/.pi/agent/sessions). In the cage the project is /workspace, so pi's dir
+  # there is always `--workspace--`. rc creates the host directory at `rc up`.
+  # Delete the line if you do not run pi.
+  - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.pi/agent/sessions/<PI_PROJECT_KEY>:/home/agent/.pi/agent/sessions/--workspace--"
+
   # --- named volumes (map form) ------------------------------------------
   # State msb owns rather than the host filesystem. `create: ensure-exists`
   # makes the volume during `msb create`, so a fresh machine needs no setup.

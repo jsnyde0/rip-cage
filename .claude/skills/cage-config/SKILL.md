@@ -80,8 +80,8 @@ only when you launch, not when you write the file:
 
 Adding an allowlist host recreates the cage. The host mounts of
 `~/.claude/projects` and `~/.claude/sessions` are what make the running Claude
-session come back rather than vanish with it. **The config owns these two
-lines; rc does not add them.** Delete them and a recreate loses the session
+session come back rather than vanish with it; the `~/.pi/agent/sessions` line
+does the same for pi. **The config owns these lines; rc does not add them.** Delete them and a recreate loses the session
 (`rc up` warns, naming the line to restore).
 
 **Fill the two placeholders the template leaves** (ADR-027 D5: the cage gets its
@@ -99,13 +99,20 @@ own project's transcripts and memory, never another project's):
 - `<CAGE-NAME>`: the sessions directory this cage owns,
   `~/.claude/sessions/<cage-name>`; use the config's file name without `.yaml`.
   Two cages must not share one.
+- `<PI_PROJECT_KEY>`: pi's name for the project's sessions dir: `--`, the
+  resolved project path without its leading `/` and with every `/` turned into
+  `-`, then `--` (`printf -- '--%s--\n' "$(cd <project> && pwd -P | cut -c2- | tr / -)"`;
+  `ls ~/.pi/agent/sessions` after one host pi run in the project shows it). The
+  guest side stays `/home/agent/.pi/agent/sessions/--workspace--`. Delete the
+  line for a cage that never runs pi.
 
-`rc up` creates both host directories. *Done when:* the projects line reads
+`rc up` creates the host directories. *Done when:* the projects line reads
 `<absolute home>/.claude/projects/<key>:/home/agent/.claude/projects/<key>` with the
 same key on both sides, the sessions line ends in
-`/home/agent/.claude/sessions`, and `rc up --dry-run <project>` prints no
-"does not mount" warning. Never write the whole `projects` or `sessions`
-directory as the host side. Named volumes (`rc-state-*`,
+`/home/agent/.claude/sessions`, the pi line ends in
+`/home/agent/.pi/agent/sessions/--workspace--`, and `rc up --dry-run <project>` prints no
+"does not mount" warning. Never write the whole `projects`, `sessions` or
+`~/.pi/agent/sessions` directory as the host side. Named volumes (`rc-state-*`,
 `rc-history-*`, `rc-mise-cache-*`) survive too. The guest's own scratch does not.
 
 Full list and what each one buys:

@@ -205,6 +205,7 @@ NEEDS_CONTAINER=(
   # test-build-msb-load.sh; `rc test --output json` in test-rc-commands.sh
   # (Test 15); `rc up --dry-run` JSON in test-json-output.sh. Nothing was
   # dropped without a home.
+  "test-pi-sessions-survive-replace-live.sh"  # rip-cage-78m3: boots one scratch cage from the template, starts a pi conversation, rc up --replace, resumes it; needs msb + a scratch RC_IMAGE + the host OPENROUTER secret; SKIPs without it
   "test-pi-e2e.sh"           # calls rc up; pi creds ride msb secrets copied from the host (secrets/OPENROUTER, host pi's openai-codex login); SKIPs per provider without one
   "test-pi-install.sh"       # runs docker run --rm rip-cage:latest; requires a pre-built rip-cage image
   "test-image-waste.sh"      # rip-cage-pawn: docker run + history on a built image (RC_WASTE_IMAGE, default rip-cage:latest); SKIPs without it
@@ -1004,6 +1005,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-pi-auth-mount.sh"
   run_test "${SCRIPT_DIR}/test-pi-cage-context.sh"
   run_test "${SCRIPT_DIR}/test-pi-e2e.sh"
+  run_test "${SCRIPT_DIR}/test-pi-sessions-survive-replace-live.sh"   # rip-cage-78m3 (NEEDS_CONTAINER)
   run_test "${SCRIPT_DIR}/test-workspace-trust.sh"       # rip-cage-hhh.5: workspace base-URL redirect validator
   # test-egress-rules-gen.sh / test_egress_proxy.py / test_dns_decide.py /
   # test-firewall-tcp22.sh retired: they tested the in-cage egress
@@ -1026,7 +1028,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-msb-flags-dind-volume.sh" # rip-cage-75rq (wired by rip-cage-1as6.10): disk-kind docker-data volume manifest surface in cli/lib/msb_flags.sh — pure functions, host-only
   run_test "${SCRIPT_DIR}/test-cage-claude-projects-host-bound.sh" # rip-cage-aa4t / n7kw.16.3: _cage_state_host_bound against the claude declaration — stubbed msb + descriptor, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-state-seam.sh"   # rip-cage-n7kw.16.3: a made-up tool's state dir declared only in data (tools[].state) gets the pre-launch warning, the pre-create, the recreate-guard warning and the rc-boot-merge check; fake docker+msb, host-only
-  run_test "${SCRIPT_DIR}/test-floor-descriptor-names-no-tool.sh"   # rip-cage-n7kw.11.6: the floor boot.json names no tool; the composed default descriptor (tests/_default-descriptor.sh) carries claude + pi; pi/codex fragments say "state": []; host-only
+  run_test "${SCRIPT_DIR}/test-floor-descriptor-names-no-tool.sh"   # rip-cage-n7kw.11.6: the floor boot.json names no tool; the composed default descriptor (tests/_default-descriptor.sh) carries claude + pi; pi/codex fragments carry a state key; host-only
   run_test "${SCRIPT_DIR}/test-claude-hook-state-shapes.sh"   # rip-cage-n7kw.16.3: the claude hook derives the project key from RC_HOST_WORKSPACE and warns at boot on whole-~/.claude, whole-projects and wrong-key mounts; fixture mounts file, host-only
   run_test "${SCRIPT_DIR}/test-doctor-transcript-persistence.sh"   # rip-cage-aa4t / n7kw.16.3: rc doctor declared-state persistence probe — stubbed msb + descriptor, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-doctor-host-auth-scope.sh"          # rip-cage-ely4.7.17 fix round 3, finding 3: rc doctor's host_auth probe reads n/a for a cage whose config declares no CCTOK secret, never FAIL — stubbed msb, host-only, no live cage needed

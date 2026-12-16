@@ -17,7 +17,7 @@ will paste.
 | file | what it is |
 |---|---|
 | `Dockerfile.snippet` | the lines to paste into your own Dockerfile: node, the npm install, `PI_CODING_AGENT_DIR`, `rc-wrap-tool pi`, the files below |
-| `boot-fragment.json` | `{"name": "pi"}` with no `launch`, so the floor probe's path-resolution check covers pi; merged only when the descriptor names no pi yet |
+| `boot-fragment.json` | pi's entry with no `launch`, so the floor probe's path-resolution check covers pi, and `state` naming `~/.pi/agent/sessions`, so `rc up` warns when a config persists no pi sessions; merged only when the descriptor names no pi yet |
 | `init.d/20-pi` | the init hook: creates `~/.pi/agent` and `extensions/`, links the staged pi substrate, logs pi's version, refuses the boot when pi is missing |
 | `cage-pi.md` | the cage-topology doc, read directly by pi at its known path |
 
@@ -85,15 +85,26 @@ mkdir (WARNING), and a substrate link whose destination sits inside a mount (WAR
 link skipped). Every other failure refuses: `mkdir -p ~/.pi/agent`, a link or its
 pre-removal failing, and pi missing from the image.
 
+## pi conversations survive a recreate
+
+pi writes each conversation under `~/.pi/agent/sessions/<project-dir-name>/`,
+and in the cage the project is `/workspace`, so the dir is `--workspace--`.
+The fragment declares `~/.pi/agent/sessions` as state, and the shipped config
+template mounts this project's host dir there, so `pi --resume` finds the
+conversation after `rc up --replace`. Delete the template line and `rc up`
+warns that a recreate loses it. The cage-config skill fills the line's
+placeholder.
+
 ## Adding the DCG guard
 
 Compose [`examples/dcg/`](../dcg/) alongside this recipe. Its own
 `boot-fragment.json` declares `tools[].launch` for `pi` (pointing at the real
 binary plus `-e <dcg-gate.ts>`) (`rc-boot-merge` replaces a `tools[]` entry by
 name; the last fragment merged for a given tool name wins wholesale, it does
-not combine fields). DCG's fragment declares only `launch`
+not combine fields). DCG's fragment therefore repeats this recipe's `state`
+line beside its `launch`
 ([`examples/dcg/boot-fragment.json`](../dcg/boot-fragment.json)). This recipe's own
-fragment is a bare `{"name": "pi"}`, and the snippet merges it only when the
+fragment carries no `launch`, and the snippet merges it only when the
 descriptor names no pi yet, so pasting this recipe after dcg cannot wipe the guard's
 launch line. Paste dcg after this recipe anyway; that is the order that reads right. See
 [`examples/dcg/README.md`](../dcg/README.md) for the OPEN/LOCKED posture choice.

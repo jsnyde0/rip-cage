@@ -463,9 +463,10 @@ RUN mkdir -p /etc/rip-cage \
 # checks the folder).
 COPY --chmod=0555 examples/pi/init.d/20-pi /etc/rip-cage/init.d/20-pi
 
-# The boot-descriptor entry: { "name": "pi", "state": [] }, no launch, so the wrapper execs
-# pi-real directly, plus owned_dirs[] (~/.pi/agent, handed to the agent before
-# init). rc-boot-merge replaces a tools[] entry by name, wholesale, so when the
+# The boot-descriptor entry: { "name": "pi", "state": [~/.pi/agent/sessions] }, no
+# launch, so the wrapper execs pi-real directly, plus owned_dirs[] (~/.pi/agent and
+# its sessions dir, the parent of the template's per-project row, handed to the
+# agent before init). rc-boot-merge replaces a tools[] entry by name, wholesale, so when the
 # descriptor already names pi only owned_dirs is merged: the merge must never
 # wipe a launch line a guard recipe merged earlier.
 COPY examples/pi/boot-fragment.json /tmp/pi-boot.json

@@ -17,7 +17,7 @@
     {
       "name": "pi",
       "launch": "/usr/local/lib/rip-cage/bin/pi-real -e /etc/rip-cage/pi/dcg-gate.ts -e /etc/rip-cage/pi/herdr-ext/herdr-agent-state.ts",
-      "state": []
+      "state": ["/home/agent/.pi/agent/sessions"]
     }
   ]
 }

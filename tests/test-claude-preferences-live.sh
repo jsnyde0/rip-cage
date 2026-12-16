@@ -72,12 +72,16 @@ echo "# preferences proof" > "$WS/README"
 NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
 [[ -n "$NAME" ]] || { echo "FATAL: could not derive cage name"; exit 1; }
 KEY=$(printf '%s' "$(cd "$WS" && pwd -P)" | tr -c 'A-Za-z0-9' '-')
+_ws_real=$(cd "$WS" && pwd -P)
+PIKEY="--$(printf '%s' "${_ws_real#/}" | tr '/' '-')--"   # pi's sessions-dir name (rip-cage-78m3)
 
 mkdir -p "${XDG_CONFIG_HOME}/rip-cage/projects" "${XDG_CONFIG_HOME}/rip-cage/secrets"
 CONF="${XDG_CONFIG_HOME}/rip-cage/projects/${NAME}.yaml"
 sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<HOST_PROJECT_KEY>#${KEY}#g" \
+    -e "s#<PI_PROJECT_KEY>#${PIKEY}#g" \
     -e "/^ *#/!s#<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude#${HOME}/.claude#g" \
+    -e "/^ *#/!s#<ABSOLUTE_PATH_TO_YOUR_HOME>/.pi/agent/sessions#${HOME}/.pi/agent/sessions#g" \
     -e "s#<CAGE-NAME>#${NAME}#g" \
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
     "${REPO_ROOT}/share/rip-cage/cage.yaml.template" > "$CONF"

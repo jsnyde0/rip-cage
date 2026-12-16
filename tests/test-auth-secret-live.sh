@@ -112,6 +112,8 @@ NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
 # so the template is the post-1spv, fully-filled shape.
 PKEY=$(printf '%s' "$WS" | tr -c 'A-Za-z0-9' '-')
 [[ -n "$PKEY" ]] || { echo "FATAL: could not derive project key"; exit 1; }
+# pi's name for the project's sessions dir (rip-cage-78m3): --, path minus its leading /, each / as -, --.
+PIKEY="--$(printf '%s' "${WS#/}" | tr '/' '-')--"
 
 mkdir -p "${XDG_CONFIG_HOME}/rip-cage/projects" "${XDG_CONFIG_HOME}/rip-cage/secrets"
 CONF="${XDG_CONFIG_HOME}/rip-cage/projects/${NAME}.yaml"
@@ -120,6 +122,7 @@ CONF="${XDG_CONFIG_HOME}/rip-cage/projects/${NAME}.yaml"
 sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${HOME}#g" \
     -e "s#<HOST_PROJECT_KEY>#${PKEY}#g" \
+    -e "s#<PI_PROJECT_KEY>#${PIKEY}#g" \
     -e "s#<CAGE-NAME>#${NAME}#g" \
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
     "${REPO_ROOT}/share/rip-cage/cage.yaml.template" > "$CONF"

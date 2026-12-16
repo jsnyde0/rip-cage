@@ -69,4 +69,5 @@ offer pi-APPEND_SYSTEM.md any   ~/.pi/agent/APPEND_SYSTEM.md
 never ~/.pi/agent/settings.json  pi's settings.json, the cage's own config (ADR-027 D5)
 never ~/.pi/agent/models.json    pi's models.json, the cage's own config (ADR-027 D5)
 never ~/.pi/agent/auth.json      pi's credential, never offered; a credential rides secrets: (ADR-027 D5)
+never ~/.pi/agent/sessions      holds every project's pi conversations (ADR-027 D5: never another project's)
 narrow ~/.pi

@@ -70,7 +70,7 @@ _conf_from_template() {
 # them, as a host that has run Claude already has them.
 _mk_session_sources() {
   local _d
-  grep -oE '"[^"]*/\.claude/(projects|sessions)/[^":]*:' "$1" | tr -d '"' | sed 's/:$//' \
+  grep -oE '"[^"]*/(\.claude/(projects|sessions)|\.pi/agent/sessions)/[^":]*:' "$1" | tr -d '"' | sed 's/:$//' \
     | while IFS= read -r _d; do mkdir -p "$_d"; done
 }
 _dry_run() {

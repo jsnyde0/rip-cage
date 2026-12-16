@@ -70,7 +70,11 @@ probe() {
 
 P=/home/agent/.claude/projects
 S=/home/agent/.claude/sessions
-NARROW='{"type":"bind","host":"/h/.claude/projects/-ws","guest":"'"$P"'/-ws"},{"type":"bind","host":"/h/.claude/sessions/c","guest":"'"$S"'"}'
+PI=/home/agent/.pi/agent/sessions
+# pi's sessions row (rip-cage-78m3): the stock image declares it too, so every
+# case that tests a claude shape carries it.
+PIROW='{"type":"bind","host":"/h/.pi/agent/sessions/--ws--","guest":"'"$PI"'/--workspace--"}'
+NARROW='{"type":"bind","host":"/h/.claude/projects/-ws","guest":"'"$P"'/-ws"},{"type":"bind","host":"/h/.claude/sessions/c","guest":"'"$S"'"},'"$PIROW"
 WS='{"type":"bind","host":"/some/workspace","guest":"/workspace"}'
 
 probe "$NARROW"
@@ -78,7 +82,7 @@ probe "$NARROW"
 
 probe "$WS"
 [[ "$OUT" == WARN* ]] && pass "T2a not host-bound -> WARN (never FAIL)" || fail "T2a" "got: $OUT"
-[[ "$OUT" == *"$P (claude)"* && "$OUT" == *"$S (claude)"* ]] && pass "T2b names both declared dirs and the tool" || fail "T2b" "got: $OUT"
+[[ "$OUT" == *"$P (claude)"* && "$OUT" == *"$S (claude)"* && "$OUT" == *"$PI (pi)"* ]] && pass "T2b names every declared dir and its tool" || fail "T2b" "got: $OUT"
 [[ "$OUT" == *"rc up"* ]] && pass "T2c names the 'rc up' recreate remedy" || fail "T2c" "got: $OUT"
 # rc reload's --allow-transcript-loss retired (rip-cage-ely4.10 / ADR-031 D3);
 # the probe must still say the recreate would COST something.
@@ -87,10 +91,10 @@ probe "$WS"
 probe FAIL
 [[ "$OUT" == INFO* ]] && pass "T3 inspect failure -> INFO (not WARN/FAIL)" || fail "T3" "got: $OUT"
 
-probe '{"type":"bind","host":"/h/.claude/projects/-tmp-WRONG","guest":"'"$P"'/-tmp-WRONG"},{"type":"bind","host":"/h/.claude/sessions/c","guest":"'"$S"'"}'
+probe '{"type":"bind","host":"/h/.claude/projects/-tmp-WRONG","guest":"'"$P"'/-tmp-WRONG"},{"type":"bind","host":"/h/.claude/sessions/c","guest":"'"$S"'"},'"$PIROW"
 [[ "$OUT" == OK* ]] && pass "T4 projects/<other key> -> OK (the claude hook names the wrong key at boot)" || fail "T4" "got: $OUT"
 
-probe '{"type":"bind","host":"/h/.claude","guest":"/home/agent/.claude"}'
+probe '{"type":"bind","host":"/h/.claude","guest":"/home/agent/.claude"},'"$PIROW"
 [[ "$OUT" == OK* && "$OUT" != *"NOT host-bound"* ]] && pass "T5 whole ~/.claude -> OK (persisted; the shape warning is the hook's)" || fail "T5" "got: $OUT"
 
 probe "$WS" "${STUB_DIR}/absent.json"

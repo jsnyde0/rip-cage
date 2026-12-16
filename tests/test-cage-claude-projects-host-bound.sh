@@ -3,8 +3,8 @@
 # tests/test-cage-claude-projects-host-bound.sh -- unit tests for
 # _cage_state_host_bound (cli/up.sh), the pre-recreate state-persistence
 # predicate (rip-cage-aa4t; generic since rip-cage-n7kw.16.3), run against the
-# claude recipe's declaration as the stock image carries it (cage/boot/boot.json
-# tools[].state: ~/.claude/projects and ~/.claude/sessions).
+# stock image's declarations (claude: ~/.claude/projects and ~/.claude/sessions;
+# pi: ~/.pi/agent/sessions, rip-cage-78m3).
 #
 # `rc up --replace` cold-recreates a cage (stop -> remove -> create). Declared
 # state the live cage does not host-bind lives only on the ephemeral overlay and
@@ -18,16 +18,19 @@
 # a made-up tool declared only in data.
 #
 # Coverage (claude declaration):
-#   R1  the template's narrowed rows (projects/<key>, sessions/<cage>) -> 0
-#   R2  only /workspace host-bound -> 1, both dirs named
+#   R1  the template's narrowed rows (projects/<key>, sessions/<cage>, pi's
+#       sessions/<pi key>) -> 0
+#   R2  only /workspace host-bound -> 1, all three dirs named
 #   R3  mounts[] empty -> 1
 #   R4  msb inspect fails -> 2
-#   R5  sessions only -> 1, names projects
+#   R5  sessions only -> 1, names projects (and pi's sessions)
 #   R6  legacy whole projects + sessions dirs -> 0
 #   R7  projects/<other key> + sessions -> 0 (below the declared dir counts; the
 #       claude hook warns at boot that this key is not the project's)
 #   R8  whole ~/.claude -> 0 (an ancestor counts; the hook warns about the shape)
 #   R9  descriptor unreadable -> 2
+#   R10 the two claude rows without pi's -> 1, names pi's sessions dir
+#   (R6-R8 carry pi's row so they isolate the claude shape.)
 
 set -uo pipefail
 
@@ -73,23 +76,26 @@ S='/home/agent/.claude/sessions'
 WS='{"type":"bind","host":"/h/ws","guest":"/workspace"}'
 NARROW_P='{"type":"bind","host":"/h/.claude/projects/-h-ws","guest":"'"$P"'/-h-ws"}'
 NARROW_S='{"type":"bind","host":"/h/.claude/sessions/c","guest":"'"$S"'"}'
+PI='/home/agent/.pi/agent/sessions'
+NARROW_PI='{"type":"bind","host":"/h/.pi/agent/sessions/--h-ws--","guest":"'"$PI"'/--workspace--"}'
 
 check() { # ID WANT_RC WANT_UNBOUND DESCRIPTION
   if [[ "$GOT" == "$2" && "$UNBOUND" == "$3" ]]; then pass "$1 $4 -> $2"; else fail "$1 $4" "got rc=${GOT} unbound='${UNBOUND}' want rc=$2 unbound='$3'"; fi
 }
 
-run_case "${WS},${NARROW_P},${NARROW_S}";                    check R1 0 "" "template narrowed rows"
-run_case "${WS}";                                             check R2 1 "$P $S" "workspace only"
-run_case "";                                                  check R3 1 "$P $S" "no mounts"
+run_case "${WS},${NARROW_P},${NARROW_S},${NARROW_PI}";       check R1 0 "" "template narrowed rows"
+run_case "${WS}";                                             check R2 1 "$P $S $PI" "workspace only"
+run_case "";                                                  check R3 1 "$P $S $PI" "no mounts"
 run_case FAIL;                                                check R4 2 "" "msb inspect fails"
-run_case "${NARROW_S}";                                       check R5 1 "$P" "sessions only"
-run_case '{"type":"bind","host":"/h/.claude/projects","guest":"'"$P"'"},{"type":"bind","host":"/h/.claude/sessions","guest":"'"$S"'"}'
+run_case "${NARROW_S}";                                       check R5 1 "$P $PI" "sessions only"
+run_case '{"type":"bind","host":"/h/.claude/projects","guest":"'"$P"'"},{"type":"bind","host":"/h/.claude/sessions","guest":"'"$S"'"},'"${NARROW_PI}"
                                                               check R6 0 "" "legacy whole projects + sessions dirs"
-run_case '{"type":"bind","host":"/h/.claude/projects/-other","guest":"'"$P"'/-other"},'"${NARROW_S}"
+run_case '{"type":"bind","host":"/h/.claude/projects/-other","guest":"'"$P"'/-other"},'"${NARROW_S},${NARROW_PI}"
                                                               check R7 0 "" "projects/<other key> + sessions"
-run_case '{"type":"bind","host":"/h/.claude","guest":"/home/agent/.claude"}'
+run_case '{"type":"bind","host":"/h/.claude","guest":"/home/agent/.claude"},'"${NARROW_PI}"
                                                               check R8 0 "" "whole ~/.claude"
 run_case "${WS}" "${STUB_DIR}/absent.json";                   check R9 2 "" "descriptor unreadable"
+run_case "${WS},${NARROW_P},${NARROW_S}";                    check R10 1 "$PI" "claude rows without pi's"
 
 echo ""
 if [[ "$FAILURES" -gt 0 ]]; then

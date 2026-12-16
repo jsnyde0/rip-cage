@@ -65,6 +65,9 @@ WS="${T}/ws"
 mkdir -p "$H/.claude/skills/demo" "$WS" "$H/.config/rip-cage/secrets"
 # Claude's project key (the claude hook derives it from RC_HOST_WORKSPACE): every non-alphanumeric as -.
 KEY=$(printf '%s' "$WS" | tr -c 'A-Za-z0-9' '-')
+# pi's session-dir name for the project (rip-cage-78m3): -- + the path without
+# its leading /, each / as -, + --.
+PI_KEY="--$(printf '%s' "${WS#/}" | tr '/' '-')--"
 echo '{}' > "$H/.claude.json"
 printf '%s' "$DUMMY_TOKEN" > "$H/.config/rip-cage/secrets/CCTOK"
 chmod 600 "$H/.config/rip-cage/secrets/CCTOK"
@@ -78,6 +81,7 @@ _conf_from_template() {
       -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${H}#g" \
       -e "s#<CAGE-NAME>#mxr8-test#g" \
       -e "s#<HOST_PROJECT_KEY>#${KEY}#g" \
+      -e "s#<PI_PROJECT_KEY>#${PI_KEY}#g" \
       "$@" "$TEMPLATE" > "$_out"
 }
 
@@ -173,10 +177,24 @@ if grep -qE '^  - ".*/\.claude/skills:/home/agent/\.rc-context/skills:ro"$' "$CO
 else
   fail "(a) fixture: the skills row was not uncommented"
 fi
+# rip-cage-78m3: pi's conversations survive a recreate the same way, from one
+# narrow row per project (pi declares ~/.pi/agent/sessions as state).
+n=$(_guest_paths "$CONF_A" | grep -cxF "/home/agent/.pi/agent/sessions/--workspace--")
+if [[ "$n" -eq 1 ]]; then pass "(a) pi's /workspace session dir mounted exactly once"; else fail "(a) pi's /workspace session dir mounted ${n} times"; fi
+if grep -qE '/\.pi/agent/sessions:/' "$CONF_A"; then
+  fail "(a) template mounts the whole ~/.pi/agent/sessions dir"
+else
+  pass "(a) template mounts no whole pi sessions dir"
+fi
+if [[ -d "${H}/.pi/agent/sessions/${PI_KEY}" ]]; then
+  pass "(a) rc seeded pi's project session dir the config mounts"
+else
+  fail "(a) host pi session dir ${H}/.pi/agent/sessions/${PI_KEY} missing"
+fi
 if grep -q 'keeps state at\|mounts ~/.claude/skills itself' <<<"$OUT"; then
   fail "(a) a Claude-home mount warning fired on the template: $(grep 'Warning: cage config' <<<"$OUT" | head -2)"
 else
-  pass "(a) no Claude-home mount warning on the template"
+  pass "(a) no Claude-home or unpersisted-state warning on the template"
 fi
 _no_side_effects "(a)"
 

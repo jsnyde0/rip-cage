@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # tests/test-floor-descriptor-names-no-tool.sh -- the floor's boot descriptor
 # names no tool; the default image's composed descriptor carries claude and pi;
-# a recipe that declares pi or codex says "state": [] (rip-cage-n7kw.11.6).
+# a recipe that declares pi or codex carries a state key (rip-cage-n7kw.11.6);
+# pi's is its sessions dir (rip-cage-78m3).
 #
 #   D1 cage/boot/boot.json (the floor stage's /etc/rip-cage/boot.json) has an
 #      empty tools[]: a floor-only image names no agent, so rc up on it warns
 #      about no agent's state dirs (ADR-005 D12: the floor names no tool).
 #   D2 the composed default descriptor (tests/_default-descriptor.sh, the same
 #      rc-boot-merge run the Dockerfile's default stage does) carries claude with
-#      its launch and two state dirs, and pi with "state": [].
+#      its launch and two state dirs, and pi with its sessions dir as state.
 #   D3 every shipped fragment that declares pi or codex carries a state key:
 #      rc-boot-merge replaces a tools[] entry wholesale by name, so a fragment
 #      without the key drops it.
@@ -49,7 +50,7 @@ if rc_default_descriptor "$T/default.json" 2>"$T/compose.err" \
         (.tools | map(.name)) == ["claude", "pi"]
         and (.tools[0].launch | type) == "string" and (.tools[0].launch | length) > 0
         and .tools[0].state == ["/home/agent/.claude/projects", "/home/agent/.claude/sessions"]
-        and .tools[1] == {"name": "pi", "state": []}' "$T/default.json" >/dev/null 2>&1; then
+        and .tools[1] == {"name": "pi", "state": ["/home/agent/.pi/agent/sessions"]}' "$T/default.json" >/dev/null 2>&1; then
   pass "D2 the composed default descriptor carries claude (launch + state) and pi"
 else
   fail "D2 composed default" "$(cat "$T/compose.err" 2>/dev/null) $(jq -c '.tools' "$T/default.json" 2>&1)"

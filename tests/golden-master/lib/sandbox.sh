@@ -111,8 +111,9 @@ gm_sandbox_reset() {
   # fixture with the schema that defined it.
   #
   # Outside the workspace it mounts: rc refuses a config that resolves inside a
-  # tree that same config mounts (ADR-031 D5(a)). It carries the template's two
-  # Claude-session lines, which the config owns since rip-cage-mxr8.
+  # tree that same config mounts (ADR-031 D5(a)). It carries the template's
+  # Claude-session lines and its pi-sessions line (rip-cage-78m3), which the
+  # config owns since rip-cage-mxr8.
   mkdir -p "${GM_XDG}/rip-cage/projects"
   cat > "${GM_XDG}/rip-cage/projects/$(basename "$GM_ROOT")-workspace.yaml" <<YAML
 image: rip-cage:latest
@@ -121,6 +122,7 @@ mounts:
   - "${GM_WS}:/workspace"
   - "${GM_HOME}/.claude/projects/$(printf '%s' "$GM_WS" | tr -c 'A-Za-z0-9' '-'):/home/agent/.claude/projects/$(printf '%s' "$GM_WS" | tr -c 'A-Za-z0-9' '-')"
   - "${GM_HOME}/.claude/sessions/gm:/home/agent/.claude/sessions"
+  - "${GM_HOME}/.pi/agent/sessions/--$(printf '%s' "${GM_WS#/}" | tr '/' '-')--:/home/agent/.pi/agent/sessions/--workspace--"
 network:
   policy: none
   strict: false
