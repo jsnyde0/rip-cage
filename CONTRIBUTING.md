@@ -28,7 +28,7 @@ apt-get install jq tmux shellcheck
 
 ## Getting the code
 
-End users install with `brew install jsnyde0/rip-cage/rip-cage` (see README). For development, clone the repo:
+End users trust the tap once (`brew trust --formula jsnyde0/rip-cage/rip-cage`), then install with `brew install jsnyde0/rip-cage/rip-cage` (see README). For development, clone the repo:
 
 ```bash
 git clone https://github.com/jsnyde0/rip-cage.git

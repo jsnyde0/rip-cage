@@ -32,8 +32,13 @@ Rip cage is the **virtual machine** row: a full operating system with its own ke
 **1. Install.** macOS or Linux. You need Docker (to build the image) and msb 0.8.5 or newer (to run it; `rc up` refuses an older msb, which forwards non-HTTP bytes inside an intercepted TLS connection and substitutes secrets into them, and cannot run a program built in the cage onto a mount — upgrade with `msb update`). Once, save a long-lived Claude token for the cage: run `claude setup-token`, put the printed token in `~/.config/rip-cage/secrets/CCTOK`, `chmod 600` it. `rc auth` checks it; [Auth](docs/reference/auth.md) has the detail.
 
 ```bash
+brew tap jsnyde0/rip-cage
+brew trust --formula jsnyde0/rip-cage/rip-cage
 brew install jsnyde0/rip-cage/rip-cage
 ```
+
+Homebrew refuses a formula from a third-party tap until you trust it, so the `brew trust` line comes before the install. Without it, `brew install` and `brew upgrade` stop with `Refusing to load formula ... from untrusted tap`.
+On a new macOS release, Homebrew may also refuse to build until the Xcode Command Line Tools are current: update them (Software Update, or `xcode-select --install` when none are installed) and re-run the install.
 
 **2. Write the cage config.** Ask your agent: the [`cage-config`](.claude/skills/cage-config/SKILL.md) skill writes one reviewable file at `~/.config/rip-cage/projects/<cage>.yaml` — mounts, secrets, egress allowlist. That file is the whole project config; `rc` merges nothing into it.
 

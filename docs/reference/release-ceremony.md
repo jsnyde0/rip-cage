@@ -133,7 +133,10 @@ curl -sL "https://github.com/jsnyde0/rip-cage/archive/refs/tags/v$(cat VERSION).
 # (b) fast-forward the LOCAL tap clone so brew verifies the pushed formula, not a stale local copy
 git -C "$(brew --repository)/Library/Taps/jsnyde0/homebrew-rip-cage" pull --ff-only
 
-# (c) exercise brew's real download + checksum path
+# (c) exercise brew's real download + checksum path. Homebrew refuses a formula from an
+#     untrusted third-party tap ("Refusing to load formula ... from untrusted tap"), so a box
+#     that has not trusted it yet runs the trust line first (once per machine):
+brew trust --formula jsnyde0/rip-cage/rip-cage
 brew fetch jsnyde0/rip-cage/rip-cage   # exit 0 == tarball downloads and checksum matches
 ```
 
@@ -157,7 +160,10 @@ docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)"
 docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)-floor"
 #   ^ each must list BOTH linux/amd64 and linux/arm64
 
-# On a clean macOS box (ideally a different arch than you built on):
+# On a clean macOS box (ideally a different arch than you built on), the README's install
+# lines, trust step included (a clean box has not trusted the tap):
+brew tap jsnyde0/rip-cage
+brew trust --formula jsnyde0/rip-cage/rip-cage
 brew install jsnyde0/rip-cage/rip-cage
 ```
 

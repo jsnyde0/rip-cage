@@ -15,7 +15,7 @@ class RipCage < Formula
   def caveats
     <<~EOS
       rip-cage runs cages on microsandbox (msb), which Homebrew does not
-      provide. Install msb 0.7.4 or newer yourself (`msb update` upgrades it);
+      provide. Install msb 0.8.5 or newer yourself (`msb update` upgrades it);
       `rc up` refuses an older msb.
 
       Docker provisions the agent image only; msb, not Docker, runs the cage.
