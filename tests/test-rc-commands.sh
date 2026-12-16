@@ -155,10 +155,13 @@ for _deleted_verb in ls attach exec down reload allowlist config schema \
                      completions setup manifest install generate-dockerfile; do
   _dv_out=$("$RC" "$_deleted_verb" 2>&1)
   _dv_exit=$?
-  if [[ "$_dv_exit" -eq 1 ]] && printf '%s\n' "$_dv_out" | head -1 | grep -q "^Usage: rc "; then
+  # First line by parameter expansion, not printf | head | grep: under
+  # pipefail an early-exiting reader can SIGPIPE the writer (rip-cage-quc2).
+  _dv_first=${_dv_out%%$'\n'*}
+  if [[ "$_dv_exit" -eq 1 && "$_dv_first" == "Usage: rc "* ]]; then
     pass "rc ${_deleted_verb} -> plain usage, exit 1"
   else
-    fail "rc ${_deleted_verb} -> expected usage + exit 1, got exit ${_dv_exit}: $(printf '%s' "$_dv_out" | head -1)"
+    fail "rc ${_deleted_verb} -> expected usage + exit 1, got exit ${_dv_exit}: ${_dv_first}"
   fi
 done
 
