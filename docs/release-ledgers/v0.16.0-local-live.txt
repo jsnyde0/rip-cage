@@ -1,0 +1,12 @@
+#RUN commit=0c1f12512d5512f3ab15af6ff82101320358fd23 image_digest=sha256:1bc213635fc5f53b1fd641be01bd0b206b5b0a77048db1d596f40ba6bb195c42 rc_e2e=0 timestamp=2026-12-18T09:03:17Z
+test-auth-secret-live.sh|PASS|21||2026-12-18T09:03:39Z
+test-claude-headless-live.sh|PASS|11||2026-12-18T09:03:51Z
+test-claude-recipe-dialogs-live.sh|PASS|78||2026-12-18T09:05:09Z
+test-pi-e2e.sh|PASS|17||2026-12-18T09:05:27Z
+test-pi-sessions-survive-replace-live.sh|PASS|20||2026-12-18T09:05:48Z
+test-doctor-runnability.sh|PASS|30||2026-12-18T09:06:21Z
+test-claude-concurrency.sh|PASS|13||2026-12-18T09:06:34Z
+test-cc-managed-settings-probe.sh|PASS|101||2026-12-18T09:08:15Z
+test-cc-dcg-managed-settings.sh|PASS|102||2026-12-18T09:09:57Z
+test-msb-lifecycle-cockpit-reregistration.sh|PASS|48||2026-12-18T09:10:45Z
+test-pi-no-extensions.sh|SKIP|1|self-skip|2026-12-18T09:10:47Z
