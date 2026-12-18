@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-18
+
+A minor release: a boot entry can now run as a **declared user** other than agent, with a setuid **pane helper** that can only become agent and new floor-probe checks behind both; the agent's sudo shrinks to three sysctl commands, with `rc up` handing mount folders to their user before init (**UPGRADE NOTE**); pi conversations survive `rc up --replace`; and `rc up` refuses a non-local msb backend. Several hardening fixes ride along. **After upgrading, run `rc build`, and rebuild any image you build `FROM rip-cage`.** The herdr recipe that runs herdr as its own declared user (rip-cage-sk79.6) is not in this release; it follows in a later one.
+
 ### Added
 
 - **pi conversations survive `rc up --replace`** (rip-cage-78m3). The shipped config template gains a pi sessions line beside the two Claude lines: the host's `~/.pi/agent/sessions/<pi project key>` mounted at `/home/agent/.pi/agent/sessions/--workspace--`, one project's conversations only. The pi recipe (and the dcg and herdr-pi fragments that replace its entry) declares `~/.pi/agent/sessions` as state, so `rc up` creates the host dir and warns when a config persists no pi sessions. An existing config gets the line from that warning or the cage-config skill; until then its next default-image `rc up` prints the warning, and nothing else changes.
