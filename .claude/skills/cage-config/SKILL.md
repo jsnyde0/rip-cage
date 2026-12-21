@@ -171,10 +171,37 @@ fi
 )
 ```
 
+3. A style in `~/.claude/output-styles` that is a **symlink** (dotpi links its
+   styles in) is a broken link in the cage unless a row mounts its target.
+   `rc up` names that row for every link inside the output-styles row, as it
+   does for skills; this step appends what it prints for output-styles. It
+   needs `rc` (set `RC` if it is not on `PATH`) and `PROJECT`. Skip it when the
+   output-styles line stayed commented: `rc up` then scans nothing there.
+
+<!-- skill-step:preferences-links -->
+```bash
+( # subshell: a failure stops this step, not your shell
+[ -f "${CONF:-}" ] || { echo "set CONF to your cage config file first"; exit 1; }
+[ -d "${PROJECT:-}" ] || { echo "set PROJECT to the project directory first"; exit 1; }
+ERR="$("${RC:-rc}" up --dry-run --conf "$CONF" "$PROJECT" 2>&1 >/dev/null)" \
+  || { echo "rc up --dry-run refused; fix that first:"; echo "$ERR"; exit 1; }
+NEW="$(mktemp)"
+printf '%s\n' "$ERR" | grep -E '^  - ".*"  # symlink output-styles/' | grep -vF 'outside $HOME' | while IFS= read -r _l; do
+  grep -qF -- "${_l%%  # symlink *}" "$CONF" || printf '%s\n' "$_l"
+done > "$NEW" || true
+awk 'FILENAME == ARGV[1] { a = a $0 "\n"; next } { print } /^mounts:/ && !d { printf "%s", a; d = 1 }' "$NEW" "$CONF" > "$CONF.new" \
+  && cat "$CONF.new" > "$CONF" && rm -f "$CONF.new"
+echo "output-styles link rows appended: $(wc -l < "$NEW" | tr -d ' ')"
+printf '%s\n' "$ERR" | grep -E '# symlink output-styles/' | grep -F 'outside $HOME' | sed 's/^/  not appended (outside $HOME, your call): /' || true
+rm -f "$NEW"
+)
+```
+
 *Done when:* `$PREFS` exists `0600` and holds only allowlisted keys
 (`jq 'keys' "$PREFS"` lists names, not values), the preferences line in `$CONF`
 is uncommented, the output-styles line is uncommented only if
-`~/.claude/output-styles` exists, and `rc up --dry-run <project>` exits 0. Init
+`~/.claude/output-styles` exists, and `rc up --dry-run <project>` exits 0 with
+no `# symlink output-styles/` line in its warnings. Init
 logs `Preferences applied:` and `Preferences dropped:` at the next boot; a
 `not applied` line names why (allowlist absent or empty, a symlinked or over
 64 KiB file). To widen the allowlist, `COPY` your own list over
@@ -290,7 +317,7 @@ row can fix` entry, with the reason, is yours to resolve) for a link to a link
 target inside the CCTOK secrets dir, inside a `never` path of the list, or in
 a hidden repo. Step 1 skips a piece whose resolved source lands inside the
 secrets dir, and says so. Links inside every offered piece whose row sources a
-directory are scanned.
+directory are scanned, and inside the output-styles row when the config has it.
 
 ## The floor you do not write: protected paths
 

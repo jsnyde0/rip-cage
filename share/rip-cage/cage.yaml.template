@@ -128,6 +128,8 @@ mounts:
   # second carries your host output styles, so an `outputStyle` can name one.
   # The cage-config skill writes the file and uncomments these; msb fails the
   # boot on a source that does not exist, so uncomment only what is there.
+  # A style that is a symlink needs its target mounted too: rc up names that
+  # row, the same as for a linked skill (the shapes above).
   # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.config/rip-cage/claude-preferences.json:/home/agent/.rc-context/claude-preferences.json:ro"
   # - "<ABSOLUTE_PATH_TO_YOUR_HOME>/.claude/output-styles:/home/agent/.rc-context/output-styles:ro"
 

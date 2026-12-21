@@ -1969,11 +1969,17 @@ _up_symlink_row() {
 # refuses: the cage boots, only that link is broken) for each link no config
 # row reaches, with the exact row to add (_up_symlink_row). A link to a link
 # (chain) is named unsupported: the guest cannot follow its second hop.
+#
+# rip-cage-n0ey: output-styles is an opt-in taste row (ADR-027 D5), not a
+# projection-rows piece, yet a recipe links it into place the same
+# way. It is scanned too, but only when the config carries its row: the scan
+# keys on rows, so a config without one gets no warning for it.
 _up_warn_uncovered_symlinks() {
   local _conf="$1" _rows="$2" _d _x _gdir _h _g _m _e _val _t _r _row _note _hr _first _hd _pieces
   local _lines="" _broken="" _seen=$'\n' _n=0
   _hr=$(cd "$HOME" 2>/dev/null && pwd -P) || _hr="$HOME"
   _pieces=$(_up_projection_pieces)
+  [[ $'\n'"$_pieces" == *$'\n'"output-styles"$'\t'* ]] || _pieces+="${_pieces:+$'\n'}output-styles"$'\t'"dir"
   while IFS=$'\t' read -r _d _x; do
     [[ -n "$_d" ]] || continue
     _gdir="/home/agent/.rc-context/${_d}"
@@ -2016,7 +2022,7 @@ _up_warn_uncovered_symlinks() {
   [[ -n "$_lines$_broken" ]] || return 0
   {
     if [[ -n "$_lines" ]]; then
-      echo "Warning: cage config ${_conf}: ${_n} host link(s) in a projected dir (a projection-rows piece) are not reachable in the cage (rip-cage-1spv; rc no longer mounts link targets itself), so there they are broken links. Add these lines to its mounts: (the cage-config skill does this). A running cage keeps its mounts until 'rc up --replace <project>':"
+      echo "Warning: cage config ${_conf}: ${_n} host link(s) in a projected dir (a projection-rows piece, or the output-styles row) are not reachable in the cage (rip-cage-1spv; rc no longer mounts link targets itself), so there they are broken links. Add these lines to its mounts: (the cage-config skill does this). A running cage keeps its mounts until 'rc up --replace <project>':"
       printf '%s' "$_lines"
     fi
     if [[ -n "$_broken" ]]; then
