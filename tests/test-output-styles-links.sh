@@ -78,15 +78,16 @@ mk_conf() {
   } > "$_f"
 }
 
-OUT=''; ERR=''; EX=0
+ERR=''; EX=0
+# run_up ARGS... -> ERR (stderr), EX; stdout is not needed here.
 run_up() {
   : > "$LOG"
-  local _o _e
-  _o=$(mktemp "$T/o.XXXXXX"); _e=$(mktemp "$T/e.XXXXXX")
-  (cd "$T/cwd" && "$RC" "$@" >"$_o" 2>"$_e")
+  local _e
+  _e=$(mktemp "$T/e.XXXXXX")
+  (cd "$T/cwd" && "$RC" "$@" >/dev/null 2>"$_e")
   EX=$?
-  OUT=$(cat "$_o"); ERR=$(cat "$_e")
-  rm -f "$_o" "$_e"
+  ERR=$(cat "$_e")
+  rm -f "$_e"
 }
 
 echo "=== O1: a config with the output-styles row names each link's target row ==="
