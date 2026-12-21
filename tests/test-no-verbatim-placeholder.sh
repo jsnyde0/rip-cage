@@ -4,13 +4,16 @@ set -uo pipefail
 # tests/test-no-verbatim-placeholder.sh -- no cage-visible text spells an msb
 # secret placeholder verbatim (rip-cage-ureo, widened by rip-cage-6ixm).
 #
-# msb drops any request whose body carries a bound secret's placeholder (a "$"
-# then MSB_ then the secret's name) as a leak: superradcompany/microsandbox#1354,
-# fix PR #1700 unmerged as of msb 0.7.4. The rip-cage checkout is commonly
-# mounted into cages, so a caged agent that quoted such a text would send the
-# placeholder in every later model call and lose its session. Prose writes
-# `$` + `MSB_<NAME>`; YAML writes "\x24MSB_<NAME>", which decodes to the same
-# value (measured on msb 0.7.4).
+# msb refuses (403 secret_policy_denied) any request whose body carries a bound
+# secret's placeholder (a "$" then MSB_ then the secret's name) toward a host
+# that secret is not bound to; toward its own hosts it passes unchanged since
+# msb 0.7.5 (#1700). Measured on msb 0.8.5 by rip-cage-hmm4. A cage binds
+# several secrets (the template binds CCTOK, the stock image also ships pi),
+# and the rip-cage checkout is commonly mounted into cages, so a caged agent
+# that quoted such a text toward its own provider would send the placeholder
+# in every later model call and lose its session. The rule therefore covers
+# every name, CCTOK included. Prose writes `$` + `MSB_<NAME>`; YAML writes
+# "\x24MSB_<NAME>", which decodes to the same value (measured on msb 0.7.4).
 #
 # Scope: docs/reference, docs/decisions, docs/*.md, README.md, CLAUDE.md,
 # share/, .claude/skills, examples/, cli/ and the host-gate driver -- the text a
@@ -21,7 +24,8 @@ set -uo pipefail
 # ALLOW: a file that may keep the literal, one reason each. An entry that no
 # longer holds a hit fails (delete it), so the list cannot rot.
 #
-# Remove this test when upstream #1354 ships in rip-cage's msb floor.
+# Remove this test only when msb no longer refuses a bound secret's placeholder
+# toward a host it is not bound to (docs/reference/auth.md has the measurement).
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
