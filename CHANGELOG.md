@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`rc up` names the missing row for a linked output style** (rip-cage-n0ey). When a config carries the opt-in output-styles row and a style in that host folder is a symlink, `rc up` now prints the exact mount line its target needs, the same as for a linked skill. The cage-config skill writes those lines. A config without the row gets no new warning.
+
 ## [0.16.0] - 2026-12-18
 
 A minor release: a boot entry can now run as a **declared user** other than agent, with a setuid **pane helper** that can only become agent and new floor-probe checks behind both; the agent's sudo shrinks to three sysctl commands, with `rc up` handing mount folders to their user before init (**UPGRADE NOTE**); pi conversations survive `rc up --replace`; and `rc up` refuses a non-local msb backend. Several hardening fixes ride along. **After upgrading, run `rc build`, and rebuild any image you build `FROM rip-cage`.** The herdr recipe that runs herdr as its own declared user (rip-cage-sk79.6) is not in this release; it follows in a later one.
