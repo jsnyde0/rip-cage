@@ -14,7 +14,7 @@ set -uo pipefail
 #       agent-config-paths lists (rip-cage-3egg, 3egg.1)              -> refused
 #   B1  rc build --file is a symlink into a mounted tree: absolute, relative,
 #       and a chain whose middle link sits in the tree (rip-cage-r69f.12)
-#                                                 -> refused before any docker call
+#                                                 -> refused before docker builds
 #   B2  the same with $RC_CAGE_CONF naming another cage's config      -> refused
 #   C   control: every list sits outside every mount                  -> exit 0
 #
@@ -141,7 +141,8 @@ for _lc in "projection-rows:RC_PROJECTION_ROWS:pr" "agent-config-paths:RC_AGENT_
 done
 
 # rip-cage-r69f.12: the Dockerfile is a composition input too. A docker that
-# logs its calls; the refusal must come before any of them.
+# logs its calls. `docker info` is rc's is-docker-running check, which reads
+# nothing from the Dockerfile; the refusal must come before every other call.
 mkdir -p "$T/dbin" "$T/safe" "$H/.config/rip-cage/projects"
 printf '#!/usr/bin/env bash\necho "docker $*" >> "%s"\n' "$T/docker.log" > "$T/dbin/docker"
 chmod +x "$T/dbin/docker"
@@ -159,10 +160,10 @@ _expect_build_refuse() { # LABEL LINK [ENV=VAL...]
   OUT=$(env -u RC_CAGE_CONF HOME="$H" XDG_CONFIG_HOME="${H}/.config" PATH="$T/dbin:${BIN}:${PATH}" "$@" \
         bash "$RC" build --file "$T/safe/$_f" 2>&1 </dev/null)
   RCODE=$?
-  if [[ $RCODE -ne 0 && ! -s "$T/docker.log" ]] && grep -q '^Error:.*mounts into a cage.*ADR-031 D5(a)' <<<"$OUT"; then
-    pass "$_l ($_f) refused (exit ${RCODE}) before any docker call"
+  if [[ $RCODE -ne 0 ]] && ! grep -qvxF 'docker info' "$T/docker.log" && grep -q '^Error:.*mounts into a cage.*ADR-031 D5(a)' <<<"$OUT"; then
+    pass "$_l ($_f) refused (exit ${RCODE}) before docker is asked to build"
   else
-    fail "$_l ($_f) not refused (exit ${RCODE}); docker: $(head -1 "$T/docker.log"); $(tail -1 <<<"$OUT")"
+    fail "$_l ($_f) not refused (exit ${RCODE}); docker: $(tail -1 "$T/docker.log"); $(tail -1 <<<"$OUT")"
   fi
 }
 echo "=== B1: rc build --file is a symlink into a mounted tree ==="
