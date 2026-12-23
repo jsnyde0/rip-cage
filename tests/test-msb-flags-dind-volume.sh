@@ -88,7 +88,7 @@ fi
 echo ""
 echo "=== T3: dind_volumes entry missing 'size' -> non-zero exit, no flags emitted ==="
 T3_CFG='{"dind_volumes": [{"name": "docker-data", "guest_path": "/var/lib/docker"}]}'
-T3_OUT=$(_msb_flags_generate "$T3_CFG" 2>/tmp/t3-dind-vol.err)
+T3_OUT=$(_msb_flags_generate "$T3_CFG" 2>/dev/null)
 T3_RC=$?
 if [[ "$T3_RC" -ne 0 ]]; then
   pass "T3: exits non-zero when a required dind_volumes field is missing"
@@ -100,13 +100,12 @@ if [[ -z "$T3_OUT" ]]; then
 else
   fail "T3b: expected empty stdout" "$T3_OUT"
 fi
-T3_ERR=$(cat /tmp/t3-dind-vol.err)
+T3_ERR=$(_msb_flags_generate "$T3_CFG" 2>&1 >/dev/null)
 if [[ "$T3_ERR" == *"size"* ]]; then
   pass "T3c: error names the actual missing field ('size')"
 else
   fail "T3c: expected an actionable error mentioning the missing field" "$T3_ERR"
 fi
-rm -f /tmp/t3-dind-vol.err
 
 # ---------------------------------------------------------------------------
 # T4: dind_volumes ordered AFTER the base mounts section
