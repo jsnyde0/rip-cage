@@ -415,3 +415,46 @@ scratch_image_list_leftovers() {
   fi
   return 0
 }
+
+# _warn_leftover_scratch_cages -- name every cage whose workspace sits under a
+# temp root, with the rc destroy line a human can run. READ-ONLY
+# (rip-cage-neu7.9): it ENUMERATES, so it may never destroy; a cage this
+# harness did not create stays out of reach of any destroy call.
+#
+# The label rc.source.path was realpath-resolved when the cage was created, so
+# the temp root is resolved before the compare and the label is NOT: the
+# workspace may already be deleted, and BSD realpath returns nothing for a
+# missing path. The literals cover macOS, where $TMPDIR has several spellings.
+# `msb list --label` matches only KEY=VALUE, hence one inspect per sandbox.
+_warn_leftover_scratch_cages() {
+  if ! command -v msb >/dev/null 2>&1; then
+    return 0
+  fi
+  local _cname _raw_sp _root _json _rc=0 _bound="${RH_DAEMON_TIMEOUT:-10}"
+  local _roots=("/private/var/folders" "/tmp" "/private/tmp")
+  _root=$(realpath "${TMPDIR:-/tmp}" 2>/dev/null || true)
+  [[ -n "$_root" ]] && _roots+=("$_root")
+  _json=$(_run_with_timeout "$_bound" msb list --format json 2>/dev/null) || _rc=$?
+  if [[ "$_rc" -eq 124 ]]; then
+    echo "WARNING: msb did not answer within ${_bound}s (msb list); leftover-scratch-cage check skipped -- the msb daemon may be wedged." >&2
+    return 0
+  fi
+  for _cname in $(printf '%s' "$_json" | jq -r '.[].name' 2>/dev/null || true); do
+    _rc=0
+    _json=$(_run_with_timeout "$_bound" msb inspect "$_cname" --format json 2>/dev/null) || _rc=$?
+    if [[ "$_rc" -eq 124 ]]; then
+      echo "WARNING: msb did not answer within ${_bound}s (msb inspect ${_cname}); leftover-scratch-cage check stopped -- the msb daemon may be wedged." >&2
+      return 0
+    fi
+    _raw_sp=$(printf '%s' "$_json" | jq -r '.config.labels["rc.source.path"] // empty' 2>/dev/null || true)
+    [[ -z "$_raw_sp" ]] && continue
+    for _root in "${_roots[@]}"; do
+      if [[ "$_raw_sp" == "${_root}"/* || "$_raw_sp" == "${_root}" ]]; then
+        echo "WARNING: leftover scratch cage detected: ${_cname} (source path: ${_raw_sp})" >&2
+        echo "  This test runner did not create it this run and will NOT destroy it." >&2
+        echo "  If it is stale debris, clean it up yourself: rc destroy ${_cname}" >&2
+        break
+      fi
+    done
+  done
+}

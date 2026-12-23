@@ -103,12 +103,6 @@ fi
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-# Temp root: realpath-resolved (macOS /var/folders -> /private/var/folders).
-TEST_TEMP_ROOT=""
-TEST_TEMP_ROOT=$(realpath "${TMPDIR:-/tmp}" 2>/dev/null || true)
-if [[ -z "$TEST_TEMP_ROOT" ]]; then
-  TEST_TEMP_ROOT="${TMPDIR:-/tmp}"
-fi
 
 # Create a scratch workspace under the temp root (realpath-resolved).
 make_scratch_workspace() {
@@ -156,41 +150,10 @@ teardown_fixture() {
   msb volume remove "rc-history-${_cname}" >/dev/null 2>&1 || true
 }
 
-# Run the D2 detect-and-warn inline (mirrors run-host.sh's
-# _warn_leftover_scratch_cages exactly). READ-ONLY: enumerates via `msb list`
-# same as before, but NEVER destroys — prints a warning naming each leftover
-# temp-root cage (name + source path + a suggested `rc destroy --force`
-# command) to stderr instead. rip-cage-neu7.9: replaces the former
-# enumerate-and-destroy sweep (a leftover cage the runner did not create must
-# be structurally unreachable by any destroy call).
-# Args: $1=temp_root (already realpath-resolved)
-run_warn() {
-  local _root="$1"
-  local _cname _raw_sp
-  local _warn_roots=()
-  _warn_roots+=("$_root")
-  for _lit in "/private/var/folders" "/tmp" "/private/tmp"; do
-    local _already=0
-    local _existing
-    for _existing in "${_warn_roots[@]+"${_warn_roots[@]}"}"; do
-      [[ "$_existing" == "$_lit" ]] && _already=1
-    done
-    [[ "$_already" -eq 0 ]] && _warn_roots+=("$_lit")
-  done
-
-  for _cname in $(msb list --format json 2>/dev/null | jq -r '.[].name' 2>/dev/null || true); do
-    _raw_sp=$(msb inspect "$_cname" --format json 2>/dev/null | jq -r '.config.labels["rc.source.path"] // empty' 2>/dev/null || true)
-    [[ -z "$_raw_sp" ]] && continue
-    local _root2
-    for _root2 in "${_warn_roots[@]+"${_warn_roots[@]}"}"; do
-      if [[ "$_raw_sp" == "${_root2}"/* || "$_raw_sp" == "${_root2}" ]]; then
-        echo "WARNING: leftover scratch cage detected: ${_cname} (source path: ${_raw_sp})" >&2
-        echo "  Suggested cleanup: rc destroy ${_cname}" >&2
-        break
-      fi
-    done
-  done
-}
+# The runner's own leftover-cage warning (rip-cage-b8kd.54: this used to be a
+# copy, and it had drifted). It works out the temp root itself.
+# shellcheck source=tests/_scratch-cage-lib.sh
+source "$REAL_LIB"
 
 echo "=== test-scratch-cage-cleanup.sh ==="
 
@@ -289,7 +252,7 @@ C2A_WS=$(make_scratch_workspace)
 C2A_NAME="rc-t-cleanup-test-2a-$$"
 create_fixture_container "$C2A_NAME" "$C2A_WS"
 
-_warn_out=$(run_warn "$TEST_TEMP_ROOT" 2>&1)
+_warn_out=$(_warn_leftover_scratch_cages 2>&1)
 
 _cexists=0
 sandbox_exists "$C2A_NAME" && _cexists=1 || true
@@ -313,7 +276,7 @@ create_fixture_container "$C2B_NAME" "$C2B_WS"
 # DELETE the workspace dir before running the warn detector.
 rm -rf "$C2B_WS"
 
-_warn_out=$(run_warn "$TEST_TEMP_ROOT" 2>&1)
+_warn_out=$(_warn_leftover_scratch_cages 2>&1)
 
 _cexists=0
 sandbox_exists "$C2B_NAME" && _cexists=1 || true
@@ -345,7 +308,7 @@ msb create -n "$C3A_NAME" alpine \
   --label "rc.source.path=${C3A_OUTSIDE}" \
   -q >/dev/null 2>&1
 
-_warn_out=$(run_warn "$TEST_TEMP_ROOT" 2>&1)
+_warn_out=$(_warn_leftover_scratch_cages 2>&1)
 
 _cexists=0
 sandbox_exists "$C3A_NAME" && _cexists=1 || true
@@ -364,7 +327,7 @@ trap '_cleanup_fixtures; msb volume remove "$C3B_VOL" >/dev/null 2>&1 || true; e
 trap '_cleanup_fixtures; msb volume remove "$C3B_VOL" >/dev/null 2>&1 || true; exit 143' TERM
 msb volume create "$C3B_VOL" >/dev/null 2>&1
 
-run_warn "$TEST_TEMP_ROOT" >/dev/null 2>&1
+_warn_leftover_scratch_cages >/dev/null 2>&1
 
 _vexists=0
 msb volume inspect "$C3B_VOL" >/dev/null 2>&1 && _vexists=1 || true
@@ -396,7 +359,7 @@ C4_NAME="rc-t-cleanup-test-4-$$"
 # Create fixture with the label set to the ALREADY-realpath'd form (as rc does at cage creation).
 create_fixture_container "$C4_NAME" "$C4_WS"
 
-_warn_out=$(run_warn "$TEST_TEMP_ROOT" 2>&1)
+_warn_out=$(_warn_leftover_scratch_cages 2>&1)
 
 _cexists=0
 sandbox_exists "$C4_NAME" && _cexists=1 || true

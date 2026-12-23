@@ -1221,75 +1221,9 @@ source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
 # tests/_scratch-cage-lib.sh, the exemplar this converts toward) and replace
 # this cross-run reconciler with a read-only detect-and-warn: name the
 # leftover cage + its source path + a suggested `rc destroy <name>`
-# command a human can run, and stop there.
-#
-# DISCRIMINATOR (unchanged from the former sweep): every cage carries an
-# rc.source.path label (cli/up.sh:'rc.source.path='); the value is already realpath-resolved at
-# creation (cli/lib/path.sh:validate_path).  On macOS $TMPDIR is /var/folders/... but the label
-# is /private/var/folders/... — resolve the temp root before comparing, NOT
-# the label (the cage workspace dir may already be deleted, and BSD realpath
-# returns empty on missing paths, which would miss it).
+# command a human can run, and stop there. It is _warn_leftover_scratch_cages
+# in tests/_scratch-cage-lib.sh, so its test drives the code that runs here.
 # ---------------------------------------------------------------------------
-_SWEEP_TEMP_ROOTS=()
-_sweep_init_temp_roots() {
-  local _rt
-  _rt=$(realpath "${TMPDIR:-/tmp}" 2>/dev/null || true)
-  [[ -n "$_rt" ]] && _SWEEP_TEMP_ROOTS+=("$_rt")
-  # macOS /private/var/folders, /tmp, /private/tmp — add as literals so the
-  # sweep still works even if realpath above gives only one form.
-  for _lit in "/private/var/folders" "/tmp" "/private/tmp"; do
-    local _already=0
-    local _existing
-    for _existing in "${_SWEEP_TEMP_ROOTS[@]+"${_SWEEP_TEMP_ROOTS[@]}"}"; do
-      [[ "$_existing" == "$_lit" ]] && _already=1
-    done
-    [[ "$_already" -eq 0 ]] && _SWEEP_TEMP_ROOTS+=("$_lit")
-  done
-}
-_sweep_init_temp_roots
-
-# rip-cage-5iti (S10, msb migration test-suite port): retargeted onto msb --
-# was `docker ps --filter label=... | docker inspect`. `msb list --label
-# KEY=VALUE` only exact-matches (no docker-style presence-only `label=KEY`
-# filter), so this enumerates every sandbox name via `msb list --format
-# json` and reads each one's `rc.source.path` label via `msb inspect`
-# (mirrors _msb_label's `.config.labels[$k]` shape) -- same discriminator
-# (label value must be under one of the swept temp roots) as before.
-#
-# rip-cage-neu7.9: this function used to run `rc destroy "$_cname"`
-# here. It no longer does — READ-ONLY, prints a loud warning (name + source
-# path + suggested destroy command) to stderr and moves on. No enumeration
-# result is ever fed to a destroy call in this function's body.
-_warn_leftover_scratch_cages() {
-  if ! command -v msb >/dev/null 2>&1; then
-    return 0
-  fi
-  local _cname _raw_sp _root _json _rc=0
-  _json=$(_run_with_timeout "$RH_DAEMON_TIMEOUT" msb list --format json 2>/dev/null) || _rc=$?
-  if [[ "$_rc" -eq 124 ]]; then
-    echo "WARNING: msb did not answer within ${RH_DAEMON_TIMEOUT}s (msb list); leftover-scratch-cage check skipped -- the msb daemon may be wedged." >&2
-    return 0
-  fi
-  for _cname in $(printf '%s' "$_json" | jq -r '.[].name' 2>/dev/null || true); do
-    _rc=0
-    _json=$(_run_with_timeout "$RH_DAEMON_TIMEOUT" msb inspect "$_cname" --format json 2>/dev/null) || _rc=$?
-    if [[ "$_rc" -eq 124 ]]; then
-      echo "WARNING: msb did not answer within ${RH_DAEMON_TIMEOUT}s (msb inspect ${_cname}); leftover-scratch-cage check stopped -- the msb daemon may be wedged." >&2
-      return 0
-    fi
-    _raw_sp=$(printf '%s' "$_json" | jq -r '.config.labels["rc.source.path"] // empty' 2>/dev/null || true)
-    [[ -z "$_raw_sp" ]] && continue
-    for _root in "${_SWEEP_TEMP_ROOTS[@]+"${_SWEEP_TEMP_ROOTS[@]}"}"; do
-      if [[ "$_raw_sp" == "${_root}"/* || "$_raw_sp" == "${_root}" ]]; then
-        echo "WARNING: leftover scratch cage detected: ${_cname} (source path: ${_raw_sp})" >&2
-        echo "  This test runner did not create it this run and will NOT destroy it." >&2
-        echo "  If it is stale debris, clean it up yourself: rc destroy ${_cname}" >&2
-        break
-      fi
-    done
-  done
-}
-
 # Build the shared config sandbox (see tests/_host-sandbox-lib.sh) — sets
 # _HOST_SANDBOX_CFG_DIR and exports XDG_CONFIG_HOME to point
 # at it (same ${VAR:-default} precedence as before this extraction).
