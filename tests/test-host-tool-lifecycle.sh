@@ -495,7 +495,9 @@ mk_inspect Stopped present
 run_up -- up --conf "$CONF" "$T/ws"
 if [[ "$EX" -eq 0 ]] && alive "$(gk_pid)" && [[ "$(listed)" == *'"go"'* ]]; then pass "N2: the next rc up does not mistake the dead start for a live gatekeeper: a fresh one serves"; else fail "N2: ex=${EX} ${OUT}"; fi
 stop_all
-sleep 2 5>"$T/fd5" & CTRL=$!
+sleep 10 5>"$T/fd5" & CTRL=$!
+# The child opens fd 5 after the fork, so wait for it, at most 2 s (rip-cage-b8kd.68).
+for _ in $(seq 20); do fd_targets "$CTRL" | grep -qx "$T/fd5" && break; sleep 0.1; done
 if fd_targets "$CTRL" | grep -qx "$T/fd5"; then pass "N3a: control: a caller's fd 5 is visible in an inheriting child's /proc fd list"; else fail "N3a: control"; fi
 kill "$CTRL" 2>/dev/null; { wait "$CTRL"; } 2>/dev/null
 : > "$LOG"; rm -f "$T/inspect.json" "$T/inspect.json.removed"
