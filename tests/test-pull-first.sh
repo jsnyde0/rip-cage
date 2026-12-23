@@ -155,6 +155,41 @@ else
 fi
 
 # -----------------------------------------------------------------------------
+# Test 5: the shipped _pull_or_build, not its preview (rip-cage-b8kd.56). It
+# runs with a docker that logs each call and a local build that logs "build",
+# so the log is the order rc really used.
+# -----------------------------------------------------------------------------
+echo ""
+echo "=== Test 5: _pull_or_build pulls before it builds ==="
+CALLS="$FAKE_BIN/calls"
+mkdir -p "$FAKE_BIN/logging"
+cat > "$FAKE_BIN/logging/docker" <<'FAKEEOF'
+#!/usr/bin/env bash
+echo "$1" >> "$CALLS"
+[[ "$1" != "${FAIL_ON:-}" ]]
+FAKEEOF
+chmod +x "$FAKE_BIN/logging/docker"
+
+# provision REGISTRY FAIL_ON -> the calls made, space-separated, then rc=<exit>
+provision() {
+  rm -f "$CALLS"
+  PATH="$FAKE_BIN/logging:$PATH" CALLS="$CALLS" FAIL_ON="$2" RIP_CAGE_IMAGE_REGISTRY="$1" \
+    bash -c 'source "$1" || exit 99
+      OUTPUT_FORMAT=""; IMAGE=rip-cage:latest
+      _pull_or_build_local() { echo build >> "$CALLS"; }
+      _pull_or_build' _ "$RC" >/dev/null 2>&1
+  local _rc=$?
+  echo "$(tr '\n' ' ' < "$CALLS" 2>/dev/null)rc=${_rc}"
+}
+expect_calls() { # LABEL WANT GOT
+  if [[ "$3" == "$2" ]]; then pass "$1"; else fail "$1: expected '$2'" "$3"; fi
+}
+expect_calls "pull works: pull, tag, no build" "pull tag rc=0" "$(provision example.invalid/rc "")"
+expect_calls "pull fails: pull first, then build" "pull build rc=0" "$(provision example.invalid/rc pull)"
+expect_calls "retag fails: build after the pull" "pull tag build rc=0" "$(provision example.invalid/rc tag)"
+expect_calls "empty registry: build, never pull" "build rc=0" "$(provision "" "")"
+
+# -----------------------------------------------------------------------------
 # Results
 # -----------------------------------------------------------------------------
 echo ""
