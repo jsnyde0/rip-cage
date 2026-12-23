@@ -2378,6 +2378,24 @@ _up_device_ceiling_check() {
 }
 
 
+# _up_dry_prep_refusal_json -- the one JSON error object for a refusal inside
+# the held-back mount preparation (rip-cage-34nz). Called only by
+# _up_dry_run_argv's EXIT trap. A refusal that already went through json_error
+# left its object in the held stdout: pass that on, its code is the more exact
+# one. The rest only print "Error: ..." on stderr and exit; wrap those lines.
+_up_dry_prep_refusal_json() {
+  local _obj _msg
+  _obj=$(grep -E '^\{"error":.*"code":' "$_UP_DRY_PREP_OUT" | tail -n 1)
+  if [[ -n "$_obj" ]]; then
+    printf '%s\n' "$_obj"
+    return 0
+  fi
+  _msg=$(sed -n 's/^Error: //p' "$_UP_DRY_PREP_ERR")
+  jq -nc --arg error "${_msg:-Mount preparation refused (see stderr)}" \
+    '{error: $error, code: "MOUNT_PREPARATION_REFUSED"}'
+}
+
+
 # _up_dry_run_argv NAME PATH PORT ENV_FILE CPUS MEMORY [quiet]
 #
 # With a trailing "quiet" (the real --replace / converge preflight) it prints
@@ -2411,10 +2429,16 @@ _up_dry_run_argv() {
   local _UP_DRY_PREP_OUT _dry_drop_line
   _UP_DRY_PREP_OUT=$(mktemp "${TMPDIR:-/tmp}/rc-dry-out.XXXXXX")
   exec 7>&2
+  # In JSON mode a refusal in the preparation also owes one JSON error object
+  # on the real stdout, saved here as fd 8. _rc_dry_preparing is set only while
+  # stdout is held: later refusals print their own object (rip-cage-34nz).
+  exec 8>&1
+  _rc_dry_preparing=1
   _rc_dry_status=0
-  trap '_rc_dry_status=$?; if [[ $_rc_dry_status -ne 0 ]]; then cat "$_UP_DRY_PREP_ERR" >&7 || true; fi; rm -f "$_UP_DRY_PREP_ERR" "$_UP_DRY_PREP_OUT"; exit $_rc_dry_status' EXIT
+  trap '_rc_dry_status=$?; if [[ $_rc_dry_status -ne 0 ]]; then cat "$_UP_DRY_PREP_ERR" >&7 || true; if [[ -n "$_rc_dry_preparing" && "$OUTPUT_FORMAT" == "json" ]]; then _up_dry_prep_refusal_json >&8 || true; fi; fi; rm -f "$_UP_DRY_PREP_ERR" "$_UP_DRY_PREP_OUT"; exit $_rc_dry_status' EXIT
   if _up_prepare_docker_mounts "$path" "$name" >"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
-      && _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" >/dev/null 2>>"$_UP_DRY_PREP_ERR" \
+      && _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" >>"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
+      && _rc_dry_preparing="" \
       && _up_build_msb_create_argv "$name"; then
     # Check site 2 on the same final argv the real create runs; a
     # refusal exits here (the EXIT trap replays the held stderr).
@@ -2451,7 +2475,7 @@ _up_dry_run_argv() {
     echo "Would run: msb create --conf ${_UP_CAGE_CONF} --name ${name} --log-level trace [mounts]"
   fi
   trap - EXIT
-  exec 7>&-
+  exec 7>&- 8>&-
   rm -f "$_UP_DRY_PREP_ERR" "$_UP_DRY_PREP_OUT"
 }
 

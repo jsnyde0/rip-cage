@@ -966,6 +966,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-rc-generated-mount-covers.sh"   # rip-cage-3w07/csol: the rw mounts rc generates itself (.beads redirect target, worktree .git-main) get leg (b) auto-cover; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-composition-inputs-outside-mounts.sh"   # rip-cage-rsh9.8: ADR-031 D5(a) location rule by full realpath: a symlinked config, the resolved protected-paths list (dir or file) inside a mount is refused; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-up-dry-run-pure.sh"   # rip-cage-47gy: rc up --dry-run never saves/loads/creates even when docker and msb disagree; positive control + scratch-copy red check; fake docker+msb, host-only
+  run_test "${SCRIPT_DIR}/test-up-dry-run-json-refusal.sh"   # rip-cage-34nz: a mount-preparation refusal under --output json up --dry-run prints one JSON error object (MOUNT_PREPARATION_REFUSED) and exits 1; a clean plan and human mode are unchanged; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-up-no-docker.sh"   # rip-cage-sygz.4: rc up boots an msb-cached image with docker absent from PATH or its daemon down; docker demanded only when msb lacks the image (negative controls); fake msb, host-only
   run_test "${SCRIPT_DIR}/test-up-resource-flags.sh"   # rip-cage-g3ey: config cpus:/memory: reach msb; rc passes --cpus/--memory only when given, create + converge paths; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-up-unknown-flag.sh"   # rip-cage-btgb: rc up refuses an unknown or retired flag by name (exit 2, JSON UNKNOWN_FLAG) instead of storing it as the path; every documented rc up flag still parses; fake docker+msb, host-only
@@ -1308,12 +1309,17 @@ _host_sandbox_setup
 #      rip-cage-x-* scratch images a killed run left in msb's cache.
 # shellcheck source=tests/_scratch-cage-lib.sh
 source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
-# A dry run records the selection and touches no cage, so it skips all three.
-if [[ "$RH_DRY_RUN" != true ]]; then
-  scratch_cage_sweep_registry
-  _warn_leftover_scratch_cages
-  scratch_image_list_leftovers
+# A dry run records the selection and touches no cage, so all three become
+# no-ops there. The calls stay at column 0 and adjacent:
+# tests/test-scratch-cage-registry.sh (T14, T14b, T22b) reads them as text.
+if [[ "$RH_DRY_RUN" == true ]]; then
+  scratch_cage_sweep_registry() { :; }
+  _warn_leftover_scratch_cages() { :; }
+  scratch_image_list_leftovers() { :; }
 fi
+scratch_cage_sweep_registry
+_warn_leftover_scratch_cages
+scratch_image_list_leftovers
 
 # EXIT/INT/TERM handler: config-fixture cleanup ONLY. rip-cage-neu7.9: the
 # former scratch-cage sweep is NOT run here — it ran an enumerate-and-destroy

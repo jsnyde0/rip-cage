@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`rc up` names the missing row for a linked output style** (rip-cage-n0ey). When a config carries the opt-in output-styles row and a style in that host folder is a symlink, `rc up` now prints the exact mount line its target needs, the same as for a linked skill. The cage-config skill writes those lines. A config without the row gets no new warning.
 - **`rc up --dry-run` writes nothing on the host** (rip-cage-b8kd.6). It used to create the agent state folders your config mounts and, for a git worktree, the cage's `.git` pointer file. It now prints `Would create host directory <path>` for each missing folder instead.
+- **`rc --output json up` reports a refused mount preparation** (rip-cage-34nz). A refusal while preparing mounts, such as a `.beads/redirect` that points into your home dotdirs, exited 1 with nothing on stdout. It now prints one JSON object with the reason and the code `MOUNT_PREPARATION_REFUSED`, on a dry run and on the check before a create or `--replace`.
 
 ### Changed
 
