@@ -43,17 +43,17 @@ for f in "$SNIPPET" "$BOOT" "$README"; do
   if [[ -f "$f" ]]; then pass "recipe file present: ${f#"${REPO_ROOT}"/}"; else fail "recipe file present" "$f missing"; fi
 done
 
-# --- T1: the CLIs are symlinks into ${DOTPI_DIR}/scripts, all five -----------
+# --- T1: the CLIs are symlinks into ${DOTPI_DIR}/public/tools, all five ------
 dotpi_dir=$(sed -n 's/^ARG DOTPI_DIR=//p' "$SNIPPET")
 if [[ "$dotpi_dir" == /home/agent/* ]]; then
   pass "T1 DOTPI_DIR defaults under the cage home ($dotpi_dir)"
 else
   fail "T1 DOTPI_DIR defaults under the cage home" "got '${dotpi_dir}'"
 fi
-ln_line=$(grep -E '^RUN for t in .*; do ln -sf "\$\{DOTPI_DIR\}/scripts/\$\{t\}" "/usr/local/bin/\$\{t\}"' "$SNIPPET")
+ln_line=$(grep -E '^RUN for t in .*; do ln -sf "\$\{DOTPI_DIR\}/public/tools/\$\{t\}" "/usr/local/bin/\$\{t\}"' "$SNIPPET")
 clis=$(printf '%s\n' "$ln_line" | sed -n 's/^RUN for t in \([^;]*\); do.*/\1/p')
 if [[ "$clis" == "grants seat mail dispatch pacemaker" ]]; then
-  pass "T1 symlinks exactly grants seat mail dispatch pacemaker into \${DOTPI_DIR}/scripts"
+  pass "T1 symlinks exactly grants seat mail dispatch pacemaker into \${DOTPI_DIR}/public/tools"
 else
   fail "T1 CLI symlink line" "got '${clis}'"
 fi
@@ -184,7 +184,7 @@ else
     fi
   done
 fi
-for sub in scripts agent; do
+for sub in public/tools agent; do
   if grep -qF "\"<DOTPI>/${sub}:<DOTPI_DIR>/${sub}:ro\"" "$README"; then
     pass "T5 README mounts dotpi/${sub} read-only at <DOTPI_DIR>/${sub}"
   else

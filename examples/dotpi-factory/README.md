@@ -18,7 +18,7 @@ nothing about this directory; it is a recipe you compose.
 
 No dotpi code is copied into the image. `grants`, `seat`, `mail`, `dispatch`
 and `pacemaker` in `/usr/local/bin` are symlinks into the dotpi checkout's
-`scripts/` directory, which your cage config mounts read-only. A host-side edit
+`public/tools/` directory, which your cage config mounts read-only. A host-side edit
 to dotpi reaches the cage live; no rebuild.
 
 ## Builds on
@@ -89,7 +89,7 @@ in step 2, and `<CAGE-NAME>` with your cage's name.
 ```yaml
 mounts:
   # dotpi code, read-only, at the path the CLI symlinks and skill symlinks expect.
-  - "<DOTPI>/scripts:<DOTPI_DIR>/scripts:ro"
+  - "<DOTPI>/public/tools:<DOTPI_DIR>/public/tools:ro"
   - "<DOTPI>/agent:<DOTPI_DIR>/agent:ro"
 
   # Factory state, cage-local, on named volumes so it survives a recreate.
@@ -110,7 +110,7 @@ mounts:
     create: ensure-exists
 ```
 
-**Mount only `scripts/` and `agent/`, never the whole checkout.** The cage
+**Mount only `public/tools/` and `agent/`, never the whole checkout.** The cage
 needs those two trees and nothing else in the checkout. (A read-only mount of
 the whole checkout would boot: rc covers its protected `.env` from inside the
 cage, rip-cage-849o. Narrow mounts still show the cage less.)
@@ -252,7 +252,9 @@ must be clean. If it is not, check that log.
 
 - **`grants: command not found`** or a symlink to a missing file: the mount
   path and `DOTPI_DIR` disagree. `ls -l /usr/local/bin/grants` in the cage
-  shows the path the image expects; the config's `scripts` mount must land there.
+  shows the path the image expects; the config's `public/tools` mount must land there. An image
+  built before dotpi moved its CLIs links into `scripts/`: paste the current
+  snippet, rebuild, and change the mount line to match.
 - **The boot fails with a mount error**: a mount source traverses a host-side
   symlink, which msb does not follow. On macOS write `/private/tmp/...`, never
   `/tmp/...`.
