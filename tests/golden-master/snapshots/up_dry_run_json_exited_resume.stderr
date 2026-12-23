@@ -1,0 +1,3 @@
+Would create host directory <GM_ROOT>/home/.claude/projects/<GM_ROOT_SLUG>-workspace (agent state)
+Would create host directory <GM_ROOT>/home/.claude/sessions/gm (agent state)
+Would create host directory <GM_ROOT>/home/.pi/agent/sessions/-<GM_ROOT_SLUG>-workspace-- (agent state)

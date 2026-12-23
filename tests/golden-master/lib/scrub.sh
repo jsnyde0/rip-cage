@@ -81,9 +81,14 @@ gm_scrub_root_script() {
   if [[ -n "$_real" && "$_real" != "$_raw" ]]; then
     _script="s|$(_gm_sed_escape "$_real")|<${_name}>|g; "
     _script="${_script}s|$(_gm_sed_escape "$(printf '%s' "$_real" | tr -c 'A-Za-z0-9' '-')")|<${_name}_SLUG>|g; "
+    _script="${_script}s|/\\.pi/agent/sessions/-$(_gm_sed_escape "$(printf '%s' "$_real" | tr '/' '-')")|/.pi/agent/sessions/-<${_name}_SLUG>|g; "
   fi
   _script="${_script}s|$(_gm_sed_escape "$_raw")|<${_name}>|g; "
   _script="${_script}s|$(_gm_sed_escape "$(printf '%s' "$_raw" | tr -c 'A-Za-z0-9' '-')")|<${_name}_SLUG>|g"
+  # pi's project key turns only "/" into "-" and keeps the dots, so the rule
+  # above misses it (rip-cage-b8kd.6: a dry run names the pi sessions folder).
+  # Anchored to that folder, so it cannot hide a difference anywhere else.
+  _script="${_script}; s|/\\.pi/agent/sessions/-$(_gm_sed_escape "$(printf '%s' "$_raw" | tr '/' '-')")|/.pi/agent/sessions/-<${_name}_SLUG>|g"
 
   # rc.cage-conf-sha is a CONTENT hash of the cage config, and that content
   # legitimately contains the per-run sandbox path this function is already

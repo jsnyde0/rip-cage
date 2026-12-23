@@ -2,4 +2,7 @@ Would create container rc-golden-master-root-workspace for <GM_ROOT>/workspace
 Would mount <GM_ROOT>/workspace -> /workspace
 Would set RC_HOST_WORKSPACE=<GM_ROOT>/workspace (the host project path, for init hooks)
 Would run init script
+Would create host directory <GM_ROOT>/home/.claude/projects/<GM_ROOT_SLUG>-workspace (agent state)
+Would create host directory <GM_ROOT>/home/.claude/sessions/gm (agent state)
+Would create host directory <GM_ROOT>/home/.pi/agent/sessions/-<GM_ROOT_SLUG>-workspace-- (agent state)
 Would run: msb create --conf <GM_ROOT>/home/.config/rip-cage/projects/rc-golden-master-root-workspace.yaml --name rc-golden-master-root-workspace --log-level trace --label rc.hidden-repos-sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --label rc.host-tools=absent --workdir /workspace -e CAGE_HOST_ADDR=host.microsandbox.internal -e RC_HOST_WORKSPACE=<GM_ROOT>/workspace
