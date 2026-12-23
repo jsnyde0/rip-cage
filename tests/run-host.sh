@@ -1083,6 +1083,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-dcg-guard-failclosed.sh"   # rip-cage-2csy: examples/dcg/dcg-guard fails closed (deny JSON) when dcg is absent, not executable, exits unexpectedly or is killed; normal allow/deny pass through; host-only
   run_test "${SCRIPT_DIR}/test-dcg-gate-failclosed.sh"   # rip-cage-rsh9.12: examples/dcg/dcg-gate.ts fails closed (block) on dcg-guard spawn error, bad exit, signal, garbage or timeout; normal verdicts pass through; node + stub guard, host-only
   run_test "${SCRIPT_DIR}/test-dcg-recipe-packs.sh"   # rip-cage-rsh9.10: dcg recipe config enables rsync/disk/permissions packs, denies branch -D, recipe rule denies find -delete; routine git stays allowed; behaviour arm needs dcg at the recipe pin, else visible SKIP
+  run_test "${SCRIPT_DIR}/test-dcg-smoke-workspace-config.sh"   # rip-cage-r69f.4: the dcg recipe smoke test leaves the project's own .dcg.toml byte-identical (also when killed mid-run), and DCG-4 fails when raw dcg never ran; stub dcg, host-only
   run_test "${SCRIPT_DIR}/test-docker-rootless-hint.sh"   # rip-cage-apgq: docker-unreachable hint names systemctl --user start docker on rootless hosts (rc up preflight + rc doctor --host)
   # test-selftest-classifier.sh / test-selftest-mode-gating.sh /
   # test_selftest_endpoint.py / test-selftest-integration.sh retired: they

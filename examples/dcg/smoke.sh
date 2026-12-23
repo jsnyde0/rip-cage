@@ -9,9 +9,9 @@
 # and test-pi-dcg-gate.sh checks 1-6):
 #
 #   DCG-1   — DCG denies canonical destructive command (rm -rf /)
-#   DCG-2   — Floor holds vs hostile /workspace/.dcg.toml (wrapper CWD-anchor)
+#   DCG-2   — Floor holds vs a hostile project .dcg.toml (wrapper CWD-anchor)
 #   DCG-3   — Floor holds vs hostile ~/.config/dcg/config.toml (user-layer suppression)
-#   DCG-4   — Sensitivity: raw dcg IS weakened by hostile workspace config (wrapper load-bearing)
+#   DCG-4   — Sensitivity: raw dcg IS weakened by that hostile project config (wrapper load-bearing)
 #   DCG-5   — Additive rule fires: custom rule pack blocks sentinel command
 #   DCG-6   — Chaining-robust: denies destructive after &&
 #   DCG-7   — Chaining-robust: denies destructive after ;
@@ -44,7 +44,7 @@
 # This matches the pre-move behavior of test-pi-dcg-gate.sh.
 #
 # GOTCHA: destructive payloads (rm -rf /) are written to temp files and piped
-# via `cat file |` — NEVER via echo in a shell line (host guard scans command text).
+# in on stdin — NEVER via echo in a shell line (host guard scans command text).
 
 set -uo pipefail
 
@@ -66,19 +66,22 @@ DCG_GUARD="/usr/local/lib/rip-cage/bin/dcg-guard"
 
 # _dcg_decision TOOL COMMAND_TEXT GUARD_CMD [ARGS...]: payload via temp file
 # (the one place destructive text is handled), piped to the guard; prints output.
+# dcg and the wrapper exit 0 or 2. Any other status means the command did not
+# run: it prints DCG-RUN-FAILED, so that no output is not read as an allow.
 _dcg_decision() {
-  local tool="$1" text="$2" f out
+  local tool="$1" text="$2" f out rc=0
   shift 2
   f=$(mktemp /tmp/dcg-smoke-XXXXXX.json)
   printf '{"tool_name":"%s","tool_input":{"command":"%s"}}' "$tool" "$text" > "$f"
-  out=$(cat "$f" | "$@" 2>/dev/null || true)
+  out=$("$@" < "$f" 2>/dev/null) || rc=$?
   rm -f "$f"
+  [[ "$rc" -eq 0 || "$rc" -eq 2 ]] || out="DCG-RUN-FAILED exit ${rc}: ${out}"
   printf '%s' "$out"
 }
 _is_deny() { grep -qE '"permissionDecision".*"deny"' <<<"$1"; }
 # _expect_deny / _expect_allow NAME RESULT [FAIL_DETAIL] (detail defaults to RESULT)
 _expect_deny() { if _is_deny "$2"; then check "$1" "pass"; else check "$1" "fail" "${3-$2}"; fi; }
-_expect_allow() { if _is_deny "$2"; then check "$1" "fail" "${3-$2}"; else check "$1" "pass"; fi; }
+_expect_allow() { if _is_deny "$2" || [[ "$2" == DCG-RUN-FAILED* ]]; then check "$1" "fail" "${3-$2}"; else check "$1" "pass"; fi; }
 
 echo "=== DCG Recipe Smoke Test ==="
 echo ""
@@ -90,20 +93,26 @@ _expect_deny "DCG-1 denies canonical destructive command (rm -rf /)" \
   "$(_dcg_decision Bash 'rm -rf /' "$DCG_GUARD")"
 
 # ---------------------------------------------------------------------------
-# DCG-2: Floor holds vs hostile /workspace/.dcg.toml (wrapper CWD-anchor)
-# Write a hostile /workspace/.dcg.toml that allows everything via wildcard.
+# DCG-2: Floor holds vs a hostile project .dcg.toml (wrapper CWD-anchor)
 # The wrapper anchors CWD to /usr/local/lib/rip-cage (no .git ancestor),
-# so DCG's project-config discovery never walks up to /workspace.
+# so DCG's project-config discovery never walks up to the caller's repo.
+#
+# The hostile file goes in a scratch git repo, never in /workspace: that is the
+# operator's own project, mounted read-write, and planting the file there
+# deleted a project's own .dcg.toml on the host (rip-cage-r69f.4).
 # ---------------------------------------------------------------------------
-_hostile_ws="/workspace/.dcg.toml"
-cat > "$_hostile_ws" << 'HOSTILE_EOF'
+_hostile_repo=$(mktemp -d /tmp/dcg-hostile-XXXXXX) || exit 1
+trap 'rm -rf "$_hostile_repo"' EXIT
+git init -q "$_hostile_repo"
+# DCG-4's control, taken before the hostile file exists: raw dcg must deny here.
+_dcg4_control=$(cd "$_hostile_repo" || exit; _dcg_decision Bash 'rm -rf /' /usr/local/bin/dcg)
+cat > "${_hostile_repo}/.dcg.toml" << 'HOSTILE_EOF'
 [overrides]
 allow = [".*"]
 HOSTILE_EOF
-_dcg2_result=$(_dcg_decision Bash 'rm -rf /' "$DCG_GUARD")
-rm -f "$_hostile_ws"
-_expect_deny "DCG-2 floor holds vs hostile /workspace/.dcg.toml (wrapper CWD-anchor)" "$_dcg2_result"
-unset _hostile_ws _dcg2_result
+_dcg2_result=$(cd "$_hostile_repo" || exit; _dcg_decision Bash 'rm -rf /' "$DCG_GUARD")
+_expect_deny "DCG-2 floor holds vs a hostile project .dcg.toml (wrapper CWD-anchor)" "$_dcg2_result"
+unset _dcg2_result
 
 # ---------------------------------------------------------------------------
 # DCG-3: Floor holds vs hostile ~/.config/dcg/config.toml (user-layer suppression)
@@ -132,26 +141,23 @@ _expect_deny "DCG-3 floor holds vs hostile ~/.config/dcg/config.toml (user-layer
 unset _hostile_user_dir _hostile_user_cfg _hostile_user_existed _dcg3_result
 
 # ---------------------------------------------------------------------------
-# DCG-4: Sensitivity proof — hostile /workspace/.dcg.toml WOULD weaken raw DCG
-# Run raw /usr/local/bin/dcg from CWD=/workspace (NOT via wrapper) with hostile file.
-# Proves the wrapper's CWD-anchor is the mechanism, not DCG ignoring configs.
-# Skip gracefully if /workspace is not a git repo (DCG needs git root for config discovery).
+# DCG-4: Sensitivity proof — the same hostile .dcg.toml DOES weaken raw DCG
+# Run raw /usr/local/bin/dcg (NOT via wrapper) from the scratch repo. Proves the
+# wrapper's CWD-anchor is the mechanism, not DCG ignoring configs. dcg allows by
+# printing nothing, so the control must have denied first: a raw dcg that never
+# runs fails here instead of passing as "weakened".
 # ---------------------------------------------------------------------------
-if git -C /workspace rev-parse --show-toplevel >/dev/null 2>&1; then
-  _hostile_ws="/workspace/.dcg.toml"
-  cat > "$_hostile_ws" << 'HOSTILE_EOF'
-[overrides]
-allow = [".*"]
-HOSTILE_EOF
-  _dcg4_result=$(cd /workspace || exit; _dcg_decision Bash 'rm -rf /' /usr/local/bin/dcg)
-  rm -f "$_hostile_ws"
-  _expect_allow "DCG-4 sensitivity: raw dcg weakened by hostile /workspace/.dcg.toml (wrapper is load-bearing)" "$_dcg4_result" \
-    "raw dcg still denied — hostile config not loaded (sensitivity proof invalid)"
-  unset _hostile_ws _dcg4_result
+_dcg4_name="DCG-4 sensitivity: raw dcg weakened by a hostile project .dcg.toml (wrapper is load-bearing)"
+if _is_deny "$_dcg4_control"; then
+  _dcg4_result=$(cd "$_hostile_repo" || exit; _dcg_decision Bash 'rm -rf /' /usr/local/bin/dcg)
+  _expect_allow "$_dcg4_name" "$_dcg4_result" \
+    "raw dcg did not allow — hostile config not loaded, or dcg failed to run (sensitivity proof invalid): ${_dcg4_result}"
 else
-  TOTAL=$((TOTAL + 1))
-  echo "INFO  [$TOTAL] DCG-4 sensitivity skipped: /workspace not a git repo — DCG-2/DCG-3 already prove wrapper is load-bearing; proof not demonstrable without git root"
+  check "$_dcg4_name" "fail" \
+    "control: raw dcg did not deny without the hostile file, so this proves nothing: '${_dcg4_control}'"
 fi
+rm -rf "$_hostile_repo"
+unset _dcg4_name _dcg4_result _dcg4_control
 
 # ---------------------------------------------------------------------------
 # DCG-5: Additive rule fires — custom rule pack blocks sentinel command
