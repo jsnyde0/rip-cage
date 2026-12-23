@@ -42,6 +42,7 @@
 #       slices == the unfiltered --list output, slices pairwise disjoint
 #   B2  --batch is stable across repeated invocations of the same slice
 #   O1  --only <glob> selects exactly the matching basenames from --list
+#   D2  --dry-run sweeps no stranded scratch cage.
 #   D1  --dry-run + --ledger writes one SKIP(dry-run) row per selected file,
 #       no test bodies executed (near-instant)
 #   R1  a real --only run against a fast host-only test writes a genuine PASS
@@ -175,6 +176,24 @@ else
   fail "D1 --dry-run --ledger writes one SKIP(dry-run) row per selected file" "rc=$dry_rc rows=$dry_rows expected=$expected_dry_rows non-skip=$dry_all_skip bad-reason=$dry_all_reason"
 fi
 
+# --- D2: --dry-run sweeps no scratch cage (rip-cage-b8kd.6). The registry names
+# a cage the fake msb reports as existing, so a sweep would run `rc destroy`
+# (msb stop/remove in the call log) and rewrite the registry. ---
+mkdir -p "$WORKDIR/d2bin"
+printf '#!/usr/bin/env bash\necho "msb $*" >> "%s"\necho "{}"\nexit 0\n' "$WORKDIR/d2.log" > "$WORKDIR/d2bin/msb"
+chmod +x "$WORKDIR/d2bin/msb"
+: > "$WORKDIR/d2.log"
+printf 'rc-t-d2-stranded\n' > "$WORKDIR/d2.registry"
+PATH="$WORKDIR/d2bin:$PATH" RC_TEST_CAGE_REGISTRY="$WORKDIR/d2.registry" \
+  bash "$RUN_HOST" --only 'test-doctor-version-skew.sh' --dry-run >/dev/null 2>"$WORKDIR/d2.err"
+d2_rc=$?
+if [[ "$d2_rc" -eq 0 && "$(cat "$WORKDIR/d2.registry")" == "rc-t-d2-stranded" ]] \
+  && ! grep -qE 'd2-stranded|^msb (stop|remove|rm|list)' "$WORKDIR/d2.log" "$WORKDIR/d2.err"; then
+  pass "D2 --dry-run leaves a stranded scratch cage and its registry line alone"
+else
+  fail "D2 --dry-run leaves a stranded scratch cage alone" "rc=$d2_rc registry=[$(cat "$WORKDIR/d2.registry")] calls=[$(tr '\n' ';' < "$WORKDIR/d2.log")] err=[$(tail -2 "$WORKDIR/d2.err")]"
+fi
+
 # --- H1: --ledger writes a run-header line stamping commit/image_digest/rc_e2e ---
 header_line="$(grep '^#RUN' "$dry_ledger" | head -1)"
 current_commit="$(git -C "$SCRIPT_DIR" rev-parse HEAD)"
@@ -233,7 +252,7 @@ else
   if [[ "$p1_h1" == *"commit=${pinned_commit}"* && "$p1_h1" == *"image_digest=${pinned_digest}"* \
      && "$p1_h2" == *"commit=${pinned_commit}"* && "$p1_h2" == *"image_digest=${pinned_digest}"* \
      && "$p1_rc" -eq 0 ]] \
-     && ! printf '%s\n' "$p1_out" | grep -qi 'incoherent'; then
+     && ! grep -qi 'incoherent' <<<"$p1_out"; then
     pass "P1 pinned stamps: every header carries the exact pinned values; union coherent despite would-be-differing auto-derivation"
   else
     fail "P1 pinned stamps: every header carries the exact pinned values; union coherent despite would-be-differing auto-derivation" "h1=[$p1_h1] h2=[$p1_h2] rc=$p1_rc out=$p1_out"
@@ -281,7 +300,7 @@ bash "$RUN_HOST" --batch 3/4 --dry-run --ledger "$WORKDIR/a1_l2" >/dev/null 2>&1
 bash "$RUN_HOST" --batch 4/4 --dry-run --ledger "$WORKDIR/a1_l2" >/dev/null 2>&1
 summary_out="$(bash "$RUN_HOST" --ledger-summary "$WORKDIR/a1_l1" "$WORKDIR/a1_l2" 2>&1)"
 summary_rc=$?
-if [[ "$summary_rc" -eq 0 ]] && printf '%s\n' "$summary_out" | grep -qE "^TOTALS: PASS=0 FAIL=0 SKIP=${total_enum} ZERO=0 MALFORMED=0 ENUMERATED=${total_enum}\$"; then
+if [[ "$summary_rc" -eq 0 ]] && grep -qE "^TOTALS: PASS=0 FAIL=0 SKIP=${total_enum} ZERO=0 MALFORMED=0 ENUMERATED=${total_enum}\$" <<<"$summary_out"; then
   pass "A1 --ledger-summary over a complete 4-way batch union: ZERO=0, all ${total_enum} accounted for"
 else
   fail "A1 --ledger-summary over a complete 4-way batch union: ZERO=0, all ${total_enum} accounted for" "rc=$summary_rc totals_line=$(printf '%s\n' "$summary_out" | grep '^TOTALS')"
@@ -297,8 +316,8 @@ red_summary_out="$(bash "$RUN_HOST" --ledger-summary "$WORKDIR/a1_l1" "$WORKDIR/
 red_summary_rc=$?
 skip_after_removal=$((total_enum - 1))
 if [[ "$red_summary_rc" -ne 0 ]] \
-   && printf '%s\n' "$red_summary_out" | grep -qF "ZERO-ROW: ${victim}" \
-   && printf '%s\n' "$red_summary_out" | grep -qE "^TOTALS: PASS=0 FAIL=0 SKIP=${skip_after_removal} ZERO=1 MALFORMED=0 ENUMERATED=${total_enum}\$"; then
+   && grep -qF "ZERO-ROW: ${victim}" <<<"$red_summary_out" \
+   && grep -qE "^TOTALS: PASS=0 FAIL=0 SKIP=${skip_after_removal} ZERO=1 MALFORMED=0 ENUMERATED=${total_enum}\$" <<<"$red_summary_out"; then
   pass "A2 RED CONTROL: deleting ${victim}'s rows makes --ledger-summary flag it NEVER-RUN and exit non-zero"
 else
   fail "A2 RED CONTROL: deleting ${victim}'s rows makes --ledger-summary flag it NEVER-RUN and exit non-zero" "rc=$red_summary_rc victim=$victim output=$red_summary_out"
@@ -324,10 +343,10 @@ a3_rc=$?
 # it, so an operator sees BOTH "which files ran" and "why this isn't a
 # valid single-revision baseline" in one report.
 if [[ "$a3_rc" -ne 0 ]] \
-   && printf '%s\n' "$a3_out" | grep -qi 'incoherent' \
-   && printf '%s\n' "$a3_out" | grep -q 'commit' \
-   && printf '%s\n' "$a3_out" | grep -q 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef' \
-   && printf '%s\n' "$a3_out" | grep -q '^TOTALS: '; then
+   && grep -qi 'incoherent' <<<"$a3_out" \
+   && grep -q 'commit' <<<"$a3_out" \
+   && grep -q 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef' <<<"$a3_out" \
+   && grep -q '^TOTALS: ' <<<"$a3_out"; then
   pass "A3 RED CONTROL: divergent commit stamps across a file-complete union -> flagged incoherent + non-zero exit, table still shown"
 else
   fail "A3 RED CONTROL: divergent commit stamps across a file-complete union -> flagged incoherent + non-zero exit, table still shown" "rc=$a3_rc output=$a3_out"
@@ -338,7 +357,7 @@ fi
 # against A3's fix being overzealous (e.g. flagging on any multi-line
 # header rather than on genuine value divergence). ---
 a4_out="$(bash "$RUN_HOST" --ledger-summary "$WORKDIR/a1_l1" "$WORKDIR/a1_l2" 2>&1)"
-if ! printf '%s\n' "$a4_out" | grep -qi 'incoherent'; then
+if ! grep -qi 'incoherent' <<<"$a4_out"; then
   pass "A4 coherent (same-commit) union is NOT flagged incoherent"
 else
   fail "A4 coherent (same-commit) union is NOT flagged incoherent" "output=$a4_out"
@@ -367,8 +386,8 @@ row2="$(grep -v '^#' "$WORKDIR/i1_l2")"
 i1_out="$(bash "$RUN_HOST" --ledger-summary "$WORKDIR/i1_torn" 2>&1)"
 i1_rc=$?
 if [[ "$i1_rc" -ne 0 ]] \
-   && printf '%s\n' "$i1_out" | grep -qi 'malformed' \
-   && printf '%s\n' "$i1_out" | grep -q 'test-doctor-version-skew.sh'; then
+   && grep -qi 'malformed' <<<"$i1_out" \
+   && grep -q 'test-doctor-version-skew.sh' <<<"$i1_out"; then
   pass "I1 RED CONTROL: a torn (no-newline, header-glued) row is detected as malformed, not silently accepted or vanished"
 else
   fail "I1 RED CONTROL: a torn (no-newline, header-glued) row is detected as malformed, not silently accepted or vanished" "rc=$i1_rc output=$i1_out"
@@ -385,8 +404,8 @@ fi
 bash "$RUN_HOST" --only 'test-doctor-version-skew.sh' --dry-run --ledger "$WORKDIR/coll_ledger" >/dev/null 2>&1
 printf 'test-doctor-version-skew.sh|FAIL|7||2026-01-01T00:00:00Z\n' >> "$WORKDIR/coll_ledger"
 coll_out="$(bash "$RUN_HOST" --ledger-summary "$WORKDIR/coll_ledger" 2>&1)"
-if printf '%s\n' "$coll_out" | grep -q '^test-doctor-version-skew.sh: FAIL' \
-   && printf '%s\n' "$coll_out" | grep -qE '^TOTALS: PASS=0 FAIL=1 '; then
+if grep -q '^test-doctor-version-skew.sh: FAIL' <<<"$coll_out" \
+   && grep -qE '^TOTALS: PASS=0 FAIL=1 ' <<<"$coll_out"; then
   pass "G1 basename collision: same file appearing twice is counted once, latest row wins"
 else
   fail "G1 basename collision: same file appearing twice is counted once, latest row wins" "output=$coll_out"

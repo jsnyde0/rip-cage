@@ -312,6 +312,8 @@ done
 # Control: a create DOES write the gitfile (so the fixture can fail the cases above).
 rm -f "$T/inspect.json"; reset_gitfile
 run_up -- up --dry-run --conf "$WTC" "$WT"
+if [[ "$EX" -eq 0 && "$(cat "$GITFILE")" == sentinel ]]; then pass "D5w a create's dry run leaves the gitfile alone (rip-cage-b8kd.6)"; else fail "D5w dry-run create: exit ${EX}, gitfile '$(cat "$GITFILE")': ${OUT}"; fi
+run_up -- up --conf "$WTC" "$WT"
 if [[ "$(cat "$GITFILE")" == gitdir:* ]]; then pass "D5w control: a create writes the gitfile (the fixture reaches the write)"; else fail "D5w control: gitfile untouched on create: ${OUT}"; fi
 unset FAKE_MSB_INSPECT_FILE FAKE_MSB_IMAGE_LIST_FILE ICONF
 PROJ="$T/ws"; rm -f "$T/inspect.json" "$T/inspect.json.removed"

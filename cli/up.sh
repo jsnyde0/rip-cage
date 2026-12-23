@@ -385,9 +385,11 @@ _up_prepare_docker_mounts() {
     && _mount_src_authority_warn "worktree main .git mount" "$wt_main_git" "${_UP_CONF_DIR:-}" "$_UP_WT_SKIP_NOTE"; then
     :
   elif [[ "$wt_detected" == "true" ]]; then
-    mkdir -p ~/.cache/rc
     local gitfile="${HOME}/.cache/rc/${_name}.gitfile"
-    (umask 077; echo "gitdir: /workspace/.git-main/worktrees/${wt_name}" > "$gitfile")
+    if [[ -z "${_UP_DRY_RUN_NO_SIDE_EFFECTS:-}" ]]; then
+      mkdir -p ~/.cache/rc
+      (umask 077; echo "gitdir: /workspace/.git-main/worktrees/${wt_name}" > "$gitfile")
+    fi
     _UP_RUN_ARGS+=(-v "${wt_main_git}:/workspace/.git-main:delegated")
     _UP_RUN_ARGS+=(-v "${gitfile}:/workspace/.git:ro")
     local _wt_covers _wt_line _i _kept=()
@@ -414,7 +416,7 @@ _up_prepare_docker_mounts() {
   # wire and the guest holds only the placeholder (ADR-031 D2; ADR-029 D3/D5).
   # See the mount block in share/rip-cage/cage.yaml.template.
   # rip-cage-ely4.7.17: the macOS-keychain extraction that used to run here
-  # (real launch only, skipped under _UP_DRY_RUN_NO_SIDE_EFFECTS) is deleted
+  # (real launch only) is deleted
   # with the possession path it fed -- non-possession has no host-side
   # extraction step for `rc up` to perform before the mount block below.
 
@@ -1511,7 +1513,8 @@ _up_precreate_state_sources() {
 
 # _up_precreate_one CONF TARGET ROOT REL -- mkdir -p TARGET unless it, or a
 # component of REL walked below ROOT, is a symlink (warned, returns 1). An
-# empty ROOT walks nothing. Returns 0 when TARGET exists afterwards.
+# empty ROOT walks nothing. Returns 0 when TARGET exists afterwards. In a
+# dry run (_UP_DRY_RUN_NO_SIDE_EFFECTS) an absent TARGET is named, not made.
 _up_precreate_one() {
   local _conf="$1" _target="$2" _root="$3" _rel="$4" _walk _seg
   if [[ -L "$_target" ]]; then
@@ -1530,7 +1533,13 @@ _up_precreate_one() {
       fi
     done
   fi
-  [[ -e "$_target" ]] || mkdir -p -- "$_target"
+  if [[ ! -e "$_target" ]]; then
+    if [[ -n "${_UP_DRY_RUN_NO_SIDE_EFFECTS:-}" ]]; then
+      echo "Would create host directory ${_target} (agent state)"
+      return 0
+    fi
+    mkdir -p -- "$_target"
+  fi
   [[ -d "$_target" ]]
 }
 
@@ -2397,7 +2406,8 @@ _up_dry_run_argv() {
   # effect, so it writes to fd 7, the real stderr saved here.
   _UP_DRY_PREP_ERR=$(mktemp "${TMPDIR:-/tmp}/rc-dry-prep.XXXXXX")
   # The mount preparation's stdout is held too; only the lines naming a
-  # mount it dropped (_up_drop_hidden_run_args) are replayed below.
+  # mount it dropped (_up_drop_hidden_run_args) or a host directory it would
+  # create (_up_precreate_one) are replayed below.
   local _UP_DRY_PREP_OUT _dry_drop_line
   _UP_DRY_PREP_OUT=$(mktemp "${TMPDIR:-/tmp}/rc-dry-out.XXXXXX")
   exec 7>&2
@@ -2430,7 +2440,7 @@ _up_dry_run_argv() {
     if [[ "$_quiet" != "quiet" ]]; then
       while IFS= read -r _dry_drop_line; do
         [[ -n "$_dry_drop_line" ]] && log "$_dry_drop_line"
-      done < <(grep '^Dropped rc' "$_UP_DRY_PREP_OUT" || true)
+      done < <(grep -E '^(Dropped rc|Would create host directory )' "$_UP_DRY_PREP_OUT" || true)
       [[ "$OUTPUT_FORMAT" == "json" ]] || echo "Would run: ${_UP_MSB_ARGV[*]}"
     fi
     # Drops that the human preview (_up_dry_run_report) does not mirror (worktree
@@ -4062,18 +4072,10 @@ _up_dry_run_report_human() {
   # prints something the real launch would not do is not possible by
   # construction — not a second rendering that can drift from the first.
   #
-  # _UP_DRY_RUN_NO_SIDE_EFFECTS marks the mount preparation as a preview.
-  # It is not a full read-only guarantee: the host-side dir seeds and the
-  # worktree gitfile still get written (rip-cage-47gy review).
-  # STALE CLAIM FIXED (rip-cage-ely4.7.17 fix round 3, finding 4): this
-  # used to say "--dry-run must never reach the macOS keychain" -- that
-  # guard's subject, the keychain-extraction possession path, is deleted
-  # (rip-cage-ely4.7.17; see the retirement note in _up_prepare_docker_mounts
-  # above). This flag has no consumer left in this file for that reason,
-  # but stays set here so a future host-side side effect added to
-  # _up_prepare_docker_mounts / _up_prepare_environment must opt IN to
-  # running under --dry-run (fail-closed default) rather than silently
-  # start running under the dry-run preview.
+  # _UP_DRY_RUN_NO_SIDE_EFFECTS (set in _up_dry_run_argv) makes the shared
+  # preparation write nothing outside its own temp files: the worktree gitfile
+  # and the state-source mkdir both read it (ADR-003 D2). A new host-side
+  # write in _up_prepare_docker_mounts / _up_prepare_environment must read it too.
   if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
     # rip-cage-n7kw.16.3: the create path's state warning, previewed (a read only).
     _up_state_decls_load "$(_up_conf_image "$_UP_CAGE_CONF")" || true

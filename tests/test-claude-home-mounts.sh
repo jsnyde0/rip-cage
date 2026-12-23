@@ -15,7 +15,7 @@ set -uo pipefail
 # That union is what this file checks, on the shipped template verbatim with
 # its placeholders filled.
 #
-# Every `rc up` here is --dry-run AND runs behind fake docker + msb PATH shims
+# Every `rc up` here but (a)'s one _real_run is --dry-run, and all run behind fake docker + msb PATH shims
 # that log every call (same idiom as tests/test-auth-secret.sh), under a temp
 # HOME and XDG_CONFIG_HOME. The call log is asserted to hold no
 # save/tag/pull/load/create line, so this file cannot touch a real image.
@@ -114,6 +114,13 @@ _no_side_effects() {
   fi
 }
 
+# _real_run CONF -> OUT, RCODE: rc up without --dry-run, same fakes.
+_real_run() {
+  OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$1" PATH="${BIN}:${PATH}" \
+        bash "$RC" up "$WS" 2>&1 </dev/null)
+  RCODE=$?
+}
+
 # =============================================================================
 # (a) the shipped template, placeholders filled, verbatim
 # =============================================================================
@@ -154,10 +161,11 @@ if grep -qE '/\.claude/projects:/|/\.claude/sessions:/' "$CONF_A"; then
 else
   pass "(a) template mounts no whole projects/sessions dir"
 fi
-if [[ -d "${H}/.claude/sessions/mxr8-test" && -d "${H}/.claude/projects/${KEY}" ]]; then
-  pass "(a) rc seeded the per-cage sessions dir and the project-key dir the config mounts"
+if [[ ! -e "${H}/.claude/sessions/mxr8-test" && ! -e "${H}/.claude/projects/${KEY}" && ! -e "${H}/.pi/agent/sessions/${PI_KEY}" ]] \
+  && grep -qF "Would create host directory ${H}/.claude/sessions/mxr8-test " <<<"$OUT"; then
+  pass "(a) the dry run names the session dirs it would create and makes none (rip-cage-b8kd.6)"
 else
-  fail "(a) host mount sources missing: $(find "${H}/.claude/sessions" "${H}/.claude/projects" -maxdepth 1 2>&1 | tr '\n' ' ')"
+  fail "(a) dry run: $(find "${H}/.claude" "${H}/.pi" -type d 2>&1 | tr '\n' ' ') / $(grep 'Would create' <<<"$OUT")"
 fi
 if grep -q '/home/agent/.rc-context' <<<"$(grep '^Would run: msb create' <<<"$OUT")"; then
   fail "(a) rc added an .rc-context mount of its own to the argv"
@@ -189,17 +197,24 @@ if grep -qE '/\.pi/agent/sessions:/' "$CONF_A"; then
 else
   pass "(a) template mounts no whole pi sessions dir"
 fi
-if [[ -d "${H}/.pi/agent/sessions/${PI_KEY}" ]]; then
-  pass "(a) rc seeded pi's project session dir the config mounts"
-else
-  fail "(a) host pi session dir ${H}/.pi/agent/sessions/${PI_KEY} missing"
-fi
 if grep -q 'keeps state at\|mounts ~/.claude/skills itself' <<<"$OUT"; then
   fail "(a) a Claude-home mount warning fired on the template: $(grep 'Warning: cage config' <<<"$OUT" | head -2)"
 else
   pass "(a) no Claude-home or unpersisted-state warning on the template"
 fi
 _no_side_effects "(a)"
+# The real create path, behind the same fakes, does make them.
+_real_run "$CONF_A"
+if [[ -d "${H}/.claude/sessions/mxr8-test" && -d "${H}/.claude/projects/${KEY}" ]]; then
+  pass "(a) rc seeded the per-cage sessions dir and the project-key dir the config mounts"
+else
+  fail "(a) host mount sources missing: $(find "${H}/.claude/sessions" "${H}/.claude/projects" -maxdepth 1 2>&1 | tr '\n' ' ')"
+fi
+if [[ -d "${H}/.pi/agent/sessions/${PI_KEY}" ]]; then
+  pass "(a) rc seeded pi's project session dir the config mounts"
+else
+  fail "(a) host pi session dir ${H}/.pi/agent/sessions/${PI_KEY} missing"
+fi
 
 # rip-cage-p4ss.7: the narrowed projects mount sits one level below
 # ~/.claude/projects, so msb would create that parent root-owned and init's

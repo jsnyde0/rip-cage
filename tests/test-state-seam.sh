@@ -89,6 +89,12 @@ echo "=== S2: a row below the declared dir -> no warning, source created ==="
 SRC="${HOME}/.faketool-host/data/proj"
 mk_conf "$T/conf/s2.yaml" "${SRC}:${FAKE_DIR}/proj"
 run_up up --dry-run --conf "$T/conf/s2.yaml" "$T/ws"
+if [[ "$EX" -eq 0 && ! -e "${HOME}/.faketool-host" ]]; then
+  pass "S2: the dry run makes no host dir (rip-cage-b8kd.6)"
+else
+  fail "S2: dry run exit=${EX} src-exists=$([[ -e "${HOME}/.faketool-host" ]] && echo yes || echo no) err=${ERR}"
+fi
+run_up up --conf "$T/conf/s2.yaml" "$T/ws"
 if [[ "$EX" -eq 0 && "$ERR" != *"keeps state at"* && "$ERR" != *"Error:"* && -d "$SRC" ]]; then
   pass "S2: no warning, no refusal, pre-create made ${SRC}"
 else

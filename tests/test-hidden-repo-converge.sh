@@ -466,6 +466,8 @@ done
 # control: a create writes the gitfile, so the fixture can go red
 rm -f "${T}/inspect.json"; reset_gitfile
 run_up -- up --dry-run --conf "$WTC" "$WT"
+if [[ "$EX" -eq 0 && "$(cat "$GITFILE")" == sentinel ]]; then pass "R3 a create's dry run leaves the gitfile alone (rip-cage-b8kd.6)"; else fail "R3 dry-run create: exit ${EX}, gitfile '$(cat "$GITFILE")': ${OUT}"; fi
+run_up -- up --conf "$WTC" "$WT"
 if [[ "$(cat "$GITFILE")" == gitdir:* ]]; then pass "R3 control: a create writes the gitfile (the fixture reaches the write)"; else fail "R3 control: gitfile untouched on create: ${OUT}"; fi
 PROJ="${T}/ws"
 

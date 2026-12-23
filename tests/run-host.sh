@@ -1308,9 +1308,12 @@ _host_sandbox_setup
 #      rip-cage-x-* scratch images a killed run left in msb's cache.
 # shellcheck source=tests/_scratch-cage-lib.sh
 source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
-scratch_cage_sweep_registry
-_warn_leftover_scratch_cages
-scratch_image_list_leftovers
+# A dry run records the selection and touches no cage, so it skips all three.
+if [[ "$RH_DRY_RUN" != true ]]; then
+  scratch_cage_sweep_registry
+  _warn_leftover_scratch_cages
+  scratch_image_list_leftovers
+fi
 
 # EXIT/INT/TERM handler: config-fixture cleanup ONLY. rip-cage-neu7.9: the
 # former scratch-cage sweep is NOT run here — it ran an enumerate-and-destroy
