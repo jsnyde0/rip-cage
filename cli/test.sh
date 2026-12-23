@@ -253,11 +253,13 @@ cmd_test() {
   local dl_text dl_lines="" dl_part dl_rc
   if dl_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-declared-checks.py" 2>/dev/null) && [[ -n "$dl_text" ]]; then
     dl_rc=0; dl_part=$(_msb_exec_root "$name" -- /usr/bin/python3 -I -c "$dl_text" root 2>&1) || dl_rc=$?
-    [[ "$dl_rc" -ne 0 && -z "$dl_part" ]] && dl_part="FAIL  [0] declared-live: root checks exited ${dl_rc} with no report"
+    [[ "$dl_rc" -eq 0 ]] || grep -q '^FAIL' <<<"$dl_part" || dl_part="${dl_part:+${dl_part}
+}FAIL  [0] declared-live: root checks exited ${dl_rc} and reported no FAIL line"
     [[ "$dl_rc" -ne 0 ]] && overall_rc=1
     dl_lines="$dl_part"
     dl_rc=0; dl_part=$(_msb_exec -w / "$name" -- /usr/bin/python3 -I -c "$dl_text" agent 2>&1) || dl_rc=$?
-    [[ "$dl_rc" -ne 0 && -z "$dl_part" ]] && dl_part="FAIL  [0] declared-live: agent checks exited ${dl_rc} with no report"
+    [[ "$dl_rc" -eq 0 ]] || grep -q '^FAIL' <<<"$dl_part" || dl_part="${dl_part:+${dl_part}
+}FAIL  [0] declared-live: agent checks exited ${dl_rc} and reported no FAIL line"
     [[ "$dl_rc" -ne 0 ]] && overall_rc=1
     [[ -n "$dl_part" ]] && dl_lines="${dl_lines:+${dl_lines}
 }${dl_part}"
@@ -356,6 +358,9 @@ ${output}"
         [[ "$status" == "fail" ]] && overall="fail"
       fi
     done <<< "$output"
+    # A failure recorded above without a FAIL line still fails the run, as it
+    # does in the text arm (rip-cage-r69f.6).
+    [[ "$overall_rc" -eq 0 ]] || overall="fail"
     jq -nc --arg name "$name" --argjson checks "$checks" --arg overall "$overall" \
       '{name: $name, checks: $checks, overall: $overall}'
     # Exit status agrees with .overall: any FAIL line, parsed or synthetic, fails it.

@@ -27,6 +27,12 @@
 #   D9  converge of a cage labelled fakemux on an image declaring none ->
 #       refused before any stop/remove/start/exec/create (rip-cage-7njt), the
 #       message names the stored value, the declared set and the --replace hint
+#   D9b rc up --replace of the same cage -> the same refusal, cage untouched
+#       (rip-cage-r69f.5: it used to stop and remove the cage first)
+#   D9c rc up --dry-run of the D9 cage -> refused too, not "would converge";
+#       in JSON, one object with code MULTIPLEXER_NOT_IN_IMAGE
+#   D9d rc up --replace with RC_MULTIPLEXER=none on the D9b cage -> recreates
+#       with none: the remedy the refusal names works
 #   D10 rc up --replace of a cage labelled none, one declared, unset -> keeps
 #       none AND prints one note naming none, fakemux and
 #       RC_MULTIPLEXER=fakemux rc up --replace <path> (rip-cage-kaqe)
@@ -129,7 +135,7 @@ run_up() {
     RC_CAGE_CONF="$(cage_conf_for "$TEST_WS")" \
     MUX_LOG="$RC_LOG" MUX_STATE="$_state" MUX_LABEL="$_label" MUX_WORKSPACE="$TEST_WS" \
     MUX_DECLARED_JSON="$_decl" \
-    "$RC" up "$@" "$TEST_WS" >"$_o" 2>"$_e" </dev/null
+    "$RC" ${RC_GLOBAL_ARGS[@]+"${RC_GLOBAL_ARGS[@]}"} up "$@" "$TEST_WS" >"$_o" 2>"$_e" </dev/null
   RC_EXIT=$?
   RC_OUT=$(cat "$_o"); RC_ERR=$(cat "$_e"); rm -f "$_o" "$_e"
   CREATE=$(grep -E '^create( |$)' "$RC_LOG" || true)
@@ -233,6 +239,48 @@ if [[ "$RC_EXIT" != 0 && -z "$CREATE" && ! -s "${TEST_HOME}/mut" ]] \
   pass D9 "converge of a cage labelled fakemux, image declares none -> refused before any msb stop/remove/start/exec/create, with the --replace hint"
 else
   fail D9 "converge refuses a stored mux the image dropped" "exit=$RC_EXIT create=[$CREATE] mut=[$(cat "${TEST_HOME}/mut" 2>/dev/null)] out=$RC_ALL"
+fi
+teardown_ws
+
+# --- D9b-D9d: the --replace and dry-run twins of D9 (rip-cage-r69f.5) -------
+_muts() { grep -E '^(stop|remove|start|create|run)( |$)|^exec ' "$RC_LOG" | grep -v boot.json >"${TEST_HOME}/mut" || true; }
+setup_ws
+(unset RC_MULTIPLEXER; run_up exited fakemux "$ZERO" --replace; save; _muts); load
+if [[ "$RC_EXIT" != 0 && -z "$CREATE" && ! -s "${TEST_HOME}/mut" ]] \
+   && grep -qF "created with multiplexer 'fakemux'" <<<"$RC_ALL" \
+   && grep -qF "RC_MULTIPLEXER=<name|none> rc up --replace" <<<"$RC_ALL"; then
+  pass D9b "--replace of a cage labelled fakemux, image declares none -> refused before any msb stop/remove"
+else
+  fail D9b "--replace refuses a stored mux the image dropped" "exit=$RC_EXIT mut=[$(cat "${TEST_HOME}/mut" 2>/dev/null)] out=$RC_ALL"
+fi
+teardown_ws
+
+for _fmt in human json; do
+  setup_ws
+  (unset RC_MULTIPLEXER; RC_GLOBAL_ARGS=()
+   [[ $_fmt == json ]] && RC_GLOBAL_ARGS=(--output json)
+   MUX_CONF_SHA=stale-sha run_up exited fakemux "$ZERO" --dry-run; save; _muts
+   printf '%s' "$RC_OUT" >"${TEST_HOME}/stdout"); load
+  _ok=true
+  [[ "$RC_EXIT" != 0 && -z "$CREATE" && ! -s "${TEST_HOME}/mut" ]] || _ok=false
+  grep -qF "created with multiplexer 'fakemux'" <<<"$RC_ALL" || _ok=false
+  if [[ $_fmt == json ]]; then
+    jq -se 'length == 1 and .[0].code == "MULTIPLEXER_NOT_IN_IMAGE"' "${TEST_HOME}/stdout" >/dev/null 2>&1 || _ok=false
+  fi
+  if [[ $_ok == true ]]; then
+    pass D9c "--dry-run (${_fmt}) of the stopped cage reports the refusal the real converge makes"
+  else
+    fail D9c "--dry-run (${_fmt}) predicts the refusal" "exit=$RC_EXIT mut=[$(cat "${TEST_HOME}/mut" 2>/dev/null)] out=$RC_ALL"
+  fi
+  teardown_ws
+done
+
+setup_ws
+(export RC_MULTIPLEXER=none; run_up exited fakemux "$ZERO" --replace; save); load
+if [[ -n "$CREATE" ]] && creates_with none; then
+  pass D9d "--replace with RC_MULTIPLEXER=none recreates the refused cage"
+else
+  fail D9d "the refusal's remedy works" "exit=$RC_EXIT create=[$CREATE] out=$RC_ALL"
 fi
 teardown_ws
 

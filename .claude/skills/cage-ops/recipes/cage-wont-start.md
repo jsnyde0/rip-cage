@@ -84,9 +84,9 @@ rc destroy <cage>
 rc up <project>
 ```
 
-`rc destroy` removes the cage **and its named volumes** — the cage-local agent
-state and shell history go with it. The workspace and the host-mounted Claude
-session do not.
+`rc destroy` removes the cage **and the volumes rc made for it** — the cage-local
+agent state and shell history go with it. The workspace, the host-mounted Claude
+session and any volume your config names do not.
 
 **Pass the name.** `rc destroy` with no name, or a name it cannot resolve,
 refuses with exit 2 and lists the cages it did not touch. It will not pick one

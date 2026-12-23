@@ -20,12 +20,12 @@ _build_reject_arg() {
 
 
 # _build_cage_config_paths -- echo every cage config rc can see on this host,
-# one per line. $RC_CAGE_CONF when set, otherwise every *.yaml / *.yml under the
-# operator's host config dir. Silent when there are none.
+# one per line: $RC_CAGE_CONF when set, and always every *.yaml / *.yml under the
+# operator's host config dir, since another project's cage can write a Dockerfile
+# in its own mounts too (rip-cage-r69f.12). Silent when there are none.
 _build_cage_config_paths() {
   if [[ -n "${RC_CAGE_CONF:-}" ]]; then
     [[ -f "${RC_CAGE_CONF}" ]] && printf '%s\n' "${RC_CAGE_CONF}"
-    return 0
   fi
   local _dir="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects"
   [[ -d "$_dir" ]] || return 0
@@ -178,7 +178,21 @@ cmd_build() {
   fi
 
   # FAIL-CLOSED, before any docker call, no opt-out (ADR-031 D5(a)).
-  _build_dockerfile_outside_cage_mounts "$_bf_real" || return 1
+  # Check every link on the way to the real file, not only the last target: an
+  # agent that can write any one of them can point the build elsewhere. The -f
+  # test above already followed the chain, so it ends.
+  local _bf_hop="$_bf_real" _bf_target
+  while true; do
+    _build_dockerfile_outside_cage_mounts "$_bf_hop" || return 1
+    [[ -L "$_bf_hop" ]] || break
+    _bf_target="$(readlink "$_bf_hop")"
+    [[ "$_bf_target" == /* ]] || _bf_target="$(dirname "$_bf_hop")/${_bf_target}"
+    if ! _bf_hop="$(cd "$(dirname "$_bf_target")" 2>/dev/null && pwd -P)"; then
+      _build_reject_arg "rc build: could not resolve the symlink '${_bf_file}'." "BUILD_FILE_UNRESOLVABLE"
+      return 1
+    fi
+    _bf_hop="${_bf_hop}/$(basename "$_bf_target")"
+  done
 
   log "Building $IMAGE from ${_bf_real}..."
   local _build_ok=0

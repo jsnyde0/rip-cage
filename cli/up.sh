@@ -1262,13 +1262,22 @@ _up_default_multiplexer() {
 # reading anything. (Unset, the create path reads the descriptor once for its
 # default — _up_default_multiplexer — but only when a cage is being created.)
 #
-# rip-cage-7njt: an optional second argument "stored" checks the multiplexer a
-# converge recreate would KEEP ($RC_MULTIPLEXER, set by the caller to the stored
-# rc.session.multiplexer) and words the refusal for that case, ending in the
-# same --replace hint 1yqa's refusal uses.
+# rip-cage-7njt: `CONF stored PATH NAME` checks instead the multiplexer a
+# recreate of cage NAME would KEEP (its stored rc.session.multiplexer), words
+# the refusal for that case, and in JSON mode exits through json_error. Every
+# path that recreates a cage, and the dry run that previews it, calls this
+# before any stop or remove (rip-cage-r69f.5: --replace had no such check).
 _up_check_multiplexer_available() {
-  local _conf="$1" _kind="${2:-}" _path="${3:-<path>}"
+  local _conf="$1" _kind="${2:-}" _path="${3:-<path>}" _name="${4:-}"
   local _mux="${RC_MULTIPLEXER:-none}"
+  if [[ "$_kind" == "stored" ]]; then
+    _mux=$(_container_multiplexer "$_name")
+    if ! RC_MULTIPLEXER="$_mux" _up_check_multiplexer_available "$_conf" "stored-value" "$_path"; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage ${_name} was created with multiplexer '${_mux}', which the image no longer declares — run: RC_MULTIPLEXER=<name|none> rc up --replace ${_path}" "MULTIPLEXER_NOT_IN_IMAGE"
+      return 1
+    fi
+    return 0
+  fi
   [[ -z "$_mux" || "$_mux" == "none" ]] && return 0
 
   local _img _desc=""
@@ -1289,9 +1298,9 @@ _up_check_multiplexer_available() {
     return 0
   fi
 
-  if [[ "$_kind" == "stored" ]]; then
+  if [[ "$_kind" == "stored-value" ]]; then
     echo "Error: cage was created with multiplexer '${_mux}', but image '${_img}' no longer declares it — its boot descriptor declares: ${_declared:-(none)}." >&2
-    echo "       A converge would recreate the cage with '${_mux}' and attach would fail on the missing hook." >&2
+    echo "       Recreating the cage keeps '${_mux}', and attach would fail on the missing hook." >&2
     echo "       Recreate it with a multiplexer the image declares (or none): RC_MULTIPLEXER=<name|none> rc up --replace ${_path}" >&2
     echo "       Refusing before any stop/remove/create, so the existing cage is untouched (ADR-001 fail-loud)." >&2
     return 1
@@ -3874,6 +3883,11 @@ _up_replace_existing() {
       && { [[ "$state" == "running" ]] || [[ "$state" == "exited" ]]; }; then
     local _replace_state_word="running"
     [[ "$state" != "running" ]] && _replace_state_word="stopped"
+    # Refusals first, for the dry run too: nothing is stopped yet. An explicit
+    # RC_MULTIPLEXER replaces the stored one and passed the preflight's check.
+    if [[ -z "${RC_MULTIPLEXER:-}" ]]; then
+      _up_check_multiplexer_available "$_UP_CAGE_CONF" stored "$path" "$name" || exit 1
+    fi
     if [[ "$DRY_RUN" == "true" ]]; then
       log "Would graceful-stop and recreate ${_replace_state_word} cage ${name} (--replace)"
     else
@@ -3974,6 +3988,9 @@ _up_dry_run_plan_stopped() {
         # A recreate fixes a STALE image but cannot fix an ABSENT one, so the
         # guard still runs — it just stops treating staleness as fatal.
         _up_resolve_resume_image_drift_stopped "$name" "$path" "true"
+        # The real converge's own refusals, in its order (both only read).
+        _up_check_multiplexer_available "$_UP_CAGE_CONF" stored "$path" "$name" || exit 1
+        _up_host_tools_stop_precheck "$name" || exit 1
         would_action="would_converge"
       else
         # No converge -> mirror the real path's plain-resume: run the abort-loud
@@ -4198,10 +4215,7 @@ _up_resume_stopped() {
         _up_conv_mux=$(_container_multiplexer "$name")
         # rip-cage-7njt: the recreate keeps the stored multiplexer, so the
         # rebuilt image must still declare it; refuse before stop/remove.
-        if ! RC_MULTIPLEXER="$_up_conv_mux" _up_check_multiplexer_available "$_UP_CAGE_CONF" stored "$path"; then
-          [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage ${name} was created with multiplexer '${_up_conv_mux}', which the image no longer declares — run: RC_MULTIPLEXER=<name|none> rc up --replace ${path}" "MULTIPLEXER_NOT_IN_IMAGE"
-          exit 1
-        fi
+        _up_check_multiplexer_available "$_UP_CAGE_CONF" stored "$path" "$name" || exit 1
         log "Converging ${name}: cold-recreating against the current cage config (ADR-031 D3). Host mounts and named volumes survive; only the guest's ephemeral rootfs scratch is lost."
         _up_host_tools_stop_precheck "$name" || exit 1
         # The device ceiling refuses here, before any stop or remove (ADR-002 D11).

@@ -24,7 +24,7 @@ every verb that used to exist.
 rc up <project>            # start, or resume, and attach
 rc up --replace <project>  # graceful-stop and recreate against the current config
 rc doctor <cage>           # labels + live probes, including the egress fix-hint
-rc destroy <cage>          # remove the cage AND its named volumes
+rc destroy <cage>          # remove the cage AND the volumes rc made for it
 msb list                   # what exists
 msb exec <cage> -- zsh     # shell in
 msb stop <cage>            # stop, keeping state

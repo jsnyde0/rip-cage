@@ -44,7 +44,14 @@ cmd_destroy() {
         echo "       It accepts no flags. (-f/--force retired with the confirmation prompt: ADR-031 D3, agent-first means no prompts.)" >&2
         exit 1
         ;;
-      *) name="$1"; shift ;;
+      *)
+        # One cage per call: a second name used to replace the first in silence.
+        if [[ -n "$name" ]]; then
+          [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc destroy takes one cage name; got '${name}' and '$1'. Nothing was touched." "DESTROY_ONE_NAME"
+          echo "Error: rc destroy takes one cage name; got '${name}' and '$1'. Nothing was touched. Run it once per cage." >&2
+          exit 2
+        fi
+        name="$1"; shift ;;
     esac
   done
   # NOT resolve_name: that one ends in singleton auto-select, which on an empty
@@ -146,10 +153,23 @@ cmd_destroy() {
     echo "rc destroy: refusing; the host-tool gatekeeper could not be stopped safely (see above). The cage, its volumes and its state directory are untouched. To recover: stop the gatekeeper by hand (pid in ${ht_state_dir}/gatekeeper.pid), remove ${ht_state_dir} yourself, then rerun rc destroy." >&2
     exit 1
   fi
+  # Named volumes the cage's config declares outlive it by design (docs/
+  # reference/config.md, Named volumes). Read them while the record still
+  # exists, so the closing message can say they are still there.
+  local vol msb_err="" volumes_kept=()
   if [[ "$sandbox_exists" -eq 1 ]]; then
-    if ! _msb_remove "$name" >/dev/null 2>&1; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Container not found: $name" "CONTAINER_NOT_FOUND"
-      echo "Error: container $name not found" >&2; exit 1
+    while IFS= read -r vol; do
+      case "$vol" in
+        ""|"rc-state-${name}"|"rc-history-${name}"|"rc-mise-cache-${name}") ;;
+        *) volumes_kept+=("$vol") ;;
+      esac
+    done < <(_msb_inspect_json "$name" | jq -r '[.config.mounts[]? | select(.type == "Named") | .name // empty] | unique | .[]' 2>/dev/null || true)
+    # The sandbox was found above, so a failure here is msb's to explain.
+    if ! msb_err=$(_msb_remove "$name" 2>&1 >/dev/null); then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "msb could not remove $name: ${msb_err:-no message from msb}. Its volumes were not touched." "MSB_ERROR"
+      echo "Error: msb could not remove $name: ${msb_err:-no message from msb}" >&2
+      echo "       Its volumes were not touched. Fix the cause, then rerun: rc destroy $name" >&2
+      exit 1
     fi
     # Clean up worktree gitfile if it exists
     rm -f "${HOME}/.cache/rc/${name}.gitfile"
@@ -165,35 +185,41 @@ cmd_destroy() {
   # the pre-migration docker destroy policy this replaces. A cage whose config
   # still names the old shared rc-mise-cache just warns that its own
   # rc-mise-cache-<name> was not found; the shared volume is never touched.
-  local volumes_removed=()
+  local volumes_removed=() volumes_failed=()
   for vol in "rc-state-${name}" "rc-history-${name}" "rc-mise-cache-${name}"; do
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      if _msb_volume_remove "$vol" >/dev/null 2>/dev/null; then
-        volumes_removed+=("$vol")
-      fi
+    if msb_err=$(_msb_volume_remove "$vol" 2>&1 >/dev/null); then
+      volumes_removed+=("$vol")
+    elif [[ "$msb_err" == *"volume not found"* ]]; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] || echo "Warning: volume $vol not found"
     else
-      if _msb_volume_remove "$vol" 2>/dev/null; then
-        volumes_removed+=("$vol")
-      else
-        echo "Warning: volume $vol not found"
-      fi
+      volumes_failed+=("$vol")
+      echo "Error: volume $vol was NOT removed: ${msb_err:-no message from msb}" >&2
     fi
   done
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    local vol_json
-    if [[ ${#volumes_removed[@]} -eq 0 ]]; then
-      vol_json="[]"
-    else
-      vol_json=$(printf '%s\n' "${volumes_removed[@]}" | jq -R 'select(length > 0)' | jq -sc .)
-    fi
-    jq -nc --arg name "$name" --arg action "destroyed" --argjson volumes_removed "$vol_json" \
-      '{name: $name, action: $action, volumes_removed: $volumes_removed}'
+    # Each list is one newline-joined string; jq splits it and drops blanks.
+    jq -nc --arg name "$name" --arg action "destroyed" \
+      --arg removed "$(printf '%s\n' ${volumes_removed[@]+"${volumes_removed[@]}"})" \
+      --arg kept "$(printf '%s\n' ${volumes_kept[@]+"${volumes_kept[@]}"})" \
+      --arg failed "$(printf '%s\n' ${volumes_failed[@]+"${volumes_failed[@]}"})" \
+      'def names: split("\n") | map(select(length > 0));
+       {name: $name, action: $action, volumes_removed: ($removed | names),
+        volumes_kept: ($kept | names), volumes_failed: ($failed | names)}'
   else
-    echo "Container $name and volumes destroyed."
+    local gone_msg="Container $name destroyed."
+    [[ "$sandbox_exists" -eq 1 ]] || gone_msg="Container $name was already gone."
+    echo "${gone_msg} Volumes removed: ${volumes_removed[*]:-none}."
+    if [[ ${#volumes_kept[@]} -gt 0 ]]; then
+      echo "Volumes kept, because the cage's config names them: ${volumes_kept[*]}. To delete one: msb volume remove <name>"
+    fi
   fi
+  # Everything rc could remove is gone; a volume msb refused is still there.
+  local rc_status=0
+  [[ ${#volumes_failed[@]} -eq 0 ]] || rc_status=1
   if [[ "$ht_dir_kept" -eq 1 ]]; then
     echo "rc destroy: the host-tool state directory ${ht_state_dir} was NOT removed (see above)." >&2
     return 1
   fi
+  return "$rc_status"
 }
 

@@ -12,6 +12,10 @@ set -uo pipefail
 #       with $XDG_CONFIG_HOME mounted                                 -> refused
 #   L/F/X-<list>  the same three shapes for the projection-rows and
 #       agent-config-paths lists (rip-cage-3egg, 3egg.1)              -> refused
+#   B1  rc build --file is a symlink into a mounted tree: absolute, relative,
+#       and a chain whose middle link sits in the tree (rip-cage-r69f.12)
+#                                                 -> refused before any docker call
+#   B2  the same with $RC_CAGE_CONF naming another cage's config      -> refused
 #   C   control: every list sits outside every mount                  -> exit 0
 #
 # Not covered here (blocked on a design call, see rip-cage-rsh9.8): the SHIPPED
@@ -135,6 +139,38 @@ for _lc in "projection-rows:RC_PROJECTION_ROWS:pr" "agent-config-paths:RC_AGENT_
   _expect_refuse_naming "X-${_ln}" "$_ln"
   rm -f "$H/.config/rip-cage/${_ln}"
 done
+
+# rip-cage-r69f.12: the Dockerfile is a composition input too. A docker that
+# logs its calls; the refusal must come before any of them.
+mkdir -p "$T/dbin" "$T/safe" "$H/.config/rip-cage/projects"
+printf '#!/usr/bin/env bash\necho "docker $*" >> "%s"\n' "$T/docker.log" > "$T/dbin/docker"
+chmod +x "$T/dbin/docker"
+printf 'FROM scratch\n' > "$T/proj/Dockerfile"
+printf 'FROM scratch\n' > "$T/safe/Real"
+ln -s "$T/proj/Dockerfile" "$T/safe/abs"
+ln -s ../proj/Dockerfile "$T/safe/rel"
+ln -s "$T/safe/Real" "$T/proj/middle"
+ln -s "$T/proj/middle" "$T/safe/chain"
+_write_conf "$H/.config/rip-cage/projects/proj.yaml" "$T/proj:/proj"
+_write_conf "$T/cfg/elsewhere.yaml" "$T/other:/other"
+_expect_build_refuse() { # LABEL LINK [ENV=VAL...]
+  local _l="$1" _f="$2"; shift 2
+  : > "$T/docker.log"
+  OUT=$(env -u RC_CAGE_CONF HOME="$H" XDG_CONFIG_HOME="${H}/.config" PATH="$T/dbin:${BIN}:${PATH}" "$@" \
+        bash "$RC" build --file "$T/safe/$_f" 2>&1 </dev/null)
+  RCODE=$?
+  if [[ $RCODE -ne 0 && ! -s "$T/docker.log" ]] && grep -q '^Error:.*mounts into a cage.*ADR-031 D5(a)' <<<"$OUT"; then
+    pass "$_l ($_f) refused (exit ${RCODE}) before any docker call"
+  else
+    fail "$_l ($_f) not refused (exit ${RCODE}); docker: $(head -1 "$T/docker.log"); $(tail -1 <<<"$OUT")"
+  fi
+}
+echo "=== B1: rc build --file is a symlink into a mounted tree ==="
+for _link in abs rel chain; do _expect_build_refuse B1 "$_link"; done
+echo "=== B2: the same, with RC_CAGE_CONF naming another cage's config ==="
+_expect_build_refuse B2 abs RC_CAGE_CONF="$T/cfg/elsewhere.yaml"
+_expect_build_refuse B2 ../proj/Dockerfile RC_CAGE_CONF="$T/cfg/elsewhere.yaml"
+rm -f "$H/.config/rip-cage/projects/proj.yaml"
 
 echo "=== C: list outside every mount ==="
 _write_conf "$T/cfg/c2.yaml" "$T/other:/other"
