@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A recipe can declare a user that no boot entry runs as** (rip-cage-sk79.19). The boot descriptor takes a top-level `users[]` (`{name, paths}`), for a user that exists only as a setuid helper's target. The floor probe's `declared-user` and `exec-reach` checks now run for it, and `rc test` checks its locked password; its process checks print `SKIP` when nothing runs as it. `rc-boot-merge` refuses a malformed entry, or one name with two different path lists. Before, such a user got none of these checks. Run `rc build` to get it.
 - **New recipe: herdr as its own user** (rip-cage-sk79.6). `examples/herdr-owner` runs the herdr server as a separate user, `owner`, with no capabilities; every pane shell is `agent`, and agents cannot open herdr's socket. `examples/herdr` is unchanged and stays the pick when agents should drive herdr.
 
 ### Changed
@@ -30,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The herdr-pi recipe builds again** (rip-cage-r2rq). Its `herdr integration install pi` step failed with "pi extension directory not found", because the pi recipe points `PI_CODING_AGENT_DIR` at the agent's home. If you copied the recipe, change that line to `PI_CODING_AGENT_DIR=/root/.pi/agent herdr integration install pi`.
+- **A damaged shell history no longer stops a new shell from running its first line** (rip-cage-swl8). A history file holding NUL bytes made zsh drop the first line typed into a new shell, so an agent launch or restore in a pane did not start. A hard stop (`msb stop --force`) a few seconds after a command can leave them, because the last write had not reached the disk. Each boot now repairs `~/.zsh_history` and `/commandhistory/.zsh_history`; a file that cannot be repaired is moved aside to `.zsh_history.corrupt`. Run `rc build`, then `rc up --replace`.
 - **The workbench recipe lets `gh` use the GitHub token** (rip-cage-hko3). The `GH_TOKEN` entry in `examples/workbench` allowed only `github.com`, so `gh pr create` was blocked at `api.github.com`. Both hosts are now listed. If you copied the recipe, add `- "api.github.com"` to the `allow:` list of `GH_TOKEN` under `secrets:` in your config, then run `rc up --replace`.
 - **Four host messages name the true cause** (rip-cage-xnoq). `rc test` on a stopped cage says the cage is not running, not that its image lacks the floor probe. `rc doctor` says it could not read the cage's log, not "none observed". `rc build` says `RIP_CAGE_IMAGE_REGISTRY` is empty, not unset. A host-tool declaration error drops UTF-8 C1 control characters too.
 - **Shell history survives a recreate** (rip-cage-r69f.16). Every shipped config mounts an `rc-history-<cage>` volume for it, but zsh wrote to `~/.zsh_history`, which `rc up --replace` wipes. It now writes to the volume. No config change is needed: run `rc build`, then `rc up --replace`. History from before is not carried over. Delete the row to keep history on the cage's own disk.

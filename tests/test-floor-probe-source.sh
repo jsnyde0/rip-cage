@@ -627,6 +627,97 @@ if compgen -G "$C/workspace/plant-*-ran" >/dev/null; then
 else pass "no program planted on the inherited PATH ran"; fi
 t_has "=== Floor:" "the probe still completes with a planted inherited PATH"
 
+# rip-cage-sk79.19: users[] declares an owner that no boot entry runs as, and the
+# declared-user checks and exec-reach fire for it. exec-reach cannot pass in this
+# stub root as is (every fixture file belongs to the uid the probe runs as, and
+# the host's /usr/bin links where the root has nothing), so these cases run a
+# copy that takes agent's uid as 1000 and walks only /usr/local/{sbin,bin}, over
+# a read-only root. The full PATH is the live `rc test`'s to prove.
+echo "--- users[]: a declared user with no boot entry (rip-cage-sk79.19)"
+REACH_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+sed -e "s#/usr/bin/python3 -I - ${REACH_PATH} #/usr/bin/python3 -I - /usr/local/sbin:/usr/local/bin #" \
+  -e 's#^me = os\.getuid()$#me = 1000#' "${S}/probe.sh" > "${S}/probe-reach.sh"
+if grep -qF '/usr/bin/python3 -I - /usr/local/sbin:/usr/local/bin ' "${S}/probe-reach.sh" \
+   && grep -qx 'me = 1000' "${S}/probe-reach.sh"; then
+  pass "the probe copy walks the fixture PATH as uid 1000"
+else fail "the probe's exec-reach invocation or 'me = os.getuid()' line moved"; fi
+
+# mk_owner UID HOME: a passwd user 'owner' with a 0700 home it owns.
+mk_owner() {
+  mk
+  mkdir -p "$C$2"; chmod 700 "$C$2"
+  printf 'owner:x:%s:%s::%s:/bin/sh\n' "$1" "$1" "$2" > "$C/stubs/owner.pw"
+  printf '%s %s\n' "$2" "$1" > "$C/stubs/uids"
+  printf '%s\n' '#!/bin/sh' \
+    'if [ "$2" = owner ]; then cat /stubs/owner.pw; exit 0; fi' \
+    '[ -s /stubs/home ] && printf "agent:x:1000:1000::%s:/bin/zsh\n" "$(cat /stubs/home)"; exit 0' > "$C/stubs/getent"
+  printf '%s\n' '#!/bin/sh' \
+    'if [ "$2" = "%u" ]; then while read -r p u; do [ "$p" = "$3" ] && { echo "$u"; exit 0; }; done < /stubs/uids; fi' \
+    'if [ "$2" = "%U:%G" ]; then o=$(while read -r p w; do [ "$p" = "$3" ] && echo "$w"; done < /stubs/owners); [ -n "$o" ] && { echo "$o"; exit 0; }; fi' \
+    'exec /usr/bin/stat "$@"' > "$C/stubs/stat"
+}
+users() { printf '{"tools":[],"users":%s}\n' "$1" > "$(g /etc/rip-cage/boot.json)"; }
+run_reach() {
+  OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
+    --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+    --symlink usr/lib /lib64 --symlink usr/bin /sbin \
+    --ro-bind "${C}/etc" /etc --ro-bind "${C}/usrlocal" /usr/local --ro-bind "${C}/run" /run \
+    --ro-bind "${C}/home" /home --bind "${C}/workspace" /workspace \
+    --ro-bind "${C}/stubs" /stubs --ro-bind "${C}/tools" /tools --ro-bind "${C}/fixtures" /fixtures \
+    --ro-bind "${S}/probe-reach.sh" /probe.sh --proc /proc --dev /dev --tmpfs /tmp --remount-ro / \
+    --setenv HOME /home/agent --setenv MISE_TRUSTED_CONFIG_PATHS /workspace \
+    --setenv PATH /stubs:/usr/local/bin:/tools /usr/bin/bash /probe.sh 2>"${S}/err")
+  RC=$?
+}
+
+# (1) a clean owner
+mk_owner 4242 /home/owner; users '[{"name":"owner","paths":["/usr/local/bin/host-tool"]}]'; run_reach
+t_pass "declared-user owner" "uid 4242 gid 4242, home /home/owner 0700"
+t_pass declared-user-hooks
+t_pass exec-reach "no agent-controlled node"
+t_rc 0 "a clean users[]-only owner"
+# the same owner named twice over (users[] and an entry) is one declared user
+mk_owner 4242 /home/owner
+printf '{"tools":[],"users":[{"name":"owner"}],"daemons":[{"name":"d","user":"owner","start":"true","health":"true"}]}\n' > "$(g /etc/rip-cage/boot.json)"
+run_reach
+if [ "$(grep -c '] floor: declared-user owner ' <<<"$OUT")" = 1 ]; then pass "users[] and daemons[].user are one set"
+else fail "expected one declared-user owner line: $(grep -F 'declared-user' <<<"$OUT")"; fi
+
+# (2) each refusal
+mk_owner 0 /home/owner; users '[{"name":"owner"}]'; run_reach
+t_fail "declared-user owner" "uid 0"
+mk_owner 4242 /home/owner; users '[{"name":"agent"}]'; run_reach
+t_fail "declared-user agent" "is agent's"
+mk_owner 4242 /srv/owner; users '[{"name":"owner"}]'; run_reach
+t_fail "declared-user owner" "home /srv/owner is not a direct child of /home"
+# a malformed sibling array must not hide a valid users[] owner (reads as "no user")
+for d in '{"tools":[],"multiplexers":7,"users":[{"name":"owner"}]}' '{"tools":[],"daemons":"x","users":[{"name":"owner"}]}'; do
+  mk_owner 4242 /home/owner; printf '%s\n' "$d" > "$(g /etc/rip-cage/boot.json)"; run_reach
+  t_fail declared-user "cannot read the declared users"
+done
+
+# (3) a planted agent-writable node on the PATH
+mk_owner 4242 /home/owner; users '[{"name":"owner"}]'
+: > "$C/workspace/evil"; ln -s /workspace/evil "$(g /usr/local/bin/evil)"; run_reach
+t_fail exec-reach "/usr/local/bin/evil: /workspace"
+
+# (4) no declared user: no declared-user lines, no exec-reach
+for d in '{"tools":[]}' '{"tools":[],"users":[]}'; do
+  mk; printf '%s\n' "$d" > "$(g /etc/rip-cage/boot.json)"; : > "$C/workspace/evil"
+  ln -s /workspace/evil "$(g /usr/local/bin/evil)"; run_probe
+  t_absent declared-user; t_absent exec-reach; t_rc 0 "no declared user ($d)"
+done
+
+# A users[] the probe cannot read refuses the boot; it never reads as "no user"
+# (a Dockerfile can write boot.json without rc-boot-merge).
+for d in '"owner"' 'null' '{"name":"owner"}' '["owner"]' '[{}]' '[{"name":7}]' '[{"name":""}]' \
+  '[{"name":"owner\n"}]' '[{"name":"owner","path":[]}]' '[{"name":"owner","paths":"/a"}]' \
+  '[{"name":"owner","paths":["rel"]}]' '[{"name":"owner","paths":["/a/../b"]}]' \
+  '[{"name":"owner","paths":["/a//b"]}]' '[{"name":"owner","paths":["/a/"]}]'; do
+  mk_owner 4242 /home/owner; users "$d"; run_probe
+  t_fail "declared-user users[]" "users[]"
+done
+
 echo ""
 if [ "$FAILURES" -eq 0 ]; then echo "=== all floor-probe-source cases PASS ==="; exit 0; fi
 echo "=== ${FAILURES} floor-probe-source case(s) FAILED ==="; exit 1

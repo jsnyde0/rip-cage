@@ -131,6 +131,106 @@ if grep -qx '  /usr/local/lib/rip-cage/daemon-lib.sh' <<<"$(sed -n '/^_rc_floor_
   pass "S7: floor probe guard-pins it"
 else fail "S7: daemon-lib.sh not in _rc_floor_guard_paths"; fi
 
+echo "=== S8: rc-boot-merge appends users[] (rip-cage-sk79.19) ==="
+# _m2 FIRST SECOND -- two fragments merged in turn onto a fresh base descriptor;
+# prints the exit status of the second merge.
+_m2() {
+  printf '%s\n' "$1" > "$T/frag1.json"; printf '%s\n' "$2" > "$T/frag2.json"
+  rm -f "$T/boot.json"; cp "${REPO_ROOT}/cage/boot/boot.json" "$T/boot.json"
+  RC_BOOT_DESCRIPTOR="$T/boot.json" sh "$MERGE" "$T/frag1.json" >/dev/null 2>"$T/merge.err" || { echo first-failed; return; }
+  RC_BOOT_DESCRIPTOR="$T/boot.json" sh "$MERGE" "$T/frag2.json" >/dev/null 2>"$T/merge.err"; echo $?
+}
+_users() { jq -c '.users' "$T/boot.json"; }
+r=$(_m2 '{"users":[{"name":"owner","paths":["/usr/local/bin/door"]}]}' '{"users":[{"name":"second"}]}')
+if [ "$r" = 0 ] && [ "$(_users)" = '[{"name":"owner","paths":["/usr/local/bin/door"]},{"name":"second"}]' ]; then
+  pass "S8: two fragments' users[] entries are both carried"
+else fail "S8: rc=$r users=$(_users): $(cat "$T/merge.err")"; fi
+r=$(_m2 '{"daemons":[]}' '{"tools":[]}')
+if [ "$r" = 0 ] && [ "$(_users)" = '[]' ]; then pass "S8: fragments without users[] leave it empty"
+else fail "S8: rc=$r users=$(_users): $(cat "$T/merge.err")"; fi
+
+echo "=== S9: rc-boot-merge refuses a malformed users[] ==="
+for bad in '{"users":{"name":"owner"}}' \
+           '{"users":null}' \
+           '{"users":["owner"]}' \
+           '{"users":[{}]}' \
+           '{"users":[{"paths":["/a"]}]}' \
+           '{"users":[{"name":""}]}' \
+           '{"users":[{"name":7}]}' \
+           '{"users":[{"name":"Owner X"}]}' \
+           '{"users":[{"name":"owner\n"}]}' \
+           '{"users":[{"name":"owner","path":["/a"]}]}' \
+           '{"users":[{"name":"owner","paths":"/a"}]}' \
+           '{"users":[{"name":"owner","paths":null}]}' \
+           '{"users":[{"name":"owner","paths":[7]}]}' \
+           '{"users":[{"name":"owner","paths":[""]}]}' \
+           '{"users":[{"name":"owner","paths":["rel/x"]}]}' \
+           '{"users":[{"name":"owner","paths":["/"]}]}' \
+           '{"users":[{"name":"owner","paths":["/a/"]}]}' \
+           '{"users":[{"name":"owner","paths":["/a//b"]}]}' \
+           '{"users":[{"name":"owner","paths":["/a/./b"]}]}' \
+           '{"users":[{"name":"owner","paths":["/a/.."]}]}' \
+           '{"users":[{"name":"owner","paths":["/a\nb"]}]}'; do
+  r=$(_m "$bad")
+  if [ "$r" -ne 0 ] && grep -q 'users' "$T/merge.err"; then pass "S9: refused $bad"
+  else fail "S9: not refused (rc=$r): $bad: $(cat "$T/merge.err")"; fi
+done
+r=$(_m '{"users":[{"name":"owner","paths":["/opt/a..b/.hidden","/usr/local/bin/door"]}]}')
+if [ "$r" -eq 0 ]; then pass "S9: dots inside a component are fine"
+else fail "S9: a sound paths list was refused: $(cat "$T/merge.err")"; fi
+
+echo "=== S10/S11: a name declared twice ==="
+r=$(_m2 '{"users":[{"name":"owner","paths":["/a"]}]}' '{"users":[{"name":"owner","paths":["/b"]}]}')
+if [ "$r" != 0 ] && [ "$r" != first-failed ] && grep -q 'owner' "$T/merge.err" \
+   && [ "$(_users)" = '[{"name":"owner","paths":["/a"]}]' ]; then
+  pass "S10: different paths across fragments refused, descriptor untouched"
+else fail "S10: rc=$r users=$(_users): $(cat "$T/merge.err")"; fi
+r=$(_m '{"users":[{"name":"owner","paths":["/a"]},{"name":"owner"}]}')
+if [ "$r" -ne 0 ] && grep -q 'owner' "$T/merge.err"; then pass "S10: different paths within one fragment refused"
+else fail "S10: in-fragment conflict not refused (rc=$r)"; fi
+r=$(_m2 '{"users":[{"name":"owner","paths":["/a"]}]}' '{"users":[{"name":"owner","paths":["/a"]}]}')
+if [ "$r" = 0 ] && [ "$(_users)" = '[{"name":"owner","paths":["/a"]}]' ]; then
+  pass "S11: the identical entry twice merges into one"
+else fail "S11: rc=$r users=$(_users): $(cat "$T/merge.err")"; fi
+
+echo "=== S12: rc test's live checks cover users[] (guest-declared-checks.py) ==="
+# _dc MODE DESCRIPTOR_JSON -- run the checks with no process for any user and a
+# locked shadow entry for 'owner'; sets OUT, DRC.
+_dc() {
+  printf '%s\n' "$2" > "$T/dc.json"
+  OUT=$(python3 -I - "${REPO_ROOT}/share/rip-cage/guest-declared-checks.py" "$T/dc.json" "$1" 2>&1 <<'PY'
+import io, pwd, sys, types
+g = {"__name__": "dc"}
+with open(sys.argv[1]) as f:
+    exec(compile(f.read(), "dc", "exec"), g)
+g["DESCRIPTOR"] = sys.argv[2]
+pwd.getpwnam = lambda u: types.SimpleNamespace(pw_uid=1000 if u == "agent" else 4242, pw_gid=1000 if u == "agent" else 4242)
+g["procs"] = lambda uid: []
+g["open"] = lambda p, *a: io.StringIO("owner:!:1::::::\n") if p == "/etc/shadow" else open(p, *a)
+sys.argv = ["dc", sys.argv[3]]
+sys.exit(g["main"]())
+PY
+  )
+  DRC=$?
+}
+_dc root '{"users":[{"name":"owner"}]}'
+if [ "$DRC" -eq 0 ] && grep -q '^SKIP .*declared-live: owner processes — .*users\[\]' <<<"$OUT" \
+   && grep -q '^PASS .*declared-live: owner password locked' <<<"$OUT" && ! grep -q '^FAIL' <<<"$OUT"; then
+  pass "S12: root mode checks a users[]-only owner's password and says why it skips processes"
+else fail "S12: root mode rc=$DRC: $OUT"; fi
+_dc agent '{"users":[{"name":"owner"}]}'
+if [ "$DRC" -eq 0 ] && grep -q '^SKIP .*declared-live: owner isolation.*users\[\]' <<<"$OUT" && ! grep -q '^FAIL' <<<"$OUT"; then
+  pass "S12: agent mode says why it skips a users[]-only owner"
+else fail "S12: agent mode rc=$DRC: $OUT"; fi
+_dc root '{"users":[{"name":"owner"}],"daemons":[{"name":"d","user":"owner"}]}'
+if [ "$DRC" -eq 1 ] && grep -q '^FAIL .*declared-live: owner running' <<<"$OUT" \
+   && [ "$(grep -c 'password locked' <<<"$OUT")" = 1 ]; then
+  pass "S12: an owner an entry also names still needs a process, and is checked once"
+else fail "S12: entry-named owner rc=$DRC: $OUT"; fi
+_dc root '{"users":[]}'
+if [ "$DRC" -eq 0 ] && [ -z "$OUT" ]; then pass "S12: no declared user, no output"
+else fail "S12: empty users[] rc=$DRC: $OUT"; fi
+
 echo ""
 if [ "$FAILURES" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "$FAILURES FAILURE(S)"; exit 1
