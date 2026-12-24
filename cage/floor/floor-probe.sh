@@ -72,9 +72,10 @@
 #                            does not own. rc up sets it as guest root before
 #                            every other step (rip-cage-sk79.17).
 #   declared-user <name>     Present only when the boot descriptor declares a
-#   declared-user-hooks      `user` (rip-cage-sk79 D2/D6): the user is a separate,
-#   exec-reach               non-root user with a private /home child; no hook of
-#                            a declared-user entry names /tmp; and no name on the
+#   declared-user-hooks      user, by users[] or an entry's `user` (rip-cage-sk79
+#   exec-reach               D2/D6, sk79.19): the user is a separate, non-root
+#                            user with a private /home child; no hook of a
+#                            declared-user entry names /tmp; and no name on the
 #                            fixed PATH reaches an agent-controlled node. Guards
 #                            the recipe's own `useradd` and its boot fragment.
 #   bd-wrapper               /usr/local/bin/bd is a script and /usr/local/bin/bd-real
@@ -614,13 +615,21 @@ fi
 
 # ---------------------------------------------------------------------------
 # declared-user <name>, declared-user-hooks <entry>, exec-reach (the boot
-# descriptor's daemons[].user and multiplexers[].user; rip-cage-sk79 D2, D6,
-# rip-cage-sk79.5.5)
+# descriptor's users[].name, daemons[].user and multiplexers[].user;
+# rip-cage-sk79 D2, D6, rip-cage-sk79.5.5, rip-cage-sk79.19)
 # ---------------------------------------------------------------------------
 # rc up starts an entry that carries `user` after init, as guest root dropping
-# straight to that user (share/rip-cage/guest-launch-declared.py). These checks
-# are the floor's half on the built image; the launcher re-checks the passwd
-# half itself. An image that declares no user prints none of these lines.
+# straight to that user (share/rip-cage/guest-launch-declared.py). users[]
+# declares a user that no entry runs as (a setuid door's target); nothing is
+# started for it. These checks are the floor's half on the built image; the
+# launcher re-checks the passwd half for the entries it starts. They run over
+# the union of the three name sources, and an image that declares no user
+# prints none of these lines.
+#
+# declared-user users[]: fails, and only then prints, when users[] is not a list
+# of {name, paths?} with normalised absolute paths: an entry the probe cannot
+# read must not read as "no user". rc-boot-merge refuses the same shapes, but a
+# Dockerfile can write boot.json without it.
 #
 # declared-user: in passwd; not root, uid not 0 and not agent's; primary gid
 # not 0 and not agent's; home a direct child of /home, owned by the user, mode
@@ -645,7 +654,24 @@ fi
 # agent's tree today (examples/dotpi-factory).
 _rc_floor_du_names=""
 if [ -f "$_rc_floor_descriptor" ]; then
-  _rc_floor_du_names=$(jq -r '[(.daemons // [])[], (.multiplexers // [])[]] | map(select(type == "object") | .user // empty) | unique | .[]' "$_rc_floor_descriptor" 2>/dev/null || echo "")
+  _rc_floor_du_bad=$(jq -r '
+      if (has("users") | not)
+         or ((.users | type) == "array"
+             and (.users | all(
+                   type == "object"
+                   and ((keys - ["name", "paths"]) | length) == 0
+                   and ((.name | type) == "string") and (.name | test("^[a-z_][a-z0-9_-]*$"))
+                   and (.name | test("[[:cntrl:]]") | not)
+                   and ((has("paths") | not)
+                        or ((.paths | type) == "array"
+                            and (.paths | all(type == "string" and startswith("/")
+                                 and (test("[[:cntrl:]]|//|/$|(^|/)\\.\\.?(/|$)") | not))))))))
+      then empty else "bad" end' "$_rc_floor_descriptor" 2>/dev/null || echo bad)
+  if [ -n "$_rc_floor_du_bad" ]; then
+    check "declared-user users[]" "fail" "users[] is not a list of {name, paths} with normalised absolute paths — fix the fragment that declares it (rc-boot-merge)"
+  fi
+  _rc_floor_du_names=$(jq -r '[ ((.daemons // [])[], (.multiplexers // [])[] | objects | .user // empty),
+      ((.users // []) | arrays | .[] | objects | .name | strings) ] | unique | .[]' "$_rc_floor_descriptor" 2>/dev/null || echo "")
 fi
 if [ -n "$_rc_floor_du_names" ]; then
   _rc_floor_agent_uid=$(id -u 2>/dev/null || echo "")

@@ -9,7 +9,7 @@
 #
 # WHY THIS EXISTS AND WHY IT IS NOT "AUTO-WIRING" (ADR-005 D12): the merge rule
 # is mechanical and identical every run — append each fragment's daemons,
-# multiplexers and owned_dirs, replace a tools[] entry of the same name. What to declare stays
+# multiplexers, owned_dirs and users, replace a tools[] entry of the same name. What to declare stays
 # entirely the composing agent's judgment; this tool names no tool and blesses
 # none. Without it every recipe would copy-paste the same 200-character jq
 # expression, where one typo silently drops a daemon.
@@ -91,15 +91,45 @@ for _frag in "$@"; do
     exit 1
   fi
 
+  # users[] (rip-cage-sk79.19): declared users with no boot entry of their own,
+  # e.g. a setuid door's target. The floor probe re-checks this shape and the
+  # passwd properties on the built image.
+  if ! jq -e '(has("users") | not)
+        or ((.users | type) == "array"
+            and (.users | all(
+                  type == "object"
+                  and ((keys - ["name", "paths"]) | length) == 0
+                  and ((.name | type) == "string") and (.name | test("^[a-z_][a-z0-9_-]*$"))
+                  and (.name | test("[[:cntrl:]]") | not)
+                  and ((has("paths") | not)
+                       or ((.paths | type) == "array"
+                           and (.paths | all(type == "string" and startswith("/")
+                                and (test("[[:cntrl:]]|//|/$|(^|/)\\.\\.?(/|$)") | not))))))))' "$_frag" >/dev/null 2>&1; then
+    echo "rc-boot-merge: ERROR: fragment '$_frag' has a users that is not a list of {\"name\": NAME, \"paths\": [\"/abs/path\", ...]} (name a passwd user name; paths optional, each absolute and normalised: no '..', no empty or '.' component, no trailing slash; no other keys)." >&2
+    exit 1
+  fi
+  _clash=$(jq -r -s '[(.[0].users // [])[], (.[1].users // [])[]] | group_by(.name)
+      | map(select((map(.paths // []) | unique | length) > 1) | .[0].name) | join(", ")' "$DESC" "$_frag") || {
+    echo "rc-boot-merge: ERROR: cannot compare the users[] of '$_frag' with '$DESC'." >&2
+    exit 1
+  }
+  if [ -n "$_clash" ]; then
+    echo "rc-boot-merge: ERROR: fragment '$_frag' declares users[] name '$_clash' twice with different paths. Declare each user once, with all its paths." >&2
+    exit 1
+  fi
+
   _out="${DESC}.merging.$$"
-  # daemons/multiplexers/owned_dirs append; tools replace-by-name (so an extension can give
-  # an existing tool a launch wrapper without duplicating its entry).
+  # daemons/multiplexers/owned_dirs append; users append, an identical entry once;
+  # tools replace-by-name (so an extension can give an existing tool a launch
+  # wrapper without duplicating its entry).
   if ! jq -s '
         .[0] as $b | .[1] as $f
         | $b
         | .daemons      = (($b.daemons      // []) + ($f.daemons      // []))
         | .multiplexers = (($b.multiplexers // []) + ($f.multiplexers // []))
         | .owned_dirs   = (($b.owned_dirs   // []) + ($f.owned_dirs   // []))
+        | .users        = (reduce (($b.users // []) + ($f.users // []))[] as $u
+            ([]; if any(.[]; .name == $u.name) then . else . + [$u] end))
         | .tools        = (
             [ ($b.tools // [])[]
               | . as $t
