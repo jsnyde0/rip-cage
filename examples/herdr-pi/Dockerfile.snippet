@@ -22,12 +22,12 @@ USER root
 # Generates herdr's pi extension via its own public CLI (never hand-authored),
 # then relocates the generated file to a root-owned cage path — only the
 # LOCATION is cage-dictated, the content is 100% herdr-generated. herdr's CLI
-# writes to <PI_CODING_AGENT_DIR>/extensions/, defaulting to ~/.pi/agent/extensions/
-# when unset; inside this root build stage that resolves under /root, which
-# stays mode 0700 (root-only) in the final image — no cleanup needed, the
-# agent user can never read it.
+# writes to <PI_CODING_AGENT_DIR>/extensions/, and the pi recipe sets that variable to
+# the agent's own dir, where extensions/ does not exist until boot. So this RUN points
+# it under /root, which stays mode 0700 (root-only) in the final image — no cleanup
+# needed, the agent user can never read it.
 RUN mkdir -p /root/.pi/agent/extensions /etc/rip-cage/pi/herdr-ext \
-    && herdr integration install pi \
+    && PI_CODING_AGENT_DIR=/root/.pi/agent herdr integration install pi \
     && cp /root/.pi/agent/extensions/herdr-agent-state.ts /etc/rip-cage/pi/herdr-ext/ \
     && chown -R root:root /etc/rip-cage/pi/herdr-ext \
     && chmod 0644 /etc/rip-cage/pi/herdr-ext/herdr-agent-state.ts

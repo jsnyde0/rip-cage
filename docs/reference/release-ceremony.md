@@ -29,7 +29,7 @@ The image pins what it installs ([ADR-005](../decisions/ADR-005-ecosystem-tools.
 
 ```bash
 npm view @anthropic-ai/claude-code dist-tags.latest                          # CLAUDE_CODE_VERSION
-npm view @mariozechner/pi-coding-agent dist-tags.latest                      # PI_VERSION
+npm view @earendil-works/pi-coding-agent dist-tags.latest                    # PI_VERSION
 docker buildx imagetools inspect debian:trixie | awk '/^Digest:/{print $2}'  # DEBIAN_IMAGE digest
 ```
 

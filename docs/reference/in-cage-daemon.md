@@ -171,7 +171,7 @@ correctly, which is easy to get wrong.
 | Agent class | Reach mechanism |
 |---|---|
 | MCP-capable (Claude Code) | an `mcpServers` entry in the image's `settings.json`, written by your Dockerfile |
-| Bash-only (pi — no MCP bridge) | the daemon's **own CLI over the bash tool** |
+| Bash-only (pi, by choice: ADR-019 D9) | the daemon's **own CLI over the bash tool** |
 
 A daemon that wants to serve bash-only agents must ship a CLI; an MCP endpoint
 alone is not enough (ADR-019 D9).

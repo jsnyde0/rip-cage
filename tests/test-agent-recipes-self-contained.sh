@@ -65,7 +65,7 @@ _snippet_checks() { # TOOL PACKAGE ENVVAR ("-": the recipe sets no ENV) CONTEXT
   [[ -z "$missing" ]] && pass "S12 ${t} snippet COPYs only paths that exist in its build context" || fail "S12 ${t}" "missing from ${ctx}:${missing}"
 }
 _snippet_checks claude @anthropic-ai/claude-code CLAUDE_CONFIG_DIR "$REPO"
-_snippet_checks pi @mariozechner/pi-coding-agent PI_CODING_AGENT_DIR "$REPO"
+_snippet_checks pi @earendil-works/pi-coding-agent PI_CODING_AGENT_DIR "$REPO"
 _snippet_checks codex @openai/codex - "${REPO}/examples/codex"
 # S13: one node install block, byte-identical in every npm recipe, so floor + any
 # set of them installs node once (rip-cage-n7kw.11.8).

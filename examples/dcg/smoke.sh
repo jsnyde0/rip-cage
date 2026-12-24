@@ -314,8 +314,8 @@ fi
 unset _pi4b_result
 
 # Guard-parity checks (5a/5b/5c) — exec-field coverage
-PI_DIST_BASH="/usr/lib/node_modules/@mariozechner/pi-coding-agent/dist/core/tools/bash.js"
-PI_DIST_INDEX="/usr/lib/node_modules/@mariozechner/pi-coding-agent/dist/core/tools/index.js"
+PI_DIST_BASH="/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/tools/bash.js"
+PI_DIST_INDEX="/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/tools/index.js"
 
 SENTINEL_OK=false
 if [[ ! -f "$PI_DIST_BASH" ]]; then
@@ -356,17 +356,27 @@ if [[ "$SENTINEL_OK" == "true" ]]; then
     check "DCG-PI-PARITY-5c allToolNames index.js exists" "fail" \
       "missing: $PI_DIST_INDEX"
   else
+    # powershell is known only while it is seen to be built from bash's own schema (field
+    # `command`), which 5a and 5b read; otherwise it counts as unexpected.
     KNOWN_TOOLS="read bash edit write grep find ls"
     UNEXPECTED=""
-    TOOLNAMES_LINE=$(grep 'allToolNames' "$PI_DIST_INDEX" 2>/dev/null | grep 'new Set' | head -1)
+    PI_DIST_PWSH="${PI_DIST_BASH%/*}/powershell.js"
+    if grep -qE 'createShellToolDefinition.* from "\./bash\.js"' "$PI_DIST_PWSH" 2>/dev/null \
+       && ! grep -qE 'parameters|[Ss]chema|Type\.' "$PI_DIST_PWSH"; then
+      KNOWN_TOOLS="${KNOWN_TOOLS} powershell"
+    fi
+    # The Set literal spans lines in pi 1.x: join the file, then cut the literal out.
+    TOOLNAMES_LINE=$(tr '\n' ' ' < "$PI_DIST_INDEX" 2>/dev/null | grep -oE 'allToolNames = new Set\(\[[^]]*\]' | head -1)
     if [[ -z "$TOOLNAMES_LINE" ]]; then
       check "DCG-PI-PARITY-5c allToolNames definition found in index.js" "fail" \
         "allToolNames Set definition not found in $PI_DIST_INDEX — re-verify dcg-gate exec-field coverage"
     else
+      # Every entry counts, whatever its spelling: a digit, a capital or a `...spread`
+      # skipped here would be a tool nobody checked.
       PARSED_NAMES=()
       while IFS= read -r tool_nm; do
-        PARSED_NAMES+=("$tool_nm")
-      done < <(echo "$TOOLNAMES_LINE" | grep -oE '"[a-z_-]+"' | tr -d '"')
+        [[ -n "$tool_nm" ]] && PARSED_NAMES+=("$tool_nm")
+      done < <(echo "$TOOLNAMES_LINE" | sed -e 's/.*\[//' -e 's/\]$//' | tr ',' '\n' | tr -d "\"' ")
 
       PARSED_HAS_BASH=false
       for pn in "${PARSED_NAMES[@]+"${PARSED_NAMES[@]}"}"; do
