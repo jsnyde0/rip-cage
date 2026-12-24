@@ -205,14 +205,14 @@ rm -f "$ENV_DUMP"
 # L4 -- macOS has no timeout(1); perl alarm bounds the call.
 CL_OUT="${T}/claude.out"
 gexec 180 bash -lc 'command -v claude >&2; claude -p "Reply with exactly the word ok and nothing else. Do not use tools."' \
-  > "$CL_OUT" 2>&1
+  > "$CL_OUT" 2> "${CL_OUT}.err"   # apart: `command -v` alone must not count as a reply
 cl_rc=$?
-if grep -qF -f "$TOKFILE" "$CL_OUT"; then
+if grep -qF -f "$TOKFILE" "$CL_OUT" "${CL_OUT}.err"; then
   fail "L4 claude -p output contains the real token (not shown)"
 elif [[ $cl_rc -eq 0 && -s "$CL_OUT" ]]; then
   pass "L4 claude -p exit 0, output: $(head -c 200 "$CL_OUT" | tr '\n' ' ')"
 else
-  fail "L4 claude -p exit ${cl_rc}" "output: $(head -c 400 "$CL_OUT" | tr '\n' ' ')"
+  fail "L4 claude -p exit ${cl_rc}" "output: $(cat "$CL_OUT" "${CL_OUT}.err" | head -c 400 | tr '\n' ' ')"
 fi
 
 # E1-E2 (rip-cage-q146): the template leaves network.strict at msb's default

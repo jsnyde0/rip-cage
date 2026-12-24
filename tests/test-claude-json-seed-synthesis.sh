@@ -290,7 +290,11 @@ fi
 if [[ "$NP_LIVE" == "true" ]]; then
   echo ""
   echo "=== V8: no mount at /home/agent/.claude.json ==="
-  if msb exec "$NP_NAME" -- sh -c 'grep -q " /home/agent/.claude.json " /proc/mounts' >/dev/null 2>&1; then
+  V8_RC=0
+  V8_MOUNTS=$(msb exec "$NP_NAME" -- cat /proc/mounts 2>/dev/null) || V8_RC=$?
+  if [[ $V8_RC -ne 0 ]] || ! grep -q ' / ' <<<"$V8_MOUNTS"; then
+    fail "V8: cannot read /proc/mounts in the cage (exit ${V8_RC})"
+  elif grep -q " /home/agent/.claude.json " <<<"$V8_MOUNTS"; then
     fail "V8: the cage mounts something at /home/agent/.claude.json"
   else
     pass "V8: no mount at /home/agent/.claude.json"

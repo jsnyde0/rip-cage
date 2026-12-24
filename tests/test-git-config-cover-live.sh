@@ -134,20 +134,21 @@ fi
 
 for _pair in "C2:/workspace:${WS}:${WS_CFG_BEFORE}" "C3:/other:${OTHER}:${OTHER_CFG_BEFORE}"; do
   IFS=: read -r _id _gdir _hdir _before <<<"$_pair"
-  out=$(g 30 "git -C ${_gdir} config core.fsmonitor 'touch /tmp/rsh92' 2>&1; echo rc=\$?")
+  # probe=ok: git can read this repo's config here, so a refused write means something.
+  out=$(g 30 "git -C ${_gdir} config --get core.bare >/dev/null && echo probe=ok; git -C ${_gdir} config core.fsmonitor 'touch /tmp/rsh92' 2>&1; echo rc=\$?")
   after=$(cksum < "${_hdir}/.git/config")
-  if [[ "$out" != *"rc=0"* && "$after" == "$_before" ]]; then
-    pass "${_id} ${_gdir}: core.fsmonitor write refused, host config unchanged ($(head -1 <<<"$out"))"
+  if grep -qx 'probe=ok' <<<"$out" && grep -qx 'rc=[1-9][0-9]*' <<<"$out" && [[ "$after" == "$_before" ]]; then
+    pass "${_id} ${_gdir}: core.fsmonitor write refused, host config unchanged ($(sed -n 2p <<<"$out"))"
   else
     fail "${_id} ${_gdir}: core.fsmonitor write" "out='${out}' host config changed: $([[ "$after" == "$_before" ]] && echo no || echo yes)"
   fi
 done
 
-out=$(g 30 "git -C /other config --worktree core.fsmonitor 'touch /tmp/rsh92' 2>&1; echo rc=\$?")
+out=$(g 30 "git -C /other config --worktree --get rc.test >/dev/null && echo probe=ok; git -C /other config --worktree core.fsmonitor 'touch /tmp/rsh92' 2>&1; echo rc=\$?")
 after=$(cksum < "${OTHER}/.git/config.worktree")
-if [[ "$out" != *"rc=0"* && "$after" == "$OTHER_WTCFG_BEFORE" ]] \
+if grep -qx 'probe=ok' <<<"$out" && grep -qx 'rc=[1-9][0-9]*' <<<"$out" && [[ "$after" == "$OTHER_WTCFG_BEFORE" ]] \
     && ! git -C "$OTHER" config --get core.fsmonitor >/dev/null; then
-  pass "C8 /other: git config --worktree core.fsmonitor refused, host config.worktree unchanged ($(head -1 <<<"$out"))"
+  pass "C8 /other: git config --worktree core.fsmonitor refused, host config.worktree unchanged ($(sed -n 2p <<<"$out"))"
 else
   fail "C8 /other: config.worktree write" "out='${out}' host config.worktree changed: $([[ "$after" == "$OTHER_WTCFG_BEFORE" ]] && echo no || echo yes)"
 fi

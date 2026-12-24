@@ -58,10 +58,12 @@ for spec in \
   "W3:/root/.local/bin/uv" \
   "W3:/root/.local/bin/uvx"; do
   id="${spec%%:*}"; path="${spec#*:}"
-  if out=$(_root "test -e '$path' && du -sh '$path'"); then
-    fail "$id $path is absent" "$out"
-  else
+  # /usr/local/bin/uv is the known-present path: a dead `docker run` is not absence.
+  if out=$(_root "test -e /usr/local/bin/uv || exit 3; if test -e '$path'; then du -sh '$path'; exit 1; fi; echo absent") \
+      && [[ "$out" == *absent ]]; then
     pass "$id $path is absent"
+  else
+    fail "$id $path is absent" "${out:-probe failed}"
   fi
 done
 
@@ -104,11 +106,14 @@ fi
 echo "=== L1: each removal rides its install layer ==="
 # A RUN that removes the npm cache or bun's @oven packages must also be the
 # RUN that installs with npm; otherwise the bytes sit in an earlier layer.
-hist=$(docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" 2>&1)
+hist_rc=0
+hist=$(docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" 2>&1) || hist_rc=$?
 stray=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*(/root/\.npm|@oven|koffi)' | grep -v 'npm install' || true)
 # Docs, man pages and translations leave by dpkg config, never by a later rm.
 stray+=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*/usr/share/(doc|man|locale|info)' || true)
-if [[ -z "$stray" ]]; then
+if [[ $hist_rc -ne 0 || "$hist" != *"npm install"* ]]; then
+  fail "L1 cannot read the image's layer history" "exit ${hist_rc}, or no npm install layer in it"
+elif [[ -z "$stray" ]]; then
   pass "L1 no layer removes npm leftovers apart from its install"
 else
   fail "L1 no layer removes npm leftovers apart from its install" "$(printf '%s' "$stray" | cut -c1-200)"

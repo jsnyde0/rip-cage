@@ -97,24 +97,30 @@ OR_VAL=$(cat "${SECRETS}/OPENROUTER")
 
 LOGS="${T}/system.log"
 perl -e 'alarm shift; exec @ARGV' 60 msb logs "$NAME" --source system < /dev/null > "$LOGS" 2>&1
-if [[ -s "$LOGS" ]]; then
+logs_rc=$?
+if [[ $logs_rc -eq 0 && -s "$LOGS" ]]; then
   pass "T2 positive control: msb logs returned $(wc -l < "$LOGS" | tr -d ' ') lines"
 else
-  fail "T2 positive control" "msb logs returned nothing, so T3 would pass vacuously"
+  fail "T2 positive control" "msb logs exit ${logs_rc} or returned nothing, so T3 would pass vacuously"
 fi
 
 if grep -qF -e "$CCTOK_VAL" -e "$OR_VAL" "$LOGS"; then
   fail "T3 a fake secret value is in the msb system log" "$(grep -cF -e "$CCTOK_VAL" -e "$OR_VAL" "$LOGS") line(s)"
+elif [[ $logs_rc -ne 0 || ! -s "$LOGS" ]]; then
+  fail "T3 absence not proven" "msb logs exit ${logs_rc} or returned nothing"
 else
   pass "T3 no fake secret value in the msb system log"
 fi
 
 INSPECT="${T}/inspect.json"
 perl -e 'alarm shift; exec @ARGV' 60 msb inspect "$NAME" < /dev/null > "$INSPECT" 2>&1
-if [[ -s "$INSPECT" ]] && ! grep -qF -e "$CCTOK_VAL" -e "$OR_VAL" "$INSPECT"; then
-  pass "T4 no fake secret value in msb inspect output"
+insp_rc=$?
+if grep -qF -e "$CCTOK_VAL" -e "$OR_VAL" "$INSPECT"; then
+  fail "T4 msb inspect" "a fake secret value present"
+elif [[ $insp_rc -ne 0 ]] || ! grep -qF "$NAME" "$INSPECT"; then
+  fail "T4 msb inspect" "exit ${insp_rc} or output does not name the cage, so absence is not proven"
 else
-  fail "T4 msb inspect" "empty output or a fake secret value present"
+  pass "T4 no fake secret value in msb inspect output"
 fi
 
 echo ""
