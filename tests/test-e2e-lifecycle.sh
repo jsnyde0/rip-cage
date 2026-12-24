@@ -260,11 +260,24 @@ _RC_TEST_KNOWN_EXCEPTIONS='CAGE_HOST_ADDR resolves|DNS resolution \(github\.com\
 _rc_test_unexpected_fails() {
   grep '^FAIL' "$1" | grep -vE "$_RC_TEST_KNOWN_EXCEPTIONS" || true
 }
+# _rc_test_unfinished_suites OUTPUT_FILE -- name each suite whose closing line is
+# absent. A suite that dies half-way makes `rc test` exit 1 with no FAIL line of
+# its own, and a known-exception FAIL from another suite would then explain the
+# exit away (rip-cage-0q4y). Three suites share the "=== Results:" ending.
+_rc_test_unfinished_suites() {
+  local _n
+  grep -q '^=== Floor: [0-9]' "$1" || echo "floor-probe.sh"
+  _n=$(grep -c '^=== Results: [0-9]' "$1" || true)
+  [[ "$_n" -eq 3 ]] || echo "one of test-safety-stack.sh, test-skills.sh, test-bd-roundtrip.sh (${_n} of 3 Results lines)"
+  grep -qE '^=== Recipe Smoke Summary: |^INFO: .*recipe smoke tests' "$1" || echo "run-recipe-smokes.sh"
+  grep -qE '^host-tool checks: [0-9]' "$1" || echo "test-host-tool.sh"
+}
 _rc_test_only_known_exceptions_failed() {
   local outfile="$1" status="$2" real_fails
   # A PASS numbered past [0] is in-guest; a non-zero exit needs a FAIL line that explains it.
   grep -qE '^PASS +\[[1-9]' "$outfile" || return 1
   [[ "$status" -eq 0 ]] || grep -q '^FAIL' "$outfile" || return 1
+  [[ -z "$(_rc_test_unfinished_suites "$outfile")" ]] || return 1
   real_fails=$(_rc_test_unexpected_fails "$outfile")
   [[ -z "$real_fails" ]]
 }
@@ -434,7 +447,7 @@ if _rc_test_only_known_exceptions_failed /tmp/rc-e2e-rctest.out "$rctest_rc"; th
   check "rc test passes in-container suites (documented fixture-scoped exceptions excluded, rip-cage-tsf2.1 + rip-cage-6v34.10)" "pass"
 else
   check "rc test passes in-container suites" "fail" \
-    "rc test exit ${rctest_rc}; unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest.out | tr '\n' ';') (see /tmp/rc-e2e-rctest.out)"
+    "rc test exit ${rctest_rc}; unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest.out | tr '\n' ';'); unfinished suite(s): $(_rc_test_unfinished_suites /tmp/rc-e2e-rctest.out | tr '\n' ';') (see /tmp/rc-e2e-rctest.out)"
 fi
 
 # Check 8: the cage's source-path label matches realpath of TEST_WS.
@@ -885,7 +898,7 @@ if _rc_test_only_known_exceptions_failed /tmp/rc-e2e-rctest2.out "$rctest_rc"; t
   check "rc test passes after restart (documented fixture-scoped exceptions excluded, rip-cage-tsf2.1 + rip-cage-6v34.10)" "pass"
 else
   check "rc test passes after restart" "fail" \
-    "rc test exit ${rctest_rc}; unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest2.out | tr '\n' ';') (see /tmp/rc-e2e-rctest2.out)"
+    "rc test exit ${rctest_rc}; unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest2.out | tr '\n' ';'); unfinished suite(s): $(_rc_test_unfinished_suites /tmp/rc-e2e-rctest2.out | tr '\n' ';') (see /tmp/rc-e2e-rctest2.out)"
 fi
 
 # Check 16: Resume TTY guard (regression guard for 2026-04-20 fix #3).
@@ -919,17 +932,18 @@ fi
 # Check 17: CA ABSENCE guard (pure SNI router has no CA — rip-cage-ta1o.1 regression guard)
 # The pure destination router does NOT terminate TLS — no CA cert, no NODE_EXTRA_CA_CERTS.
 # Asserts absence of rip-cage CA infrastructure (the old mitmproxy MITM path is gone).
-env_out=$(msb exec "$CONTAINER_NAME" -- env 2>/dev/null || true)
-ca_cert_present=0
-if msb exec "$CONTAINER_NAME" -- test -f /usr/local/share/ca-certificates/rip-cage-proxy.crt 2>/dev/null; then
-  ca_cert_present=1
-fi
-node_ca_set=$(echo "$env_out" | grep "^NODE_EXTRA_CA_CERTS=" | head -1 | cut -d= -f2- || true)
-if [[ -z "$node_ca_set" && "$ca_cert_present" -eq 0 ]]; then
+# One exec answers it all; "probe=ok" proves it ran and that `test -f` sees a
+# file every image carries (rip-cage-0q4y).
+# shellcheck disable=SC2016  # expands in the guest shell, not here
+ca_out=$(msb exec "$CONTAINER_NAME" -- sh -c '
+  test -f /etc/rip-cage/release && echo "probe=ok"
+  echo "node_ca=${NODE_EXTRA_CA_CERTS:-}"
+  test -f /usr/local/share/ca-certificates/rip-cage-proxy.crt; echo "crt=$?"' < /dev/null 2>/dev/null || true)
+if grep -qx 'probe=ok' <<<"$ca_out" && grep -qx 'node_ca=' <<<"$ca_out" && grep -qx 'crt=1' <<<"$ca_out"; then
   check "CA absent: no NODE_EXTRA_CA_CERTS, no rip-cage-proxy.crt (pure SNI router, no MITM)" "pass"
 else
   check "CA absent: no NODE_EXTRA_CA_CERTS, no rip-cage-proxy.crt (pure SNI router, no MITM)" "fail" \
-    "NODE_EXTRA_CA_CERTS='${node_ca_set:-<unset>}' rip-cage-proxy.crt_present=$ca_cert_present"
+    "want probe=ok, node_ca= (empty), crt=1; got: $(tr '\n' ' ' <<<"$ca_out")"
 fi
 
 # -----------------------------------------------------------------------------

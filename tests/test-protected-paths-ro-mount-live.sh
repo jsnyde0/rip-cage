@@ -146,8 +146,9 @@ fi
 _sib=$(gexec -- cat /mnt/ro/visible.txt)
 if [[ "$_sib" == "visible" ]]; then pass "C3 the sibling reads its content"; else fail "C3 the sibling reads its content" "'${_sib}'"; fi
 
-_w=$(gexec -u root -- sh -c 'echo x > /mnt/ro/written-by-guest && echo WROTE');
-if [[ "$_w" != *WROTE* && ! -e "${RO}/written-by-guest" ]]; then
+# probe=ok: guest root writes elsewhere and sees the mount, so the refusal is the mount's.
+_w=$(gexec -u root -- sh -c 'echo x > /tmp/c4-probe && test -r /mnt/ro/visible.txt && echo probe=ok; echo x > /mnt/ro/written-by-guest; echo "write=$?"')
+if grep -qx 'probe=ok' <<<"$_w" && grep -qx 'write=[1-9][0-9]*' <<<"$_w" && [[ ! -e "${RO}/written-by-guest" ]]; then
   pass "C4 a write into the ro mount fails, even as guest root"
 else
   fail "C4 a write into the ro mount fails" "'${_w}'"
