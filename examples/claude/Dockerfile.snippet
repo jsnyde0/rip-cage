@@ -36,7 +36,8 @@ RUN command -v npm >/dev/null 2>&1 || { \
 
 # Claude Code — bounded retry loop survives transient registry flakiness. The npm
 # download cache goes in the same RUN (a later rm only hides bytes, rip-cage-pawn).
-ARG CLAUDE_CODE_VERSION=latest
+# Pinned (ADR-005 D3); bumped at a release (docs/reference/release-ceremony.md step 1b).
+ARG CLAUDE_CODE_VERSION=2.1.358
 RUN for i in 1 2 3; do \
       npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && break; \
       [ "$i" = 3 ] && exit 1; \
