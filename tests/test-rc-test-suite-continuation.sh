@@ -71,14 +71,23 @@ mkdir -p "$XDG_HOME"
 STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-rtc-stub-XXXXXX")
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
+# rip-cage-xnoq: an msb that cannot exec into the cage fails
+# every exec, the floor-probe presence test included.
+if [[ "${RTC_EXEC_DEAD:-0}" == 1 && "${1:-}" == exec ]]; then
+  echo "error: exec failed" >&2
+  exit 1
+fi
 case " $* " in
+  *" /usr/bin/true "*)
+    exit 0
+    ;;
   *" --version"*)
     echo "msb 0.8.5-stub"
     exit 0
     ;;
   *" inspect "*"--format json"*)
     cat <<JSON
-{"status":"Running","config":{"labels":{"rc.source.path":"${WS_SOURCE_PATH}"}}}
+{"status":"${RTC_STATUS:-Running}","config":{"labels":{"rc.source.path":"${WS_SOURCE_PATH}"}}}
 JSON
     exit 0
     ;;
@@ -317,6 +326,45 @@ if [[ "$T7B_EXIT" -ne 0 ]] && [[ "$(jq -r '.overall' <<<"$T7B_OUT" 2>/dev/null)"
   pass "T7b json arm: crashed preflight -> fail beads-host-dolt check, overall fail"
 else
   fail "T7b json arm: crashed preflight -> fail beads-host-dolt check, overall fail" "exit $T7B_EXIT; output: $T7B_OUT"
+fi
+
+# ---------------------------------------------------------------------------
+# T8 (rip-cage-xnoq): a cage that cannot be exec'd into is not an image without
+# the floor probe. Both FAIL; only the named cause differs.
+# ---------------------------------------------------------------------------
+echo ""
+echo "-- T8: the guest answers no (probe absent) vs the exec itself fails --"
+unset RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE3_EXIT RTC_SUITE4_EXIT RTC_SUITE5_EXIT
+T8_EXIT=0
+T8_OUT=$(RTC_SUITE0_EXIT=1 _run_rc_test 2>&1) || T8_EXIT=$?
+T8_LINE=$(grep 'floor: probe-present' <<<"$T8_OUT" || true)
+if [[ "$T8_EXIT" -ne 0 && "$T8_LINE" == FAIL*"has no /usr/local/lib/rip-cage/floor-probe.sh"*"rc build"* ]]; then
+  pass "T8a probe absent: FAIL names the image and rc build, exit non-zero"
+else
+  fail "T8a probe absent: FAIL names the image and rc build, exit non-zero" "exit=$T8_EXIT line=$T8_LINE"
+fi
+T8_EXIT=0
+T8_OUT=$(RTC_EXEC_DEAD=1 _run_rc_test 2>&1) || T8_EXIT=$?
+T8_LINE=$(grep 'floor: probe-present' <<<"$T8_OUT" || true)
+if [[ "$T8_EXIT" -ne 0 && "$T8_LINE" == FAIL*"could not be reached"*"unverified"*"rc up <project>"* ]]; then
+  pass "T8b exec fails: FAIL says the cage was not reached and names rc up, exit non-zero"
+else
+  fail "T8b exec fails: FAIL says the cage was not reached and names rc up, exit non-zero" "exit=$T8_EXIT line=$T8_LINE"
+fi
+if [[ -n "$T8_LINE" && "$T8_LINE" != *"rc build"* && "$T8_LINE" != *"this cage's image has no"* ]]; then
+  pass "T8c exec fails: the line blames neither the image nor asks for a rebuild"
+else
+  fail "T8c exec fails: the line blames neither the image nor asks for a rebuild" "$T8_LINE"
+fi
+# A stopped sandbox: msb exec boots a throwaway guest and exits 0, so every suite
+# would pass. The state is what fails the run.
+T8_EXIT=0
+T8_OUT=$(RTC_STATUS=Stopped _run_rc_test 2>&1) || T8_EXIT=$?
+T8_LINE=$(grep 'floor: probe-present' <<<"$T8_OUT" || true)
+if [[ "$T8_EXIT" -ne 0 && "$T8_LINE" == FAIL*"not running (state: exited)"*"rc up <project>"* ]]; then
+  pass "T8d stopped cage whose execs succeed: FAIL says it is not running, exit non-zero"
+else
+  fail "T8d stopped cage whose execs succeed: FAIL says it is not running, exit non-zero" "exit=$T8_EXIT line=$T8_LINE"
 fi
 
 echo ""
