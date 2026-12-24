@@ -218,6 +218,11 @@ else
   boot_cage bad "$BAD_TAG"
   # The cage is created -- this is init failing, not rc refusing -- so run init
   # itself and read its own exit status, which is the contract under test.
+  # rc up stopped the cage; msb exec on a stopped sandbox boots a throwaway
+  # kernel per call with fs.protected_hardlinks=0, so start it and set the
+  # sysctl as rc up does (rip-cage-sk79.17) before init's floor probe reads it.
+  msb start "$LIVE_CAGE" >/dev/null
+  msb exec "$LIVE_CAGE" -u root -- /usr/sbin/sysctl -w fs.protected_hardlinks=1 >/dev/null
   msb exec "$LIVE_CAGE" -- /usr/local/bin/init-rip-cage.sh >"$WORK/bad-init.log" 2>&1
   BAD_RC=$?
   if [[ "$BAD_RC" -ne 0 ]]; then
