@@ -13,8 +13,9 @@
 # RC_IMAGE.
 #
 # This catches accidents. It does not see a binary called by absolute path, a
-# test that resets PATH, or a build driven by a compose/bake file; run-host.sh's
-# start/end image comparison stays as the second line for those.
+# test that resets PATH, or a build whose tag sits in a file (known gaps:
+# docker buildx bake, docker compose build); run-host.sh's start/end image
+# comparison stays as the second line for those.
 set -uo pipefail
 
 tool="$1" real="$2" log="$3"
@@ -110,7 +111,7 @@ case "$tool $verb" in
   "docker push" | "docker image push")
     refuse "a test never publishes an image"
     ;;
-  "docker rmi" | "docker image rm" | "docker image remove" | "msb image rm" | "msb image remove")
+  "docker rmi" | "docker image rm" | "docker image remove" | "msb image rm" | "msb image remove" | "msb rmi")
     refuse_if_named remove ${positional[@]+"${positional[@]}"}
     # The same image named by its id: `docker rmi <id>` drops the tag with it.
     if [[ "$tool" == docker && ${#positional[@]} -gt 0 ]]; then

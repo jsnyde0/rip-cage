@@ -138,6 +138,9 @@ refused msb pull "$PROD"
 refused msb image pull "$PROD"
 refused msb image remove "$PROD"
 refused msb image rm "$PROD"
+refused msb rmi "$PROD"
+refused msb rmi -f rip-cage
+refused msb --debug rmi docker.io/library/"$PROD"
 refused msb image prune
 
 allowed docker tag "$PROD" scratch:1
@@ -160,6 +163,7 @@ allowed msb create "$PROD" --name c -t
 allowed msb exec c -- docker tag stub:1 "$PROD"
 allowed msb image inspect "$PROD" --format json
 allowed msb image rm scratch:1
+allowed msb rmi scratch:1
 
 _guarded docker exit7
 if [[ "$RC" -eq 7 && "$OUT" == $'out\nerr' ]]; then pass "W3 exit status and output pass through"; else fail "W3" "rc=$RC out='$OUT'"; fi

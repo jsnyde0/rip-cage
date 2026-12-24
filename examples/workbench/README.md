@@ -16,7 +16,7 @@ A named volume in map form, owned by the agent user (`uid: 1000`, `gid: 1000`), 
 
 ## 3. The forge credential
 
-A `secrets:` entry for `GH_TOKEN` allowed to `github.com`, plus the two egress lines. The declarations, the token file and the reason they are two separate declarations: [egress.md, Worked example](../../docs/reference/egress.md#worked-example-pushing-to-github-over-https). `github.com` carries clone and push; `api.github.com` is needed only for `gh` API calls. The guest sees a placeholder, never the token; the fragment's `env:` entry `GH_TOKEN` hands that placeholder to `gh`. Scope the token to the repos you want pushed.
+A `secrets:` entry for `GH_TOKEN` allowed to `github.com` and `api.github.com`, plus the same two hosts under `network.allow`. The declarations, the token file and the reason they are two separate declarations: [egress.md, Worked example](../../docs/reference/egress.md#worked-example-pushing-to-github-over-https). `github.com` carries clone and push; `gh` calls the API host, `api.github.com`, so `gh pr create` needs it in both lists (missing from the secret's list alone, msb blocks the call: `HTTP 403: Request blocked by secret policy`, or a bare `EOF` on older msb). The guest sees a placeholder, never the token; the fragment's `env:` entry `GH_TOKEN` hands that placeholder to `gh`. Scope the token to the repos you want pushed.
 
 HTTPS is the only remote form this serves: msb's secret substitution needs TLS inspection, so ssh and plain-HTTP remotes fall outside it.
 

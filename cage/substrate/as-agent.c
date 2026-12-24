@@ -17,15 +17,20 @@
  *   4. clear the environment, then set HOME, USER, LOGNAME, SHELL, PATH,
  *      LANG=C.UTF-8 and TERM (the caller's if it matches
  *      ^[A-Za-z0-9._+-]{1,64}$, else xterm-256color);
- *   5. chdir to agent's home;
+ *   5. chdir, as agent, to the cwd the caller had, else (getcwd failed, or
+ *      agent cannot enter that path) to agent's home; set PWD to the directory
+ *      entered (rip-cage-sk79.20);
  *   6. execv agent's passwd shell as a login shell.
  * Any failure exits 1 WITHOUT exec. That covers a setuid bit that was not
  * honoured (NoNewPrivs, a nosuid mount, a traced caller): the helper then runs
  * as its caller and initgroups fails, so the caller never gets a shell that
  * claims to be agent's.
  *
- * It reads no argv and one environment variable, TERM, kept only when it is a
- * plain name (rip-cage-sk79.15 F4, so a TUI renders in a pane). It never
+ * It reads no argv, one environment variable, TERM, kept only when it is a
+ * plain name (rip-cage-sk79.15 F4, so a TUI renders in a pane), and the
+ * caller's cwd, so a multiplexer's pane --cwd works. The cwd is entered by its
+ * path, which agent must be able to search; chdir("/proc/self/cwd") would jump
+ * past a parent directory closed to agent. It never
  * forks: the exec keeps the caller's pid, which is how dotpi finds the calling
  * pane.
  *
@@ -39,6 +44,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <grp.h>
+#include <limits.h>
 #include <linux/capability.h>
 #include <pwd.h>
 #include <stdio.h>
@@ -99,11 +105,17 @@ int main(void) {
   gid_t want[MAX_GROUPS], have[MAX_GROUPS];
   int nwant = MAX_GROUPS, nhave, i;
   char term[TERM_MAX + 1];
+  char cwd[PATH_MAX];
+  const char *at;
   struct __user_cap_header_struct caphdr = {_LINUX_CAPABILITY_VERSION_3, 0};
   struct __user_cap_data_struct caps[_LINUX_CAPABILITY_U32S_3];
 
   /* 1. No inherited fd survives past stderr. */
   if (close_range(3, ~0U, 0) != 0) die("close_range");
+
+  /* The caller's cwd, for step 5. Empty when there is no usable path: deleted,
+   * outside the root, or longer than PATH_MAX. */
+  if (getcwd(cwd, sizeof cwd) == NULL || cwd[0] != '/') cwd[0] = '\0';
 
   /* Read agent from passwd while still privileged; copy out of NSS's buffer. */
   errno = 0;
@@ -170,8 +182,14 @@ int main(void) {
       setenv("TERM", term, 1) != 0)
     die("setenv");
 
-  /* 5. */
-  if (chdir(home) != 0) die("chdir to agent's home");
+  /* 5. After the drop, so agent enters nothing it could not enter itself. */
+  if (cwd[0] != '\0' && chdir(cwd) == 0) {
+    at = cwd;
+  } else {
+    if (chdir(home) != 0) die("chdir to agent's home");
+    at = home;
+  }
+  if (setenv("PWD", at, 1) != 0) die("setenv PWD");
 
   /* 6. Exec, never fork. NSS may have opened fds since step 1; close them. */
   if (close_range(3, ~0U, 0) != 0) die("close_range");

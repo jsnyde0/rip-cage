@@ -27,13 +27,22 @@
 #       honoured, so the helper runs as rctester and must exit non-zero
 #       WITHOUT exec'ing a shell.
 #
+# C1-C4 (rip-cage-sk79.20) vary the caller's working directory: the shell starts
+# there when agent can enter it by its path, else in agent's home.
+#   C1  root in a directory agent can enter
+#   C2  the test user in an open directory under its own 0700 one (agent cannot
+#       resolve the path, though /proc/self/cwd would still reach it)
+#   C3  agent in a deleted directory
+#   C4  agent in a directory whose path is longer than PATH_MAX
+#
 # A1-A3i each check, from the shell the helper exec'd (reading /proc/$$, so the
 # shell's own startup files cannot mask what the helper handed over):
 #   uid / gid (all four kernel slots) and the supplementary groups are agent's;
 #   the inheritable, permitted, effective and ambient capability sets are empty;
 #   the initial environment (/proc/$$/environ) is exactly HOME USER LOGNAME
-#   SHELL PATH with agent's values plus LANG=C.UTF-8 and the caller's TERM;
-#   cwd is agent's home; no fd above 2 is open;
+#   SHELL PATH with agent's values plus LANG=C.UTF-8, the caller's TERM and
+#   PWD naming the cwd;
+#   cwd is the caller's (A3, C1) or agent's home; no fd above 2 is open;
 #   the pid equals the caller's pid before the exec chain; LD_PRELOAD's library
 #   is not mapped. For the non-root callers the preload's constructor must
 #   never have run at all (the loader's secure mode). For a root caller glibc
@@ -141,7 +150,9 @@ FROM ${BASE_TAG}
 USER root
 RUN useradd -m -u 1500 -s /bin/bash rctester \\
     && printf 'root only\n' > /etc/rc-test-rootonly && chmod 0600 /etc/rc-test-rootonly \\
-    && install -d -o root -g root -m 0755 /usr/local/lib/rc-test
+    && install -d -o root -g root -m 0755 /usr/local/lib/rc-test '/usr/local/lib/rc-test/open dir' \\
+    && install -d -o rctester -g rctester -m 0700 /srv/rc-test-closed \\
+    && install -d -o rctester -g rctester -m 0755 /srv/rc-test-closed/open
 COPY --chmod=0644 --from=preload /out/rc-preload.so /usr/local/lib/rc-test/rc-preload.so
 COPY --chmod=0644 obs.sh /usr/local/lib/rc-test/obs.sh
 USER agent
@@ -171,12 +182,13 @@ AGENT_HOME=$(msb exec "$LIVE_CAGE" -- /usr/bin/getent passwd agent </dev/null | 
 AGENT_SHELL=$(msb exec "$LIVE_CAGE" -- /usr/bin/getent passwd agent </dev/null | tr -d '\r' | cut -d: -f7)
 info "agent: uid=${AGENT_UID} gid=${AGENT_GID} groups=${AGENT_GROUPS}home=${AGENT_HOME} shell=${AGENT_SHELL}"
 [[ -n "$AGENT_UID" && -n "$AGENT_HOME" && -n "$AGENT_SHELL" ]] || { fail "could not read agent's passwd entry"; exit 1; }
-# expect_env TERM: the seven variables the helper hands over (rip-cage-sk79.15 F4
-# widened root design D5's five by TERM and LANG), sorted as check_run sorts.
+# expect_env TERM PWD: the eight variables the helper hands over (rip-cage-sk79.15 F4
+# widened root design D5's five by TERM and LANG, rip-cage-sk79.20 by PWD),
+# sorted as check_run sorts.
 expect_env() {
   printf '%s\n' "HOME=${AGENT_HOME}" "LANG=C.UTF-8" "LOGNAME=agent" \
     "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" "SHELL=${AGENT_SHELL}" \
-    "TERM=$1" "USER=agent" | LC_ALL=C sort
+    "TERM=$1" "USER=agent" "PWD=$2" | LC_ALL=C sort
 }
 
 # The hostile tail every caller uses: fd 5 on the root-only file (opened by the
@@ -195,11 +207,11 @@ INH_CAPS="/usr/bin/setpriv --inh-caps=+chown,+kill"
 clear_markers() { _msb_exec_root "$LIVE_CAGE" -- /bin/sh -c 'rm -f /tmp/rc-preload-ran.*' >/dev/null 2>&1; }
 markers() { msb exec "$LIVE_CAGE" -- /bin/sh -c 'ls /tmp/rc-preload-ran.* 2>/dev/null' </dev/null | tr -d '\r' | tr '\n' ' '; }
 
-# check_run <label> <output> <rc> [TERM]: the A1-A3 assertions on one run's
-# output; TERM is the value the shell must see (default xterm-kitty, the valid
-# TERM in $HOSTILE).
+# check_run <label> <output> <rc> <cwd>: the A and C assertions on one run's
+# output; cwd is where the shell must start. TERM must be the valid xterm-kitty
+# in $HOSTILE.
 check_run() {
-  local _l="$1" _o="$2" _rc="$3" _term="${4:-xterm-kitty}" _c
+  local _l="$1" _o="$2" _rc="$3" _cwd="$4" _term=xterm-kitty _c
   local _pre _post _env _fds _g _t=$'\t'
   if [[ "$_rc" -eq 0 ]] && grep -qx OBS_DONE <<<"$_o"; then pass "${_l}: the helper exec'd a shell that ran the observer"
   else fail "${_l}: no shell ran (exit ${_rc}): $(head -5 <<<"$_o")"; return; fi
@@ -217,9 +229,9 @@ check_run() {
     _v=$?; verdict "${_l}: ${_c} is empty" "${_l}: $(grep "^${_c}:" <<<"$_o" | tr '\t' ' ') (expected 0)"
   done
   _env=$(sed -n 's/^ENV://p' <<<"$_o" | LC_ALL=C sort)
-  [[ "$_env" == "$(expect_env "$_term")" ]]
-  _v=$?; verdict "${_l}: environment is exactly the seven variables (TERM=${_term}, LANG=C.UTF-8)" "${_l}: environment differs: $(tr '\n' ' ' <<<"$_env")"
-  grep -qx "CWD=${AGENT_HOME}" <<<"$_o"; _v=$?; verdict "${_l}: cwd is ${AGENT_HOME}" "${_l}: $(grep ^CWD <<<"$_o")"
+  [[ "$_env" == "$(expect_env "$_term" "$_cwd")" ]]
+  _v=$?; verdict "${_l}: environment is exactly the eight variables (TERM=${_term}, LANG=C.UTF-8, PWD=${_cwd})" "${_l}: environment differs: $(tr '\n' ' ' <<<"$_env")"
+  grep -qx "CWD=${_cwd}" <<<"$_o"; _v=$?; verdict "${_l}: cwd is ${_cwd}" "${_l}: $(grep ^CWD <<<"$_o") (expected ${_cwd})"
   _fds=$(sed -n 's/^FDS: //p' <<<"$_o" | tr ' ' '\n' | sed 's|.*/||' | sort -n | tr '\n' ' ')
   [[ "$_fds" == "0 1 2 3 " ]]
   _v=$?; verdict "${_l}: no fd above 2 (fd 5 closed; 3 is the glob's own)" "${_l}: open fds '${_fds}' (3 is the glob's own)"
@@ -233,25 +245,41 @@ clear_markers
 CI=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "exec ${INH_CAPS} /usr/bin/env -i /bin/grep ^CapInh: /proc/self/status" 2>&1 | tr -d '\r')
 [[ "$CI" =~ ^CapInh:[[:space:]]+0*[1-9a-f] ]]
 _v=$?; verdict "callers below hold a nonzero inheritable set through env -i (${CI//[[:space:]]/ })" "could not give the caller an inheritable set: ${CI}"
-OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "echo PRE=\$\$; exec 5</etc/rc-test-rootonly; exec ${INH_CAPS} ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
-check_run A1 "$OUT" "$RCODE"
+OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "cd /root && echo PRE=\$\$; exec 5</etc/rc-test-rootonly; exec ${INH_CAPS} ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
+check_run A1 "$OUT" "$RCODE" "$AGENT_HOME"
 info "A1: preload markers after a root caller: '$(markers)' (root already holds every privilege; secure mode is off for it)"
 
 echo "=== A2: a test user runs it ==="
 clear_markers
-OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "echo PRE=\$\$; exec 5</etc/rc-test-rootonly; exec ${INH_CAPS} --reuid rctester --regid rctester --init-groups ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
-check_run A2 "$OUT" "$RCODE"
+OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "cd /root && echo PRE=\$\$; exec 5</etc/rc-test-rootonly; exec ${INH_CAPS} --reuid rctester --regid rctester --init-groups ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
+check_run A2 "$OUT" "$RCODE" "$AGENT_HOME"
 M=$(markers); [[ -z "$M" ]]; _v=$?; verdict "A2: LD_PRELOAD had no effect (its constructor never ran)" "A2: the preload ran: ${M}"
 
 echo "=== A3: agent runs it ==="
 clear_markers
-OUT=$(msb exec "$LIVE_CAGE" -- /bin/bash -c "echo PRE=\$\$; exec 5</dev/null; exec ${HOSTILE}" </dev/null 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
-check_run A3 "$OUT" "$RCODE"
+OUT=$(msb exec "$LIVE_CAGE" -- /bin/bash -c "cd /usr/local/lib && echo PRE=\$\$; exec 5</dev/null; exec ${HOSTILE}" </dev/null 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
+check_run A3 "$OUT" "$RCODE" /usr/local/lib
 M=$(markers); [[ -z "$M" ]]; _v=$?; verdict "A3: LD_PRELOAD had no effect (its constructor never ran)" "A3: the preload ran: ${M}"
 
 echo "=== A3i: agent runs it holding a nonzero inheritable set (from root via setpriv) ==="
-OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "echo PRE=\$\$; exec 5</etc/rc-test-rootonly; exec ${INH_CAPS} --reuid agent --regid agent --init-groups ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
-check_run A3i "$OUT" "$RCODE"
+OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "cd /root && echo PRE=\$\$; exec 5</etc/rc-test-rootonly; exec ${INH_CAPS} --reuid agent --regid agent --init-groups ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
+check_run A3i "$OUT" "$RCODE" "$AGENT_HOME"
+
+echo "=== C1: a caller in a directory agent can enter ==="
+OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "cd '/usr/local/lib/rc-test/open dir' && echo PRE=\$\$; exec ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
+check_run C1 "$OUT" "$RCODE" "/usr/local/lib/rc-test/open dir"
+
+echo "=== C2: a caller in a directory agent cannot enter by path ==="
+OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "cd /srv/rc-test-closed/open && echo PRE=\$\$; exec /usr/bin/setpriv --reuid rctester --regid rctester --init-groups ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
+check_run C2 "$OUT" "$RCODE" "$AGENT_HOME"
+
+echo "=== C3: a caller in a deleted directory ==="
+OUT=$(msb exec "$LIVE_CAGE" -- /bin/bash -c "d=\$(mktemp -d) && cd \"\$d\" && rmdir \"\$d\" && echo PRE=\$\$; exec ${HOSTILE}" </dev/null 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
+check_run C3 "$OUT" "$RCODE" "$AGENT_HOME"
+
+echo "=== C4: a caller whose directory path is longer than PATH_MAX ==="
+OUT=$(msb exec "$LIVE_CAGE" -- /bin/bash -c "cd \"\$(mktemp -d)\" && n=\$(printf 'd%.0s' \$(seq 200)) && for i in \$(seq 25); do mkdir \$n && cd -P \$n || exit 9; done 2>/dev/null; echo PRE=\$\$; exec ${HOSTILE}" </dev/null 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
+check_run C4 "$OUT" "$RCODE" "$AGENT_HOME"
 
 echo "=== T: TERM passes only if it matches ^[A-Za-z0-9._+-]{1,64}\$, else xterm-256color ==="
 T64=$(printf 'a%.0s' $(seq 64)); T65="${T64}a"
