@@ -25,9 +25,7 @@
 #     PLACEHOLDER stays path-identical across the restructure because
 #     GM_HOME never moves; only the REPO checkout's internal file layout
 #     does.
-#   - Timestamps/provenance: live ISO-8601 (`rc manifest reconcile`'s
-#     "Reconciled ... on <TS>" comment) and the compact 14-digit backup
-#     suffix (`tools.yaml.bak-<TS>`) -> <TS>.
+#   - Timestamps: live ISO-8601 -> <TS>.
 set -u
 
 _gm_sed_escape() {
@@ -121,7 +119,5 @@ gm_scrub() {
   sed -E \
     -e "$_script" \
     -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z/<TS>/g' \
-    -e 's/bak-[0-9]{14}/bak-<TS>/g' \
-    -e 's/rc-reconcile-tmp\.[0-9]+/rc-reconcile-tmp.<PID>/g' \
     -e 's#/[A-Za-z0-9_./-]*/yq#<YQ_PATH>/yq#g'
 }
