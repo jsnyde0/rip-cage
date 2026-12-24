@@ -48,6 +48,10 @@ for bad in '{"owned_dirs":{"user":"agent","path":"/home/agent/x"}}' \
            '{"owned_dirs":[{"path":"/home/agent/x"}]}' \
            '{"owned_dirs":[{"user":"agent","path":"home/agent/x"}]}' \
            '{"owned_dirs":[{"user":"agent","path":"/home/agent/../etc"}]}' \
+           '{"owned_dirs":[{"user":"agent","path":"/home/agent/x/"}]}' \
+           '{"owned_dirs":[{"user":"agent","path":"/home/agent/x\ty"}]}' \
+           '{"owned_dirs":[{"user":"agent","path":"/home/agent"}]}' \
+           '{"owned_dirs":[{"user":"agent","path":"/srv/x"}]}' \
            '{"owned_dirs":[{"user":"agent","path":"/home/agent/x","recursive":"yes"}]}' \
            '{"owned_dirs":[{"user":"agent","path":"/home/agent/x","mode":7}]}'; do
   rm -f "$T/keep.json"; cp "$B" "$T/keep.json"

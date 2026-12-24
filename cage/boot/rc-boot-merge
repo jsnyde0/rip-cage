@@ -84,9 +84,10 @@ for _frag in "$@"; do
                   and ((keys - ["user", "path", "recursive"]) | length) == 0
                   and ((.user | type) == "string") and (.user | length) > 0
                   and ((.path | type) == "string") and (.path | startswith("/"))
+                  and (.path | test("^/home/[^/]+/[^\n\t]*[^/\n\t]$"))
                   and (.path | test("(^|/)\\.\\.?(/|$)|//") | not)
                   and ((has("recursive") | not) or ((.recursive | type) == "boolean")))))' "$_frag" >/dev/null 2>&1; then
-    echo "rc-boot-merge: ERROR: fragment '$_frag' has an owned_dirs that is not a list of {\"user\": NAME, \"path\": \"/home/NAME/...\", \"recursive\": true|false} (absolute, normalised, no '..'; no other keys)." >&2
+    echo "rc-boot-merge: ERROR: fragment '$_frag' has an owned_dirs that is not a list of {\"user\": NAME, \"path\": \"/home/NAME/...\", \"recursive\": true|false} (absolute, strictly under a home in /home, normalised, no '..' and no trailing slash; no other keys)." >&2
     exit 1
   fi
 
