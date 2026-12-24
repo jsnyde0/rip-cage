@@ -41,7 +41,7 @@ const DCG_GUARD = "/usr/local/lib/rip-cage/bin/dcg-guard";
  *   - "command": pi's built-in bash tool (bash.ts:34 bashSchema) AND all known exec-capable
  *     extension tools (ssh.ts, sandbox.ts) replace/override the built-in bash tool and use the
  *     same BashToolInput schema — field "command" covers all real exec-capable tools in the
- *     current pi install (PI_VERSION=latest, ADR-019 D8).
+ *     current pi install (PI_VERSION pin, ADR-019 D8).
  *   - pi has no MCP server bridge (no MCP packages found in pi-mono); CustomToolCallEvent
  *     (types.ts:799) carries input: Record<string, unknown> for any extension-registered tool.
  *
