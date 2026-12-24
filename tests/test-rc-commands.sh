@@ -424,11 +424,8 @@ else
   TEST_DIR_T19=$(_host_scratch_mktemp_d rc-t)
   mkdir -p "${TEST_DIR_T19}/.git"
   # Native cage config per ADR-031 D2 (see rc_test_write_cage_conf).
-  T19_GLOBAL_CFG=$(mktemp "${TMPDIR:-/tmp}/rc-t19-cfg-XXXXXX")
-  printf 'version: 2\nmounts:\n  denylist: []\n' > "$T19_GLOBAL_CFG"
   stale_dry_run_output=$(PATH="${T19_FAKE_MSB_DIR}:${PATH}" RC_IMAGE="$T19_STALE_TAG" RIP_CAGE_IMAGE_REGISTRY="" RC_CAGE_CONF="$(rc_test_write_cage_conf "$TEST_DIR_T19" "$T19_STALE_TAG")" \
     "$RC" up --dry-run "$TEST_DIR_T19" 2>&1 || true)
-  rm -f "$T19_GLOBAL_CFG"
 
   rm -rf "$T19_FAKE_MSB_DIR"
   rm -rf "$TEST_DIR_T19"
@@ -493,11 +490,8 @@ mkdir -p "${TEST_DIR_T20}/.git"
 # Use rename of the VERSION file so rc reads RC_VERSION="unknown".
 mv "$REPO_VERSION_FILE" "$BACKUP_VERSION_FILE" 2>/dev/null || true
 
-T20_GLOBAL_CFG=$(mktemp "${TMPDIR:-/tmp}/rc-t20-cfg-XXXXXX")
-printf 'version: 2\nmounts:\n  denylist: []\n' > "$T20_GLOBAL_CFG"
 unknown_dry_run_output=$(PATH="${T20_FAKE_MSB_DIR}:${PATH}" RC_IMAGE="$T20_STUB_TAG" RIP_CAGE_IMAGE_REGISTRY="" RC_CAGE_CONF="$(rc_test_write_cage_conf "$TEST_DIR_T20" "$T20_STUB_TAG")" \
   "$RC" up --dry-run "$TEST_DIR_T20" 2>&1 || true)
-rm -f "$T20_GLOBAL_CFG"
 
 # Restore VERSION file before assertions (so any fail() calls don't leave repo damaged)
 mv "$BACKUP_VERSION_FILE" "$REPO_VERSION_FILE" 2>/dev/null || true

@@ -4137,10 +4137,6 @@ _up_attach_running() {
     # exec runs against the container's OWN filesystem) — refusing attach
     # would interrupt a live agent session for no safety benefit (ADR-002 D5).
     _up_resolve_resume_image_drift_running "$name" "$path"
-    # rip-cage-seqc.4 / B1: credential-mounts mount-shape guard applies to
-    # running containers too — same rationale as the two guards above.
-    # rip-cage-yid0: mediator CA env guard applies to running containers too
-    # — CA trust env vars are frozen at container-create time, same rationale.
     # rip-cage-3y9g: RESUME-GUARDS-REAL-RUNNING END
     # Check site 3: a defective host-tool declaration refuses rc up on a
     # running cage too (no attach), the same as a defective config.
@@ -4271,8 +4267,6 @@ _up_resume_stopped() {
     # Aborts loud on mismatch or a missing current image — never fail-open.
     _up_resolve_resume_image_drift_stopped "$name" "$path"
     # (the config-mode mount-shape guard retired with the file it guarded)
-    # rip-cage-seqc.4 / B1: credential-mounts mount-shape guard — abort loud if
-    # auth.credential_mounts was toggled between real and none since create.
     # rip-cage-3y9g: RESUME-GUARDS-REAL-STOPPED END
     # Check site 3: not started against a defective host-tool declaration.
     if ! _up_host_tools_site3_ok "$name"; then

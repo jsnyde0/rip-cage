@@ -76,13 +76,6 @@ trap cleanup EXIT
 setup_sandbox() {
   TEST_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-up-args-e2e-XXXXXX")
   mkdir -p "${TEST_HOME}/.config/rip-cage"
-  cat > "${TEST_HOME}/.config/rip-cage/config.yaml" <<'YAML'
-version: 2
-mounts:
-  denylist: []
-  allow_risky: null
-YAML
-  touch "${TEST_HOME}/.config/rip-cage/tools.yaml"
   TEST_WS="${TEST_HOME}/workspace"
   mkdir -p "$TEST_WS"
 }

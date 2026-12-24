@@ -456,15 +456,6 @@ fi
 E2E_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-528o-e2e-home-XXXXXX")
 E2E_STDERR=$(mktemp)
 mkdir -p "${E2E_HOME}/.config/rip-cage"
-cat > "${E2E_HOME}/.config/rip-cage/config.yaml" <<'YAML'
-version: 2
-mounts:
-  denylist:
-    - ".ssh"
-    - ".gnupg"
-    - ".aws"
-  allow_risky: null
-YAML
 
 # run_cmd_build_e2e <fake-bin-dir> <output-format> -- runs the REAL cmd_build
 # with the given PATH fakes. stdout is returned on this function's stdout;

@@ -53,13 +53,6 @@ setup_sandbox() {
   TEST_WS="${TEST_TMPDIR}/workspace"
   mkdir -p "${TEST_HOME}/.config/rip-cage"
   mkdir -p "$TEST_WS"
-  # Write an empty-denylist global config so denylist preflight doesn't fire
-  cat > "${TEST_HOME}/.config/rip-cage/config.yaml" <<'YAML'
-version: 2
-mounts:
-  denylist: []
-  allow_risky: null
-YAML
 }
 
 teardown_sandbox() {

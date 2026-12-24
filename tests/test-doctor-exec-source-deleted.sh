@@ -58,13 +58,6 @@ TEST_HOME=$(mktemp -d)
 MISSING_SOURCE="${TEST_HOME}/deleted-workspace"    # deliberately never created
 HEALTHY_SOURCE="${TEST_HOME}/healthy-workspace"
 mkdir -p "$HEALTHY_SOURCE" "${TEST_HOME}/.config/rip-cage"
-touch "${TEST_HOME}/.config/rip-cage/tools.yaml"
-cat > "${TEST_HOME}/.config/rip-cage/config.yaml" <<'YAML'
-version: 2
-mounts:
-  denylist: []
-  allow_risky: null
-YAML
 
 # shellcheck disable=SC2329  # invoked indirectly via trap
 cleanup() { rm -rf "$FAKE_BIN" "$TEST_HOME"; }

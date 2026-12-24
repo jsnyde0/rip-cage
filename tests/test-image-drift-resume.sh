@@ -262,18 +262,10 @@ IMG_B="sha256:$(printf 'b%.0s' $(seq 1 64))"   # short: bbbbbbbbbbbb
 SHORT_A="aaaaaaaaaaaa"
 SHORT_B="bbbbbbbbbbbb"
 
-# Build a minimal sandbox: global config (ADR-023 preflight requires one) +
-# empty tools.yaml (default bundled stack, D8). Sets TEST_HOME, TEST_WS.
+# Build a minimal sandbox. Sets TEST_HOME, TEST_WS.
 setup_sandbox() {
   TEST_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-drift-test-XXXXXX")
   mkdir -p "${TEST_HOME}/.config/rip-cage"
-  cat > "${TEST_HOME}/.config/rip-cage/config.yaml" <<'YAML'
-version: 2
-mounts:
-  denylist: []
-  allow_risky: null
-YAML
-  touch "${TEST_HOME}/.config/rip-cage/tools.yaml"
   TEST_WS="${TEST_HOME}/workspace"
   mkdir -p "$TEST_WS"
 }

@@ -149,20 +149,12 @@ esac
 STUB
 chmod +x "${STUB_DIR}/msb"
 
-# Build a minimal sandbox: global config (ADR-023 preflight requires one) +
-# empty tools.yaml (default bundled stack). Sets TEST_HOME. Two workspace
-# dirs (A, B) with IDENTICAL parent-basename/basename ("proj"/"foo") but
-# DIFFERENT full paths — the collision precondition.
+# Build a minimal sandbox. Sets TEST_HOME. Two workspace dirs (A, B) with
+# IDENTICAL parent-basename/basename ("proj"/"foo") but DIFFERENT full
+# paths — the collision precondition.
 setup_sandbox() {
   TEST_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-cn-test-XXXXXX")
   mkdir -p "${TEST_HOME}/.config/rip-cage"
-  cat > "${TEST_HOME}/.config/rip-cage/config.yaml" <<'YAML'
-version: 2
-mounts:
-  denylist: []
-  allow_risky: null
-YAML
-  touch "${TEST_HOME}/.config/rip-cage/tools.yaml"
   WS_A="${TEST_HOME}/teamA/proj/foo"
   WS_B="${TEST_HOME}/teamB/proj/foo"
   mkdir -p "$WS_A" "$WS_B"
