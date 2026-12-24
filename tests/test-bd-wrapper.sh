@@ -129,6 +129,59 @@ else
   check "D7: no diagnostic for --version" "pass"
 fi
 
+# 11. A global flag's value is not the subcommand (rip-cage-r69f.23). Runs the
+# temp-path copy against a stub, so "passed through" means the stub was reached.
+cat > "$tmpdir/bd-real" << 'EOF'
+#!/usr/bin/env bash
+echo "REACHED-REAL $*"
+EOF
+
+run_stubbed() {
+  rc=0
+  out=$(BEADS_DOLT_SERVER_MODE=1 BEADS_DOLT_SERVER_PORT=54321 bash "$tmpdir/bd-wrapper-test.sh" "$@" 2>&1) || rc=$?
+}
+
+expect_blocked() {
+  run_stubbed "$@"
+  if [[ "$rc" -eq 1 ]] && grep -q "BLOCKED" <<<"$out" && ! grep -q "REACHED-REAL" <<<"$out"; then
+    check "blocked: bd $*" "pass"
+  else
+    check "blocked: bd $*" "fail" "rc=$rc out=$out"
+  fi
+}
+
+expect_passed() {
+  run_stubbed "$@"
+  if [[ "$rc" -eq 0 ]] && [[ "$out" == "REACHED-REAL $*" ]]; then
+    check "passed through: bd $*" "pass"
+  else
+    check "passed through: bd $*" "fail" "rc=$rc out=$out"
+  fi
+}
+
+expect_blocked -C /workspace dolt start
+expect_blocked --directory /workspace dolt start
+expect_blocked --db /tmp/x.db dolt start
+expect_blocked --database other dolt start
+expect_blocked --actor someone dolt start
+expect_blocked --dolt-auto-commit off dolt start
+expect_blocked --format json dolt start
+expect_blocked --mem-profile /tmp/heap dolt start
+expect_blocked dolt -C /workspace start
+expect_blocked dolt --db /tmp/x.db start
+expect_blocked --db=/tmp/x.db dolt start
+expect_blocked --directory=/workspace dolt start
+expect_blocked -C/workspace dolt start
+expect_blocked -C dolt dolt start
+expect_blocked -q --json dolt start
+
+expect_passed list dolt start
+expect_passed -C /workspace list dolt start
+expect_passed --db=/tmp/x.db list dolt start
+expect_passed --actor dolt start
+expect_passed -C dolt list
+expect_passed -C /workspace dolt status
+
 echo ""
 echo "Results: $PASS passed, $((PASS + FAIL)) total"
 [[ "$FAIL" -eq 0 ]] || exit 1

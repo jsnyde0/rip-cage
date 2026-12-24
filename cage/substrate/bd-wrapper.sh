@@ -64,13 +64,17 @@ if [[ "${BEADS_DOLT_SERVER_MODE:-0}" == "1" ]] \
 fi
 
 # --- Block `bd dolt start` when server mode is active (D2) ---
-# Scan past any leading global flags (e.g. --verbose, --config=...) to find
-# the first two non-flag positional arguments (subcommand pair).
+# Scan past global flags, and the values they take, to find the first two
+# positional arguments (subcommand pair). The list is bd's value-taking globals.
 if [[ "${BEADS_DOLT_SERVER_MODE:-0}" == "1" ]]; then
   sub1=""
   sub2=""
+  value_next=0
   for arg in "$@"; do
+    if [[ "$value_next" == 1 ]]; then value_next=0; continue; fi
     case "$arg" in
+      -C|--directory|--db|--database|--actor|--dolt-auto-commit|--format|--mem-profile)
+        value_next=1 ;;
       --*|-*)
         # global flag — skip
         ;;
