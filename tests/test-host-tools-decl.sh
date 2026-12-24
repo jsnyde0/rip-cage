@@ -234,6 +234,25 @@ if [[ "$got" == "/a/b
 got="$(_host_tools_mounts_from_inspect gone)"; code=$?
 if [[ "$code" != "0" && -z "$got" ]]; then pass "absent cage: non-zero, no output"; else fail "absent cage: code=$code out=$got"; fi
 
+echo "--- C1: no UTF-8 C1 control reaches the terminal (rip-cage-xnoq) ---"
+_has_c1() { LC_ALL=C grep -q $'\xc2[\x80-\x9f]' "$1"; }
+# Each of the three fields, with ordinary UTF-8 (日 has a continuation byte in
+# the C1 range) left whole.
+_host_tools_fail $'f\xc2\x80\xc3\xa9' $'l\xc2\x9b\xe6\x97\xa5' $'m\xc2\x9f\nn' 2>"$T/work/c1.err"
+got="$(cat "$T/work/c1.err")"
+want=$'Error: host-tool declaration f\xc3\xa9: l\xe6\x97\xa5: m n'
+if [[ "$got" == "$want" ]]; then pass "C1 stripped from all three fields, é and 日 kept"; else fail "C1 fields: $(od -An -tx1 "$T/work/c1.err" | tr -d '\n')"; fi
+# Through the loader: U+009B in a declaration key is echoed in the location.
+printf '"x\\u009B31m\xc3\xa9\xe6\x97\xa5": 1\n' > "$T/work/c1.tools.yaml"
+: > "$T/work/c1.mounts"
+_host_tools_load "$T/work/c1.tools.yaml" "$T/work/c1.mounts" >/dev/null 2>"$T/work/c1.err"
+code=$?
+if [[ "$code" == "1" ]] && ! _has_c1 "$T/work/c1.err" && grep -qF 'x31mé日' "$T/work/c1.err"; then
+  pass "declaration carrying U+009B: refused, no C1 byte pair on stderr"
+else
+  fail "declaration with U+009B: code=$code $(od -An -tx1 "$T/work/c1.err" | tr -d '\n')"
+fi
+
 echo "--- H: hermeticity ---"
 _real_after="$(find "${REAL_HOME}/.config/rip-cage" "${REAL_HOME}/.local/state/rip-cage" -ls 2>&1 | sort | cksum)"
 if [[ "$_real_before" == "$_real_after" ]]; then pass "real HOME rip-cage dirs unchanged (names, sizes, mtimes)"; else fail "real HOME rip-cage dirs changed"; fi
