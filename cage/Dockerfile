@@ -7,6 +7,11 @@
 # also guarantees COPY --chmod (rip-cage-z59s). Bump it
 # like the other pins below: by hand, digest from
 # `docker buildx imagetools inspect docker/dockerfile:<x.y>`.
+# The base of the floor and of the as-agent builder, pinned by digest (ADR-005 D3): a
+# rebuild gets the same Debian until someone bumps this line. Bump it at a release
+# (docs/reference/release-ceremony.md step 1b).
+ARG DEBIAN_IMAGE=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+
 # Stage 1: Go builder for beads (bd)
 # BEADS_VERSION tracks the host's bd exactly: rc doctor's workspace-resolution
 # probe FAILs when the baked bd can't read a host-written store (rip-cage-t26l).
@@ -25,9 +30,9 @@ RUN git clone --depth=1 --branch ${BEADS_VERSION} https://github.com/steveyegge/
 
 # Stage: the as-agent pane helper (rip-cage-sk79 D5), compiled from
 # cage/substrate/as-agent.c. Linked dynamically on purpose: a static build
-# crashed in glibc NSS (getpwnam). Same debian:trixie as the floor, so the glibc
+# crashed in glibc NSS (getpwnam). Same DEBIAN_IMAGE as the floor, so the glibc
 # it links against is the one it runs on.
-FROM debian:trixie AS as-agent-builder
+FROM ${DEBIAN_IMAGE} AS as-agent-builder
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0644 cage/substrate/as-agent.c /src/as-agent.c
 RUN mkdir /out && gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -fstack-protector-strong \
@@ -38,7 +43,7 @@ RUN mkdir /out && gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -fstack-prot
 # settings template or init hook. `docker build --target floor` stops here, and the
 # floor probe passes on it alone. An agent arrives by its recipe's snippet, pasted
 # into the default stage at the end of this file.
-FROM debian:trixie AS floor-base
+FROM ${DEBIAN_IMAGE} AS floor-base
 
 # Terminal / locale — needed for agent TUIs to render correctly in a terminal multiplexer
 ENV TERM=xterm-256color
@@ -331,7 +336,8 @@ RUN command -v npm >/dev/null 2>&1 || { \
 
 # Claude Code — bounded retry loop survives transient registry flakiness. The npm
 # download cache goes in the same RUN (a later rm only hides bytes, rip-cage-pawn).
-ARG CLAUDE_CODE_VERSION=latest
+# Pinned (ADR-005 D3); bumped at a release (docs/reference/release-ceremony.md step 1b).
+ARG CLAUDE_CODE_VERSION=2.1.358
 RUN for i in 1 2 3; do \
       npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && break; \
       [ "$i" = 3 ] && exit 1; \

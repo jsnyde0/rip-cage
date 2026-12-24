@@ -23,6 +23,19 @@ There is also an earlier, expected transient: between the version's PRs **mergin
 bd preflight        # clean — no blocking issues
 ```
 
+### 1b. Bump the pinned versions
+
+The image pins what it installs ([ADR-005](../decisions/ADR-005-ecosystem-tools.md) D3), so a release is where the pins move. Look up the current values:
+
+```bash
+npm view @anthropic-ai/claude-code dist-tags.latest                          # CLAUDE_CODE_VERSION
+docker buildx imagetools inspect debian:trixie | awk '/^Digest:/{print $2}'  # DEBIAN_IMAGE digest
+```
+
+Set `DEBIAN_IMAGE` in `cage/Dockerfile`. Set `CLAUDE_CODE_VERSION` in `examples/claude/Dockerfile.snippet` and in its pasted copy in `cage/Dockerfile`; `tests/test-default-stage-recipe-drift.sh` fails while the two differ. Then build a scratch image (step 2b) and run `rc test` on a cage from it.
+
+Done when both values equal the lookups, or the commit message says why one was held back.
+
 ### 2. Pre-tag gate — run the FULL host suite (not lint-only)
 
 Both gates must pass **before** tagging:

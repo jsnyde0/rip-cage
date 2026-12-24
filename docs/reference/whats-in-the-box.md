@@ -1,6 +1,6 @@
 # What's in the Box
 
-The base image is `debian:trixie`, built by a two-stage Dockerfile: a Go builder stage that compiles `bd` (beads), then the Debian runtime.
+The base image is `debian:trixie`, pinned by digest, built by a two-stage Dockerfile: a Go builder stage that compiles `bd` (beads), then the Debian runtime.
 
 This is the **floor** — what every cage gets. Everything else is yours to add with `FROM ghcr.io/jsnyde0/rip-cage:latest` and a `RUN` line; see the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill.
 

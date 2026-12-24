@@ -43,13 +43,18 @@ _d=$(_drift "$DF")
 [[ -z "$_d" ]] && pass "D1 every recipe block in the default stage is its snippet, byte for byte" || fail "D1 drift" "$_d"
 
 _froms=$(grep -E '^FROM ' "$DF")
-grep -qxE 'FROM debian:trixie AS floor-base' <<<"$_froms" && grep -qxE 'FROM floor-base AS floor' <<<"$_froms" \
+# shellcheck disable=SC2016  # the literal Dockerfile text, ${DEBIAN_IMAGE} unexpanded
+grep -qxF 'FROM ${DEBIAN_IMAGE} AS floor-base' <<<"$_froms" && grep -qxE 'FROM floor-base AS floor' <<<"$_froms" \
   && pass "D2 named floor-base and floor stages exist" || fail "D2 floor stages" "$_froms"
+# rip-cage-dsmm: the base is one digest-pinned value, and no stage names debian past it.
+_base=$(grep -E '^ARG DEBIAN_IMAGE=' "$DF")
+[[ "$_base" =~ ^ARG\ DEBIAN_IMAGE=debian:trixie@sha256:[0-9a-f]{64}$ ]] && ! grep -q '^FROM debian' <<<"$_froms" \
+  && pass "D2b the Debian base is pinned by digest in one place" || fail "D2b base pin" "${_base:-no ARG DEBIAN_IMAGE}"
 [[ "$(tail -n1 <<<"$_froms")" == "FROM floor-base AS default" ]] \
   && pass "D3 the last stage (what rc build's argv builds, no --target) is FROM floor-base" || fail "D3 last stage" "$(tail -n1 <<<"$_froms")"
 
 # floor_stage spans floor-base and the floor label stage; default_stage is the rest.
-floor_stage() { awk '/^FROM debian:trixie AS floor-base$/ { on = 1 } /^FROM floor-base AS default$/ { on = 0 } on' "$1"; }
+floor_stage() { awk '/^FROM \$\{DEBIAN_IMAGE\} AS floor-base$/ { on = 1 } /^FROM floor-base AS default$/ { on = 0 } on' "$1"; }
 default_stage() { awk '/^FROM floor-base AS default$/ { on = 1 } on' "$1"; }
 # _label_stage FILE -> the floor stage's instructions (comments and blanks dropped).
 _label_stage() { awk '/^FROM floor-base AS floor$/ { on = 1; next } /^FROM / { on = 0 } on' "$1" | grep -v -E '^[[:space:]]*(#|$)'; }
@@ -77,7 +82,7 @@ _d6() { # FILE -> one line per broken property
   [[ "$(_label_stage "$1")" == "$_LABEL_LINES" ]] || echo "floor stage is not exactly the ARG RC_VERSION + version LABEL lines: $(_label_stage "$1" | tr '\n' ';')"
   # Instructions only (the floor stage's own comment sits above its FROM); no grep -q, which
   # would exit early and, under pipefail, turn a match into a failed pipeline.
-  awk '/^FROM debian:trixie AS floor-base$/ { on = 1 } /^FROM floor-base AS floor$/ { on = 0 } on' "$1" \
+  awk '/^FROM \$\{DEBIAN_IMAGE\} AS floor-base$/ { on = 1 } /^FROM floor-base AS floor$/ { on = 0 } on' "$1" \
     | grep -v -E '^[[:space:]]*#' | grep 'RC_VERSION' >/dev/null \
     && echo "floor-base mentions RC_VERSION (its ARG would reach every default-stage step)"
   [[ "$(default_stage "$1" | grep -v -E '^[[:space:]]*(#|$)' | tail -n3)" == "${_LABEL_LINES}"$'\n''CMD ["zsh"]' ]] \
@@ -101,7 +106,7 @@ cp "${REPO}/examples/claude/Dockerfile.snippet" "${WORK}/repo/examples/claude/"
 { cat "${REPO}/examples/pi/Dockerfile.snippet"; echo 'RUN true'; } > "${WORK}/repo/examples/pi/Dockerfile.snippet"
 [[ -n "$(REPO="${WORK}/repo" _drift "$DF")" ]] && pass "R3 a snippet changed without a re-paste is reported" || fail "R3 checker" "snippet drift not reported"
 # D4's grep catches an agent install put back into the floor.
-awk '{ print } /^FROM debian:trixie AS floor-base$/ { print "RUN npm install -g @anthropic-ai/claude-code" }' "$DF" > "${WORK}/agent-in-floor"
+awk '{ print } /^FROM \$\{DEBIAN_IMAGE\} AS floor-base$/ { print "RUN npm install -g @anthropic-ai/claude-code" }' "$DF" > "${WORK}/agent-in-floor"
 # shellcheck disable=SC2143 # a quiet grep at the end of a pipe can fail on a match (rip-cage-b8kd.71)
 [[ -n "$(floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -v -E '^[[:space:]]*#')" ]] \
   && pass "R4 an agent install in the floor stage is caught" || fail "R4 floor grep" "agent install not caught"
@@ -109,7 +114,7 @@ awk '{ print } /^FROM debian:trixie AS floor-base$/ { print "RUN npm install -g 
 # (the pre-rip-cage-n7kw.11.7 cost shape), and a default stage that drops its own label.
 awk '{ print } /^FROM floor-base AS floor$/ { print "RUN true" }' "$DF" > "${WORK}/floor-extra"
 [[ -n "$(_d6 "${WORK}/floor-extra")" ]] && pass "R5 an extra instruction in the floor stage is caught" || fail "R5 D6" "extra floor line not caught"
-awk '{ print } /^FROM debian:trixie AS floor-base$/ { print "ARG RC_VERSION=\"\"" }' "$DF" > "${WORK}/arg-in-base"
+awk '{ print } /^FROM \$\{DEBIAN_IMAGE\} AS floor-base$/ { print "ARG RC_VERSION=\"\"" }' "$DF" > "${WORK}/arg-in-base"
 [[ -n "$(_d6 "${WORK}/arg-in-base")" ]] && pass "R6 RC_VERSION in floor-base is caught" || fail "R6 D6" "ARG in floor-base not caught"
 grep -v -F 'LABEL org.opencontainers.image.version=' "$DF" > "${WORK}/no-label"
 [[ -n "$(_d6 "${WORK}/no-label")" ]] && pass "R7 a missing version label is caught" || fail "R7 D6" "missing label not caught"
