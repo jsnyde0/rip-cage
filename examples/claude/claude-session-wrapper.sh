@@ -101,6 +101,7 @@ if [[ ! -f "${SESSION_DIR}/.claude.json" ]]; then
     skills \
     commands \
     agents \
+    output-styles \
     cache
   do
     if [[ -e "${CLAUDE_BASE}/${_asset}" || -L "${CLAUDE_BASE}/${_asset}" ]]; then
