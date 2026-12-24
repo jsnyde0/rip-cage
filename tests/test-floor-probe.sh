@@ -541,7 +541,9 @@ echo ""
 echo "=== F7: an owned_dirs entry outside its user's home refuses to boot, before own-dir (rip-cage-sk79.3) ==="
 # rc up runs the probe as agent, then own-dir as guest root over owned_dirs[],
 # then init. A descriptor naming /etc as agent's folder must stop the boot at
-# the probe: own-dir never runs, so /etc stays root's.
+# the probe: own-dir never runs, so /etc stays root's. The image edits the
+# descriptor by hand, because rc-boot-merge refuses this entry at build time
+# (rip-cage-r69f.24); the probe is the check for a descriptor that skipped it.
 mkdir -p "$WORK/owneddirs"
 cat > "$WORK/owneddirs/frag.json" <<'JSON'
 {"owned_dirs":[{"user":"agent","path":"/etc"}]}
@@ -550,7 +552,7 @@ cat > "$WORK/owneddirs/Dockerfile" <<DOCKER
 FROM ${BASE_TAG}
 USER root
 COPY frag.json /tmp/od.json
-RUN rc-boot-merge /tmp/od.json && rm -f /tmp/od.json
+RUN jq -s '.[0] * .[1]' /etc/rip-cage/boot.json /tmp/od.json > /tmp/new.json && install -m 0444 /tmp/new.json /etc/rip-cage/boot.json && rm -f /tmp/od.json /tmp/new.json
 USER agent
 DOCKER
 

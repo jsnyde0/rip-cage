@@ -28,12 +28,13 @@ Three lifecycle rules, straight from ADR-005:
 ## The boot descriptor
 
 **`/etc/rip-cage/boot.json`** — one declarative JSON file inside the image, read
-by init at boot (ADR-031 D4). Three optional top-level arrays; a required field
+by init at boot (ADR-031 D4). Four optional top-level arrays; a required field
 missing makes init exit non-zero naming the field and the entry:
 `daemons[]` (`name`, `start`, `health` required, `state_dir`/`restart`/`health_timeout`/`user` optional),
-`multiplexers[]` (`name`, `start`, `attach` required, `exec`/`new_session`/`teardown`/`user` optional),
-`tools[]` (`name` required, `launch` optional; the old `init` field is retired, `rc-boot-merge` refuses it, and the hook folder `/etc/rip-cage/init.d` is the only boot-step seam). Every value is a shell
-command string run with `sh -c`. The file's own `_readme` key is the schema's
+`multiplexers[]` (`name`, `start`, `attach` required, `new_session`/`user` optional),
+`tools[]` (`name` required, `launch` optional; the old `init` field is retired, `rc-boot-merge` refuses it, and the hook folder `/etc/rip-cage/init.d` is the only boot-step seam),
+`owned_dirs[]` (`user`, `path` required, `recursive` optional). Each command value is a
+shell command string; the `_readme` says which shell runs it. The file's own `_readme` key is the schema's
 other home; there is no third copy to drift.
 
 A daemon entry, in the fragment your Dockerfile merges in:
