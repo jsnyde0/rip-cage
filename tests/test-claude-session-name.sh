@@ -19,6 +19,9 @@
 #   S4  a name that would escape the sessions dir falls back to default
 #   S5  an explicit CLAUDE_CONFIG_DIR still wins over RC_SESSION_NAME
 #   S6  the wrapper names no multiplexer (grep)
+#   S7  every asset the 10-claude init hook links into ~/.claude is linked into the
+#       session dir too: Claude reads them from CLAUDE_CONFIG_DIR only, so a missing
+#       one is silently ignored (output-styles was, rip-cage-r69f.15)
 
 set -uo pipefail
 
@@ -94,6 +97,18 @@ else fail "S5 explicit CLAUDE_CONFIG_DIR lost" "got: $got"; fi
 if hits=$(grep -nE 'TMUX|HERDR|tmux|herdr' "$WRAPPER"); then
   fail "S6 wrapper still names a multiplexer" "$hits"
 else pass "S6 grep -nE 'TMUX|HERDR' (and lowercase) on the wrapper returns nothing"; fi
+
+# S7: the list comes from the hook itself, so an asset added there and not here is red.
+HOOK="${SCRIPT_DIR}/../examples/claude/init.d/10-claude"
+assets=$(sed -n 's/^for _rc_asset in \(.*\); do$/\1/p' "$HOOK")
+if [[ " $assets " == *" output-styles "* ]]; then pass "S7 read the hook's asset list ($assets)"
+else fail "S7 could not read the hook's asset list" "got: ${assets:-<none>}"; fi
+for asset in $assets; do mkdir -p "$WORK/.claude/$asset"; done
+run_wrapper RC_SESSION_NAME=assets >/dev/null
+for asset in $assets; do
+  if [[ "$(readlink "$D/assets/$asset")" == "$WORK/.claude/$asset" ]]; then pass "S7 $asset is linked into the session dir"
+  else fail "S7 $asset is not linked into the session dir"; fi
+done
 
 echo ""
 echo "=== test-claude-session-name.sh complete: $((TOTAL - FAILURES))/$TOTAL passed ==="
