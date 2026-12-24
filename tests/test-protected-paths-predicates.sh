@@ -255,24 +255,24 @@ echo "--- enforce ---"
 mkdir -p "${T}/w/.ssh" "${T}/w/sub"
 printf 's\n' > "${T}/w/secret.json"
 ROWS_RW="${T}/w"$'\t'"/workspace"$'\t'"rw"
-( unset RC_PROTECTED_PATHS; _protected_paths_enforce "$CONF" "$ROWS_RW" ) >"$OUT" 2>"$ERR"; rc=$?
+( unset RC_PROTECTED_PATHS; _protected_paths_enforce "$CONF" "$ROWS_RW" "" ) >"$OUT" 2>"$ERR"; rc=$?
 expect_refusal "enforce refuses when no list loads" "no protected-paths list found"
 one_err_line "enforce stops at the load failure"
 mkdir -p "${T}/inst/share/rip-cage"
 printf '.ssh\n.gnupg\n' > "${T}/inst/share/rip-cage/protected-paths"
-( SCRIPT_DIR="${T}/inst"; _protected_paths_enforce "$CONF" "$ROWS_RW" ) >"$OUT" 2>"$ERR"; rc=$?
+( SCRIPT_DIR="${T}/inst"; _protected_paths_enforce "$CONF" "$ROWS_RW" "" ) >"$OUT" 2>"$ERR"; rc=$?
 if grep -qF "lacks shipped entries: .gnupg" "$ERR"; then pass "enforce notices an operator list lacking a shipped entry"; else fail "no shipped-entries notice: $(head -c 300 "$ERR")"; fi
-_protected_paths_enforce "$CONF" "${HOME}/.ssh/"$'\t'"/k"$'\t'"ro" >"$OUT" 2>"$ERR"; rc=$?
+_protected_paths_enforce "$CONF" "${HOME}/.ssh/"$'\t'"/k"$'\t'"ro" "" >"$OUT" 2>"$ERR"; rc=$?
 expect_refusal "a trailing-slash mount is named without the slash" "mounts ${HOME}/.ssh, which is a protected path"
 _protected_paths_enforce "$CONF" "$ROWS_RW" $'skip\t'"${T}/w/sub"$'\t/workspace/sub' >"$OUT" 2>"$ERR"; rc=$?
 out_has "a skipped repo elsewhere leaves a sibling cover in place" "/workspace/.ssh"
 _protected_paths_enforce "$CONF" "$ROWS_RW" --tmpfs-only >"$OUT" 2>"$ERR"; rc=$?
 out_has "--tmpfs-only prints a directory cover" "/workspace/.ssh"
 printf '.ssh\nfile:secret.json\n' > "${T}/list-file"
-( RC_PROTECTED_PATHS="${T}/list-file"; _protected_paths_enforce "$CONF" "$ROWS_RW" ) >"$OUT" 2>"$ERR"; rc=$?
+( RC_PROTECTED_PATHS="${T}/list-file"; _protected_paths_enforce "$CONF" "$ROWS_RW" "" ) >"$OUT" 2>"$ERR"; rc=$?
 out_has "an rw file cover binds the breadcrumb" "${HOME}/.cache/rc/protected-cover.empty:/workspace/secret.json:ro"
 mkdir -p "${T}/hb"; printf 'x\n' > "${T}/hb/.cache"
-( HOME="${T}/hb"; RC_PROTECTED_PATHS="${T}/list-file"; _protected_paths_enforce "$CONF" "$ROWS_RW" ) >"$OUT" 2>"$ERR"; rc=$?
+( HOME="${T}/hb"; RC_PROTECTED_PATHS="${T}/list-file"; _protected_paths_enforce "$CONF" "$ROWS_RW" "" ) >"$OUT" 2>"$ERR"; rc=$?
 expect_refusal "enforce refuses when the breadcrumb cannot be made" "for the protected-path cover breadcrumb"
 
 echo "--- conf_targets ---"

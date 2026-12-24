@@ -340,6 +340,13 @@ for _kind in devnull fifo dangling tofile; do
   fi
 done
 
+# _gc_covers CONF -- the .git covers as rc up computes them: rows, classes, covers.
+_gc_covers() {
+  local _r _k
+  export RC_PROTECTED_PATHS="${REPO_ROOT}/share/rip-cage/protected-paths" DRY_RUN=true
+  _r="$(_protected_paths_conf_bind_mounts "$1")" && _k="$(_git_classify_repos "$1" "$_r")" && _git_exec_covers "$1" "$_r" "$_k"
+}
+
 # G21: a rw mount on top of a ro one still gets its .git covers -- only a ro
 # mount DEEPER than a rw one shadows it (round 3: the deepest mount owns its
 # subtree). Before, any ro target above the repo dropped them (fail open).
@@ -348,7 +355,7 @@ mkdir -p "${NEST}/inner" && git -C "${NEST}/inner" init -q
 printf 'mounts:\n  - "%s:/n:ro"\n  - "%s:/n/inner"\n' "$NEST" "${NEST}/inner" > "${T}/nest.yaml"
 _o=$( ( unset RC_PROTECTED_SCAN_DEPTH
         # shellcheck source=/dev/null
-        source "${REPO_ROOT}/cli/lib/protected_paths.sh"; _git_exec_covers "${T}/nest.yaml" ) 2>&1 )
+        source "${REPO_ROOT}/cli/lib/protected_paths.sh"; _gc_covers "${T}/nest.yaml" ) 2>&1 )
 if grep -qxF -- "${NEST}/inner/.git/config:/n/inner/.git/config:ro" <<<"$_o"; then
   pass "G21 a rw mount nested inside a ro mount keeps its .git covers"
 else
@@ -364,8 +371,9 @@ mkdir -p "${BENCH}/a/b/c/repo" && git -C "${BENCH}/a/b/c/repo" init -q
 printf 'mounts:\n  - "%s:/w"\n' "$BENCH" > "${T}/bench.yaml"
 _gx() { ( unset RC_PROTECTED_SCAN_DEPTH; [[ $# -gt 0 ]] && export RC_PROTECTED_SCAN_DEPTH="$1"
           # shellcheck source=/dev/null
-          source "${REPO_ROOT}/cli/lib/protected_paths.sh"; _git_exec_covers "${T}/bench.yaml" ) 2>&1; }
-_c="${BENCH}/a/b/c/repo/.git/config:/w/a/b/c/repo/.git/config:ro"
+          source "${REPO_ROOT}/cli/lib/protected_paths.sh"; _gc_covers "${T}/bench.yaml" ) 2>&1; }
+# A repo nested in a mounted folder is hidden whole: one line over it.
+_c="${HOME}/.cache/rc/hidden-repo:/w/a/b/c/repo:ro"
 _o=$(_gx)
 if grep -qxF -- "$_c" <<<"$_o"; then pass "G19 depth unset: the .git scan covers a repo at depth 4"; else fail "G19 depth unset: depth-4 repo not covered: $(tail -3 <<<"$_o")"; fi
 _o=$(_gx 2)

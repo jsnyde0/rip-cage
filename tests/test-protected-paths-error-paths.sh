@@ -75,7 +75,7 @@ expect_refusal "check_deps refuses without jq" "jq not found on PATH"
 # enforce and the host-src scan must stop AT the deps check: the yq error is
 # their only stderr line (a dropped `|| return 1` runs on and adds more).
 RC_PROTECTED_PATHS="$LIST"; export RC_PROTECTED_PATHS
-( PATH="$BIN_NOYQ"; _protected_paths_enforce "$CONF" ) >"$OUT" 2>"$ERR"; rc=$?
+( PATH="$BIN_NOYQ"; _protected_paths_enforce "$CONF" "" "" ) >"$OUT" 2>"$ERR"; rc=$?
 expect_refusal "enforce refuses without yq" "yq not found on PATH"
 if [[ "$(wc -l < "$ERR")" -eq 1 ]]; then pass "enforce stops at the deps check"; else fail "enforce ran past the deps check: $(head -c 300 "$ERR")"; fi
 : > "${T}/rows"

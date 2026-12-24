@@ -42,7 +42,12 @@ printf 'MARKER\n' > "$T/proj/.env"
 printf 'ok\n' > "$T/proj/visible.txt"
 
 conf() { printf 'image: rip-cage:latest\nmounts:\n%s\n' "$2" > "$1"; }
-run() { _out=$(_protected_paths_enforce "$1" 2>"$T/err"); _rc=$?; _err=$(cat "$T/err"); }
+run() {  # as rc up: parse the rows once (a parse refusal stops there), then enforce
+  local _r
+  _out=""; _r=$(_protected_paths_conf_bind_mounts "$1" 2>"$T/err"); _rc=$?
+  if [[ $_rc -eq 0 ]]; then _out=$(_protected_paths_enforce "$1" "$_r" "" 2>"$T/err"); _rc=$?; fi
+  _err=$(cat "$T/err")
+}
 
 # --- S1 / S2 -----------------------------------------------------------------
 conf "$T/c0.yaml" "  - \"$T/proj:/w\""
