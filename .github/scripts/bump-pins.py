@@ -8,8 +8,8 @@ Run weekly by .github/workflows/bump-pins.yml. Stdlib only. GITHUB_TOKEN, when s
 lifts the anonymous GitHub API rate limit. Any doubt exits non-zero naming the pin,
 and then nothing is written. tests/test-pin-bump.sh covers it.
 
-Every `ARG *_VERSION=` must be in PINS. NOT covered, bump these by hand:
-  - cage/Dockerfile: `FROM golang:...` (the beads builder) and the `# syntax=` digest
+Every `ARG *_VERSION=` and `ARG *_IMAGE=` must be in PINS. NOT covered, bump these by hand:
+  - cage/Dockerfile: the `# syntax=` digest
   - examples/dcg: `FROM rust:...`, and DCG_TAG in build-dcg-from-source.sh
   - unpinned installs: uv and the NodeSource Node 22 setup
   - .github/ci-tool-versions.env, which must match the developer host (ADR-008 D4)
@@ -35,7 +35,8 @@ PINS = {
     "DOLT_VERSION": ("github", "dolthub/dolt"),
     "MISE_VERSION": ("github", "jdx/mise"),
     "herdr": ("github", "herdrdev/herdr"),
-    "DEBIAN_IMAGE": ("digest", "library/debian"),
+    "DEBIAN_IMAGE": ("image", "debian"),  # the tag stays, its digest moves
+    "GOLANG_IMAGE": ("image", "golang"),  # the Go version in the tag moves too
 }
 # name -> why the pin stays put. A held pin is looked up and listed, never rewritten.
 # To hold one back, add it here and restore its old version, both on the bump PR's branch.
@@ -53,6 +54,8 @@ NOTES = {
 VERSION = re.compile(r"v?([0-9]{1,6}(?:\.[0-9]{1,6}){1,3})")
 NPM_PACKAGE = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+IMAGE = re.compile(r"([a-z]+):([a-z0-9.-]+)@" + DIGEST.pattern)
+GO_TAG = re.compile(rf"({VERSION.pattern})(-[a-z]+)")
 HERDR_URL = re.compile(r"github\.com/ogulcancelik/herdr/releases/download/v([^/\s\"']+)/")
 HERDR_ARCHES = ("aarch64", "x86_64")
 HERDR_README = "examples/herdr/README.md"
@@ -79,20 +82,33 @@ def key(version):
     return parts + [0] * (4 - len(parts))
 
 
+def newest_go_tag(tag):
+    """The tag with the newest stable Go in it, or the same tag when that is not newer."""
+    current, _, suffix = GO_TAG.fullmatch(tag).groups()
+    releases = json.loads(fetch("https://go.dev/dl/?mode=json")[0])
+    stable = [r["version"].removeprefix("go") for r in releases if r["stable"]]
+    for version in stable:
+        if not VERSION.fullmatch(version):
+            raise PinError(f"GOLANG_IMAGE: go.dev answered {version!r}, not a plain release version")
+    return max([current, max(stable, key=key)], key=key) + suffix
+
+
 def newest(name, current, upstream):
     kind = PINS[name][0]
     try:
-        if kind == "digest":
-            tag = current[0].split("@")[0].split(":")[1]
+        if kind == "image":
+            tag = IMAGE.fullmatch(current[0])[2]
+            if name == "GOLANG_IMAGE":
+                tag = newest_go_tag(tag)
             token = json.loads(fetch("https://auth.docker.io/token?service=registry.docker.io"
-                                     f"&scope=repository:{upstream}:pull")[0])["token"]
-            _, headers = fetch(f"https://registry-1.docker.io/v2/{upstream}/manifests/{tag}",
+                                     f"&scope=repository:library/{upstream}:pull")[0])["token"]
+            _, headers = fetch(f"https://registry-1.docker.io/v2/library/{upstream}/manifests/{tag}",
                                {"Authorization": f"Bearer {token}", "Accept": ", ".join(INDEX_TYPES)},
                                "HEAD")
             value = headers["docker-content-digest"]
             if headers.get("content-type") not in INDEX_TYPES or not DIGEST.fullmatch(value):
                 raise PinError(f"{name}: not a multi-arch digest: {value!r}")
-            return value
+            return f"{upstream}:{tag}@{value}"
         if kind == "npm":
             latest = json.loads(fetch(f"https://registry.npmjs.org/{upstream}/latest")[0])
             if latest.get("deprecated"):
@@ -132,8 +148,10 @@ def scan(root):
                 if name not in PINS:
                     raise PinError(f"{name}: pinned in {path.relative_to(root)} with no upstream in PINS")
                 found(name, value, path)
-        for value in re.findall(r"^ARG DEBIAN_IMAGE=(\S+)", text, re.M):
-            found("DEBIAN_IMAGE", value, path)
+            for name, value in re.findall(r"\b([A-Za-z0-9_]+_IMAGE)=(\S*)", line):
+                if name not in PINS:
+                    raise PinError(f"{name}: pinned in {path.relative_to(root)} with no upstream in PINS")
+                found(name, value, path)
         for value in HERDR_URL.findall(text):
             found("herdr", value, path)
 
@@ -142,8 +160,9 @@ def scan(root):
         if name not in values:
             raise PinError(f"{name}: in PINS but found in no Dockerfile; its form or home changed")
         for value in values[name]:
-            if kind == "digest":
-                ok = re.fullmatch(r"debian:[a-z0-9.-]+@" + DIGEST.pattern, value)
+            if kind == "image":
+                match = IMAGE.fullmatch(value)
+                ok = match and match[1] == upstream and (name != "GOLANG_IMAGE" or GO_TAG.fullmatch(match[2]))
             else:
                 ok = VERSION.fullmatch(value)
             if not ok:
@@ -189,8 +208,8 @@ def plan(values, upstreams):
         if name in HELD:
             rows.append((name, current, new, False))
             continue
-        if PINS[name][0] == "digest":
-            bump = any(v.split("@")[1] != new for v in current)
+        if PINS[name][0] == "image":
+            bump = any(v != new for v in current)
         else:
             bump = any(key(v) < key(new) for v in current)
             if bump and any(key(v) > key(new) for v in current):
@@ -226,8 +245,8 @@ def rewrite(root, rows, texts, paths):
         if not bump:
             continue
         for path in sorted(paths[name]):
-            if name == "DEBIAN_IMAGE":
-                replace(name, texts, path, r"^(ARG DEBIAN_IMAGE=[^@\s]+@)\S+", lambda m: m[1] + new)
+            if PINS[name][0] == "image":
+                replace(name, texts, path, rf"^([ \t]*ARG[ \t].*?\b{name}=)\S+", lambda m: m[1] + new)
             elif name != "herdr":
                 replace(name, texts, path, rf"^([ \t]*ARG[ \t].*?\b{name}=)(v?)\S+",
                         lambda m: m[1] + m[2] + new)
@@ -250,7 +269,9 @@ def rewrite(root, rows, texts, paths):
 
 
 def short(value):
-    return value.split("@")[-1][:19] if "sha256:" in value else value
+    """An image as tag@sha256:<12 digits>; anything else as it is."""
+    match = IMAGE.fullmatch(value)
+    return f"{match[2]}@{value.split('@')[1][:19]}" if match else value
 
 
 def shown(current, new):
@@ -285,7 +306,7 @@ def main(argv=None):
     for name, current, new, bump in rows:
         if bump:
             notes = [NOTES[name]] if name in NOTES else []
-            if PINS[name][0] != "digest" and any(key(v)[0] != key(new)[0] for v in current):
+            if PINS[name][0] != "image" and any(key(v)[0] != key(new)[0] for v in current):
                 notes.insert(0, "major: check before merge")
             note = f" ({'; '.join(notes)})" if notes else ""
             print(f"- `{name}`: {', '.join(map(short, current))} -> {shown(current, new)}{note}")

@@ -12,13 +12,14 @@
 # rebuild gets the same Debian until someone bumps this line. Bump it at a release
 # (docs/reference/release-ceremony.md step 1b).
 ARG DEBIAN_IMAGE=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+# The beads builder. A patch release, because upstream's go.mod requires a minimum Go
+# patch and the golang image sets GOTOOLCHAIN=local.
+ARG GOLANG_IMAGE=golang:1.26.7-trixie@sha256:978084e7adea0904b6d76cbc9afcb9baeed6ee170eecdc8866566aaa9f22ad0c
 
 # Stage 1: Go builder for beads (bd)
 # BEADS_VERSION tracks the host's bd exactly: rc doctor's workspace-resolution
 # probe FAILs when the baked bd can't read a host-written store (rip-cage-t26l).
-# The builder tag is pinned to a patch release because upstream's go.mod
-# requires a minimum Go patch and the golang image sets GOTOOLCHAIN=local.
-FROM golang:1.26.7-trixie AS go-builder
+FROM ${GOLANG_IMAGE} AS go-builder
 ARG BEADS_VERSION=v1.3.0
 RUN apt-get update && apt-get install -y libicu-dev libzstd-dev pkg-config git && rm -rf /var/lib/apt/lists/*
 # Clone + build (not `go install @latest`): upstream's go.mod carries a `replace`
@@ -101,7 +102,7 @@ ARG DOLT_VERSION=1.84.0
 RUN curl -fsSL https://github.com/dolthub/dolt/releases/download/v${DOLT_VERSION}/install.sh | bash
 
 # bd (beads issue tracker)
-# bd-real is compiled in the golang:1.26.x-trixie builder, which links against
+# bd-real is compiled in the go-builder stage (GOLANG_IMAGE, a trixie tag), which links against
 # the same ICU76 that trixie's runtime ships — no soname shim needed.
 COPY --from=go-builder /go/bin/bd /usr/local/bin/bd-real
 COPY --chmod=0755 cage/substrate/bd-wrapper.sh /usr/local/bin/bd

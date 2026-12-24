@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **A weekly job bumps the pinned versions** (rip-cage-u39o). It opens one pull request that moves the version pins in the base image and the shipped recipes, herdr's checksums included; nothing is merged automatically. `python3 .github/scripts/bump-pins.py --dry-run` shows current and newest per pin.
+- **A weekly job bumps the pinned versions** (rip-cage-u39o). It opens one pull request that moves the version pins in the base image and the shipped recipes, herdr's checksums and the Go builder image (now pinned by digest) included; nothing is merged automatically. `python3 .github/scripts/bump-pins.py --dry-run` shows current and newest per pin.
 - **New recipe: herdr as its own user** (rip-cage-sk79.6). `examples/herdr-owner` runs the herdr server as a separate user, `owner`, with no capabilities; every pane shell is `agent`, and agents cannot open herdr's socket. `examples/herdr` is unchanged and stays the pick when agents should drive herdr.
 
 ### Changed
