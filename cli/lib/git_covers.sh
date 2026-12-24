@@ -57,14 +57,9 @@ _git_class_guests() {
 _git_classify_repos() {
   local _conf="$1"
   local -a _depth_args=()
-  if [[ -n "${RC_PROTECTED_SCAN_DEPTH:-}" ]]; then
-    if [[ ! "${RC_PROTECTED_SCAN_DEPTH}" =~ ^[1-9][0-9]*$ ]]; then
-      # The enforcers refuse this, under their own JSON codes; the classifier
-      # only ever refuses for the two nested-repo rules below.
-      return 0
-    fi
-    _depth_args=(-maxdepth "${RC_PROTECTED_SCAN_DEPTH}")
-  fi
+  # The enforcers refuse a bad depth, under their own JSON codes; the
+  # classifier only ever refuses for the two nested-repo rules below.
+  _protected_paths_depth_args "" 2>/dev/null || return 0
   local _mounts
   _mounts="$(_protected_paths_conf_rows "$@")" || return 1
   [[ -z "${_mounts}" ]] && return 0
@@ -224,13 +219,7 @@ _git_exec_covers() {
   # _protected_paths_enforce's scan. No prune: lines here: a repo under
   # node_modules still has a config the host's tools may read.
   local -a _depth_args=()
-  if [[ -n "${RC_PROTECTED_SCAN_DEPTH:-}" ]]; then
-    if [[ ! "${RC_PROTECTED_SCAN_DEPTH}" =~ ^[1-9][0-9]*$ ]]; then
-      echo "Error: RC_PROTECTED_SCAN_DEPTH='${RC_PROTECTED_SCAN_DEPTH}' is not a positive integer. Unset it to scan each mounted tree whole (the default), or set it to a whole number 1 or more to cap the scan at that depth. Refusing to launch before any msb call (ADR-002 D11, fail closed)." >&2
-      return 1
-    fi
-    _depth_args=(-maxdepth "${RC_PROTECTED_SCAN_DEPTH}")
-  fi
+  _protected_paths_depth_args "ADR-002 D11" || return 1
   local _mounts
   _mounts="$(_protected_paths_conf_rows "$@")" || return 1
   [[ -z "${_mounts}" ]] && return 0

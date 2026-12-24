@@ -421,15 +421,12 @@ _host_tools_load() {
 # the gatekeeper-start section, only after every check has passed.
 # ---------------------------------------------------------------------------
 
-# _rc_state_root -- the directory every cage's state directory lives under:
-# ${RC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/rip-cage}, a relative
-# RC_STATE_DIR resolved against $PWD once (the authority-directory predicate
-# resolves it the same way, so the path a refusal names is the path in force).
+# _rc_state_root -- the directory every cage's state directory lives under
+# (_rc_state_root_spelled, protected_paths.sh), canonical: ../ and symlinks
+# resolved, so a refusal names the real path.
 _rc_state_root() {
-  local _root="${RC_STATE_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/rip-cage}"
-  [[ "${_root}" == /* ]] || _root="${PWD}/${_root}"
-  # Canonical: ../ and symlinks resolved, so a refusal names the real path.
-  _root="$(_protected_paths_walk_path "${_root}")" || true
+  local _root
+  _root="$(_protected_paths_walk_path "$(_rc_state_root_spelled)")" || true
   printf '%s\n' "${_root}"
 }
 
@@ -845,6 +842,17 @@ _host_tools_state_dir_remove() {
 
 _HT_BYPASS_SENTENCE="A host tool reaches whatever its command reaches on the host; network.allow does not see it; rc checked the files its argv names, not the code they load."
 
+# _host_tools_label_value NAME -- "present" or "absent": the rc.host-tools
+# label recorded on an existing cage. A MISSING label (every pre-epic cage,
+# which has no route) reads as absent. Do NOT copy the converge-once precedent
+# rc.cage-conf-sha follows in cli/up.sh: that would recreate every pre-epic
+# cage on its first rc up (ADR-032 D6).
+_host_tools_label_value() {
+  local _v
+  _v=$(_msb_label "$1" "rc.host-tools" 2>/dev/null || true)
+  if [[ "$_v" == "present" ]]; then echo present; else echo absent; fi
+}
+
 # _host_tools_drift_kind FILE_PRESENT LABEL -- "added", "removed" or "" (no
 # drift) from the declaration file's presence (present|absent) and the cage's
 # rc.host-tools label value (present|absent; a missing label reads absent).
@@ -864,7 +872,7 @@ _host_tools_drift_text() {
 _host_tools_presence_drift() {
   local _conf
   _conf=$(_msb_label "$1" "rc.cage-conf" 2>/dev/null || true)
-  _host_tools_drift_kind "$(_host_tools_present "$1" "${_conf}")" "$(_up_host_tools_label_value "$1")"
+  _host_tools_drift_kind "$(_host_tools_present "$1" "${_conf}")" "$(_host_tools_label_value "$1")"
 }
 
 # _host_tools_doctor_state CAGE [CAGE_STATE] -- the cage's host_tools object,
@@ -884,7 +892,7 @@ _host_tools_doctor_state() {
   _conf=$(_msb_label "$_cage" "rc.cage-conf" 2>/dev/null || true)
   _file=$(_host_tools_file "$_cage" "${_conf}")
   _present=$(_host_tools_present "$_cage" "${_conf}")
-  _label=$(_up_host_tools_label_value "$_cage")
+  _label=$(_host_tools_label_value "$_cage")
   _sd=$(_msb_label "$_cage" "rc.state-dir" 2>/dev/null || true)
   [[ -n "${_sd}" ]] || _sd=$(_rc_state_dir "$_cage")
   _drift=$(_host_tools_drift_kind "${_present}" "${_label}")

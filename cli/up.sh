@@ -702,22 +702,11 @@ _up_cage_conf_sha() {
 # it calls _up_host_tools_site3_ok before every start.
 # ---------------------------------------------------------------------------
 
-# _up_host_tools_label_value NAME -- "present" or "absent": the rc.host-tools
-# label recorded on an existing cage. A MISSING label (every pre-epic cage,
-# which has no route) reads as absent. Do NOT copy the converge-once precedent
-# rc.cage-conf-sha follows below: that would recreate every pre-epic cage on
-# its first rc up (ADR-032 D6).
-_up_host_tools_label_value() {
-  local _v
-  _v=$(_msb_label "$1" "rc.host-tools" 2>/dev/null || true)
-  if [[ "$_v" == "present" ]]; then echo present; else echo absent; fi
-}
-
 # _up_host_tools_presence_differs NAME -- 0 when the declaration's presence now
 # (site 1's _UP_HOST_TOOLS_PRESENT) differs from the cage's recorded label.
 # Contents are never compared.
 _up_host_tools_presence_differs() {
-  [[ "$(_up_host_tools_label_value "$1")" != "${_UP_HOST_TOOLS_PRESENT:-absent}" ]]
+  [[ "$(_host_tools_label_value "$1")" != "${_UP_HOST_TOOLS_PRESENT:-absent}" ]]
 }
 
 # _up_check_no_reload_presence NAME -- --no-reload cannot honour a presence
@@ -727,7 +716,7 @@ _up_host_tools_presence_differs() {
 _up_check_no_reload_presence() {
   local _name="$1" _was
   _up_host_tools_presence_differs "$_name" || return 0
-  _was=$(_up_host_tools_label_value "$_name")
+  _was=$(_host_tools_label_value "$_name")
   [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "--no-reload cannot apply a host-tool declaration change to cage ${_name}" "HOST_TOOLS_NO_RELOAD_PRESENCE"
   echo "Error: --no-reload was given, but the host-tool declaration for cage ${_name} is now ${_UP_HOST_TOOLS_PRESENT:-absent} and the cage was created ${_was} (rc.host-tools); a route cannot be added or removed without a recreate. Drop --no-reload to recreate it, or run rc up --replace." >&2
   return 1

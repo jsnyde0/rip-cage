@@ -235,7 +235,7 @@ cmd_test() {
   # the arm the label selects. The declared arm's host-side list check runs
   # here; the in-guest half is the baked test-host-tool.sh in the suite list.
   local ht_arm ht_drift ht_lines="" ht_fail=0
-  ht_arm=$(_up_host_tools_label_value "$name")
+  ht_arm=$(_host_tools_label_value "$name")
   ht_drift=$(_host_tools_presence_drift "$name")
   if [[ -n "$ht_drift" ]]; then
     log "INFO  host-tools: $(_host_tools_drift_text "$ht_drift")"

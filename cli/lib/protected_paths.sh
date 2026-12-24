@@ -63,6 +63,16 @@ _protected_paths_check_deps() {
   return 0
 }
 
+# The one spelling of a guest path, as a jq prelude for every reader of the
+# mounts list: // collapsed, /./ dropped, .. resolved lexically, no trailing /.
+# shellcheck disable=SC2016  # jq program: its $s is not the shell's
+_PP_JQ_CANON='
+    def canon: if startswith("/") then
+        split("/") | reduce .[] as $s ([]; if $s == "" or $s == "." then . elif $s == ".." then .[:-1] else . + [$s] end)
+        | "/" + join("/")
+      else gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end end;
+'
+
 # --------------------------------------------------------------------------
 # _protected_paths_resolve
 #
@@ -77,28 +87,29 @@ _protected_paths_check_deps() {
 # prevent.
 # --------------------------------------------------------------------------
 _protected_paths_resolve() {
-  if [[ -n "${RC_PROTECTED_PATHS:-}" ]]; then
-    if [[ ! -e "${RC_PROTECTED_PATHS}" ]]; then
-      echo "Error: RC_PROTECTED_PATHS names '${RC_PROTECTED_PATHS}', which does not exist. Refusing to launch: an explicit protected-paths override must resolve, and falling back to the shipped default would silently apply a list you did not ask for." >&2
+  _rc_list_resolve protected-paths RC_PROTECTED_PATHS \
+    "an explicit protected-paths override must resolve, and falling back to the shipped default would silently apply a list you did not ask for." \
+    "rip-cage will not start a cage with the mount-side floor absent (ADR-031 D2)."
+}
+
+# _rc_list_resolve NAME ENV_VAR WHY_NO_FALLBACK [WHY_REQUIRED] -- print the path
+# of the one copy rc reads of a list it ships (share/rip-cage/NAME), by the
+# precedence and fail-closed shape above. The last two arguments end the two
+# refusals; without WHY_REQUIRED the second says how to repair the install.
+_rc_list_resolve() {
+  local _override="${!2:-}"
+  if [[ -n "${_override}" ]]; then
+    if [[ ! -e "${_override}" ]]; then
+      echo "Error: $2 names '${_override}', which does not exist. Refusing to launch: $3" >&2
       return 1
     fi
-    printf '%s\n' "${RC_PROTECTED_PATHS}"
+    printf '%s\n' "${_override}"
     return 0
   fi
-
-  local _operator="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/protected-paths"
-  if [[ -e "${_operator}" ]]; then
-    printf '%s\n' "${_operator}"
-    return 0
-  fi
-
-  local _shipped="${SCRIPT_DIR}/share/rip-cage/protected-paths"
-  if [[ -e "${_shipped}" ]]; then
-    printf '%s\n' "${_shipped}"
-    return 0
-  fi
-
-  echo "Error: no protected-paths list found. Looked at \$RC_PROTECTED_PATHS, ${_operator}, and the shipped default ${_shipped}. Refusing to launch: rip-cage will not start a cage with the mount-side floor absent (ADR-031 D2)." >&2
+  local _operator="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/$1" _shipped="${SCRIPT_DIR}/share/rip-cage/$1"
+  if [[ -e "${_operator}" ]]; then printf '%s\n' "${_operator}"; return 0; fi
+  if [[ -e "${_shipped}" ]]; then printf '%s\n' "${_shipped}"; return 0; fi
+  echo "Error: no $1 list found. Looked at \$$2, ${_operator}, and the shipped default ${_shipped}. Refusing to launch: ${4:-the rc install is missing a file it ships; reinstall, or copy the list to ${_operator}.}" >&2
   return 1
 }
 
@@ -318,11 +329,7 @@ _protected_paths_conf_bind_mounts() {
   # The guest path is canonicalized (// collapsed, /./ dropped, .. resolved
   # lexically, no trailing /) so every hide/refuse string compare sees one
   # spelling (rip-cage-knve, rip-cage-wz81).
-  printf '%s\n' "${_json}" | jq -r '
-    def canon: if startswith("/") then
-        split("/") | reduce .[] as $s ([]; if $s == "" or $s == "." then . elif $s == ".." then .[:-1] else . + [$s] end)
-        | "/" + join("/")
-      else gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end end;
+  printf '%s\n' "${_json}" | jq -r "${_PP_JQ_CANON}"'
     .[]?
     | if type == "string" then
         split(":") as $f
@@ -523,17 +530,23 @@ _protected_paths_walk_inner() {
 #      equals-or-contains applies (a mount strictly inside it cannot expose the
 #      config or its sibling declaration; ruling 2026-11-09);
 #   3. the state directory root.
-# A relative RC_STATE_DIR is resolved against $PWD once, here, so the
-# predicate and its message agree on one absolute path (the rc up wiring,
-# rip-cage-jdl2.3, may tighten this to a refusal).
 # The secrets directory keeps its own predicate and existence rule.
+#
+# _rc_state_root_spelled prints entry 3. A relative RC_STATE_DIR is resolved
+# against $PWD once, there, so the predicate and its message agree on one
+# absolute path; _rc_state_root (host_tools.sh) canonicalizes the same value.
 # --------------------------------------------------------------------------
+_rc_state_root_spelled() {
+  local _root="${RC_STATE_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/rip-cage}"
+  [[ "${_root}" == /* ]] || _root="${PWD}/${_root}"
+  printf '%s\n' "${_root}"
+}
+
 _protected_paths_authority_dirs() {
   local _conf_dir="${1:-}"
   local _projects _state _a _b
   _projects="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects"
-  _state="${RC_STATE_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/rip-cage}"
-  [[ "${_state}" == /* ]] || _state="${PWD}/${_state}"
+  _state="$(_rc_state_root_spelled)"
   printf '%s\n' "${_projects}"
   if [[ -n "${_conf_dir}" ]]; then
     _a="$(_protected_paths_walk_path "${_conf_dir}")" || true
@@ -614,20 +627,8 @@ EOF_DIRS
 # sources the library; the loader and the checks that use the rows stay in
 # cli/up.sh (rip-cage-qc2n).
 _up_projection_rows_resolve() {
-  local _op _sh
-  if [[ -n "${RC_PROJECTION_ROWS:-}" ]]; then
-    if [[ ! -e "$RC_PROJECTION_ROWS" ]]; then
-      echo "Error: RC_PROJECTION_ROWS names '${RC_PROJECTION_ROWS}', which does not exist. Refusing to launch: falling back to another projection-rows list would offer rows you did not ask for." >&2
-      return 1
-    fi
-    printf '%s\n' "$RC_PROJECTION_ROWS"; return 0
-  fi
-  _op="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projection-rows"
-  [[ -e "$_op" ]] && { printf '%s\n' "$_op"; return 0; }
-  _sh="${SCRIPT_DIR}/share/rip-cage/projection-rows"
-  [[ -e "$_sh" ]] && { printf '%s\n' "$_sh"; return 0; }
-  echo "Error: no projection-rows list found. Looked at \$RC_PROJECTION_ROWS, ${_op}, and the shipped default ${_sh}. Refusing to launch: the rc install is missing a file it ships; reinstall, or copy the list to ${_op}." >&2
-  return 1
+  _rc_list_resolve projection-rows RC_PROJECTION_ROWS \
+    "falling back to another projection-rows list would offer rows you did not ask for."
 }
 
 # --------------------------------------------------------------------------
@@ -647,20 +648,8 @@ _up_projection_rows_resolve() {
 # $HOME, trailing `/` dropped). Grammar: the shipped file's header.
 # --------------------------------------------------------------------------
 _agent_config_paths_resolve() {
-  local _op _sh
-  if [[ -n "${RC_AGENT_CONFIG_PATHS:-}" ]]; then
-    if [[ ! -e "$RC_AGENT_CONFIG_PATHS" ]]; then
-      echo "Error: RC_AGENT_CONFIG_PATHS names '${RC_AGENT_CONFIG_PATHS}', which does not exist. Refusing to launch: falling back to another agent-config-paths list would apply checks you did not ask for." >&2
-      return 1
-    fi
-    printf '%s\n' "$RC_AGENT_CONFIG_PATHS"; return 0
-  fi
-  _op="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/agent-config-paths"
-  [[ -e "$_op" ]] && { printf '%s\n' "$_op"; return 0; }
-  _sh="${SCRIPT_DIR}/share/rip-cage/agent-config-paths"
-  [[ -e "$_sh" ]] && { printf '%s\n' "$_sh"; return 0; }
-  echo "Error: no agent-config-paths list found. Looked at \$RC_AGENT_CONFIG_PATHS, ${_op}, and the shipped default ${_sh}. Refusing to launch: the rc install is missing a file it ships; reinstall, or copy the list to ${_op}." >&2
-  return 1
+  _rc_list_resolve agent-config-paths RC_AGENT_CONFIG_PATHS \
+    "falling back to another agent-config-paths list would apply checks you did not ask for."
 }
 
 _agent_config_paths_load() {
@@ -1224,6 +1213,19 @@ _protected_paths_depth_cut() {
   return 0
 }
 
+# _protected_paths_depth_args DECISION -- set the caller's _depth_args array
+# (dynamic scope) to find's depth cap; left alone when RC_PROTECTED_SCAN_DEPTH
+# is unset. Fail closed, naming DECISION: 0, a negative or a non-integer would
+# make find cover nothing.
+_protected_paths_depth_args() {
+  [[ -n "${RC_PROTECTED_SCAN_DEPTH:-}" ]] || return 0
+  if [[ ! "${RC_PROTECTED_SCAN_DEPTH}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: RC_PROTECTED_SCAN_DEPTH='${RC_PROTECTED_SCAN_DEPTH}' is not a positive integer. Unset it to scan each mounted tree whole (the default), or set it to a whole number 1 or more to cap the scan at that depth. Refusing to launch before any msb call ($1, fail closed)." >&2
+    return 1
+  fi
+  _depth_args=(-maxdepth "${RC_PROTECTED_SCAN_DEPTH}")
+}
+
 # --------------------------------------------------------------------------
 # _protected_paths_enforce CONF_FILE [ROWS]
 #
@@ -1256,16 +1258,9 @@ _protected_paths_enforce() {
   local _conf="$1"
   # Depth bound for find: none unless RC_PROTECTED_SCAN_DEPTH is set (see
   # SCAN DEPTH above). Expanded as ${_depth_args[@]+...}: bash 3.2 + set -u
-  # rejects a bare empty-array expansion (ADR-008 D5). Fail closed: 0, a
-  # negative or a non-integer would make find cover nothing.
+  # rejects a bare empty-array expansion (ADR-008 D5).
   local -a _depth_args=()
-  if [[ -n "${RC_PROTECTED_SCAN_DEPTH:-}" ]]; then
-    if [[ ! "${RC_PROTECTED_SCAN_DEPTH}" =~ ^[1-9][0-9]*$ ]]; then
-      echo "Error: RC_PROTECTED_SCAN_DEPTH='${RC_PROTECTED_SCAN_DEPTH}' is not a positive integer. Unset it to scan each mounted tree whole (the default), or set it to a whole number 1 or more to cap the scan at that depth. Refusing to launch before any msb call (ADR-031 D2, fail closed)." >&2
-      return 1
-    fi
-    _depth_args=(-maxdepth "${RC_PROTECTED_SCAN_DEPTH}")
-  fi
+  _protected_paths_depth_args "ADR-031 D2" || return 1
 
   _protected_paths_check_deps || return 1
 
@@ -1548,11 +1543,7 @@ _protected_paths_hidden_repo_ensure() {
 _protected_paths_conf_targets() {
   local _json
   _json="$(yq -o=json '.mounts // []' "$1" 2>/dev/null)" || return 1
-  printf '%s\n' "${_json}" | jq -r '
-    def canon: if startswith("/") then
-        split("/") | reduce .[] as $s ([]; if $s == "" or $s == "." then . elif $s == ".." then .[:-1] else . + [$s] end)
-        | "/" + join("/")
-      else gsub("/+"; "/") | gsub("(/\\.)+(/|$)"; "/") | if length > 1 then sub("/$"; "") else . end end;
+  printf '%s\n' "${_json}" | jq -r "${_PP_JQ_CANON}"'
     .[]?
     | if type == "string" then
         split(":") as $f | [ $f[0], ($f[1] // "" | canon) ]
