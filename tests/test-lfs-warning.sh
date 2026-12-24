@@ -37,15 +37,17 @@ EOF
   printf '%s\n' "$LFS_POINTER_CONTENT" > "$dir/fixture.parquet"
 }
 
-run_rc_up_dry() {
-  # Run `rc up --dry-run`, capture both streams, return rc's status. The scratch
-  # project needs a native cage config or rc refuses before it ever reaches the
-  # LFS check (ADR-031 D2).
+run_rc_up_dry_split() {
+  # Run `rc up --dry-run` with its streams left apart, return rc's status. The
+  # scratch project needs a native cage config or rc refuses before it ever
+  # reaches the LFS check (ADR-031 D2).
   local dir="$1"
   local conf
   conf=$(cage_conf_for "$dir")
-  RC_CAGE_CONF="$conf" "$RC" --dry-run up "$dir" 2>&1
+  RC_CAGE_CONF="$conf" "$RC" --dry-run up "$dir"
 }
+
+run_rc_up_dry() { run_rc_up_dry_split "$1" 2>&1; }
 
 # An absent warning counts only if the same run got through the dry run.
 assert_no_lfs_warning() { # DIR PASS-TEXT FAIL-TEXT
@@ -62,7 +64,8 @@ assert_no_lfs_warning() { # DIR PASS-TEXT FAIL-TEXT
 echo "=== Test 1: LFS repo with pointer stub warns ==="
 TEST_DIR=$(mktemp -d)
 make_lfs_repo "$TEST_DIR"
-out=$(run_rc_up_dry "$TEST_DIR")
+# stderr only: on stdout the warning would corrupt `--output json`.
+out=$({ run_rc_up_dry_split "$TEST_DIR" >/dev/null; } 2>&1)
 if grep -q "LFS pointer stubs detected" <<<"$out"; then
   pass "warning header present"
 else
