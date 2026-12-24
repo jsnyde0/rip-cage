@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The image pins Claude Code, pi and its Debian base** (rip-cage-dsmm). All three floated, so two builds of one commit could differ. `CLAUDE_CODE_VERSION` and `PI_VERSION` are now exact versions and Debian is pinned by digest; they are bumped at each release. To take another agent version sooner, install it in your own Dockerfile.
 - **Breaking: the shipped image no longer has mise or bun** (rip-cage-0xm8.4). Both are now recipes. A cage on the stock image loses them at its next image pull or `rc build`; an image of your own built `FROM rip-cage:latest` loses them at its next rebuild. Without mise, a cage no longer installs the versions a project declares in `.nvmrc`, `.tool-versions`, `.mise.toml` or a yarn `packageManager`. Python projects lose nothing: `uv` reads `.python-version` itself. To get them back, on the stock image first create a Dockerfile holding `FROM ghcr.io/jsnyde0/rip-cage:latest`, outside every directory a cage mounts. Then:
   - mise: copy `boot-fragment.json`, `smoke.sh` and `init.d/` from `examples/mise/` next to your Dockerfile, and paste `examples/mise/Dockerfile.snippet` after its `FROM` line.
   - bun: paste `examples/bun/Dockerfile.snippet` after the `FROM` line. These are the lines that matter:
