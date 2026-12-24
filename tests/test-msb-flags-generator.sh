@@ -9,10 +9,9 @@
 # the output can be fed straight into `mapfile -t FLAGS < <(...)` and passed
 # to `msb run "${FLAGS[@]}"`.
 #
-# Live effect-based proof (criteria 1-5 of the bead: real allow/deny data,
-# secret wire-presence/guest-absence, possession-mount file presence,
-# tls-intercept conditional) lives in tests/test-msb-flags-effect-probes.sh,
-# which needs a live docker+msb+image and self-skips otherwise.
+# Live proof on a real cage: allow and deny in
+# tests/test-security-model-injection.sh (B8), secret absence from the guest in
+# tests/test-provider-env-guest-absent.sh.
 #
 # This file covers:
 #   T1  allowed_hosts only -> one --net-rule allow@host per host, in declared

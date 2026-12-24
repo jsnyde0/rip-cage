@@ -1016,8 +1016,8 @@ fi
 # SNI router it probed for were all deleted per ADR-029 D2 (engine-deletion
 # sweep, rip-cage-3vj2 / S4). Containment is now an msb-runtime property
 # (default-deny + declared --net-rule allows) with no on/off engine toggle to
-# probe here; msb engine-absence + selective-enforcement coverage lives in
-# tests/test-msb-engine-deletion-effect-probes.sh.
+# probe here; a host denied, then allowed, on a real cage is B8 in
+# tests/test-security-model-injection.sh.
 
 # -----------------------------------------------------------------------------
 # Failure mode

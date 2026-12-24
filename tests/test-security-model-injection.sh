@@ -54,11 +54,11 @@
 #     port here is "delete the dead version", not "duplicate the live
 #     proof":
 #       - denied-host -> zero bytes (not connect-success):
-#             tests/test-msb-flags-effect-probes.sh (C1)
-#       - credential non-possession (guest env/proc/disk absence):
-#             tests/test-msb-flags-effect-probes.sh (C2/C3)
+#             B8 step 1 in this file
+#       - credential non-possession (guest env/proc absence):
+#             tests/test-provider-env-guest-absent.sh (G2-G4)
 #       - DNS-exfil / denied-domain fix-hint visibility:
-#             tests/test-msb-deny-visibility.sh
+#             B8 step 2 in this file
 #       - the full deny -> fix -> recreate -> real-data repair cycle:
 #             B8 in this file (its old home,
 #             tests/test-msb-lifecycle-reload-repair-loop.sh, retired with

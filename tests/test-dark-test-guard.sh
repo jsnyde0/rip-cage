@@ -39,13 +39,6 @@ fail() { TOTAL=$((TOTAL + 1)); FAILURES=$((FAILURES + 1)); echo "FAIL  [$TOTAL] 
 
 # Dark files with an open decision bead. Remove an entry when its bead lands.
 PENDING=(
-  "test-msb-deny-visibility.sh"               # rip-cage-b8kd.14
-  "test-msb-engine-deletion-effect-probes.sh" # rip-cage-b8kd.14
-  "test-msb-flags-effect-probes.sh"           # rip-cage-b8kd.14
-  "test-msb-lifecycle-create-resume.sh"       # rip-cage-b8kd.14
-  "test-msb-lifecycle-doctor.sh"              # rip-cage-b8kd.14
-  "test-msb-mount-denylist-live.sh"           # rip-cage-b8kd.14
-  "test-msb-mount-shape-resume-guard-live.sh" # rip-cage-b8kd.14
 )
 
 # _dg_registered ROOT BASENAME -- 0 when a runner under ROOT invokes BASENAME.
@@ -74,7 +67,7 @@ _dg_marked() {
 
 _dg_pending() {
   local base="$1" p
-  for p in "${PENDING[@]}"; do
+  for p in ${PENDING[@]+"${PENDING[@]}"}; do
     [[ "$p" == "$base" ]] && return 0
   done
   return 1
@@ -128,7 +121,7 @@ fi
 
 # PENDING only shrinks.
 STALE=0
-for p in "${PENDING[@]}"; do
+for p in ${PENDING[@]+"${PENDING[@]}"}; do
   if [[ ! -f "${REPO_ROOT}/tests/${p}" ]] || _dg_registered "$REPO_ROOT" "$p" || _dg_marked "${REPO_ROOT}/tests/${p}"; then
     fail "stale PENDING entry: ${p}" "it is deleted, registered or marked now; remove it from PENDING in this file"
     STALE=1

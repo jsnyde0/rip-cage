@@ -8,7 +8,7 @@
 # decomposition.md, S6's "Verification note").
 #
 # Coverage (mirrors the bead's acceptance criteria):
-#   PF   (criterion 7, Fold b) an unset required credential source_env
+#   PF   (criterion 7, Fold b) a declared secret with no value
 #        makes `rc up` fail LOUD, non-zero, NAMING the var, and creates NO
 #        sandbox at all (not a booted cage carrying an empty secret)
 #   CR   `rc up` on a fresh workspace creates a REAL msb sandbox (name
@@ -53,8 +53,12 @@ fi
 
 # shellcheck source=tests/_scratch-cage-lib.sh
 source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
+# shellcheck source=tests/_cage-conf-lib.sh
+source "${SCRIPT_DIR}/_cage-conf-lib.sh"
 
 TEST_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-lifecycle-cr-XXXXXX")
+# msb does not follow a host-side symlink in a mount source.
+TEST_HOME=$(cd "$TEST_HOME" && pwd -P)
 WS="${TEST_HOME}/workspace"
 mkdir -p "${TEST_HOME}/.config/rip-cage" "$WS"
 CAGE_NAME=""
@@ -98,21 +102,21 @@ touch "${WS}/README.md"
 git -C "$WS" add README.md
 git -C "$WS" -c user.name="scratch" -c user.email="scratch@example.invalid" commit -q -m "initial"
 
-cat > "${WS}/.rip-cage.yaml" <<'EOF'
-version: 2
-network:
-  allowed_hosts: [example.com]
-auth:
-  credentials:
-    - source_env: RJ68_LIFECYCLE_TOKEN
-      hosts: [example.com]
+# The cage config, at the path rc resolves by default. Its one secret can only
+# come from the environment: the scratch XDG_CONFIG_HOME holds no secret file.
+CAGE_CONF=$(cage_conf_install "$WS" "${TEST_HOME}/.config" "$IMAGE" example.com)
+cat >> "$CAGE_CONF" <<'EOF'
+secrets:
+  RJ68_LIFECYCLE_TOKEN:
+    allow:
+      - "example.com"
 EOF
 
 # ---------------------------------------------------------------------------
-# PF: unset source_env -> loud failure, no sandbox created.
+# PF: a declared secret with no value -> loud failure, no sandbox created.
 # ---------------------------------------------------------------------------
 echo ""
-echo "=== PF: unset credential source_env -> rc up fails loud, no sandbox created ==="
+echo "=== PF: declared secret with no value -> rc up fails loud, no sandbox created ==="
 unset RJ68_LIFECYCLE_TOKEN 2>/dev/null || true
 PF_OUT=$(run_rc_up 2>&1)
 PF_RC=$?
@@ -125,7 +129,7 @@ PF_CAGE_NAME=$(basename "$(dirname "$WS")")-$(basename "$WS")
 if ! msb inspect "$PF_CAGE_NAME" --format json >/dev/null 2>&1; then
   pass "PF: no sandbox was created (preflight ran BEFORE msb create)"
 else
-  fail "PF: a sandbox was created despite the unset source_env -- silent-empty-secret footgun"
+  fail "PF: a sandbox was created despite the missing secret value -- silent-empty-secret footgun"
   # rip-cage-4cuh: this branch only fires when the preflight guard has already
   # failed, but an unexpected sandbox here came from `rc up` and therefore
   # carries the rc-state-/rc-history- named volumes. A bare `msb remove` would
@@ -143,7 +147,7 @@ export RJ68_LIFECYCLE_TOKEN="not-a-real-secret-lifecycle-test-value"
 CR_OUT=$(run_rc_up 2>&1)
 CR_RC=$?
 if [[ "$CR_RC" -eq 0 ]]; then
-  pass "CR: rc up exits 0 with the source_env set"
+  pass "CR: rc up exits 0 with the secret exported"
 else
   fail "CR: rc up failed" "rc=$CR_RC out='$CR_OUT'"
   echo ""
