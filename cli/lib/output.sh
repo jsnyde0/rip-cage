@@ -157,7 +157,7 @@ _rc_sanitize() {
 
 # _rc_sanitize_stream -- the line-wise filter behind _rc_sanitize, for guest
 # output rc streams to the terminal (init, rc test suites): the same removals,
-# but newline and tab are kept. One sed process, so a line reaches a terminal
+# but newline, tab and NUL are kept. One sed process, so a line reaches a terminal
 # as soon as the guest prints it. Bytes are matched in the C locale.
 _rc_sanitize_stream() {
   LC_ALL=C sed -E \

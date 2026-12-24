@@ -208,7 +208,7 @@ _git_classify_repos() {
 # .git/commondir (redirects the whole config to a dir the guest wrote),
 # .git/hooks or .git/info when missing. Also a repo or submodule the guest
 # creates after launch, and any repo past a set $RC_PROTECTED_SCAN_DEPTH cap. Like every
-# cover, a guest root can umount it (see this file's header). Follow-up:
+# cover, a guest root can umount it (see the header of cli/lib/protected_paths.sh). Follow-up:
 # rip-cage-rsh9.14.
 # --------------------------------------------------------------------------
 _git_exec_covers() {
@@ -328,8 +328,9 @@ _git_set_has() {
   return 1
 }
 
-# _git_under_ro_target GUEST_PATH RO_TARGETS -- true when GUEST_PATH is at or
-# under one of RO_TARGETS (newline-separated guest paths).
+# _git_under_ro_target GUEST_PATH TARGETS -- true when GUEST_PATH is at or
+# under one of TARGETS (newline-separated guest paths). Any set will do, not
+# only read-only targets: callers also pass tmpfs, hide, skip and shadow sets.
 _git_under_ro_target() {
   local _t
   while IFS= read -r _t; do

@@ -45,8 +45,8 @@ if ! python3 -c "import tomllib; tomllib.load(open('/usr/local/lib/rip-cage/dcg/
 fi
 echo "[rip-cage] dcg-guard wrapper verified (CWD-anchor + pinned DCG_CONFIG active)"
 
-# pi-cage guard (dcg-gate.ts extension). PI_CODING_AGENT_DIR=/home/agent/.pi/agent is set by
-# rc up for ALL cages. dcg-gate.ts is provisioned by this recipe's Dockerfile.snippet; when it
+# pi-cage guard (dcg-gate.ts extension). PI_CODING_AGENT_DIR=/home/agent/.pi/agent is an
+# image ENV from the pi recipe; without it these checks are skipped. dcg-gate.ts is provisioned by this recipe's Dockerfile.snippet; when it
 # is absent that is a valid user choice (the no-guard pi variant): warn-only, do not refuse.
 # When it IS present, every check below is fail-closed (ADR-001, ADR-024).
 # Ownership assertion (ADR-027 D1/D3): guard wiring lives on its OWN separate root-owned load

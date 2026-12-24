@@ -424,8 +424,8 @@ _build_print_digests() {
 # stderr warning naming the image, on the failure paths: (2) mktemp could not
 # create the scratch archive, (3) `docker save` failed (rip-cage-jblx: both
 # were silent 0 before), (4b) `docker save` exited 0 but wrote a truncated
-# archive of a real-sized image, or (5b) `msb load` itself failed. The
-# caller ignores the code either way.
+# archive of a real-sized image, or (5b) `msb load` itself failed. cmd_build
+# fails the build on a 1.
 #
 # Every loud return also sets _RC_MSB_LOAD_WARNED=1 (rip-cage-jblx B1), so
 # _msb_warn_image_layer_drift skips its "re-run rc build" layer-drift
@@ -588,7 +588,7 @@ _build_msb_load() {
 }
 
 
-# _image_is_current — returns 0 if local rip-cage:latest carries an
+# _image_is_current — returns 0 if the local $IMAGE carries an
 # org.opencontainers.image.version label that matches RC_VERSION.
 # Returns 1 (stale) if the label is missing, empty, or mismatched.
 # When RC_VERSION is "unknown" (VERSION file absent / malformed checkout),

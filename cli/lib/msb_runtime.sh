@@ -4,7 +4,7 @@
 # must NOT set -euo pipefail (shim owns strict mode once).
 #
 # This module is the msb-side counterpart to cli/lib/docker.sh, providing the
-# same class of primitive (state read, label read, exec, create, stop/start)
+# same class of primitive (state read, label read, exec, stop/start, remove)
 # for the lifecycle-verb code paths (cli/up.sh's create/resume, cli/doctor.sh,
 # and the shared resolve_name/verify_rc_container/_container_multiplexer
 # helpers in cli/lib/container.sh) -- ADR-029 D1 is a hard cutover, not a dual
@@ -12,8 +12,8 @@
 # those modules touch; they do not coexist with them there.
 #
 # `docker.sh` stays live because the image is still built and inspected with
-# docker: the rc dispatcher runs check_docker for `rc build` and `rc up` (cli/up.sh
-# reads the local image with `docker image inspect` and `docker run`), and its
+# docker: the rc dispatcher runs check_docker for `rc build` only (cli/up.sh reads
+# the local image through docker when its daemon answers, _docker_usable), and its
 # _run_with_timeout wraps check_msb below and cli/doctor.sh's runtime probes.
 
 
@@ -131,6 +131,8 @@ _msb_backend_refusal() {
 # shipped template runs strict with a secret bound, where such an msb passes
 # non-HTTP bytes and substitutes secrets into them, and a program built in
 # the cage onto a mount does not run (see RC_MSB_MIN_VERSION).
+# At or above the floor (or unparsed) it also refuses a non-local msb backend
+# (_check_msb_backend_local).
 # One `msb update` clears it. A version string rc cannot parse warns
 # and proceeds — an unfamiliar format is not evidence of an old msb. Only
 # `rc up` checks the floor: destroy, test and doctor stay usable on any msb.
@@ -636,8 +638,8 @@ _msb_stop_graceful() {
 # any tested level, a documented msb-side gap this bead does not attempt
 # to work around).
 #
-# Echoes empty (never errors) when the sandbox has no logs yet or no
-# denials occurred. A search-domain retry (`<name>.<cage>`) is dropped when
+# Echoes empty and returns 0 when no denials occurred. When `msb logs` itself
+# fails it echoes empty too, but under the caller's pipefail returns non-zero. A search-domain retry (`<name>.<cage>`) is dropped when
 # the bare `<name>` is also present (rip-cage-wdl6).
 #
 # rip-cage-5iti (S10 finding): `grep -o` exits 1 on zero matches -- the
@@ -647,10 +649,10 @@ _msb_stop_graceful() {
 # whole pipe, and an unguarded `x=$(_msb_denied_domains_from_trace_log
 # ...)` assignment at a call site (cli/doctor.sh's posture
 # probe) then aborts the CALLER under errexit --
-# violating this function's own "never errors" contract above (proven live
+# violating this function's own "returns 0" contract above (proven live
 # by tests/test-msb-runtime.sh R7 against a real sandbox with zero
-# denials). The guard absorbs only the expected zero-match case; a genuine
-# `msb logs` failure is already discarded via `2>/dev/null` on msb itself.
+# denials). The guard absorbs only the expected zero-match case; on a genuine
+# `msb logs` failure `2>/dev/null` drops the message, not the exit status.
 _msb_denied_domains_from_trace_log() {
   local name="$1"
   msb logs "$name" --source system --json 2>/dev/null \
@@ -704,8 +706,8 @@ _msb_denied_domains_from_trace_log() {
 # WARNING and MUST NEVER emit an allowlist suggestion for any host it contains.
 #
 # Echoes "<host><TAB><secret_env_var>" (the line's `host=` field and the secret
-# it carried), one per distinct pair, in first-seen order. Empty (never errors) when
-# no violations occurred -- same pipefail-safety discipline as the DNS
+# it carried), one per distinct pair, in first-seen order. Empty, returning 0, when
+# no violations occurred (a failed `msb logs` returns non-zero) -- same pipefail-safety discipline as the DNS
 # miner above (rip-cage-5iti R7's regression class: the `|| true` guard
 # absorbs grep's exit-1-on-zero-matches so an unguarded
 # `x=$(_msb_secret_violations_from_trace_log ...)` assignment under a
