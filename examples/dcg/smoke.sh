@@ -314,8 +314,8 @@ fi
 unset _pi4b_result
 
 # Guard-parity checks (5a/5b/5c) — exec-field coverage
-PI_DIST_BASH="/usr/lib/node_modules/@mariozechner/pi-coding-agent/dist/core/tools/bash.js"
-PI_DIST_INDEX="/usr/lib/node_modules/@mariozechner/pi-coding-agent/dist/core/tools/index.js"
+PI_DIST_BASH="/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/tools/bash.js"
+PI_DIST_INDEX="/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/tools/index.js"
 
 SENTINEL_OK=false
 if [[ ! -f "$PI_DIST_BASH" ]]; then
@@ -356,9 +356,11 @@ if [[ "$SENTINEL_OK" == "true" ]]; then
     check "DCG-PI-PARITY-5c allToolNames index.js exists" "fail" \
       "missing: $PI_DIST_INDEX"
   else
-    KNOWN_TOOLS="read bash edit write grep find ls"
+    # powershell is built from bash's own schema (field `command`), so dcg-gate reads it.
+    KNOWN_TOOLS="read bash powershell edit write grep find ls"
     UNEXPECTED=""
-    TOOLNAMES_LINE=$(grep 'allToolNames' "$PI_DIST_INDEX" 2>/dev/null | grep 'new Set' | head -1)
+    # The Set literal spans lines in pi 1.x: join the file, then cut the literal out.
+    TOOLNAMES_LINE=$(tr '\n' ' ' < "$PI_DIST_INDEX" 2>/dev/null | grep -oE 'allToolNames = new Set\(\[[^]]*\]' | head -1)
     if [[ -z "$TOOLNAMES_LINE" ]]; then
       check "DCG-PI-PARITY-5c allToolNames definition found in index.js" "fail" \
         "allToolNames Set definition not found in $PI_DIST_INDEX — re-verify dcg-gate exec-field coverage"

@@ -1,7 +1,7 @@
 # pi recipe — the pi coding agent, installed and wired into the cage
 
 Installs pi on a rip-cage floor image: node (when the image lacks it), the `pi`
-binary with its koffi prune, `PI_CODING_AGENT_DIR`, the floor's launch wrapper in
+binary, `PI_CODING_AGENT_DIR`, the floor's launch wrapper in
 front of the binary, a topology doc (network/filesystem orientation inside the
 cage), the init hook that makes sure `~/.pi/agent/extensions/` exists before
 anything writes into it, and pi's boot-descriptor entry.
@@ -72,6 +72,8 @@ field used to do for pi:
   ([`examples/herdr/`](../herdr/)), writes into that directory but does not
   create it; without the dir a fresh cage fails with "extension directory not
   found" (`rip-cage-fwp3`);
+- answers pi's "Trust project folder?" question for `/workspace` (fail-warn; see
+  "Project trust" below);
 - logs where the cage-topology doc is, and links the host's staged pi substrate
   (`.rc-context/pi-skills`, `pi-prompts`, `pi-roles`, `pi-AGENTS.md`,
   `pi-SYSTEM.md`, `pi-APPEND_SYSTEM.md` rows of your cage config) into
@@ -81,9 +83,25 @@ field used to do for pi:
 
 The hook's prologue maps every non-zero exit to 100, which refuses the boot. Fail-warn
 steps, which never refuse: the `extensions/`
-mkdir (WARNING), and a substrate link whose destination sits inside a mount (WARNING,
+mkdir (WARNING), the project-trust entry (WARNING), and a substrate link whose destination sits inside a mount (WARNING,
 link skipped). Every other failure refuses: `mkdir -p ~/.pi/agent`, a link or its
 pre-removal failing, and pi missing from the image.
+
+## Project trust
+
+pi asks "Trust project folder?" before it loads a project's `.pi` files, and `pi -p`
+skips them without asking. So that an unattended pi never stops there, the hook saves a
+yes for `/workspace` in the cage's own `~/.pi/agent/trust.json` at each boot, unless
+that file already answers for `/workspace`, `settings.json` sets `defaultProjectTrust`,
+or the file is a symlink or inside a mount.
+
+The cost: a hostile repo's `.pi/extensions` and `.pi/mcp.json` servers run as soon as
+pi starts, unasked. The cage's mounts and egress rules still bound them. The claude
+recipe answers Claude's own `/workspace` trust dialog the same way.
+
+To turn it off, delete the block between the `project trust` markers in your copy of
+`init.d/20-pi`, or mount your own `trust.json` holding `{"/workspace": false}` read-only
+at `/home/agent/.pi/agent/trust.json`.
 
 ## pi conversations survive a recreate
 

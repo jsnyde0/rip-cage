@@ -120,5 +120,32 @@ for _sig in TERM INT HUP PIPE; do
 done
 _run 0 "clean run stays 0" 'true'
 
+# pi 1.x asks "Trust project folder?" before it loads a project's .pi files; the hook answers
+# for /workspace only (rip-cage-r2rq). Runs the hook's own block, cut out by its markers,
+# against a scratch agent dir. The mount helper is stubbed: the scratch dir may sit on a
+# tmpfs, which the real one would report as a mount.
+_t=$(mktemp -d "${TMPDIR:-/tmp}/rc-pi-trust-XXXXXX")
+awk '/^# >>> project trust/ { on = 1 } on { print } /^# <<< project trust/ { exit }' "$HOOK" > "${_t}/block.sh"
+grep -q '^# <<< project trust' "${_t}/block.sh" && pass "T0 trust block found in the hook" || fail "T0 trust block" "markers missing in $HOOK"
+_trust() { # NAME WANT(trust.json or absent) TRUST_BEFORE|- SETTINGS|- [MOUNT]
+  local _d="${_t}/agent" _got=absent _rc=0
+  rm -rf "$_d"; mkdir -p "$_d"
+  [[ "$3" == - ]] || printf '%s' "$3" > "${_d}/trust.json"
+  [[ "$4" == - ]] || printf '%s' "$4" > "${_d}/settings.json"
+  { cat "$PRO"; printf '_rc_mount_holding() { [ -n "%s" ] && echo "%s"; }\n' "${5:-}" "${5:-}"; cat "${_t}/block.sh"; } > "${_t}/run.sh"
+  PI_CODING_AGENT_DIR="$_d" bash "${_t}/run.sh" >"${_t}/out" 2>&1 </dev/null || _rc=$?
+  [[ ! -e "${_d}/trust.json" ]] || _got=$(jq -Sc . "${_d}/trust.json" 2>/dev/null || cat "${_d}/trust.json")
+  if [[ $_rc -eq 0 && "$_got" == "$2" ]]; then pass "T $1"; else fail "T $1" "rc=$_rc want=$2 got=$_got: $(cat "${_t}/out")"; fi
+}
+_trust "fresh cage: /workspace alone is trusted" '{"/workspace":true}' - -
+_trust "other saved answers are kept" '{"/workspace":true,"/x":false}' '{"/x":false}' -
+_trust "a saved no for /workspace stays no" '{"/workspace":false}' '{"/workspace":false}' -
+_trust "a cleared (null) /workspace answer stays" '{"/workspace":null}' '{"/workspace":null}' -
+_trust "an explicit defaultProjectTrust setting wins" absent - '{"defaultProjectTrust":"never"}'
+_trust "settings without that key do not block it" '{"/workspace":true}' - '{"theme":"dark"}'
+_trust "an operator mount is never written" absent - - /home/agent/.pi/agent
+_trust "an unreadable trust.json is left alone and the boot goes on" 'not json' 'not json' -
+rm -rf "$_t"
+
 echo "--- Results: ${FAILURES} failure(s) ---"
 [[ $FAILURES -eq 0 ]]

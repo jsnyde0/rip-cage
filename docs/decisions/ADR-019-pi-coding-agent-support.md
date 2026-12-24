@@ -265,13 +265,15 @@ All three landing conditions hold, with condition 2's mechanism **superseded bef
 
 **Firmness: FLEXIBLE** *(added 2026-06-09, rip-cage-swv; promoted from the swv design via `/compound`.)*
 
-A bash-only agent (pi ships only the `bash` exec tool and has **no MCP bridge** as of the current `latest` install — D8 above; pi docs `usage.md` "intentionally does not include built-in MCP"; the guard-parity tripwire in D8 catches if this changes) reaches an in-cage daemon (ADR-005 D7 IN-CAGE-DAEMON archetype, e.g. agent_mail) by invoking the **daemon's own CLI over its bash tool** — never via an MCP client. agent_mail's `am mail send` / `am mail inbox` / `am mail read` (the `am` CLI proxies to the daemon's `/mcp/` endpoint under the hood) is the worked example: pi runs `am ...` in bash, no MCP client in the loop. This is rip-cage's adoption of the pi/Zechner "No MCP — build CLI tools with READMEs" stance for *agent-to-in-cage-service* integration.
+*(Fact corrected 2026-12-24, rip-cage-r2rq: pi has had a built-in MCP client since 0.99, reading `~/.pi/agent/mcp.json` and a trusted project's `.pi/mcp.json`. The rule below stands as a choice, no longer as the only path.)*
+
+An agent that works over its bash tool (pi, whose cage config registers no MCP server) reaches an in-cage daemon (ADR-005 D7 IN-CAGE-DAEMON archetype, e.g. agent_mail) by invoking the **daemon's own CLI over its bash tool** — never via an MCP client. agent_mail's `am mail send` / `am mail inbox` / `am mail read` (the `am` CLI proxies to the daemon's `/mcp/` endpoint under the hood) is the worked example: pi runs `am ...` in bash, no MCP client in the loop. This is rip-cage's adoption of the pi/Zechner "No MCP — build CLI tools with READMEs" stance for *agent-to-in-cage-service* integration.
 
 This is the agent-side counterpart to ADR-005 D7's daemon archetype: D7's optional `mcp_fragment` registers the daemon with **MCP-capable** agents (Claude Code), which is the reach mechanism for *those* agents; it is **not** the reach mechanism for bash-only agents. Both agent classes talk to the same daemon over the same `/mcp/` endpoint — Claude via its MCP client, pi via the daemon's CLI. (Reconciled into ADR-005 D7's archetype wording, in place, same change-set.)
 
 **Rationale:**
 
-- It is the **only** path for pi today — pi has no MCP client to register a daemon with (D8). Framing this as a deliberate decision (not an accident of pi's surface) prevents the recurring mis-derivation: the *first* swv design assumed "pi drives agent_mail MCP," was adversarially REJECTED on the no-MCP-bridge fact, and only then found the CLI path. Canonicalizing it stops the next daemon-integration from re-assuming MCP and re-failing.
+- It was the **only** path for pi when decided (pi had no MCP client before 0.99); it stays the chosen one for the token-cost reason below. Framing this as a deliberate decision (not an accident of pi's surface) prevents the recurring mis-derivation: the *first* swv design assumed "pi drives agent_mail MCP," was adversarially REJECTED on the no-MCP-bridge fact, and only then found the CLI path. Canonicalizing it stops the next daemon-integration from re-assuming MCP and re-failing.
 - It matches the broader CLI-over-MCP design default (`~/.claude/skills/design-claude-extension`): a CLI + short discovery doc avoids MCP's always-loaded per-tool schema overhead, and any bash-capable agent already knows how to run a CLI.
 - The daemon needs no per-agent integration work for bash-only agents — shipping a CLI serves pi, humans, scripts, and any future bash-only agent uniformly.
 
@@ -280,13 +282,13 @@ This is the agent-side counterpart to ADR-005 D7's daemon archetype: D7's option
 | Approach | Pros | Cons |
 |---|---|---|
 | **Daemon CLI over bash (this decision)** | Only path that works for pi today; zero per-agent integration; CLI serves humans + scripts + any bash agent; matches the CLI-over-MCP default | Agent must discover the CLI surface (README / `--help`); no schema-typed results (acceptable — the agent reads the CLI like any tool) |
-| Build/adopt an MCP bridge for pi (e.g. `pi-mcp-extension` / `pi-mcp-adapter`) | Typed MCP tools in pi | `direct:` pi has no MCP bridge (D8; pi `usage.md` "intentionally does not include built-in MCP"); surveyed community bridges are immature (1-star/2-days) or target a renamed/different pi line (`@earendil-works` `^0.74`) vs our `@mariozechner` line at `latest`; reintroduces the MCP schema-overhead the CLI default avoids — over-engineering for a need the CLI already meets |
+| Build/adopt an MCP bridge for pi (e.g. `pi-mcp-extension` / `pi-mcp-adapter`) | Typed MCP tools in pi | *(pi now has its own MCP client, 2026-12-24; this row records the choice made before it.)* `direct:` pi had no MCP bridge; surveyed community bridges are immature (1-star/2-days) or target a renamed/different pi line (`@earendil-works` `^0.74`) vs our `@mariozechner` line at `latest`; reintroduces the MCP schema-overhead the CLI default avoids — over-engineering for a need the CLI already meets |
 | Native pi typed tool via `pi.registerTool()` wrapping the daemon | pi-native typed surface; we already bake a pi `-e` extension for DCG | `reasoned:` more code than calling an already-shipped CLI over bash; reserve for a future case where a typed surface is genuinely wanted, not the default reach |
 | Support only MCP-capable agents (Claude) talking to in-cage daemons | Simplest; one reach mechanism | `reasoned:` defeats pi multi-agent coordination — the entire point of ADR-006 D7 Tier 1a + rip-cage-swv; leaves pi asymmetrically unable to use in-cage daemons with no threat-model justification |
 
 **What would invalidate this:**
 
-- Pi ships a built-in MCP client / bridge → MCP becomes an *option* for pi (though the CLI-over-bash path may still be preferred on token-cost grounds; re-evaluate, don't auto-switch).
+- *(Met 2026-12-24 with pi 1.11, rip-cage-r2rq; ruled: the CLI rule stays.)* Pi ships a built-in MCP client / bridge → MCP becomes an *option* for pi (though the CLI-over-bash path may still be preferred on token-cost grounds; re-evaluate, don't auto-switch).
 - An in-cage daemon ships **no** CLI (MCP-only surface) → a bash-only agent then needs a thin CLI shim or the `pi.registerTool()` path; D9's "use the daemon's CLI" assumes one exists (agent_mail's does).
 - pi's exec surface gains non-`bash` tool types that change how it reaches external processes → re-verify the bash-tool assumption (couples to D8's `command`-field note).
 
@@ -294,7 +296,7 @@ This is the agent-side counterpart to ADR-005 D7's daemon archetype: D7's option
 
 - ADR-005 D7 (IN-CAGE-DAEMON archetype + `mcp_fragment`; its agent-reach wording is reconciled here, in place)
 - ADR-006 D7 (Tier 1a many-agents-in-one-cage — the coordination D9 enables for pi)
-- ADR-019 D8 (pi has only the `bash` exec tool / no MCP bridge — the load-bearing premise)
+- ADR-019 D8 (pi's exec-tool surface)
 - bead `rip-cage-swv` (worked example: concurrent two-pi agent_mail round-trip over `am` CLI; the rejected-MCP-first-design history)
 - `docs/reference/agent-mail-daemon.md` (the `am` CLI message surface + `am serve-http --no-auth` daemon mode)
 - Mario Zechner, "What if you don't need MCP at all?" — the CLI-over-MCP stance this adopts

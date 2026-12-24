@@ -21,11 +21,10 @@
 #   W5  bd-real's debug info     the go-builder links with -s -w
 #   (W6 left unused: libicu-dev/libzstd-dev stay until rip-cage-0xm8.1 rules
 #    on the C build toolchain, ADR-027 D5.)
-#   W7  koffi's prebuilds for other platforms   pi's koffi ships ~17 CPU/OS
-#                                builds; the pi RUN keeps this machine's one
+#   W7  koffi, ~24 MB of native prebuilds   pi 1.x no longer depends on it; it
+#                                comes back only with the retired pi package
 #
-# T1 is the other half: every tool the strip touches still answers --version,
-# and T2 loads koffi the way pi does.
+# T1 is the other half: every tool the strip touches still answers --version.
 #
 # Tier: NEEDS_CONTAINER (needs a built image). RC_WASTE_IMAGE names the image
 # under test, default rip-cage:latest. Self-skips without docker or the image.
@@ -90,22 +89,21 @@ else
   fail "W5 bd-real has no .debug_* sections" "$out"
 fi
 
-echo "=== W7: koffi keeps only this platform's prebuild ==="
-KOFFI=/usr/lib/node_modules/@mariozechner/pi-coding-agent/node_modules/koffi
-out=$(_root "ls '$KOFFI/build/koffi'")
-n=$(printf '%s\n' "$out" | grep -c . || true)
-if [[ "$n" == "1" ]]; then
-  pass "W7 koffi ships one prebuild: $out"
+echo "=== W7: pi brings no koffi and no retired @mariozechner package ==="
+# The new package's dir is the known-present path: a dead `docker run` is not absence.
+if out=$(_root "test -d /usr/lib/node_modules/@earendil-works/pi-coding-agent || exit 3; find /usr/lib/node_modules -type d \( -name koffi -o -name @mariozechner \) -prune; echo PROBED") \
+    && [[ "$out" == PROBED ]]; then
+  pass "W7 no koffi and no @mariozechner package"
 else
-  fail "W7 koffi ships one prebuild" "$n dirs: $(printf '%s' "$out" | tr '\n' ' ')"
+  fail "W7 no koffi and no @mariozechner package" "${out:-probe failed}"
 fi
 
 echo "=== L1: each removal rides its install layer ==="
-# A RUN that removes the npm cache or koffi's spare builds must also be the
-# RUN that installs with npm; otherwise the bytes sit in an earlier layer.
+# A RUN that removes the npm cache must also be the RUN that installs with
+# npm; otherwise the bytes sit in an earlier layer.
 hist_rc=0
 hist=$(docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" 2>&1) || hist_rc=$?
-stray=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*(/root/\.npm|koffi)' | grep -v 'npm install' || true)
+stray=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*/root/\.npm' | grep -v 'npm install' || true)
 # Docs, man pages and translations leave by dpkg config, never by a later rm.
 stray+=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*/usr/share/(doc|man|locale|info)' || true)
 if [[ $hist_rc -ne 0 || "$hist" != *"npm install"* ]]; then
@@ -140,13 +138,6 @@ if [[ "$out" == /usr/local/bin/uv$'\n'PROBED ]]; then
   pass "T3 mise and bun are absent"
 else
   fail "T3 mise and bun are absent" "$out"
-fi
-
-echo "=== T2: koffi still loads the way pi loads it ==="
-if out=$(docker run --rm --entrypoint node "$IMAGE" -e "require('$KOFFI'); console.log('koffi ok')" 2>&1) && [[ "$out" == *"koffi ok"* ]]; then
-  pass "T2 koffi loads"
-else
-  fail "T2 koffi loads" "$(printf '%s' "$out" | tail -2)"
 fi
 
 echo

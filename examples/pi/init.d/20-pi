@@ -64,6 +64,31 @@ if ! mkdir -p "$_rc_pi_ext_dir" 2>/tmp/rc-pi-ext-mkdir-err; then
 fi
 rm -f /tmp/rc-pi-ext-mkdir-err || true   # fail-warn step: never refuse the boot
 
+# >>> project trust (rip-cage-r2rq)
+# pi 1.x asks "Trust project folder?" before it loads a project's .pi files; an unattended pi
+# would sit on that menu, and `pi -p` skips the files in silence. Answer yes for /workspace
+# only, as pi's own menu would save it. An answer already there, an explicit
+# defaultProjectTrust, a symlink or an operator mount is left alone. Cost and removal: README,
+# "Project trust". Fail-warn: a miss only brings the menu back.
+_pi_trust="${PI_CODING_AGENT_DIR:-/home/agent/.pi/agent}/trust.json"
+_pi_settings="${_pi_trust%/*}/settings.json"
+if [ -L "$_pi_trust" ] || _rc_mount_holding "$_pi_trust" >/dev/null; then
+  echo "[rip-cage] pi: ${_pi_trust} is a symlink or inside a cage-config mount; project trust for /workspace not written"
+elif [ -e "$_pi_settings" ] && jq -e 'has("defaultProjectTrust")' "$_pi_settings" >/dev/null 2>&1; then
+  echo "[rip-cage] pi: settings.json sets defaultProjectTrust; project trust for /workspace not written"
+else
+  [ -e "$_pi_trust" ] || echo '{}' > "$_pi_trust" || true
+  if jq 'if has("/workspace") then . else .["/workspace"] = true end' "$_pi_trust" > "${_pi_trust}.rc-new" 2>/dev/null \
+     && mv -f "${_pi_trust}.rc-new" "$_pi_trust"; then
+    echo "[rip-cage] pi project trust for /workspace: $(jq -c '.["/workspace"]' "$_pi_trust")"
+  else
+    rm -f "${_pi_trust}.rc-new" || true
+    echo "[rip-cage] WARNING: could not write project trust for /workspace to ${_pi_trust}; pi may stop on its 'Trust project folder?' menu" >&2
+  fi
+fi
+unset _pi_trust _pi_settings
+# <<< project trust
+
 # Cage-topology doc: surfaced by reference, never appended to the host's AGENTS.md
 # (ADR-019 D3; PI_CODING_AGENT_DIR is the container-local dir, so the host's dotpi files
 # stay intact).
