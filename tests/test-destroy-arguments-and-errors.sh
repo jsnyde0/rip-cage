@@ -14,6 +14,10 @@ set -uo pipefail
 #       line does not claim that volume
 #   V3  the same as V1, --output json     -> code VOLUME_REMOVE_FAILED and an
 #       error naming the volume; the lists are still there (rip-cage-r69f.46)
+#   S1  the host-tool state directory cannot be removed, --output json -> code
+#       HOST_TOOLS_STATE_DIR_KEPT and an error naming it (rip-cage-r69f.49)
+#   S2  the same with a volume failing too -> error names both, code is the
+#       volume's
 #   V2  a volume that never existed       -> a warning only, exit 0
 #   K1  the cage has a config-named volume -> not removed, and named as kept
 #   K2  the same, --output json           -> volumes_removed / volumes_kept
@@ -108,6 +112,25 @@ if [[ $RCODE -eq 1 ]] && jq -se 'length == 1 and (.[0] | .code == "VOLUME_REMOVE
 unset VOL_ERR
 _destroy -- cage-a
 if [[ $RCODE -eq 0 ]] && grep -qF "volume rc-mise-cache-cage-a not found" <<<"$OUT"; then pass "V2 a volume that never existed is a warning, exit 0"; else fail "V2 exit ${RCODE}: ${OUT}${ERR}"; fi
+
+echo "=== S: the host-tool state directory stays behind ==="
+# A read-only parent: the directory's contents go, the directory cannot.
+SD="$T/state/cage-a"
+if [[ "$(id -u)" -eq 0 ]]; then
+  echo "SKIP: S1 S2 need a non-root user (root ignores a read-only parent)"
+else
+  mkdir -p "$SD"; chmod 700 "$SD"; chmod 555 "$T/state"
+  _destroy --output json -- cage-a
+  if [[ $RCODE -eq 1 && -d "$SD" ]] && jq -se --arg d "$SD" 'length == 1 and (.[0] | .code == "HOST_TOOLS_STATE_DIR_KEPT" and (.error | contains($d)) and .volumes_failed == [] and .volumes_removed == ["rc-state-cage-a", "rc-history-cage-a"])' <<<"$OUT" >/dev/null 2>&1; then pass "S1 json: HOST_TOOLS_STATE_DIR_KEPT, naming the directory"; else fail "S1 exit ${RCODE}: ${OUT} ${ERR}"; fi
+  export VOL_ERR="error: device busy"
+  _destroy --output json -- cage-a
+  if [[ $RCODE -eq 1 && -d "$SD" ]] && jq -se --arg d "$SD" 'length == 1 and (.[0] | .code == "VOLUME_REMOVE_FAILED" and (.error | contains($d) and contains("rc-history-cage-a")))' <<<"$OUT" >/dev/null 2>&1; then pass "S2 json: with a failed volume too, the error names both"; else fail "S2 exit ${RCODE}: ${OUT} ${ERR}"; fi
+  unset VOL_ERR
+  chmod 755 "$T/state"
+  _destroy --output json -- cage-a
+  if [[ $RCODE -eq 0 && ! -e "$SD" ]] && jq -e 'has("code") | not' <<<"$OUT" >/dev/null 2>&1; then pass "S3 json: once it can be removed, it goes, with no code"; else fail "S3 exit ${RCODE}: ${OUT} ${ERR}"; fi
+  _destroy -- cage-a
+fi
 
 echo "=== K: a volume the config names ==="
 if ! grep -q "volume remove desk-clones" "$CALLS"; then pass "K1 the config-named volume is not removed"; else fail "K1 removed desk-clones"; fi

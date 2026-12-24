@@ -159,7 +159,7 @@ Removes the cage and the named volumes `rc` created for it — `msb remove` alon
 
 `rc destroy` takes the name you type, or the cage the current directory names. Given neither, or a name that matches nothing, it **refuses with exit 2** and lists the cages it left standing. It never picks one for you. It takes one name per call; a second one is refused and nothing is touched.
 
-It closes by listing the volumes it removed. A volume your config names under `mounts:` stays, and is listed as kept ([config.md](config.md)); delete one with `msb volume remove <name>`. With `--output json` the lists are `volumes_removed`, `volumes_kept` and `volumes_failed`. A volume msb could not remove makes the exit status 1, and the JSON object then also carries `error` and `code: "VOLUME_REMOVE_FAILED"`. `rc destroy --dry-run` names the volumes it would remove and the ones it would keep, in JSON as `volumes_removed` and `volumes_kept`.
+It closes by listing the volumes it removed. A volume your config names under `mounts:` stays, and is listed as kept ([config.md](config.md)); delete one with `msb volume remove <name>`. With `--output json` the lists are `volumes_removed`, `volumes_kept` and `volumes_failed`. A volume msb could not remove makes the exit status 1, and the JSON object then also carries `error` and `code: "VOLUME_REMOVE_FAILED"`. A host-tool state directory that could not be removed does the same with `code: "HOST_TOOLS_STATE_DIR_KEPT"`; when both happen, `error` names both and `code` is the volume's. `rc destroy --dry-run` names the volumes it would remove and the ones it would keep, in JSON as `volumes_removed` and `volumes_kept`.
 
 ---
 

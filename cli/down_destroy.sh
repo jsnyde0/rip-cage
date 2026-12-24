@@ -206,17 +206,26 @@ cmd_destroy() {
   done
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     # Each list is one newline-joined string; jq splits it and drops blanks.
-    # A volume msb refused also adds error and code: the exit is 1.
+    # A volume msb refused, or a host-tool state directory that stayed, also
+    # adds error and code: the exit is 1. With both, error names both and code
+    # is the volume's.
+    local ht_kept_dir=""
+    [[ "$ht_dir_kept" -eq 0 ]] || ht_kept_dir="$ht_state_dir"
     jq -nc --arg name "$name" --arg action "destroyed" \
       --arg removed "$(printf '%s\n' ${volumes_removed[@]+"${volumes_removed[@]}"})" \
       --arg kept "$(printf '%s\n' ${volumes_kept[@]+"${volumes_kept[@]}"})" \
       --arg failed "$(printf '%s\n' ${volumes_failed[@]+"${volumes_failed[@]}"})" \
+      --arg dir "$ht_kept_dir" \
       'def names: split("\n") | map(select(length > 0));
        {name: $name, action: $action, volumes_removed: ($removed | names),
         volumes_kept: ($kept | names), volumes_failed: ($failed | names)}
-       | if (.volumes_failed | length) > 0 then . + {
-           error: "msb could not remove: \(.volumes_failed | join(", ")). See stderr for the reason.",
-           code: "VOLUME_REMOVE_FAILED"} else . end'
+       | (.volumes_failed | length > 0) as $vol
+       | if $vol or $dir != "" then . + {
+           error: ([if $vol then "msb could not remove: \(.volumes_failed | join(", "))." else empty end,
+                    if $dir != "" then "The host-tool state directory \($dir) was not removed." else empty end,
+                    "See stderr for the reason."] | join(" ")),
+           code: (if $vol then "VOLUME_REMOVE_FAILED" else "HOST_TOOLS_STATE_DIR_KEPT" end)}
+         else . end'
   else
     local gone_msg="Container $name destroyed."
     [[ "$sandbox_exists" -eq 1 ]] || gone_msg="Container $name was already gone."
