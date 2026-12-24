@@ -1271,9 +1271,11 @@ _up_check_multiplexer_available() {
   local _conf="$1" _kind="${2:-}" _path="${3:-<path>}" _name="${4:-}"
   local _mux="${RC_MULTIPLEXER:-none}"
   if [[ "$_kind" == "stored" ]]; then
+    # The inner call sets _why_json when the image could not be read.
+    local _why_json="which the image no longer declares — run: RC_MULTIPLEXER=<name|none> rc up --replace ${_path}"
     _mux=$(_container_multiplexer "$_name")
     if ! RC_MULTIPLEXER="$_mux" _up_check_multiplexer_available "$_conf" "stored-value" "$_path"; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage ${_name} was created with multiplexer '${_mux}', which the image no longer declares — run: RC_MULTIPLEXER=<name|none> rc up --replace ${_path}" "MULTIPLEXER_NOT_IN_IMAGE"
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage ${_name} was created with multiplexer '${_mux}', ${_why_json}" "MULTIPLEXER_NOT_IN_IMAGE"
       return 1
     fi
     return 0
@@ -1286,6 +1288,12 @@ _up_check_multiplexer_available() {
     # Cannot read the image, so cannot tell. Fail closed: an operator who asked
     # for a multiplexer by name gets told to build the image that would carry
     # it, rather than a cage that boots and then cannot attach.
+    if [[ "$_kind" == "stored-value" ]]; then
+      _why_json="but image '${_img}' could not be read to check that it still declares it — run: rc build   (then retry)"
+      echo "Error: cage was created with multiplexer '${_mux}', but image '${_img}' could not be read to check that it still declares it." >&2
+      echo "       Run: rc build   (then retry)" >&2
+      return 1
+    fi
     echo "Error: multiplexer '${_mux}' was requested via RC_MULTIPLEXER, but image '${_img}' could not be read to check what it carries." >&2
     echo "       Run: rc build   (then retry)" >&2
     return 1

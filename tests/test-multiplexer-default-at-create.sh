@@ -33,6 +33,9 @@
 #       in JSON, one object with code MULTIPLEXER_NOT_IN_IMAGE
 #   D9d rc up --replace with RC_MULTIPLEXER=none on the D9b cage -> recreates
 #       with none: the remedy the refusal names works
+#   D9e a stored value is never said to be "requested via RC_MULTIPLEXER"; when
+#       the boot descriptor cannot be read, text and JSON say that, not that the
+#       image dropped it (rip-cage-r69f.47)
 #   D10 rc up --replace of a cage labelled none, one declared, unset -> keeps
 #       none AND prints one note naming none, fakemux and
 #       RC_MULTIPLEXER=fakemux rc up --replace <path> (rip-cage-kaqe)
@@ -92,7 +95,7 @@ case "${1:-}" in
     ;;
   remove) : > "${MUX_LOG}.removed"; exit 0 ;;
   exec)
-    [[ "$*" == *boot.json* ]] && { echo "${MUX_DECLARED_JSON}"; exit 0; }
+    [[ "$*" == *boot.json* ]] && { [[ "${MUX_DECLARED_JSON}" == UNREADABLE ]] && exit 1; echo "${MUX_DECLARED_JSON}"; exit 0; }
     exit 0
     ;;
   *) exit 0 ;;
@@ -103,7 +106,7 @@ chmod +x "${STUB_DIR}/msb"
 cat > "${STUB_DIR}/docker" <<STUB
 #!/usr/bin/env bash
 case "\${1:-}" in
-  run) echo "\${MUX_DECLARED_JSON}"; exit 0 ;;
+  run) [[ "\${MUX_DECLARED_JSON}" == UNREADABLE ]] && exit 1; echo "\${MUX_DECLARED_JSON}"; exit 0 ;;
   image)
     case "\$*" in
       *version*) echo "${_real_version}"; exit 0 ;;
@@ -283,6 +286,33 @@ else
   fail D9d "the refusal's remedy works" "exit=$RC_EXIT create=[$CREATE] out=$RC_ALL"
 fi
 teardown_ws
+
+# --- D9e: the wording of the stored-value refusal (rip-cage-r69f.47) --------
+for _case in "human:$ZERO" "human:UNREADABLE" "json:UNREADABLE"; do
+  _fmt="${_case%%:*}" _decl="${_case#*:}"
+  setup_ws
+  (unset RC_MULTIPLEXER; RC_GLOBAL_ARGS=()
+   [[ $_fmt == json ]] && RC_GLOBAL_ARGS=(--output json)
+   run_up exited fakemux "$_decl" --replace; save; _muts
+   printf '%s' "$RC_OUT" >"${TEST_HOME}/stdout"); load
+  _ok=true
+  [[ "$RC_EXIT" != 0 && -z "$CREATE" && ! -s "${TEST_HOME}/mut" ]] || _ok=false
+  grep -qF "created with multiplexer 'fakemux'" <<<"$RC_ALL" || _ok=false
+  ! grep -qF "requested via RC_MULTIPLEXER" <<<"$RC_ALL" || _ok=false
+  if [[ $_decl == UNREADABLE ]]; then
+    grep -qF "could not be read" <<<"$RC_ALL" || _ok=false
+    ! grep -qF "no longer declares" <<<"$RC_ALL" || _ok=false
+  fi
+  if [[ $_fmt == json ]]; then
+    jq -se 'length == 1 and .[0].code == "MULTIPLEXER_NOT_IN_IMAGE" and (.[0].error | contains("could not be read"))' "${TEST_HOME}/stdout" >/dev/null 2>&1 || _ok=false
+  fi
+  if [[ $_ok == true ]]; then
+    pass D9e "stored-value refusal (${_fmt}, descriptor ${_decl}) says what really happened"
+  else
+    fail D9e "stored-value refusal wording (${_fmt}, descriptor ${_decl})" "exit=$RC_EXIT mut=[$(cat "${TEST_HOME}/mut" 2>/dev/null)] out=$RC_ALL"
+  fi
+  teardown_ws
+done
 
 # --- D10-D13: the kept-multiplexer note (rip-cage-kaqe) --------------------
 NOTE_RE="keeps multiplexer '"
