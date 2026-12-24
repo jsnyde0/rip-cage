@@ -132,15 +132,18 @@ fi
 
 for _pair in "${A}:${VOL_A}" "${B}:${VOL_B}"; do
   _c="${_pair%%:*}"; _v="${_pair#*:}"
+  had=no; msb volume inspect "$_v" >/dev/null 2>&1 && had=yes
   if "$RC" destroy "$_c" < /dev/null > /dev/null 2>&1; then
     # Gone: hand it back from the scratch registry so the exit trap does not
     # destroy it a second time and report a leak.
     scratch_cage_deregister "$_c"
   fi
-  if [[ -n "$_v" ]] && ! msb volume inspect "$_v" >/dev/null 2>&1; then
+  # Gone means: it was there before, the listing works now, and does not name it.
+  if [[ -n "$_v" && "$had" == yes ]] && vols=$(msb volume list --format json 2>/dev/null) \
+      && jq -e --arg v "$_v" 'type == "array" and all(.[]; .name != $v)' <<<"$vols" >/dev/null 2>&1; then
     pass "M5 rc destroy ${_c} removed ${_v}"
   else
-    fail "M5 rc destroy ${_c} left its mise volume" "vol='${_v}'"
+    fail "M5 rc destroy ${_c} removal of its mise volume not shown" "vol='${_v}' existed before: ${had}"
   fi
 done
 

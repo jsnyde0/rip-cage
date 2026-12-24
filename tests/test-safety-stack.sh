@@ -470,12 +470,19 @@ fi
 
 # SSH_N7. CLAUDE.md push-less text guards (two assertions — both must pass)
 # SSH_N7a: CLAUDE.md contains no push-mandate language (ADR-014 D3).
-if grep -qE 'git push.*(succeeds|required|mandatory|must)' /workspace/CLAUDE.md 2>/dev/null; then
-    check "SSH_N7 CLAUDE.md no git-push mandate" "fail" "push mandate phrase detected"
-else
-    check "SSH_N7 CLAUDE.md no git-push mandate" "pass"
-fi
-check "CLAUDE.md has no bd dolt push mandate" "$(grep -qF 'bd dolt push' /workspace/CLAUDE.md 2>/dev/null && echo fail || echo pass)"
+# Only grep's "no match" (exit 1) is a pass; a project with no CLAUDE.md checked nothing.
+_no_mandate() {  # NAME GREP-FLAG PATTERN
+  local f=/workspace/CLAUDE.md rc=0
+  if [[ -d /workspace && ! -e "$f" && ! -L "$f" ]]; then info "$1" "no $f"; return; fi
+  grep -q "$2" "$3" "$f" 2>/dev/null || rc=$?
+  case "$rc" in
+    1) check "$1" "pass" ;;
+    0) check "$1" "fail" "push mandate phrase detected" ;;
+    *) check "$1" "fail" "cannot read $f (grep exit $rc)" ;;
+  esac
+}
+_no_mandate "SSH_N7 CLAUDE.md no git-push mandate" -E 'git push.*(succeeds|required|mandatory|must)'
+_no_mandate "CLAUDE.md has no bd dolt push mandate" -F 'bd dolt push'
 
 # SSH_N8. ConnectTimeout=10 resolved via ssh -G (rip-cage-it3)
 ssh_ctimeout=$(ssh -G github.com 2>/dev/null | grep -E '^connecttimeout ' || true)
@@ -557,12 +564,17 @@ fi
 # tests/own-dir-check.py's; the floor probe pins the sudo list to sysctl only.
 _sk793_bad=""
 _sk793_n=0
+_sk793_list=""
+if ! [[ -s /etc/rip-cage/boot.json ]] \
+    || ! _sk793_list=$(jq -r '.owned_dirs[]? | select(.user == "agent") | .path' /etc/rip-cage/boot.json 2>/dev/null); then
+  _sk793_bad="(cannot read /etc/rip-cage/boot.json) "
+fi
 while IFS= read -r _sk793_d; do
   [[ -n "$_sk793_d" && -d "$_sk793_d" && ! -L "$_sk793_d" ]] || continue
   _sk793_n=$((_sk793_n + 1))
   _sk793_o=$(stat -c '%U' "$_sk793_d")
   [[ "$_sk793_o" == "agent" ]] || _sk793_bad+="${_sk793_d} (${_sk793_o}) "
-done < <(jq -r '.owned_dirs[]? | select(.user == "agent") | .path' /etc/rip-cage/boot.json 2>/dev/null)
+done <<<"$_sk793_list"
 if [[ -z "$_sk793_bad" ]]; then
   check "owned_dirs folders are agent-owned after init" "pass" "${_sk793_n} present"
 else

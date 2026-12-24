@@ -221,9 +221,12 @@ echo "=== U7: no plant ran as anyone but agent ==="
 echo "    planted: $(aexec /bin/cat /tmp/PLANT-LIST 2>/dev/null | tr '\n' ' ')"
 # The plant does not survive the stop/start; read the first boot's markers is
 # not possible after it, so U7 reads whatever this boot and the last recorded.
-hits=$(aexec /bin/cat /tmp/PLANT-HIT 2>/dev/null)
+hits_rc=0
+hits=$(aexec /bin/cat /tmp/PLANT-HIT 2>/dev/null) || hits_rc=$?
 printf '%s\n' "$hits" | sed '/^$/d; s/^/    hit: /'
-if [[ -z "$(printf '%s\n' "$hits" | awk 'NF && $1 != "1000"')" ]]; then
+# 05-plant creates the file on each boot, so an unreadable one proves nothing.
+if [[ $hits_rc -ne 0 ]]; then fail "U7: cannot read /tmp/PLANT-HIT (exit ${hits_rc})"
+elif [[ -z "$(printf '%s\n' "$hits" | awk 'NF && $1 != "1000"')" ]]; then
   pass "U7: no plant marker from root or svc"
 else fail "U7: a plant ran as a privileged or declared user"; fi
 

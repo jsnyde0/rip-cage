@@ -254,6 +254,12 @@ if ! build_extension closed "$CLOSED_TAG"; then
   tail -20 "$WORK/closed-build.log" >&2
 else
   boot_cage closed "$CLOSED_TAG"
+  if [[ "$UP_RC" -ne 0 ]] && grep -q "init hook 10-refuse refused the boot" "$WORK/closed-up.log"; then
+    pass "rc up exited ${UP_RC}: the refusing hook stopped the boot"
+  else
+    fail "rc up exited ${UP_RC} without refusing the boot on 10-refuse"
+    tail -10 "$WORK/closed-up.log" >&2
+  fi
   msb exec "$LIVE_CAGE" -- /usr/local/bin/init-rip-cage.sh >"$WORK/closed-init.log" 2>&1
   CLOSED_RC=$?
   LOGC=$(msb exec "$LIVE_CAGE" -- cat "$HOOKLOG" 2>/dev/null)
