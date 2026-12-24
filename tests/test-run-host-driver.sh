@@ -53,6 +53,8 @@
 #       files when the batch ledgers are complete
 #   A2  RED CONTROL: deleting one file's rows from the ledger union makes
 #       --ledger-summary flag that file as NEVER-RUN and exit non-zero
+#   H2  --host-only runs the two mixed suites' host checks and starts no
+#       sandbox (recording fake msb)
 #   F1  run_test's FAIL branch (same awk-extraction idiom as
 #       test-doctor-version-skew.sh/test-ls-mode-source.sh): extracts the
 #       REAL run_test/_rh_is_selected/_rh_ledger_row/_is_needs_container
@@ -447,6 +449,28 @@ if [[ "$s3_rc" -ne 0 && "$s3_row" == test-rh-expected-skip-fixture.sh\|FAIL\|*\|
 else
   fail "S3 expected-skip fixture under --expect-no-skip ledgers FAIL (expected-no-skip), non-zero exit" "rc=$s3_rc row=[$s3_row]"
 fi
+
+# --- H2: under --host-only the two mixed suites are not skipped whole, pass,
+# and start no sandbox (ADR-013 D6). The fake msb records its calls and lists a
+# cached alpine image, so only RC_HOST_ONLY can stop the boots. ---
+mkdir "$WORKDIR/h2-bin"
+cat >> "$WORKDIR/h2-bin/msb" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "$(dirname "$0")/calls.log"
+[[ "${1:-} ${2:-}" == "image list" ]] && echo '[{"reference":"alpine"}]'
+exit 0
+FAKE
+chmod +x "$WORKDIR/h2-bin/msb"
+for h2_file in test-multiplexer-composable.sh test-scratch-cage-cleanup.sh; do
+  h2_out="$(RC_E2E=1 PATH="$WORKDIR/h2-bin:$PATH" bash "$RUN_HOST" --host-only --only "$h2_file" 2>&1)"
+  h2_rc=$?
+  h2_boots="$(grep -E '^(create|run|start)( |$)' "$WORKDIR/h2-bin/calls.log" 2>/dev/null)"
+  if [[ $h2_rc -eq 0 && -z "$h2_boots" && "$h2_out" == *"SKIP (host-only)"* ]]; then
+    pass "H2 --host-only runs $h2_file's host checks and starts no sandbox"
+  else
+    fail "H2 --host-only runs $h2_file's host checks and starts no sandbox" "rc=$h2_rc boots=[$h2_boots] out=$(tail -5 <<<"$h2_out")"
+  fi
+done
 
 # --- F1: run_test's FAIL branch, exercised via the REAL extracted function
 # bodies (same idiom as test-doctor-version-skew.sh) against a genuine

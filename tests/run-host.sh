@@ -231,7 +231,6 @@ NEEDS_CONTAINER=(
   "test-session-persistence.sh" # Phase 3 calls rc up + docker exec for dn2 projects/sessions persist-to-host (rip-cage-b6ia)
   "test-pi-no-extensions.sh"  # rip-cage-sn1h: LOCKED-VARIANT-ONLY probe; requires running cage; self-skips under shipped OPEN default (rip-cage-p35a.1 / ADR-027 D1)
   "test-skills.sh"            # live meta-skill MCP handshake + cage-path/settings assertions inside a container (rip-cage-b6ia)
-  "test-multiplexer-composable.sh" # E1 tier builds + runs a cage; G1 host-only grep-guards run always (rip-cage-61al.8)
   "test-cc-managed-settings-probe.sh" # rip-cage-wlwc.1: D8 CC managed-settings anchor probe — requires live authed cage + API call; self-skips if no cage or unauthed (NEEDS_CONTAINER+AUTH)
   "test-cc-dcg-managed-settings.sh"  # rip-cage-r9n4: DCG managed-settings regression — proves managed deny survives stripping ALL agent-writable layers; requires live authed cage (NEEDS_CONTAINER+AUTH)
   "test-mount-mode-e2e.sh"           # rip-cage-wlwc.3: real-cage ro/rw behavioral probes (RE1-RE3); self-skips without RC_E2E=1
@@ -1072,7 +1071,7 @@ _run_all_tests() {
   # contract, in a live cage) and ADR-031 D5(b)'s floor probe on the built
   # image (rip-cage-ely4.12).
   run_test "${SCRIPT_DIR}/test-mount-mode-e2e.sh"       # rip-cage-wlwc.3: real-cage ro/rw behavioral probes (RE1-RE3; NEEDS_CONTAINER/RC_E2E, self-skips without RC_E2E=1)
-  run_test "${SCRIPT_DIR}/test-multiplexer-composable.sh"        # rip-cage-61al.8: composability integration harness — live fakemux e2e + exhaustive grep-guard (G1 host-only; E1a-E1g self-skip via RC_E2E gate)
+  run_test "${SCRIPT_DIR}/test-multiplexer-composable.sh"        # rip-cage-61al.8: composability integration harness — exhaustive grep-guard (G1, every tier) + live fakemux e2e (E1, skips without RC_E2E=1 or under --host-only)
   # test-mediator-manifest.sh / test-mediator-lifecycle.sh /
   # test-mediator-validator.sh retired: the MEDIATOR archetype + its launch
   # machinery were deleted per ADR-029 D2 (engine-deletion sweep,
@@ -1092,7 +1091,7 @@ _run_all_tests() {
   # tested the in-cage firewall startup self-test guard (init-firewall.sh /
   # rip_cage_egress.py's reserved endpoint), deleted per ADR-029 D2
   # (engine-deletion sweep, rip-cage-3vj2 / S4).
-  run_test "${SCRIPT_DIR}/test-scratch-cage-cleanup.sh"  # rip-cage-aqww/neu7.9: scratch-cage cleanup — D1 register-array helper + D2 detect-and-warn (never destroys); needs msb daemon + cached alpine image, self-skips without either
+  run_test "${SCRIPT_DIR}/test-scratch-cage-cleanup.sh"  # rip-cage-aqww/neu7.9: scratch-cage cleanup — D1 register-array helper + D2 detect-and-warn (never destroys); cases 1-5 start real sandboxes: skipped under --host-only, or without msb and a cached alpine image; cases 6-7 always run
   run_test "${SCRIPT_DIR}/test-cleanup-failsafe.sh"      # rip-cage-neu7.9: committed repro — register-array CLEANUP fired on an EMPTY registry invokes the destroy command ZERO times (stubbed destroy, pure bash, no docker/msb dependency)
   run_test "${SCRIPT_DIR}/test-scratch-cage-registry.sh"        # rip-cage-sygz.2: the created-cage registry survives a SIGKILL that runs no trap, and test-pi-install.sh refuses a cage the suite did not create (stub rc + fake docker, host-only, no live cage)
   run_test "${SCRIPT_DIR}/test-scratch-cage-registry-guard.sh"  # rip-cage-znws: scratch_cage_register refuses (loud, naming the caller) to persist a non-conforming / empty / null cage name; registry pointed at a temp file (pure bash, no msb)

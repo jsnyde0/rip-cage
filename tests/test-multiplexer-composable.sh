@@ -93,7 +93,7 @@
 #   bash tests/test-multiplexer-composable.sh          # G1 only (host-only tier)
 #   RC_E2E=1 bash tests/test-multiplexer-composable.sh # G1 + E1 (full, slow)
 #
-# Wired into tests/run-host.sh as NEEDS_CONTAINER per ADR-013 D1/D3.
+# Runs in every tests/run-host.sh tier; E1 skips itself under --host-only (ADR-013 D6).
 
 set -uo pipefail
 
@@ -180,8 +180,8 @@ echo ""
 # ---------------------------------------------------------------------------
 # E1: E2E composability probe — NEEDS_CONTAINER / RC_E2E=1
 # ---------------------------------------------------------------------------
-if [[ "${RC_E2E:-}" != "1" ]]; then
-  echo "SKIP (NEEDS_CONTAINER / e2e): E1a-E1f — set RC_E2E=1 to run the live fakemux composability probe"
+if [[ "${RC_E2E:-}" != "1" || -n "${RC_HOST_ONLY:-}" ]]; then
+  echo "SKIP (host-only): E1a-E1f — the live fakemux composability probe needs RC_E2E=1 and a run without --host-only"
   echo ""
   if [[ $FAILURES -eq 0 ]]; then
     echo "All G1 grep-guard tests PASSED."

@@ -90,13 +90,14 @@ fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 # label via `msb inspect`, destroy only those under a swept temp root) —
 # kept in lockstep with that function intentionally (comment there points
 # back here).
-if ! command -v msb >/dev/null 2>&1; then
-  echo "SKIP: msb not available -- skipping $(basename "$0")"
-  exit 0
-fi
-if ! msb image list --format json 2>/dev/null | jq -e '.[] | select(.reference == "alpine")' >/dev/null 2>&1; then
-  echo "SKIP: msb has no locally-cached 'alpine' image -- skipping $(basename "$0") (fixtures need a fast-boot image; run 'msb pull alpine' once to cache it)"
-  exit 0
+# Cases 1-5 start real sandboxes, which --host-only must not do (ADR-013 D6).
+_skip_live=""
+if [[ -n "${RC_HOST_ONLY:-}" ]]; then
+  _skip_live="SKIP (host-only): cases 1-5 start real sandboxes"
+elif ! command -v msb >/dev/null 2>&1; then
+  _skip_live="SKIP: cases 1-5 -- msb not available"
+elif ! msb image list --format json 2>/dev/null | jq -e '.[] | select(.reference == "alpine")' >/dev/null 2>&1; then
+  _skip_live="SKIP: cases 1-5 -- msb has no locally-cached 'alpine' image (run 'msb pull alpine' once to cache it)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -156,6 +157,10 @@ teardown_fixture() {
 source "$REAL_LIB"
 
 echo "=== test-scratch-cage-cleanup.sh ==="
+
+if [[ -n "$_skip_live" ]]; then
+  echo "$_skip_live"
+else  # cases 1-5, not indented
 
 # ============================================================================
 # Case (1): Normal-exit of a real scratch-cage test via the D1 helper.
@@ -415,6 +420,8 @@ else
   teardown_fixture "$C5_NAME"
 fi
 rm -rf "$C5_WS"
+
+fi  # cases 1-5
 
 # ============================================================================
 # Case (6): rip-cage-54q3 SEAM 1 — trap ORDER. The composed trap must run the
