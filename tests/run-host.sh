@@ -1160,6 +1160,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-build-file-nearmiss.sh"   # rip-cage-ib4y: rc build near-miss --file spellings (--file=x, -f x) get "use --file PATH" only; other disallowed args keep the Dockerfile advice; host-only
   run_test "${SCRIPT_DIR}/test-retired-mise-volume-warn.sh"   # rip-cage-p4ss.13: a config mounting the retired shared rc-mise-cache volume makes rc up --dry-run and rc doctor warn naming the rename; per-cage names and commented rows print none; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-mise-bun-recipes.sh"   # rip-cage-0xm8.4: no base file names mise or bun; the examples/mise and examples/bun snippets are complete; the 05-mise hook's triggers and its warn-only failures, against a stub mise; host-only
+  run_test "${SCRIPT_DIR}/test-pin-bump.sh"   # rip-cage-u39o: .github/scripts/bump-pins.py against a copy of the pinned files with stubbed lookups: every copy bumped, herdr hashed per arch, no downgrade; an unknown pin or a failed lookup exits non-zero writing nothing; host-only
   run_test "${SCRIPT_DIR}/test-up-port-loopback.sh"   # rip-cage-p4ss.10: rc up --port N reaches msb as -p 127.0.0.1:N:N, none without --port; fake docker+msb, host-only
 
   # rip-cage-9oyh: rc behavior-preservation golden-master harness (baseline

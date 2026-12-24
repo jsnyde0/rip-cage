@@ -23,19 +23,18 @@ There is also an earlier, expected transient: between the version's PRs **mergin
 bd preflight        # clean — no blocking issues
 ```
 
-### 1b. Bump the pinned versions
+### 1b. Merge the open pin bump
 
-The image pins what it installs ([ADR-005](../decisions/ADR-005-ecosystem-tools.md) D3), so a release is where the pins move. Look up the current values:
+The image pins what it installs ([ADR-005](../decisions/ADR-005-ecosystem-tools.md) D3). A weekly job (`.github/workflows/bump-pins.yml`) keeps one PR open that moves the pins. Before a release, merge it:
 
 ```bash
-npm view @anthropic-ai/claude-code dist-tags.latest                          # CLAUDE_CODE_VERSION
-npm view @mariozechner/pi-coding-agent dist-tags.latest                      # PI_VERSION
-docker buildx imagetools inspect debian:trixie | awk '/^Digest:/{print $2}'  # DEBIAN_IMAGE digest
+gh pr list --head bot/bump-pins --base main          # the open bump PR, if any
+python3 .github/scripts/bump-pins.py --dry-run       # current and newest, per pin
 ```
 
-Set `DEBIAN_IMAGE` in `cage/Dockerfile`. Set `CLAUDE_CODE_VERSION` in `examples/claude/Dockerfile.snippet` and `PI_VERSION` in `examples/pi/Dockerfile.snippet`, and both in their pasted copies in `cage/Dockerfile`; `tests/test-default-stage-recipe-drift.sh` fails while a copy differs. Then build a scratch image (step 2b) and run `rc test` on a cage from it.
+The dry-run replaces looking each version up by hand. If it shows a bump and no PR is open, run `gh workflow run bump-pins.yml`. CI on the PR starts only after you press "Approve workflows to run". The script's header lists the pins it does not cover.
 
-Done when all three values equal the lookups, or the commit message says why one was held back.
+Done when the dry-run on `main` shows no `yes`, or the PR or a commit message says why a pin was held back.
 
 ### 2. Pre-tag gate — run the FULL host suite (not lint-only)
 
