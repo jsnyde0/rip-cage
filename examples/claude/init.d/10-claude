@@ -277,15 +277,10 @@ _rc_claude_key() {
 }
 
 # _rc_claude_resolve_key: print this project's key. rc hands every hook the
-# host project path as RC_HOST_WORKSPACE (ADR-027 D3).
-# debt: RC_HOST_PROJECT_KEY is the name rc exported before rip-cage-n7kw.16.3;
-# a cage created by that rc keeps it until recreated. Delete this fallback in
-# the release after the one that ships RC_HOST_WORKSPACE.
+# host project path as RC_HOST_WORKSPACE (ADR-027 D3). Prints nothing without it.
 _rc_claude_resolve_key() {
   if [ -n "${RC_HOST_WORKSPACE:-}" ]; then
     _rc_claude_key "$RC_HOST_WORKSPACE"
-  else
-    printf '%s' "${RC_HOST_PROJECT_KEY:-}"
   fi
 }
 

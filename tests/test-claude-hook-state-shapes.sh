@@ -8,16 +8,16 @@
 #   K2 non-ASCII: one `-` per UTF-16 code unit, as Claude's own encoding
 #      (JS replace(/[^a-zA-Z0-9]/g, "-")); observed with claude 2.1.347:
 #      `Café 日本 x🙂y` -> `Caf-----x--y` (the emoji is two code units)
-#   F1-F3 _rc_claude_resolve_key: RC_HOST_WORKSPACE wins; RC_HOST_PROJECT_KEY
-#      alone (a cage created by the rc before n7kw.16.3) is used as is; neither
-#      gives an empty key
+#   F1-F3 _rc_claude_resolve_key: RC_HOST_WORKSPACE gives the key; the retired
+#      RC_HOST_PROJECT_KEY is read neither beside it nor alone; neither gives an
+#      empty key
 #   W1 the template's two narrowed rows: no shape warning
 #   W2 a whole ~/.claude mount: one UNSUPPORTED warning naming the template lines
 #   W3 a legacy whole ~/.claude/projects mount: one narrowing warning
 #   W4 a projects/<other key> mount: one warning naming this project's key
 #   W5 nothing mounted under ~/.claude: no shape warning (rc warns, before boot)
-#   H1 the hook's top level resolves the key with _rc_claude_resolve_key (its
-#      RC_HOST_PROJECT_KEY fallback a marked debt) and runs the shape check
+#   H1 the hook's top level resolves the key with _rc_claude_resolve_key and
+#      runs the shape check; the hook names no RC_HOST_PROJECT_KEY
 # The functions are extracted from the hook and fed a fixture mounts file.
 
 set -uo pipefail
@@ -50,7 +50,7 @@ resolve() {
 R=$(resolve "/tmp/proj C.d_x" "-stale-key")
 [[ "$R" == "-tmp-proj-C-d-x" ]] && pass "F1 RC_HOST_WORKSPACE wins over RC_HOST_PROJECT_KEY" || fail "F1 got '${R}'"
 R=$(resolve "" "-old-rc-key")
-[[ "$R" == "-old-rc-key" ]] && pass "F2 RC_HOST_PROJECT_KEY alone (cage from the old rc) is used as is" || fail "F2 got '${R}'"
+[[ -z "$R" ]] && pass "F2 the retired RC_HOST_PROJECT_KEY alone gives an empty key" || fail "F2 got '${R}'"
 R=$(resolve "" "")
 [[ -z "$R" ]] && pass "F3 neither variable: empty key" || fail "F3 got '${R}'"
 
@@ -76,9 +76,9 @@ warn /workspace
 [[ "$NW" -eq 0 ]] && pass "W5 nothing under ~/.claude: no hook warning (rc warns pre-launch)" || fail "W5 ${ERR}"
 
 if grep -q '^_rc_key="$(_rc_claude_resolve_key)"$' "$HOOK" \
-    && grep -q 'debt:' <<<"$(grep -B4 '^_rc_claude_resolve_key()' "$HOOK")" \
+    && ! grep -q 'RC_HOST_PROJECT_KEY' "$HOOK" \
     && grep -q '^_rc_claude_mount_shape_warn "$_rc_key"$' "$HOOK"; then
-  pass "H1 the hook's top level resolves the key (RC_HOST_PROJECT_KEY fallback marked debt:) and runs the shape check"
+  pass "H1 the hook's top level resolves the key (no RC_HOST_PROJECT_KEY fallback) and runs the shape check"
 else
   fail "H1 the hook's top-level wiring is missing"
 fi
