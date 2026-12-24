@@ -98,25 +98,18 @@ trap cleanup EXIT
 #                                 (msb's `.config.manifest_digest`)
 #   DRIFT_CURRENT_IMAGE          sha256:... — the resolved $IMAGE's digest in
 #                                 msb's local image cache; empty = missing
-#   DRIFT_CONTAINER_INSPECT_FAIL "true" — the DRIFT_INSPECT_FAIL_AT'th `msb
+#   DRIFT_CONTAINER_INSPECT_FAIL "true" — the 3rd `msb
 #     inspect` call in the run fails, every other call (before and after)
 #     still succeeds. Simulates a transient msb-inspect failure / TOCTOU
 #     race (sandbox removed between an earlier check and a later guard) —
-#     T7 (M2 review finding), and R7 status-3 (rip-cage-syzk, reload's own
-#     comparator call). Docker's fake shim could target this via a distinct
+#     T7 (M2 review finding). Docker's fake shim could target this via a distinct
 #     `--format` value ('{{.Image}}' vs '{{.State.Status}}'); msb's
 #     `inspect NAME --format json` returns one undifferentiated JSON blob
 #     per call, so the msb-native translation is call-count-based instead
 #     (DRIFT_INSPECT_COUNT_FILE, reset per call by run_rc_up).
-#   DRIFT_INSPECT_FAIL_AT         which inspect call (1-based) to fail when
-#     DRIFT_CONTAINER_INSPECT_FAIL="true". Default 3 -- T7's `rc up` running
-#     branch: the sandbox's own image-digest check, inside
-#     _up_resolve_resume_image_drift_running, is the THIRD call (existing_path
-#     label-read in `cli/up.sh` is the first, the state check there
-#     the second). R7 (rip-cage-syzk) sets this to 4 for `rc reload`'s flow:
-#     _msb_exists (1st), verify_rc_container's label read (2nd), the state
-#     check (3rd), then _msb_image_drift_status's own
-#     _msb_sandbox_image_digest read (4th) is the one that fails.
+#     The 3rd call is T7's: the sandbox's own image-digest check, inside
+#     _up_resolve_resume_image_drift_running (existing_path label-read in
+#     `cli/up.sh` is the first, the state check there the second).
 #   DRIFT_INSPECT_COUNT_FILE     scratch file the stub uses to count `inspect`
 #     invocations within one run (reset per call by run_rc_up).
 # Written ONCE; every test reuses it by varying the env vars per call.
@@ -150,8 +143,7 @@ case "${1:-}" in
       [[ -f "$DRIFT_INSPECT_COUNT_FILE" ]] && _n=$(cat "$DRIFT_INSPECT_COUNT_FILE")
       _n=$((_n + 1))
       echo "$_n" > "$DRIFT_INSPECT_COUNT_FILE"
-      _fail_at="${DRIFT_INSPECT_FAIL_AT:-3}"
-      if [[ "${DRIFT_CONTAINER_INSPECT_FAIL:-}" == "true" && "$_n" -eq "$_fail_at" ]]; then
+      if [[ "${DRIFT_CONTAINER_INSPECT_FAIL:-}" == "true" && "$_n" -eq 3 ]]; then
         echo "Error: no such sandbox: ${_name}" >&2
         exit 1
       fi
@@ -221,7 +213,7 @@ cat > "${STUB_DIR}/docker" <<STUB
 #!/usr/bin/env bash
 set -u
 case "\${1:-}" in
-  info) exit "\${DRIFT_DOCKER_INFO_EXIT:-0}" ;;
+  info) exit 0 ;;
   image)
     case "\${2:-}" in
       inspect)
@@ -237,12 +229,12 @@ case "\${1:-}" in
             exit 0
             ;;
           *version*)
-            echo "\${DRIFT_DOCKER_VERSION_LABEL:-${_drift_real_version}}"
-            exit "\${DRIFT_DOCKER_IMAGE_ABSENT:-0}"
+            echo "${_drift_real_version}"
+            exit 0
             ;;
           *)
             # Bare existence check (up.sh:2473, no --format).
-            exit "\${DRIFT_DOCKER_IMAGE_ABSENT:-0}"
+            exit 0
             ;;
         esac
         ;;

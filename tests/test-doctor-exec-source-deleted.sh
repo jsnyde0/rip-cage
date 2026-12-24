@@ -64,9 +64,7 @@ cleanup() { rm -rf "$FAKE_BIN" "$TEST_HOME"; }
 trap cleanup EXIT
 
 # Fake msb: `inspect` reports FAKE_MSB_STATE (default Running) and the
-# rc.source.path label FAKE_MSB_SOURCE_PATH; `exec` exits/emits per
-# FAKE_MSB_EXEC_EXIT / FAKE_MSB_EXEC_STDERR (both default to a clean
-# success -- each case below overrides only what it needs).
+# rc.source.path label FAKE_MSB_SOURCE_PATH; every other verb exits 0.
 cat > "${FAKE_BIN}/msb" <<'FAKEEOF'
 #!/usr/bin/env bash
 case "${1:-}" in
@@ -80,18 +78,6 @@ case "${1:-}" in
       --arg source_path "${FAKE_MSB_SOURCE_PATH:-}" \
       '{status: $status, updated_at: null, config: {manifest_digest: "sha256:fake", labels: {"rc.source.path": $source_path}, mounts: []}}'
     exit 0
-    ;;
-  exec)
-    if [[ -n "${FAKE_MSB_EXEC_STDERR:-}" ]]; then
-      printf '%s\n' "$FAKE_MSB_EXEC_STDERR" >&2
-    fi
-    # FAKE_MSB_EXEC_SLEEP holds the process open AFTER writing stderr, so a
-    # caller can observe whether that stderr reached the terminal live or was
-    # buffered until exit (E4).
-    if [[ -n "${FAKE_MSB_EXEC_SLEEP:-}" ]]; then
-      sleep "$FAKE_MSB_EXEC_SLEEP"
-    fi
-    exit "${FAKE_MSB_EXEC_EXIT:-0}"
     ;;
   *)
     exit 0

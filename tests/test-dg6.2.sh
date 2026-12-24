@@ -146,13 +146,11 @@ test_dir=$(mktemp -d)
 # Runs under a throwaway HOME (never the operator's real ~/.claude): rc reads
 # $HOME/.claude/skills, and a broken symlink there makes rc print a
 # "Warning: asset symlink ... does not exist" line that is not a path rejection
-# (rip-cage-fjz6). T8_HOME_PLANT=dangling plants one to prove the grep ignores it.
+# (rip-cage-fjz6).
 t8_home=$(mktemp -d)
 mkdir -p "$t8_home/.claude/skills"
-[[ "${T8_HOME_PLANT:-}" == dangling ]] && ln -s /nonexistent-fjz6-target "$t8_home/.claude/skills/dangling"
 valid_rc=0
-valid_err=$(HOME="$t8_home" RC_CAGE_CONF="$(cage_conf_for "$test_dir")" "$RC" --dry-run up "${T8_PATH:-$test_dir}" 2>&1) || valid_rc=$?
-rm -f "$t8_home/.claude/skills/dangling"
+valid_err=$(HOME="$t8_home" RC_CAGE_CONF="$(cage_conf_for "$test_dir")" "$RC" --dry-run up "$test_dir" 2>&1) || valid_rc=$?
 rm -rf "$t8_home"
 # Anchored to validate_path's own refusal text (cli/lib/path.sh), not any line
 # that merely mentions "does not exist".

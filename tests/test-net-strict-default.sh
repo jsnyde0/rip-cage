@@ -58,7 +58,6 @@ mkdir -p "$H/.claude/projects" "$H/.claude/sessions" "$WS" "$H/.config/rip-cage/
 echo '{}' > "$H/.claude.json"
 printf '%s' "$DUMMY_TOKEN" > "$H/.config/rip-cage/secrets/CCTOK"
 chmod 600 "$H/.config/rip-cage/secrets/CCTOK"
-[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
 
 _conf_from_template() {
   local _out="$1"; shift

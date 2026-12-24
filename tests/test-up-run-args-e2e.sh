@@ -107,7 +107,7 @@ run_real_up() {
     GM_DOCKER_IMAGE_VERSION="$(cat "${REPO_ROOT}/VERSION" 2>/dev/null || echo unknown)" \
     GM_MSB_CREATE_CAPTURE="$RUN_CAPTURE" \
     PI_SKIP_VERSION_CHECK="$P_PI_SKIP" PI_CACHE_RETENTION="$P_PI_CACHE" \
-    ${RC_RUNNER:-} "$RC" --output json up ${UP_EXTRA[@]+"${UP_EXTRA[@]}"} "$TEST_WS" >"$_outfile" 2>"$_errfile" < /dev/null
+    "$RC" --output json up ${UP_EXTRA[@]+"${UP_EXTRA[@]}"} "$TEST_WS" >"$_outfile" 2>"$_errfile" < /dev/null
   RC_EXIT=$?
   set -e 2>/dev/null || true
   set +e

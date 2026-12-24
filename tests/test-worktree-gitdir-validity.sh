@@ -60,7 +60,6 @@ done
 
 H="${T}/home"
 mkdir -p "$H/.config/rip-cage"
-[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
 
 _git() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
 

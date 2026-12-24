@@ -154,7 +154,6 @@ scratch_cage_register "$NP_NAME"
 HOME="$NP_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
   ANTHROPIC_API_KEY="" \
   RC_CAGE_CONF="$NP_CONF" \
-  RIP_CAGE_EGRESS=off \
   "$RC" up "$NP_WS" --env-file "$NP_ENVFILE" </dev/null >"$NP_UP_OUT" 2>&1 || true
 NP_NAME=$(cage_name_for_source "$NP_WS")
 
@@ -220,7 +219,6 @@ if [[ "$NP_LIVE" == "true" ]]; then
   HOME="$NP_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
     ANTHROPIC_API_KEY="" \
     RC_CAGE_CONF="$NP_CONF" \
-    RIP_CAGE_EGRESS=off \
     "$RC" up "$NP_WS" </dev/null >"$NP_RESUME_OUT" 2>&1 || true
   NP_RESUME_LOG=$(cat "$NP_RESUME_OUT" 2>/dev/null || true)
   if ! grep -q '\[rip-cage\] pi ' <<<"$NP_RESUME_LOG"; then
@@ -322,7 +320,6 @@ LG_NAME="$(basename "$LG_WS_ROOT")-lg-cage"
 scratch_cage_register "$LG_NAME"
 HOME="$LG_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
   RC_CAGE_CONF="$LG_CONF" \
-  RIP_CAGE_EGRESS=off \
   "$RC" up "$LG_WS" </dev/null >"$LG_UP_OUT" 2>&1 || true
 LG_NAME=$(cage_name_for_source "$LG_WS")
 
@@ -349,7 +346,6 @@ if [[ "$LG_LIVE" == "true" ]]; then
     LG_RESUME_OUT="${LG_WS_ROOT}/lg-resume.out"
     HOME="$LG_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
       RC_CAGE_CONF="$LG_CONF" \
-      RIP_CAGE_EGRESS=off \
       "$RC" up "$LG_WS" </dev/null >"$LG_RESUME_OUT" 2>&1 || true
     if ! grep -q '\[rip-cage\] pi ' "$LG_RESUME_OUT" 2>/dev/null; then
       fail "V7: resume init sentinel absent -- cannot trust post-resume state" "(see $LG_RESUME_OUT)"
