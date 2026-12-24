@@ -1,0 +1,86 @@
+name: Bump pins
+
+# Weekly: run .github/scripts/bump-pins.py on main and keep ONE pull request open
+# with the bumps (rip-cage-u39o). No auto-merge: the PR's own CI decides.
+# The branch is never force-pushed (rulesets refuse it): every update is a new commit.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bump-pins
+
+jobs:
+  bump:
+    name: Bump pinned versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BRANCH: bot/bump-pins
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Bump and open or update the pull request
+        shell: bash
+        run: |
+          body="${RUNNER_TEMP}/bumps.md"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          title='chore(deps): bump pinned versions'
+          # A fork's branch of the same name is not ours.
+          open="$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
+
+          if [[ -n "$open" ]]; then
+            # Keep what is on the PR, take main in, bump again.
+            git checkout -q -B "$BRANCH" "origin/${BRANCH}"
+            if ! git merge --no-edit origin/main; then
+              echo "::error::main conflicts with ${BRANCH}. Merge or close PR #${open}; the next run starts from main." >&2
+              exit 1
+            fi
+            # Only the branch's own script runs here, so a pin added to HELD on the PR stays held,
+            # even one whose lookup fails. The list is every bump main still needs.
+            git worktree add -q --detach "${RUNNER_TEMP}/main" origin/main
+            python3 .github/scripts/bump-pins.py --root "${RUNNER_TEMP}/main" > "$body"
+            python3 .github/scripts/bump-pins.py > /dev/null
+            git diff --quiet || git commit -qam "$title"
+          else
+            python3 .github/scripts/bump-pins.py > "$body"
+            if git diff --quiet; then
+              cat "$body"
+              exit 0
+            fi
+            git add -u
+            parents=(-p HEAD)
+            # A leftover branch of a merged or closed PR: commit main plus the bumps
+            # on top of it, which is a fast-forward and carries none of its content.
+            if git rev-parse -q --verify "refs/remotes/origin/${BRANCH}" > /dev/null; then
+              parents=(-p "origin/${BRANCH}" -p HEAD)
+            fi
+            commit="$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "$title")"
+            git reset -q --hard "$commit"
+            git checkout -q -B "$BRANCH"
+          fi
+          git push origin "HEAD:refs/heads/${BRANCH}"
+
+          {
+            echo
+            echo 'A maintainer must press "Approve workflows to run" on this PR for CI to start.'
+            echo 'Opened by `.github/workflows/bump-pins.yml`; it is not merged automatically.'
+          } >> "$body"
+          if [[ -n "$open" ]]; then
+            gh pr edit "$open" --body-file "$body"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$body"
+          fi
