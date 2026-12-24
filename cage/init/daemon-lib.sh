@@ -142,7 +142,7 @@ _rc_start_daemons() {
 }
 
 # _rc_daemon_validate ENTRY IDX — read one descriptor entry into the
-# _rc_daemon_* globals; exits 1 loud on a bad field. Runs inside
+# _rc_daemon_* globals and create its state_dir; exits 1 loud on a bad field. Runs inside
 # _rc_start_daemons (reads its _rc_run_dir, _rc_boot_descriptor by dynamic scope).
 _rc_daemon_validate() {
   # name/start/health are REQUIRED: a daemon declaration missing one of them

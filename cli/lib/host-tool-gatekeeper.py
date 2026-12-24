@@ -175,7 +175,7 @@ class Gatekeeper(object):
         return {"ok": True, "result": {"tools": out}}
 
     def parse(self, line):
-        """Return ('list',) or ('call', tool, verb, argv); raise Refuse."""
+        """Return ('list',) or ('call', tool, verb, argv, timeout); raise Refuse."""
         try:
             req = json.loads(line.decode("utf-8"))
         except Exception:
@@ -331,6 +331,7 @@ class Gatekeeper(object):
             rmtree(cdir)
 
     # -- connections --
+    # Sends and, with drain, reads to EOF; handle's finally does the close.
     def send_and_close(self, conn, reply, drain=True):
         try:
             conn.settimeout(10)

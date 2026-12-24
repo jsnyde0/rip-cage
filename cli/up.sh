@@ -341,7 +341,9 @@ _check_lfs_stubs() {
 }
 
 
-# _up_prepare_docker_mounts — build the mount (-v) portion of run_args.
+# _up_prepare_docker_mounts — build the mount (-v) portion of run_args, plus its
+# --workdir and -e rows. Not a pure builder: it creates the host sources of
+# agent-state rows (_up_precreate_state_sources) and may write a worktree gitfile.
 #
 # Globals read:    wt_detected, wt_name, wt_main_git (set by _up_detect_worktree)
 # Globals written: _UP_RUN_ARGS (appended to)
@@ -3385,7 +3387,7 @@ _up_preflight_config() {
   # rip-cage-ely4.7.2: a multiplexer the image does not carry is refused HERE,
   # in the same before-any-msb-call block as the mount-side floor, so the cage
   # never exists. See _up_check_multiplexer_available for why the check reads
-  # the image label rather than a created cage.
+  # the image's boot descriptor rather than a created cage.
   if ! _up_check_multiplexer_available "$_UP_CAGE_CONF"; then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Requested multiplexer '${RC_MULTIPLEXER:-none}' is not carried by the cage image — run rc build" "MULTIPLEXER_NOT_IN_IMAGE"
     exit 1
@@ -4199,8 +4201,7 @@ _up_attach_running() {
     # rip-cage-y0u0: a RUNNING cage is NEVER auto-recreated, converge-on-up
     # default or not — recreating would kill a live agent session (agent
     # autonomy is the product). A plain `rc up` on a RUNNING cage with drift
-    # stays hint-only (via _config_emit_hint below), same as before the flip —
-    # the default only applies to STOPPED cages. This notice only fires when
+    # leaves it running: the default only applies to STOPPED cages. This notice only fires when
     # the operator EXPLICITLY asked to reload (--reload) and got a running
     # cage instead (review F7); the explicit recreate for a running cage is
     # `rc up --replace`, which the operator invokes knowingly (ADR-031 D3 —
@@ -4233,12 +4234,9 @@ _up_resume_stopped() {
     # out, cold-recreate against the now-current cage config INSTEAD of
     # resuming with stale creation-time rules. --reload remains accepted as an
     # explicit-intent synonym for the default (it also gates the RUNNING-cage
-    # "not auto-recreating" notice above). This only converges the
-    # LEAST-destructive, reload-eligible drift class (network.*), and only
-    # after a loud announcement — the abort-loud resume-drift guard family
-    # (anchored on ADR-021 D4a/D5) is preserved for everything else:
-    # non-eligible/mount-shape drift is left to the guards below (never
-    # double-handled — review F4). RC_UP_CONVERGE is RETIRED — no longer read.
+    # "not auto-recreating" notice above). Any change of the config file
+    # converges, mounts included, as does a changed hidden-repo set or host-tool
+    # presence (_up_converge_needed), after a loud announcement. RC_UP_CONVERGE is RETIRED — no longer read.
     # Runs the cold-recreate mechanic the retired `rc reload` used (graceful
     # stop -> remove -> recreate), but recurses cmd_up in the CURRENT output
     # format so an interactive `rc up` still attaches after the cage comes
@@ -4264,8 +4262,7 @@ _up_resume_stopped() {
         _msb_stop_graceful "$name" 2>/dev/null || true
         _up_host_tools_stop "$name" || exit 1
         _msb_remove "$name"
-        # Exported, not just set: the recreate re-enters cmd_up, and under
-        # --output json it does so in a subshell.
+        # The recreate re-enters cmd_up below; this stops a second converge.
         export _UP_CONVERGE_DONE=true
         # rip-cage-1yqa/sfo3: the recreate keeps the stored multiplexer (read
         # into _up_conv_mux before the remove). The create path uses it when
@@ -4273,7 +4270,7 @@ _up_resume_stopped() {
         # neither to the image's default nor back to none.
         export _UP_KEEP_MUX="$_up_conv_mux"
         # Cage now absent -> the recursive cmd_up takes the create path (which
-        # rebaselines the config-applied snapshot) and, in a TTY, attaches.
+        # stamps the new config hash) and, in a TTY, attaches.
         # rip-cage-tsf2.9 (review F2): forward THIS invocation's own runtime
         # flags into the recreate so `rc up --cpus 4 --memory 8g` (etc.) is
         # honored, not silently dropped. Unlike `rc reload` (which never
@@ -4305,7 +4302,7 @@ _up_resume_stopped() {
     # rip-cage-3y9g: RESUME-GUARDS-REAL-STOPPED BEGIN (mirrored by the
     # dry-run stopped sub-branch above — see RESUME-GUARDS-DRY-RUN-STOPPED)
     # rip-cage-jnvb / D-b, D-f: image-ID drift guard — FIRST, before any other
-    # resume machinery and before msb start (the _up_resolve_resume_* guards below in cli/up.sh).
+    # resume machinery and before msb start.
     # `rc build` creates a new image but an already-existing stopped container
     # stays pinned to the OLD image ID; blind-resuming ran the NEW image's
     # resume logic (e.g. init execs a script baked into the image via msb exec)
@@ -4589,10 +4586,9 @@ cmd_up() {
   # ADR-024 D1 / rip-cage-hhh.5: per-invocation bypass for workspace base-URL redirect check.
   # When set, validator emits a warning instead of refusing.
   local rc_allow_config_override=""
-  # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
-  # a stopped cage — cold-recreates against the current cage config via
-  # the existing cold-recreate pipeline (loud announcement); a no-op harmless
-  # plain `up` when there is no eligible drift. --no-reload opts out (the old
+  # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage: it
+  # cold-recreates against the current cage config (loud announcement), and is
+  # a plain resume when nothing changed (_up_converge_needed). --no-reload opts out (the old
   # resume-stale-with-a-hint behavior tsf2.9 shipped as the default). --reload
   # is kept as an explicit-intent synonym for the default on stopped cages
   # (it also gates the RUNNING-cage "not auto-recreating" notice below). A

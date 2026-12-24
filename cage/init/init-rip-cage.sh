@@ -11,7 +11,7 @@ set -euo pipefail
 # above the RC_INIT_LIB_ONLY guard (these two, plus the daemon block, which
 # also precedes it) and unit-test the resolution order with a stubbed
 # resolver -- without executing the rest
-# of this script (bind-mount chowns, mise install, agent-tool bootstrap,
+# of this script (floor probe, mise install, agent-tool bootstrap,
 # etc.) on the bare host. Real invocation is unchanged in place further down
 # (originally ADR-016 D2's "7a. Host-bridge preflight probe").
 #
@@ -97,12 +97,7 @@ _rc_start_multiplexer() {
 
 # Sourcing guard: when a host test sources this file with RC_INIT_LIB_ONLY
 # set, stop here -- before any of the imperative init work below runs -- so
-# only the function definitions above get loaded. Chosen over extracting
-# a sourced sibling file because the Dockerfile COPYs this script alone into
-# the image (cage/Dockerfile:148); a sibling file would need its own COPY
-# line to reach the same path in the baked image, whereas this guard needs no
-# Dockerfile change and travels with the single file the image already bakes
-# in. Real cage boot never sets RC_INIT_LIB_ONLY, so this is a no-op there.
+# only the function definitions above get loaded. Real cage boot never sets RC_INIT_LIB_ONLY, so this is a no-op there.
 if [ -n "${RC_INIT_LIB_ONLY:-}" ]; then
   return 0
 fi
@@ -114,10 +109,9 @@ echo "[rip-cage] Initializing..."
 # is the one part of the cage an extension Dockerfile can change; everything else
 # on the floor is msb config `rc up` emitted before this guest existed.
 #
-# FIRST on purpose, before any side-effecting step (the recipe hooks chown their
-# own bind-mounted dirs later). The probe deliberately stats nothing under the mounted home — it reads the baked
+# FIRST on purpose, before any side-effecting step. The probe deliberately stats nothing under the mounted home — it reads the baked
 # settings TEMPLATE at /etc/rip-cage/settings.json, never a settings file under the mounted home
-# — so it needs no chown to have run and can be the first thing that happens.
+# — so it depends on no earlier step and can be the first thing that happens.
 #
 # NO ESCAPE HATCH. No env var, no flag, no skip file: a probe an operator (or a
 # prompt-injected agent editing a config) can turn off is not fail-closed. A
@@ -249,8 +243,7 @@ fi
 # a stubbed resolver — see tests/test-cage-host-bridge-probe.sh). A pre-set
 # $CAGE_HOST_ADDR (rc up already computed the right value — _up_prepare_docker_mounts in cli/up.sh)
 # is honored verbatim, never overwritten. Otherwise probes
-# host.microsandbox.internal first, then the legacy Docker/OrbStack bridge
-# names; if none resolve, falls back to the literal `host.microsandbox.internal`
+# host.microsandbox.internal; if it does not resolve, falls back to that literal
 # and logs a WARNING — agents will discover it doesn't reach anything when
 # they try to use it. This matches the fallback contract in
 # the baked cage-context file under /etc/rip-cage ("set by init; falls back to literal ...").

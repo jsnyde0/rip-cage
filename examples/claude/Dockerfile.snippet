@@ -74,7 +74,7 @@ COPY examples/claude/claude-session-wrapper.sh /usr/local/lib/rip-cage/claude-se
 RUN chown root:root /usr/local/lib/rip-cage/claude-session-wrapper.sh \
     && chmod 0755 /usr/local/lib/rip-cage/claude-session-wrapper.sh
 
-# Cage-topology doc, surfaced via a reference in ~/.claude/CLAUDE.md.
+# Cage-topology doc; the init hook appends it to ~/.claude/CLAUDE.md.
 COPY examples/claude/cage-claude.md /etc/rip-cage/cage-claude.md
 RUN mkdir -p /etc/rip-cage \
     && chown root:root /etc/rip-cage/cage-claude.md && chmod 0644 /etc/rip-cage/cage-claude.md

@@ -7,7 +7,7 @@
 # architecture (arm64 on arm64, amd64 on amd64).
 #
 # Pinned tag: v0.4.0 — matches the tag previously used by the Dockerfile rust-builder stage.
-# Output: /usr/local/cargo/bin/dcg → copied into the runtime image by the snippet's `COPY --from=dcg-builder` line.
+# Output: /usr/local/bin/dcg → copied into the runtime image by the snippet's `COPY --from=dcg-builder` line.
 
 set -eu
 
