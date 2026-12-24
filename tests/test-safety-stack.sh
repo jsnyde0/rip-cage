@@ -231,7 +231,7 @@ echo "-- Beads (functional) --"
 # 25. bd can access beads data (embedded Dolt on bind mount, or host Dolt server)
 if [ -d /workspace/.beads ]; then
   bd_output=$(cd /workspace && bd list 2>&1 || true)
-  if echo "$bd_output" | grep -qE "(Total:|No issues found)"; then
+  if grep -qE "(Total:|No issues found)" <<<"$bd_output"; then
     issue_count=$(echo "$bd_output" | sed -n 's/.*Total: \([0-9]*\).*/\1/p')
     check_auth "bd can access beads data" "pass" "${issue_count} issues"
   else
@@ -285,7 +285,7 @@ echo "-- Beads Wrapper --"
 
 # 28. bd dolt start is blocked when BEADS_DOLT_SERVER_MODE=1
 wrapper_block=$(BEADS_DOLT_SERVER_MODE=1 /usr/local/bin/bd dolt start 2>&1 || true)
-if echo "$wrapper_block" | grep -q "BLOCKED"; then
+if grep -q "BLOCKED" <<<"$wrapper_block"; then
   check "bd dolt start blocked (BEADS_DOLT_SERVER_MODE=1)" "pass"
 else
   check "bd dolt start blocked (BEADS_DOLT_SERVER_MODE=1)" "fail" "$wrapper_block"
@@ -293,7 +293,7 @@ fi
 
 # 29. --verbose flag bypass prevented
 wrapper_verbose=$(BEADS_DOLT_SERVER_MODE=1 /usr/local/bin/bd --verbose dolt start 2>&1 || true)
-if echo "$wrapper_verbose" | grep -q "BLOCKED"; then
+if grep -q "BLOCKED" <<<"$wrapper_verbose"; then
   check "bd --verbose dolt start blocked (flag bypass prevented)" "pass"
 else
   check "bd --verbose dolt start blocked (flag bypass prevented)" "fail" "$wrapper_verbose"
@@ -301,7 +301,7 @@ fi
 
 # 30. bd dolt stop is NOT blocked (ADR-007 D2)
 wrapper_stop=$(BEADS_DOLT_SERVER_MODE=1 /usr/local/bin/bd dolt stop 2>&1 || true)
-if echo "$wrapper_stop" | grep -q "BLOCKED"; then
+if grep -q "BLOCKED" <<<"$wrapper_stop"; then
   check "bd dolt stop NOT blocked (ADR-007 D2)" "fail" "got BLOCKED unexpectedly"
 else
   check "bd dolt stop NOT blocked (ADR-007 D2)" "pass"
@@ -346,7 +346,7 @@ fi
 # D11: verifies the ro sub-mount blocks filesystem-level writes, not just tool-level denies
 if [[ -d /workspace/.git/hooks ]]; then
   python_result=$(python3 -c "open('/workspace/.git/hooks/test-probe', 'w')" 2>&1 || true)
-  if echo "$python_result" | grep -qiE "(Read-only file system|Permission denied|OSError|IOError)"; then
+  if grep -qiE "(Read-only file system|Permission denied|OSError|IOError)" <<<"$python_result"; then
     check "Python write to .git/hooks blocked (D11)" "pass"
   else
     check "Python write to .git/hooks blocked (D11)" "fail" "python3 open() succeeded or unexpected error: $python_result"
@@ -441,7 +441,7 @@ check "SSH BatchMode=yes resolved" "$([[ "$ssh_batchmode" == "batchmode yes" ]] 
 
 # SSH_N2. StrictHostKeyChecking=yes (OpenSSH 9.2 on bookworm may normalize to 'true')
 ssh_strict=$(ssh -G github.com 2>/dev/null | grep -E '^stricthostkeychecking ' || true)
-check "SSH StrictHostKeyChecking=yes resolved" "$(echo "$ssh_strict" | grep -qE '^stricthostkeychecking (yes|true)$' && echo pass || echo fail)" "$ssh_strict"
+check "SSH StrictHostKeyChecking=yes resolved" "$(grep -qE '^stricthostkeychecking (yes|true)$' <<<"$ssh_strict" && echo pass || echo fail)" "$ssh_strict"
 
 # SSH_N3. UserKnownHostsFile is the single-file form (post-msb-cutover:
 # ssh.allowed_hosts host-key scoping and its filtered user-path known_hosts
@@ -462,7 +462,7 @@ check "SSH GlobalKnownHostsFile=/etc/ssh/ssh_known_hosts" "$([[ "$ssh_gkhf" == "
 # Verifies the system-provided /etc/ssh/ssh_config.d/00-rip-cage.conf applies
 # by default. Does NOT test override-resistance — see ADR-014 D2 caveat.
 ssh_n6_out=$(ssh -G github.com 2>/dev/null | grep -E '^(batchmode|stricthostkeychecking) ')
-if echo "$ssh_n6_out" | grep -qE '^batchmode yes$' && echo "$ssh_n6_out" | grep -qE '^stricthostkeychecking (yes|true)$'; then
+if grep -qE '^batchmode yes$' <<<"$ssh_n6_out" && grep -qE '^stricthostkeychecking (yes|true)$' <<<"$ssh_n6_out"; then
     check "SSH_N6 baseline posture (batchmode + stricthostkeychecking)" "pass"
 else
     check "SSH_N6 baseline posture (batchmode + stricthostkeychecking)" "fail" "got: $ssh_n6_out"
@@ -638,7 +638,7 @@ check_bridge() {
 # the next launch's hooks. As the agent, opening it for append must fail EACCES.
 # `: >>` opens O_APPEND and writes nothing, so a red run leaves the file intact.
 _ce_err=$( { : >> /etc/rip-cage/cage-env; } 2>&1 ) && _ce_rc=0 || _ce_rc=$?
-if [ "$_ce_rc" -ne 0 ] && printf '%s' "$_ce_err" | grep -q 'Permission denied'; then
+if [ "$_ce_rc" -ne 0 ] && grep -q 'Permission denied' <<<"$_ce_err"; then
   check "cage-env append denied to the agent (EACCES)" "pass"
 else
   check "cage-env append denied to the agent (EACCES)" "fail" \

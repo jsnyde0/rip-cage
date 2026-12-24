@@ -49,7 +49,7 @@ else
   # A second probe run on purpose: this suite also runs standalone, and the guard line it checks must come from its own run.
   probe_rc=0
   probe_out=$("$PROBE" 2>&1) || probe_rc=$?
-  if printf '%s\n' "$probe_out" | grep -Eq "^PASS .*floor: guard-file ${CLIENT}( |$)"; then
+  if grep -Eq "^PASS .*floor: guard-file ${CLIENT}( |$)" <<<"$probe_out"; then
     pass "host-tool: floor probe guards the client — guard-file ${CLIENT} present and passing"
   else
     fail "host-tool: floor probe guards the client — no passing 'guard-file ${CLIENT}' line in the probe output (probe exit ${probe_rc})"

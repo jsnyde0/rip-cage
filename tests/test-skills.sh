@@ -258,7 +258,7 @@ PYTHON
       rm -f "${tmp_py}"
 
       # Parse tagged output
-      if echo "${mcp_result}" | grep -q "^INIT_OK"; then
+      if grep -q "^INIT_OK" <<<"${mcp_result}"; then
         detail=$(echo "${mcp_result}" | grep "^INIT_OK" | sed 's/^INIT_OK //')
         check "MCP initialize handshake" "pass" "${detail}"
       else
@@ -266,7 +266,7 @@ PYTHON
         check "MCP initialize handshake" "fail" "${detail:-no response}"
       fi
 
-      if echo "${mcp_result}" | grep -q "^TOOLS_OK"; then
+      if grep -q "^TOOLS_OK" <<<"${mcp_result}"; then
         detail=$(echo "${mcp_result}" | grep "^TOOLS_OK" | sed 's/^TOOLS_OK //')
         check "MCP tools/list exposes list tool" "pass" "${detail}"
       else
@@ -274,7 +274,7 @@ PYTHON
         check "MCP tools/list exposes list tool" "fail" "${detail:-no response}"
       fi
 
-      if echo "${mcp_result}" | grep -q "^LIST_OK"; then
+      if grep -q "^LIST_OK" <<<"${mcp_result}"; then
         detail=$(echo "${mcp_result}" | grep "^LIST_OK" | sed 's/^LIST_OK //')
         check "MCP tools/call list returns skills" "pass" "${detail}"
       else
@@ -436,9 +436,9 @@ else
   rm -f "${_bsw_stdout_file}" "${_bsw_stderr_file}"
 
   if [[ "${_bsw_exit}" -eq 0 ]] \
-     && echo "${_bsw_err}" | grep -qF "${_bsw_broken_link}" \
-     && echo "${_bsw_err}" | grep -qiE "broken" \
-     && ! echo "${_bsw_err}" | grep -qE '^  - "' \
+     && grep -qF "${_bsw_broken_link}" <<<"${_bsw_err}" \
+     && grep -qiE "broken" <<<"${_bsw_err}" \
+     && ! grep -qE '^  - "' <<<"${_bsw_err}" \
      && [[ -z "${_bsw_out}" ]]; then
     check "broken symlink under skills dir: stderr warning names the link, function still skips it (exit 0)" "pass"
   else
