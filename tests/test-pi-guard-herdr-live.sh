@@ -205,6 +205,9 @@ check_back() {
 echo "=== P5 stop and start ==="
 # A stop that did not happen would leave the old pi on screen and pass; the guest's
 # boot id proves a new boot.
+# herdr writes session.json about 5 s after a change: wait for pi's session to be on disk.
+for _ in $(seq 1 30); do grep -qF -- "${SESSION:-none}" "$T/herdr-state/session.json" 2>/dev/null && break; sleep 1; done
+grep -qF -- "${SESSION:-none}" "$T/herdr-state/session.json" || fail "P5 herdr never saved pi's session" "$(cut -c1-600 "$T/herdr-state/session.json")"
 BOOT1=$(gexec cat /proc/sys/kernel/random/boot_id)
 gexec rm -f /tmp/project-ext-loaded
 timeout 120 msb stop "$NAME" >/dev/null 2>&1
