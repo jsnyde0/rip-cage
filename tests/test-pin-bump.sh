@@ -144,13 +144,14 @@ done
 # --- C: everything is current -----------------------------------------------------------
 cp -R "${WORK}/cur" "${WORK}/again"
 _run "${WORK}/again"
-[[ "$RC" == 0 && -z "$OUT" ]] && _same "${WORK}/cur" "${WORK}/again" \
+NOTHING='Nothing to bump: every pin is current or held.'
+[[ "$RC" == 0 && "$OUT" == "$NOTHING" ]] && _same "${WORK}/cur" "${WORK}/again" \
   && pass "C1 a current tree: exit 0, no bumps, nothing written" || fail "C1 current" "rc=$RC out=$OUT $ERR"
 _run "${WORK}/again" --dry-run
 [[ "$RC" == 0 && -z "$(awk 'NR > 1 && $NF != "no"' <<<"$OUT")" ]] \
   && pass "C2 --dry-run marks every current pin 'no'" || fail "C2 dry-run" "rc=$RC $OUT $ERR"
 STUB='{"v": "1.0.0"}' _run "${WORK}/again"
-[[ "$RC" == 0 && -z "$OUT" ]] && _same "${WORK}/cur" "${WORK}/again" \
+[[ "$RC" == 0 && "$OUT" == "$NOTHING" ]] && _same "${WORK}/cur" "${WORK}/again" \
   && pass "C3 an older upstream is never a downgrade" || fail "C3 downgrade" "rc=$RC out=$OUT $ERR"
 
 # --- O: one planted older pin -----------------------------------------------------------
@@ -222,6 +223,10 @@ _broken "F30 a Go image with no version in its tag" GOLANG_IMAGE cage/Dockerfile
   's/^ARG GOLANG_IMAGE=golang:[^@]*@/ARG GOLANG_IMAGE=golang:trixie@/'
 _broken "F31 an ARG *_IMAGE pin with no known upstream" FOO_IMAGE cage/Dockerfile \
   $'s/^ARG GOLANG_IMAGE=.*/&\\\nARG FOO_IMAGE=foo:1@sha256:0/'
+_broken "F32 an unknown pin on a continued, lowercase ARG line" FOO_VERSION examples/bun/Dockerfile.snippet \
+  's/^ARG BUN_VERSION=.*/&\narg A=1 \\\n  FOO_VERSION=1.2.3/'
+_broken "F33 two different tags under one image pin" DEBIAN_IMAGE cage/Dockerfile \
+  's/^ARG DEBIAN_IMAGE=debian:trixie@\(.*\)/&\nARG DEBIAN_IMAGE=debian:bookworm@\1/'
 _broken "F17 a herdr checksum line the script cannot find" herdr examples/herdr-owner/Dockerfile.snippet \
   's/TARGET=x86_64; EXPECTED_SHA=/TARGET=x86_64; SHA=/; s#/v999999.0.1/#/v999999.0.0/#'
 # One copy older and one newer than upstream: neither direction is safe.
@@ -245,15 +250,25 @@ STUB='{"match": "@new-scope/pi-renamed", "body": "{\"version\": \"999999.0.2\"}"
 # --- H: held pins -----------------------------------------------------------------------
 _tree "${WORK}/held"
 STUB='{"held": "real"}' _run "${WORK}/held"
-_kept=$(_args "${WORK}/held" | grep -vE '=v?999999\.0\.1$' | sort -u)
-_want=$(_args "${WORK}/orig" | grep -E '^(BEADS|DOLT)_VERSION=' | sort -u)
-[[ "$RC" == 0 && "$_kept" == "$_want" && "$(grep -c ", held: moves with the host's bd (newest v\{0,1\}999999.0.1)" <<<"$OUT")" == 2 ]] \
-  && pass "H1 beads and Dolt are listed as held and not rewritten; the rest are bumped" || fail "H1 held" "rc=$RC kept=$_kept out=$OUT $ERR"
+# Read from the shipped table: the ceremony has a maintainer add to it on the bump PR itself.
+_names=$(sed -n '/^HELD = {$/,/^}$/s/^ *"\([A-Za-z0-9_]*\)": .*/\1/p' "$SCRIPT")
+_unlisted=""; _moved=""
+for n in $_names; do
+  grep -qE "^- \`${n}\`: .+, held: .+ \(newest " <<<"$OUT" || _unlisted+=" $n"
+  [[ "$({ _args "${WORK}/held"; _images "${WORK}/held"; } | grep "^${n}=")" \
+    == "$({ _args "${WORK}/orig"; _images "${WORK}/orig"; } | grep "^${n}=")" ]] || _moved+=" $n"
+done
+_left=$({ _args "${WORK}/held"; _images "${WORK}/held"; } | grep -vE '=v?999999\.0\.1$|@sha256:a{64}$' | cut -d= -f1 | sort -u)
+_extra=$(grep -vxF -- "$_names" <<<"$_left")
+[[ "$RC" == 0 && "$_names" == *BEADS_VERSION*DOLT_VERSION* && -z "$_unlisted$_moved$_extra" ]] \
+  && pass "H1 every held pin, beads and Dolt among them, is listed and not rewritten; the rest are bumped" \
+  || fail "H1 held" "rc=$RC unlisted=$_unlisted moved=$_moved not bumped=$_extra out=$OUT $ERR"
 _plant heldonly examples/bun/Dockerfile.snippet 's/^ARG BUN_VERSION=.*/ARG BUN_VERSION=1.0.0/'
 rm -rf "${WORK}/heldonly.was"; cp -R "${WORK}/heldonly" "${WORK}/heldonly.was"
 STUB='{"held": {"BUN_VERSION": "why"}}' _run "${WORK}/heldonly"
-[[ "$RC" == 0 && -z "$OUT" ]] && _same "${WORK}/heldonly" "${WORK}/heldonly.was" \
-  && pass "H2 a stale held pin alone gives an empty list, so no pull request" || fail "H2 held only" "rc=$RC out=$OUT $ERR"
+[[ "$RC" == 0 && "$OUT" == "$NOTHING"$'\n''- `BUN_VERSION`: 1.0.0, held: why (newest 999999.0.1)' ]] \
+  && _same "${WORK}/heldonly" "${WORK}/heldonly.was" \
+  && pass "H2 a stale held pin alone changes no file, and the list still names it" || fail "H2 held only" "rc=$RC out=$OUT $ERR"
 STUB='{"held": {"BUN_VERSION": "why"}, "match": "npmjs.org/bun/", "raise": "boom"}' _run "${WORK}/heldonly" --dry-run
 [[ "$RC" == 0 && "$ERR" == *BUN_VERSION* ]] && grep -qE '^BUN_VERSION +1\.0\.0 +unknown +held$' <<<"$OUT" \
   && pass "H3 a held pin's failed lookup is said, and does not stop the rest" || fail "H3 held lookup" "rc=$RC out=$OUT $ERR"

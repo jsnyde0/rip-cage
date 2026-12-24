@@ -141,7 +141,10 @@ def scan(root):
         paths.setdefault(name, set()).add(path)
 
     for path, text in texts.items():
-        for line in re.findall(r"^[ \t]*ARG[ \t].*$", text, re.M):
+        # As docker reads it: comments out first, then continued lines joined, any case. A form
+        # rewrite() cannot edit then fails there by name instead of going unseen here.
+        code = re.sub(r"^[ \t]*#.*\n", "", text, flags=re.M).replace("\\\n", " ")
+        for line in re.findall(r"^[ \t]*ARG[ \t].*$", code, re.M | re.I):
             for name, value in re.findall(r"\b([A-Za-z0-9_]+_VERSION)=(\S*)", line):
                 if name == "RC_VERSION" and value == '""':
                     continue
@@ -209,6 +212,8 @@ def plan(values, upstreams):
             rows.append((name, current, new, False))
             continue
         if PINS[name][0] == "image":
+            if len({v.split("@")[0] for v in current}) > 1:
+                raise PinError(f"{name}: copies name different tags: {', '.join(current)}")
             bump = any(v != new for v in current)
         else:
             bump = any(key(v) < key(new) for v in current)
@@ -310,8 +315,9 @@ def main(argv=None):
                 notes.insert(0, "major: check before merge")
             note = f" ({'; '.join(notes)})" if notes else ""
             print(f"- `{name}`: {', '.join(map(short, current))} -> {shown(current, new)}{note}")
-    # Held pins alone are no reason for a pull request, so they print only beside a bump.
-    for name, current, new, _ in rows if any(row[3] for row in rows) else []:
+    if not any(row[3] for row in rows):
+        print("Nothing to bump: every pin is current or held.")
+    for name, current, new, _ in rows:
         if name in HELD:
             print(f"- `{name}`: {', '.join(map(short, current))}, held: {HELD[name]} (newest {shown(current, new)})")
     return 0

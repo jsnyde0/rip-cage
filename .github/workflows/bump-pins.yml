@@ -35,12 +35,6 @@ jobs:
         shell: bash
         run: |
           body="${RUNNER_TEMP}/bumps.md"
-          # Rewrites the checkout of main; the list is every bump main still needs.
-          python3 .github/scripts/bump-pins.py > "$body"
-          if [[ ! -s "$body" ]]; then
-            echo "Every pin on main is current."
-            exit 0
-          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           title='chore(deps): bump pinned versions'
@@ -50,19 +44,23 @@ jobs:
 
           if [[ -n "$open" ]]; then
             # Keep what is on the PR, take main in, bump again.
-            git checkout -q -- .
             git checkout -q -B "$BRANCH" "origin/${BRANCH}"
             if ! git merge --no-edit origin/main; then
               echo "::error::main conflicts with ${BRANCH}. Merge or close PR #${open}; the next run starts from main." >&2
               exit 1
             fi
-            # The branch's own script from here on: a pin added to HELD on the PR stays held,
-            # in the files and in the list.
+            # Only the branch's own script runs here, so a pin added to HELD on the PR stays held,
+            # even one whose lookup fails. The list is every bump main still needs.
             git worktree add -q --detach "${RUNNER_TEMP}/main" origin/main
             python3 .github/scripts/bump-pins.py --root "${RUNNER_TEMP}/main" > "$body"
             python3 .github/scripts/bump-pins.py > /dev/null
             git diff --quiet || git commit -qam "$title"
           else
+            python3 .github/scripts/bump-pins.py > "$body"
+            if git diff --quiet; then
+              cat "$body"
+              exit 0
+            fi
             git add -u
             parents=(-p HEAD)
             # A leftover branch of a merged or closed PR: commit main plus the bumps
