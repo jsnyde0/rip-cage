@@ -9,7 +9,7 @@
 # `docker buildx imagetools inspect docker/dockerfile:<x.y>`.
 
 # The base of the floor and of the as-agent builder, pinned by digest (ADR-005 D3): a
-# rebuild gets the same Debian until someone bumps this line. Bump it at a release
+# rebuild gets the same Debian until this line is bumped. A weekly PR does that
 # (docs/reference/release-ceremony.md step 1b).
 ARG DEBIAN_IMAGE=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 # The beads builder. A patch release, because upstream's go.mod requires a minimum Go
@@ -323,7 +323,7 @@ RUN command -v npm >/dev/null 2>&1 || { \
 
 # Claude Code — bounded retry loop survives transient registry flakiness. The npm
 # download cache goes in the same RUN (a later rm only hides bytes, rip-cage-pawn).
-# Pinned (ADR-005 D3); bumped at a release (docs/reference/release-ceremony.md step 1b).
+# Pinned (ADR-005 D3); a weekly PR bumps it (docs/reference/release-ceremony.md step 1b).
 ARG CLAUDE_CODE_VERSION=2.1.358
 RUN for i in 1 2 3; do \
       npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && break; \
@@ -422,7 +422,7 @@ RUN command -v npm >/dev/null 2>&1 || { \
 # --engine-strict fails the build when the image's node is older than pi asks for
 # (1.11 wants >= 22.19); npm only warns by default, and the node step above keeps
 # a node that is already there.
-# Pinned (ADR-019 D8); bumped at a release (docs/reference/release-ceremony.md step 1b).
+# Pinned (ADR-019 D8); a weekly PR bumps it (docs/reference/release-ceremony.md step 1b).
 ARG PI_VERSION=1.11.0
 RUN for i in 1 2 3; do \
       npm install -g @earendil-works/pi-coding-agent@${PI_VERSION} --engine-strict && break; \
