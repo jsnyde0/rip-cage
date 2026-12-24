@@ -36,8 +36,9 @@ _named=$(grep -n -i -E '\b(claude|pi|codex)\b' "$HELPER" || true)
 [[ -z "$_named" ]] && pass "S2 rc-wrap-tool names no agent" || fail "S2 helper names an agent" "$_named"
 grep -qE '^COPY --chmod=0755 cage/boot/rc-wrap-tool /usr/local/bin/rc-wrap-tool$' "$DOCKERFILE" \
   && pass "S3 cage/Dockerfile installs rc-wrap-tool 0755" || fail "S3 cage/Dockerfile" "no COPY of rc-wrap-tool"
-_floor_wraps=$(awk '/^FROM debian:trixie AS floor-base$/ { on = 1 } /^FROM floor-base AS default$/ { on = 0 } on' "$DOCKERFILE" | grep -n 'rc-wrap-tool [a-z]' | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
-grep -q '^FROM debian:trixie AS floor-base$' "$DOCKERFILE" && grep -q '^FROM floor-base AS default$' "$DOCKERFILE" \
+_floor_wraps=$(awk '/^FROM \$\{DEBIAN_IMAGE\} AS floor-base$/ { on = 1 } /^FROM floor-base AS default$/ { on = 0 } on' "$DOCKERFILE" | grep -n 'rc-wrap-tool [a-z]' | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
+# shellcheck disable=SC2016  # the literal Dockerfile text, ${DEBIAN_IMAGE} unexpanded
+grep -qxF 'FROM ${DEBIAN_IMAGE} AS floor-base' "$DOCKERFILE" && grep -q '^FROM floor-base AS default$' "$DOCKERFILE" \
   || _floor_wraps="floor stage start or end line not found in cage/Dockerfile"
 [[ -z "$_floor_wraps" ]] && pass "S4 the floor stage wraps no tool itself (each snippet does)" || fail "S4 floor wraps" "$_floor_wraps"
 
