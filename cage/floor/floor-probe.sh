@@ -321,7 +321,7 @@ else
     check "sudo-scope" "fail" "sudo -n -l printed no 'may run the following commands' section — cannot verify the scope is unwidened"
   elif [ -n "$_rc_floor_sudo_bad" ]; then
     check "sudo-scope" "fail" "cannot read this line of sudo -n -l: ${_rc_floor_sudo_bad} — refusing rather than skipping a grant this probe cannot classify"
-  elif printf '%s\n' "$_rc_floor_sudo_effective" | grep -q ' ALL$'; then
+  elif grep -q ' ALL$' <<<"$_rc_floor_sudo_effective"; then
     check "sudo-scope" "fail" "the agent's effective sudo grant includes the unrestricted command ALL — the scope is gone"
   elif [ -z "$_rc_floor_sudo_effective" ]; then
     check "sudo-scope" "fail" "sudo -n -l lists no command — cannot verify the scope is unwidened"

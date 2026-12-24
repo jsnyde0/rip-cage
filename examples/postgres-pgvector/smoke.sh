@@ -58,7 +58,7 @@ fi
 # ---------------------------------------------------------------------------
 # 3. The bootstrap database the launcher creates exists.
 # ---------------------------------------------------------------------------
-if psql_super -tAc "SELECT 1 FROM pg_database WHERE datname='test';" | grep -q '^1$'; then
+if grep -q '^1$' <<<"$(psql_super -tAc "SELECT 1 FROM pg_database WHERE datname='test';")"; then
   ok "bootstrap database 'test' exists"
 else
   bad "bootstrap database 'test' missing"
@@ -90,13 +90,13 @@ else
   bad "pgvector exercise failed (exit $VEC_RC): $VEC_OUT"
 fi
 
-if echo "$VEC_OUT" | grep -q '^nearest=1$'; then
+if grep -q '^nearest=1$' <<<"$VEC_OUT"; then
   ok "vector(3) column + '<->' distance operator return the correct nearest row"
 else
   bad "distance query did not return the expected nearest row; got: $VEC_OUT"
 fi
 
-if echo "$VEC_OUT" | grep -qi 'CREATE INDEX'; then
+if grep -qi 'CREATE INDEX' <<<"$VEC_OUT"; then
   ok "hnsw index builds on a vector column"
 else
   # -tAq suppresses command tags; treat a clean exit as the signal instead.

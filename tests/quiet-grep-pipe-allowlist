@@ -1,8 +1,8 @@
 # Allowlist for tests/test-no-pipe-into-quiet-grep.sh (rip-cage-b8kd.70).
 # Keep it as short as it can be. One entry per line, exactly as the test prints it:
-#   <path under tests/>: <the line, leading blanks trimmed>
+#   <path from the repo root>: <the line, leading blanks trimmed>
 # Put the reason in a comment above the entry. The test fails on an entry that
 # matches nothing.
 
 # Text inside a planted fixture; the guard under test reads it, nothing runs it.
-test-real-home-pi-write-guard.sh: HOME=/tmp/sandbox env | grep -q HOME
+tests/test-real-home-pi-write-guard.sh: HOME=/tmp/sandbox env | grep -q HOME

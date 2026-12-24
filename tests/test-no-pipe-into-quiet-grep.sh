@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test-no-pipe-into-quiet-grep.sh -- nothing in tests/ is piped into a
-# quiet grep (rip-cage-b8kd.70, .71).
+# test-no-pipe-into-quiet-grep.sh -- nothing in rc, cli/, cage/,
+# examples/ or tests/ is piped into a quiet grep (rip-cage-b8kd.70, .71, .72).
 #
 # A quiet grep exits at its first match. The command that feeds it can then
 # die of SIGPIPE, and under pipefail that turns a real match into a failure. It made
@@ -9,18 +9,20 @@
 # With -v or a pattern that matches an empty line, no output is not no match: a
 # here-string always holds one line. Use [[ -n "$(command | grep -v ...)" ]] there.
 #
-# Scans every *.sh under tests/. A line that must keep the pipe goes, as printed,
+# Scans every *.sh and every file with a shell #! line there. A line that must keep the pipe goes, as printed,
 # into tests/quiet-grep-pipe-allowlist with its reason.
 #
 #   Q1 no unlisted pipe.
 #   Q2 every allowlist entry still matches a hit.
 #   S1 self-check: each planted shape is caught.
 #   S2 self-check: safe shapes are not.
+#   S3 self-check: a planted pipe is caught in each of the five places.
 #
 # Host-only: awk; no docker, no msb.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOTS=(rc cli cage examples tests)
 ALLOW="${SCRIPT_DIR}/quiet-grep-pipe-allowlist"
 FAILURES=0
 TOTAL=0
@@ -36,11 +38,17 @@ trap 'rm -rf "$T"' EXIT
 PIPE_RE='(^|[^|])[|][[:space:]]*[ef]?grep[[:space:]]+([^|;&)]*[[:space:]])?(-[[:alpha:]]*q[[:alpha:]]*|--quiet|--silent)([[:space:]]|$)'
 export PIPE_RE
 
-# _hits DIR -> "file: trimmed line" per hit; a line continued with \ or | is joined first.
+# _hits DIR [ROOT...] -> "file: trimmed line" per hit under DIR's ROOTs (default:
+# all of DIR); a line continued with \ or | is joined first.
 _hits() {
   (
-    cd "$1" || exit 1
-    find . -type f -name '*.sh' | sort | while IFS= read -r f; do
+    cd "$1" || exit 1; shift
+    [[ $# -gt 0 ]] || set -- .
+    find "$@" -type f | sort | while IFS= read -r f; do
+      if [[ "$f" != *.sh ]]; then
+        first=""; IFS= read -r first 2>/dev/null < "$f"
+        [[ "$first" =~ ^#!.*(/|[[:space:]])(ba|z)?sh([[:space:]]|$) ]] || continue
+      fi
       awk -v file="${f#./}" '
         BEGIN { re = ENVIRON["PIPE_RE"] }
         buf == "" && /^[[:space:]]*#/ { next }
@@ -63,7 +71,7 @@ if [[ ! -f "$ALLOW" ]]; then
   echo "--- Results: ${FAILURES} failure(s) ---"; exit 1
 fi
 awk '!/^[[:space:]]*(#|$)/' "$ALLOW" > "$T/entries"
-_hits "$SCRIPT_DIR" > "$T/hits"
+_hits "${SCRIPT_DIR}/.." "${ROOTS[@]}" > "$T/hits"
 
 _out=$(_minus "$T/hits" "$T/entries")
 if [[ -z "$_out" ]]; then
@@ -112,6 +120,17 @@ if [[ -z "$_out" ]]; then
   pass "S2 safe shapes are not flagged"
 else
   fail "S2 safe shapes flagged" $'\n'"$_out"
+fi
+
+mkdir -p "$T/tree/cli" "$T/tree/cage/boot" "$T/tree/examples/x/init.d" "$T/tree/tests"
+for _f in rc cli/a.sh cage/boot/tool examples/x/init.d/10-x tests/t.sh; do
+  printf '%s\n' '#!/usr/bin/env bash' 'cmd | '"$_g"' -q y' >> "$T/tree/$_f"
+done
+_out=$(_hits "$T/tree" "${ROOTS[@]}")
+if [[ "$(wc -l <<<"$_out" | tr -d ' ')" == "${#ROOTS[@]}" ]]; then
+  pass "S3 a planted pipe is caught in each of: ${ROOTS[*]}"
+else
+  fail "S3 planted pipes caught per place" $'\n'"$_out"
 fi
 
 echo "--- Results: ${FAILURES} failure(s) ---"

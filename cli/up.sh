@@ -2544,7 +2544,7 @@ _up_start_container() {
 
   local msb_stderr
   if ! msb_stderr=$("${_UP_MSB_ARGV[@]}" 2>&1 >/dev/null); then
-    if echo "$msb_stderr" | grep -q "sandbox already exists"; then
+    if grep -q "sandbox already exists" <<<"$msb_stderr"; then
       if [[ "$OUTPUT_FORMAT" == "json" ]]; then
         json_error "Container name $_name is already in use" "NAME_CONFLICT"
       fi

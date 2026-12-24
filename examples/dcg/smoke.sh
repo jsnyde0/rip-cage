@@ -233,7 +233,7 @@ fi
 
 # DCG-PI-STRUCTURAL-1c: Extension calls dcg-guard wrapper, not raw dcg
 if [[ -f "$DCG_GATE" ]]; then
-  if grep -v '^\s*//' "$DCG_GATE" 2>/dev/null | grep -v '^\s*\*' | grep -q 'DCG_GUARD\s*=.*dcg-guard'; then
+  if grep -q 'DCG_GUARD\s*=.*dcg-guard' <<<"$(grep -v '^\s*//' "$DCG_GATE" 2>/dev/null | grep -v '^\s*\*')"; then
     check "DCG-PI-STRUCTURAL-1c dcg-gate.ts invokes dcg-guard (not raw dcg)" "pass"
   else
     check "DCG-PI-STRUCTURAL-1c dcg-gate.ts invokes dcg-guard (not raw dcg)" "fail" \
@@ -243,7 +243,7 @@ fi
 
 # DCG-PI-STRUCTURAL-1d: Extension pins tool_name to "bash" in dcg envelope
 if [[ -f "$DCG_GATE" ]]; then
-  if grep -v '^\s*//' "$DCG_GATE" 2>/dev/null | grep -v '^\s*\*' | grep -q 'tool_name.*"bash"'; then
+  if grep -q 'tool_name.*"bash"' <<<"$(grep -v '^\s*//' "$DCG_GATE" 2>/dev/null | grep -v '^\s*\*')"; then
     check "DCG-PI-STRUCTURAL-1d dcg-gate.ts pins tool_name to bash in dcg envelope" "pass"
   else
     check "DCG-PI-STRUCTURAL-1d dcg-gate.ts pins tool_name to bash in dcg envelope" "fail" \
@@ -253,7 +253,7 @@ fi
 
 # DCG-PI-STRUCTURAL-1e: Extension reads permissionDecision from JSON
 if [[ -f "$DCG_GATE" ]]; then
-  if grep -v '^\s*//' "$DCG_GATE" 2>/dev/null | grep -v '^\s*\*' | grep -q 'permissionDecision\s*==='; then
+  if grep -q 'permissionDecision\s*===' <<<"$(grep -v '^\s*//' "$DCG_GATE" 2>/dev/null | grep -v '^\s*\*')"; then
     check "DCG-PI-STRUCTURAL-1e dcg-gate.ts reads permissionDecision from stdout JSON" "pass"
   else
     check "DCG-PI-STRUCTURAL-1e dcg-gate.ts reads permissionDecision from stdout JSON" "fail" \
