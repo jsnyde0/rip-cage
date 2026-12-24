@@ -3671,6 +3671,57 @@ _up_provision_config_image() {
   exit 1
 }
 
+# ---------------------------------------------------------------------------
+# Refusals and cleanup that more than one stage of cmd_up ends in.
+# ---------------------------------------------------------------------------
+
+# _up_refuse_host_tools_decl NAME -- exits 1. Check site 3 failed: the reason
+# is already on stderr (_up_host_tools_site3_ok); JSON mode adds its error.
+_up_refuse_host_tools_decl() {
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${1} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
+  exit 1
+}
+
+# _up_refuse_failed_msb_load -- call right after _build_msb_load; exits 1 if
+# that load failed, else no-op. rip-cage-2ozn: a FAILED load (msb present, load
+# errored -- _build_msb_load set _RC_MSB_LOAD_WARNED) leaves msb on its previous
+# image or none, so the cage would boot stale or die on a registry pull. Same
+# contract as cmd_build (rip-cage-14j4); a never-attempted load (msb absent) is
+# not a failure.
+_up_refuse_failed_msb_load() {
+  [[ "${_RC_MSB_LOAD_WARNED:-0}" -eq 1 ]] || return 0
+  if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+    json_error "msb load FAILED; msb still holds the stale or missing ${IMAGE} (see warning above)" "MSB_LOAD_FAILED"
+  fi
+  echo "Error: msb load FAILED -- msb still holds the STALE or missing '${IMAGE}' (see warning above); refusing to create a cage from it." >&2
+  exit 1
+}
+
+# _up_refuse_unrecognized_state NAME STATE PATH -- prints the refusal. JSON mode
+# exits 1 here; in text mode the caller returns 1.
+_up_refuse_unrecognized_state() {
+  local _msg="Container $1 is in unrecognized state: state=$2. Inspect manually with: msb inspect $1  — if safe, rc destroy $1 && rc up $3"
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_msg" "CONTAINER_STATE_UNSUPPORTED"
+  echo "Error: ${_msg}" >&2
+}
+
+# _up_stop_after_failed_init NAME PATH ACTION WHAT -- stop the gatekeeper and
+# the cage, and report WHAT failed. Text mode exits 1 here; in JSON mode the
+# caller returns 1. Graceful stop ONLY (ADR-029 D4 lifecycle corollary):
+# _msb_stop_graceful never force-kills, so a completed guest write from this
+# same failed-init session is not silently discarded.
+_up_stop_after_failed_init() {
+  _up_host_tools_stop "$1" || true
+  if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+    _msb_stop_graceful "$1" >/dev/null 2>&1
+    _up_json_output "$1" "$3" "$2" "stopped" "failed"
+    return 0
+  fi
+  echo "Error: ${4}. Stopping container so next 'rc up' retries." >&2
+  _msb_stop_graceful "$1"
+  exit 1
+}
+
 # _up_image_sync: stage C of cmd_up (image probe, and resync of a present image).
 # Called once, as a plain statement, so errexit stays on inside it. It shares
 # cmd_up's locals by dynamic scope; cmd_up declares _image_absent for it.
@@ -3778,18 +3829,7 @@ _up_image_sync() {
       # lose that global to the subshell, making the status-3 fallback
       # below go permanently quiet even on a genuinely failed resync.
       _build_msb_load || true
-      # rip-cage-2ozn: a FAILED load (msb present, load errored -- _build_msb_load
-      # set _RC_MSB_LOAD_WARNED) leaves msb on its previous image or none, so the
-      # cage would boot stale or die on a registry pull. Same contract as
-      # cmd_build (rip-cage-14j4); a never-attempted load (msb absent) is not a failure.
-      if [[ "${_RC_MSB_LOAD_WARNED:-0}" -eq 1 ]]; then
-        if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-          json_error "msb load FAILED; msb still holds the stale or missing ${IMAGE} (see warning above)" "MSB_LOAD_FAILED"
-        else
-          echo "Error: msb load FAILED -- msb still holds the STALE or missing '${IMAGE}' (see warning above); refusing to create a cage from it." >&2
-          exit 1
-        fi
-      fi
+      _up_refuse_failed_msb_load
       if [[ "${_RC_MSB_LOAD_SUCCEEDED:-0}" -eq 1 ]]; then
         # "ran ... to resync", not "resynced": _RC_MSB_LOAD_SUCCEEDED only
         # says the 'msb load' COMMAND reported success, not that the cache
@@ -4016,10 +4056,7 @@ _up_dry_run_plan_stopped() {
         # here are read-only (label read + recompute + compare).
         _up_resolve_resume_image_drift_stopped "$name" "$path"
         # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-STOPPED END
-        if ! _up_host_tools_site3_ok "$name"; then
-          [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
-          exit 1
-        fi
+        if ! _up_host_tools_site3_ok "$name"; then _up_refuse_host_tools_decl "$name"; fi
         would_action="would_resume"
       fi
 }
@@ -4156,10 +4193,7 @@ _up_attach_running() {
     # rip-cage-3y9g: RESUME-GUARDS-REAL-RUNNING END
     # Check site 3: a defective host-tool declaration refuses rc up on a
     # running cage too (no attach), the same as a defective config.
-    if ! _up_host_tools_site3_ok "$name" attach; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
-      exit 1
-    fi
+    if ! _up_host_tools_site3_ok "$name" attach; then _up_refuse_host_tools_decl "$name"; fi
     # Gatekeeper rules for a running cage (ADR-032 D6): presence drift is
     # announced, a dead gatekeeper restarts (site 3 above has just passed), a
     # changed file is announced; a live gatekeeper is never touched.
@@ -4285,10 +4319,7 @@ _up_resume_stopped() {
     # (the config-mode mount-shape guard retired with the file it guarded)
     # rip-cage-3y9g: RESUME-GUARDS-REAL-STOPPED END
     # Check site 3: not started against a defective host-tool declaration.
-    if ! _up_host_tools_site3_ok "$name"; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
-      exit 1
-    fi
+    if ! _up_host_tools_site3_ok "$name"; then _up_refuse_host_tools_decl "$name"; fi
     # msb re-resolves every secret binding from the host env at START time,
     # not just at create time, so the same export create uses must run again
     # here, in THIS process, before msb start.
@@ -4318,18 +4349,8 @@ _up_resume_stopped() {
     fi
     _up_init_container "$name"
     if [[ "$_UP_INIT_OK" == "false" ]]; then
-      _up_host_tools_stop "$name" || true
-      # Graceful stop ONLY (ADR-029 D4 lifecycle corollary / bead criterion
-      # 2): _msb_stop_graceful never force-kills, so a completed guest write
-      # from this same failed-init session is not silently discarded.
-      if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-        _msb_stop_graceful "$name" >/dev/null 2>&1
-        _up_json_output "$name" "resumed" "$path" "stopped" "failed"
-        return 1
-      fi
-      echo "Error: init failed on resume. Stopping container so next 'rc up' retries." >&2
-      _msb_stop_graceful "$name"
-      exit 1
+      _up_stop_after_failed_init "$name" "$path" "resumed" "init failed on resume"
+      return 1
     fi
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
       _up_json_output "$name" "resumed" "$path" "running" "success"
@@ -4384,18 +4405,7 @@ _up_provision_image() {
     # from msb's cache as a built one. A failed load stops rc up
     # just below (rip-cage-2ozn), the same contract cmd_build holds (14j4).
     _build_msb_load || true
-    # rip-cage-2ozn: a FAILED load (msb present, load errored -- _build_msb_load
-    # set _RC_MSB_LOAD_WARNED) leaves msb on its previous image or none, so the
-    # cage would boot stale or die on a registry pull. Same contract as
-    # cmd_build (rip-cage-14j4); a never-attempted load (msb absent) is not a failure.
-    if [[ "${_RC_MSB_LOAD_WARNED:-0}" -eq 1 ]]; then
-      if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-        json_error "msb load FAILED; msb still holds the stale or missing ${IMAGE} (see warning above)" "MSB_LOAD_FAILED"
-      else
-        echo "Error: msb load FAILED -- msb still holds the STALE or missing '${IMAGE}' (see warning above); refusing to create a cage from it." >&2
-        exit 1
-      fi
-    fi
+    _up_refuse_failed_msb_load
     # rip-cage-0v47: AFTER _build_msb_load, never before -- same ordering
     # rip-cage-7bs3 already enforces in cmd_build (pre-load, msb's
     # cache still holds whatever it held before, so a pre-load compare is
@@ -4564,16 +4574,8 @@ _up_create_cage() {
   _up_init_container "$name"
 
   if [[ "$_UP_INIT_OK" == "false" ]]; then
-    _up_host_tools_stop "$name" || true
-    # Graceful stop ONLY (ADR-029 D4 lifecycle corollary / bead criterion 2).
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      _msb_stop_graceful "$name" >/dev/null 2>&1
-      _up_json_output "$name" "created" "$path" "stopped" "failed"
-      return 1
-    fi
-    echo "Error: init failed. Stopping container so next 'rc up' retries." >&2
-    _msb_stop_graceful "$name"
-    exit 1
+    _up_stop_after_failed_init "$name" "$path" "created" "init failed"
+    return 1
   fi
 
   # The applied-config snapshot is gone with the thing it snapshotted
@@ -4685,10 +4687,7 @@ cmd_up() {
       # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-RUNNING END
       # Check site 3 (read-only): a defective declaration refuses rc up here
       # exactly as the real attach would.
-      if ! _up_host_tools_site3_ok "$name" attach; then
-        [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Host-tool declaration check failed for existing cage ${name} (see stderr)" "HOST_TOOLS_SITE3_REFUSED"
-        exit 1
-      fi
+      if ! _up_host_tools_site3_ok "$name" attach; then _up_refuse_host_tools_decl "$name"; fi
       would_action="would_attach"
     elif [[ "$state" == "exited" ]]; then
       _up_dry_run_plan_stopped
@@ -4698,8 +4697,8 @@ cmd_up() {
     else
       # Unrecognized state (allowlist exhausted) — fail loud per ADR-001.
       # Reachable under msb (_msb_sandbox_state's "unknown" fallback).
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" "CONTAINER_STATE_UNSUPPORTED"
-      echo "Error: Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" >&2; return 1
+      _up_refuse_unrecognized_state "$name" "$state" "$path"
+      return 1
     fi
 
     _up_dry_run_report
@@ -4718,8 +4717,7 @@ cmd_up() {
     # Unrecognized state (allowlist exhausted) — fail loud per ADR-001. This
     # IS reachable under msb (_msb_sandbox_state's "unknown" fallback for
     # any status besides Running/Stopped).
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" "CONTAINER_STATE_UNSUPPORTED"
-    echo "Error: Container $name is in unrecognized state: state=$state. Inspect manually with: msb inspect $name  — if safe, rc destroy $name && rc up $path" >&2
+    _up_refuse_unrecognized_state "$name" "$state" "$path"
     return 1
   fi
 
