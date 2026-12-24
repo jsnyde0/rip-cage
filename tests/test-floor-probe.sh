@@ -36,7 +36,9 @@
 #       gid is agent's, or whose home is 0755 fails with FAIL: floor:
 #       declared-user <name>; a /usr/local/bin link into agent's home fails
 #       with FAIL: floor: exec-reach; a declared-user start naming /tmp fails
-#       with FAIL: floor: declared-user-hooks. All stop rc up before init.
+#       with FAIL: floor: declared-user-hooks. All stop rc up before init. A
+#       recipe that declares its user only in users[] (rip-cage-sk79.19) is
+#       refused for the same link.
 #
 # Each negative case also carries a NEGATIVE CONTROL: an init that died of
 # something unrelated would satisfy "exited non-zero" vacuously, so the
@@ -587,13 +589,15 @@ fi
 
 # declared_refusal <slug> <RUN line> <start> <user> <property> <detail> -- build
 # an extension that runs <RUN line> as root and declares one daemon `d` with
-# <start> as <user>, boot it, and require rc up's pre-init probe to refuse it
-# with FAIL: floor: <property> naming <detail>, before init.
+# <start> as <user> (an empty <start> declares <user> in users[] instead, with no
+# entry), boot it, and require rc up's pre-init probe to refuse it with
+# FAIL: floor: <property> naming <detail>, before init.
 declared_refusal() {
   local _slug="$1" _run="$2" _start="$3" _user="$4" _prop="$5" _detail="$6"
   mkdir -p "$WORK/${_slug}"
   jq -n --arg u "$_user" --arg s "$_start" \
-    '{daemons:[{name:"d", user:$u, start:$s, health:"true"}]}' > "$WORK/${_slug}/frag.json"
+    'if $s == "" then {users:[{name:$u}]} else {daemons:[{name:"d", user:$u, start:$s, health:"true"}]} end' \
+    > "$WORK/${_slug}/frag.json"
   printf 'FROM %s\nUSER root\nRUN %s\nCOPY frag.json /tmp/du.json\nRUN rc-boot-merge /tmp/du.json && rm -f /tmp/du.json\nUSER agent\n' \
     "$BASE_TAG" "$_run" > "$WORK/${_slug}/Dockerfile"
   if ! build_extension "$_slug" "rip-cage-x-floor-${_slug}:1"; then
@@ -641,6 +645,14 @@ else
   echo "=== F8e: a declared-user start naming /tmp refuses to boot ==="
   declared_refusal du-tmp 'useradd -m -U svc && chmod 0700 /home/svc' 'exec sleep infinity >/tmp/svc.log' svc \
     "declared-user-hooks d" "names /tmp"
+  echo ""
+  if ! docker run --rm --entrypoint sh "$BASE_TAG" -c 'grep -qF "declared-user users[]" /usr/local/lib/rip-cage/floor-probe.sh' >/dev/null 2>&1; then
+    echo "=== F8f: SKIP -- ${BASE_TAG} predates users[] ==="
+  else
+    echo "=== F8f: the same link refuses an owner declared only in users[] (rip-cage-sk79.19) ==="
+    declared_refusal du-users 'useradd -m -U svc && chmod 0700 /home/svc && touch /home/agent/evil && chown agent /home/agent/evil && ln -s /home/agent/evil /usr/local/bin/evil' \
+      '' svc "exec-reach" "/usr/local/bin/evil"
+  fi
 fi
 
 echo ""

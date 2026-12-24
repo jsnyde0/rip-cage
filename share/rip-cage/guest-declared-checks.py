@@ -5,8 +5,9 @@
 #   as agent:                   /usr/bin/python3 -I -c "<text>" agent
 # Never baked, so an extension Dockerfile cannot replace it. Prints nothing
 # when the boot descriptor declares no user. Otherwise one line per check, in
-# the shape every rc test suite prints (PASS|FAIL  [n] declared-live: ...),
-# and exits 1 on any FAIL.
+# the shape every rc test suite prints (PASS|FAIL|SKIP  [n] declared-live: ...),
+# and exits 1 on any FAIL. The declared users are users[].name plus every
+# daemons[]/multiplexers[] user (rip-cage-sk79.19).
 #
 # root mode, for every process running as a declared user:
 #   caps       CapEff, CapPrm and CapAmb are all 0;
@@ -19,9 +20,11 @@
 # agent mode, against every process running as a declared user:
 #   isolation  kill(pid, 0), ptrace(PTRACE_ATTACH) and reading
 #              /proc/<pid>/environ each fail with EPERM / EACCES.
-# A declared user with no running process fails: the launcher should have
-# started at least the entries rc up names (a recipe whose only entry is an
+# A user an entry runs as with no running process fails: the launcher should
+# have started at least the entries rc up names (a recipe whose only entry is an
 # unselected multiplexer reads as a FAIL here, by design: nothing to check).
+# A user that only users[] declares has no entry, so with no process its
+# process checks print SKIP with the reason.
 import ctypes
 import errno
 import json
@@ -43,14 +46,28 @@ def line(ok, prop, detail):
     print("%s  [%d] declared-live: %s — %s" % ("PASS" if ok else "FAIL", n, prop, detail))
 
 
+def skip(prop, detail):
+    global n
+    n += 1
+    print("SKIP  [%d] declared-live: %s — %s" % (n, prop, detail))
+
+
+NO_ENTRY = "declared by users[] only: no boot entry starts a process for it, and none is running"
+
+
 def users():
+    """(every declared user, the ones a daemons[]/multiplexers[] entry runs as)"""
     with open(DESCRIPTOR) as f:
         d = json.load(f)
-    out = []
+    entry = []
     for e in (d.get("daemons") or []) + (d.get("multiplexers") or []):
-        if isinstance(e, dict) and isinstance(e.get("user"), str) and e["user"] not in out:
-            out.append(e["user"])
-    return out
+        if isinstance(e, dict) and isinstance(e.get("user"), str) and e["user"] not in entry:
+            entry.append(e["user"])
+    out = list(entry)
+    for e in d.get("users") or []:
+        if isinstance(e, dict) and isinstance(e.get("name"), str) and e["name"] not in out:
+            out.append(e["name"])
+    return out, entry
 
 
 def procs(uid):
@@ -85,30 +102,37 @@ def agent_controls(st, agent):
     return bool(st.st_mode & stat.S_IWGRP) and st.st_gid in groups
 
 
-def root_mode(names):
+def process_checks(u, pids, agent):
+    line(bool(pids), "%s running" % u, "%d process(es)" % len(pids))
+    bad_caps, bad_fds = [], []
+    for pid in pids:
+        try:
+            s = status(pid)
+            caps = {k: s.get(k, "?") for k in ("CapEff", "CapPrm", "CapAmb")}
+            if any(int(v, 16) != 0 for v in caps.values()):
+                bad_caps.append("%d %s" % (pid, caps))
+            for fd in os.listdir("/proc/%d/fd" % pid):
+                try:
+                    st = os.stat("/proc/%d/fd/%s" % (pid, fd))
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode) and agent_controls(st, agent):
+                    bad_fds.append("%d fd %s -> %s" % (pid, fd, os.readlink("/proc/%d/fd/%s" % (pid, fd))))
+        except (OSError, ValueError):
+            continue  # exited meanwhile
+    line(not bad_caps, "%s capabilities 0" % u, "; ".join(bad_caps) or "CapEff, CapPrm, CapAmb all 0")
+    line(not bad_fds, "%s holds no agent-controlled file" % u, "; ".join(bad_fds[:3]) or "no open fd on a regular file agent controls")
+
+
+def root_mode(names, entry):
     agent = pwd.getpwnam("agent")
     for u in names:
         pw = pwd.getpwnam(u)
         pids = procs(pw.pw_uid)
-        line(bool(pids), "%s running" % u, "%d process(es)" % len(pids))
-        bad_caps, bad_fds = [], []
-        for pid in pids:
-            try:
-                s = status(pid)
-                caps = {k: s.get(k, "?") for k in ("CapEff", "CapPrm", "CapAmb")}
-                if any(int(v, 16) != 0 for v in caps.values()):
-                    bad_caps.append("%d %s" % (pid, caps))
-                for fd in os.listdir("/proc/%d/fd" % pid):
-                    try:
-                        st = os.stat("/proc/%d/fd/%s" % (pid, fd))
-                    except OSError:
-                        continue
-                    if stat.S_ISREG(st.st_mode) and agent_controls(st, agent):
-                        bad_fds.append("%d fd %s -> %s" % (pid, fd, os.readlink("/proc/%d/fd/%s" % (pid, fd))))
-            except (OSError, ValueError):
-                continue  # exited meanwhile
-        line(not bad_caps, "%s capabilities 0" % u, "; ".join(bad_caps) or "CapEff, CapPrm, CapAmb all 0")
-        line(not bad_fds, "%s holds no agent-controlled file" % u, "; ".join(bad_fds[:3]) or "no open fd on a regular file agent controls")
+        if pids or u in entry:
+            process_checks(u, pids, agent)
+        else:
+            skip("%s processes" % u, NO_ENTRY)
         pwfield = "?"
         with open("/etc/shadow") as f:
             for ln in f:
@@ -119,13 +143,16 @@ def root_mode(names):
         line(locked, "%s password locked" % u, "locked" if locked else "shadow password is set or absent — `su %s` would accept a password; create the user with a locked password" % u)
 
 
-def agent_mode(names):
+def agent_mode(names, entry):
     libc = ctypes.CDLL(None, use_errno=True)
     for u in names:
         pw = pwd.getpwnam(u)
         pids = procs(pw.pw_uid)
         if not pids:
-            line(False, "%s isolation" % u, "no running process to check")
+            if u in entry:
+                line(False, "%s isolation" % u, "no running process to check")
+            else:
+                skip("%s isolation from agent" % u, NO_ENTRY)
             continue
         open_ = []
         for pid in pids:
@@ -154,13 +181,13 @@ def agent_mode(names):
 
 
 def main():
-    names = users()
+    names, entry = users()
     if not names:
         return 0
     if sys.argv[1:] == ["root"]:
-        root_mode(names)
+        root_mode(names, entry)
     else:
-        agent_mode(names)
+        agent_mode(names, entry)
     return 1 if failed else 0
 
 
