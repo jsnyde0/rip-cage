@@ -13,10 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A pane opened through `as-agent` starts in the directory you asked for** (rip-cage-sk79.20). The pane helper moved every shell to agent's home, so `--cwd` on a new pane, split or workspace had no effect. It now stays in the caller's directory when agent can enter it, else goes to agent's home as before, and sets `PWD` to match. Run `rc build`, then `rc up --replace`.
 - **The agent can no longer hard-link a file it does not own** (rip-cage-sk79.17). The cage's kernel boots with `fs.protected_hardlinks=0`; `rc up` now sets it to 1 as guest root on every create and resume, before any other boot step, and stops the boot if it cannot. The floor probe fails a cage where it is not 1. The probe half reaches a cage after `rc build`; a cage on the new image needs this `rc` to boot.
 
 ### Fixed
 
+- **The workbench recipe lets `gh` use the GitHub token** (rip-cage-hko3). The `GH_TOKEN` entry in `examples/workbench` allowed only `github.com`, so `gh pr create` was blocked at `api.github.com`. Both hosts are now listed. If you copied the recipe, add `- "api.github.com"` to the `allow:` list of `GH_TOKEN` under `secrets:` in your config, then run `rc up --replace`.
 - **Four host messages name the true cause** (rip-cage-xnoq). `rc test` on a stopped cage says the cage is not running, not that its image lacks the floor probe. `rc doctor` says it could not read the cage's log, not "none observed". `rc build` says `RIP_CAGE_IMAGE_REGISTRY` is empty, not unset. A host-tool declaration error drops UTF-8 C1 control characters too.
 - **Shell history survives a recreate** (rip-cage-r69f.16). Every shipped config mounts an `rc-history-<cage>` volume for it, but zsh wrote to `~/.zsh_history`, which `rc up --replace` wipes. It now writes to the volume. No config change is needed: run `rc build`, then `rc up --replace`. History from before is not carried over. Delete the row to keep history on the cage's own disk.
 - **A chosen Claude output style now applies in a cage** (rip-cage-r69f.15). With the output-styles row on and `outputStyle` naming one of your styles, Claude ignored it, because the session wrapper did not link the styles folder into the session's own config folder. If you built an image from the claude recipe: copy the current `claude-session-wrapper.sh` and rebuild. On the stock image, run `rc build`, then `rc up --replace`.
