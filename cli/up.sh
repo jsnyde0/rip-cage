@@ -2139,7 +2139,7 @@ _cage_state_host_bound() {
 }
 
 
-# _up_resolve_conf PATH NAME
+# _up_resolve_conf PATH NAME [spelled]
 #
 # Echo the native msb config file rc will launch with. Precedence, first hit
 # wins: `rc up --conf <path>`, then $RC_CAGE_CONF, then
@@ -2171,6 +2171,12 @@ _up_resolve_conf() {
   if [[ ! -r "$_conf" ]]; then
     echo "Error: the cage config at ${_conf} exists but is not readable. Refusing to launch." >&2
     return 1
+  fi
+  # The path as spelled, links and all, for the outside-mounts check
+  # (rip-cage-r69f.48); the resolved path below no longer shows them.
+  if [[ "${3:-}" == "spelled" ]]; then
+    printf '%s\n' "$_conf"
+    return 0
   fi
   # The REAL path (rip-cage-jdl2.3.1, ADR-032 D2): a relative ./x.yaml and a
   # symlinked file both resolve, so the declaration sibling is looked up
@@ -3410,7 +3416,9 @@ _up_preflight_config() {
   # refusals; split back into two calls with their own JSON error codes so a
   # caller can tell "the config sits inside its own mount" apart from "a
   # mount exposes the secrets dir".
-  if ! _protected_paths_conf_outside_mounts "$_UP_CAGE_CONF" "$_up_mount_rows"; then
+  local _up_conf_spelled
+  _up_conf_spelled=$(_up_resolve_conf "$path" "$_conf_name" spelled) || _up_conf_spelled="$_UP_CAGE_CONF"
+  if ! _protected_paths_conf_outside_mounts "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_conf_spelled"; then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} sits inside a location it mounts into the cage (see stderr)" "CAGE_CONFIG_INSIDE_MOUNT"
     exit 1
   fi

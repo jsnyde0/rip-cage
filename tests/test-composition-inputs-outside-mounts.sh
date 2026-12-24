@@ -21,6 +21,11 @@ set -uo pipefail
 #       (rip-cage-r69f.45)                                          -> refused
 #   B4  link/../Dockerfile is judged where the kernel opens it      -> refused
 #   B5  control: a symlinked folder outside every mount             -> built
+#   K   the config path goes through a symlink that sits in a mounted tree and
+#       points out of it: a folder link, a file link, a relative one, and one
+#       behind a safe link (rip-cage-r69f.48)                       -> refused
+#   K-<list>  the same for each of the three lists                  -> refused
+#   K0  control: the same links with the tree not mounted           -> exit 0
 #   C   control: every list sits outside every mount                  -> exit 0
 #
 # Not covered here (blocked on a design call, see rip-cage-rsh9.8): the SHIPPED
@@ -193,6 +198,37 @@ OUT=$(env -u RC_CAGE_CONF HOME="$H" XDG_CONFIG_HOME="${H}/.config" PATH="$T/dbin
       bash "$RC" build --file "$T/other/dir/Real" 2>&1 </dev/null)
 if grep -q "^docker build -f $T/safe/Real " "$T/docker.log"; then pass "B5 docker is asked to build the real file"; else fail "B5 not built; docker: $(tail -1 "$T/docker.log"); $(tail -1 <<<"$OUT")"; fi
 rm -f "$H/.config/rip-cage/projects/proj.yaml"
+
+echo "=== K: the config is reached through a symlink inside a mounted tree ==="
+mkdir -p "$T/kreal" "$T/ktree" "$T/ksafe"
+_write_conf "$T/kreal/c.yaml" "$T/ktree:/ktree"
+_write_conf "$T/kreal/free.yaml" "$T/other:/other"
+ln -s "$T/kreal" "$T/ktree/dir"
+ln -s ../kreal "$T/ktree/drel"
+ln -s "$T/kreal/c.yaml" "$T/ktree/file.yaml"
+ln -s "$T/ktree/dir" "$T/ksafe/hop"
+_klists=(RC_PROTECTED_PATHS="$T/lists/pp" RC_PROJECTION_ROWS="$T/lists/pr" RC_AGENT_CONFIG_PATHS="$T/lists/acp")
+for _k in ktree/dir/c.yaml ktree/drel/c.yaml ktree/file.yaml ksafe/hop/c.yaml; do
+  _dry_run "$T/$_k" "${_klists[@]}"
+  if [[ $RCODE -ne 0 ]] && grep -q '^Error: the cage config .* is reached through the symlink .*ADR-031 D5(a)' <<<"$OUT"; then
+    pass "K ($_k) refused (exit ${RCODE}), naming the link"
+  else
+    fail "K ($_k) not refused (exit ${RCODE}): $(tail -2 <<<"$OUT")"
+  fi
+done
+echo "=== K-<list>: a list reached through a symlink inside a mounted tree ==="
+cp "$T/lists/pp" "$T/lists/pr" "$T/lists/acp" "$T/kreal/"
+for _lc in "protected-paths:RC_PROTECTED_PATHS:pp" "projection-rows:RC_PROJECTION_ROWS:pr" "agent-config-paths:RC_AGENT_CONFIG_PATHS:acp"; do
+  IFS=: read -r _ln _lenv _lf <<<"$_lc"
+  ln -s "$T/kreal/$_lf" "$T/ktree/$_lf"
+  for _k in "ktree/dir/$_lf" "ktree/$_lf"; do
+    _dry_run "$T/kreal/c.yaml" "${_klists[@]}" "${_lenv}=$T/$_k"
+    _expect_refuse_naming "K-${_ln} ($_k)" "$_ln"
+  done
+done
+echo "=== K0: the same links, with their tree not mounted ==="
+_dry_run "$T/ktree/dir/free.yaml" RC_PROTECTED_PATHS="$T/ktree/pp" RC_PROJECTION_ROWS="$T/ktree/pr" RC_AGENT_CONFIG_PATHS="$T/ktree/dir/acp"
+if [[ $RCODE -eq 0 ]] && ! grep -q '^Error:' <<<"$OUT"; then pass "K0 exits 0 with no Error line"; else fail "K0 wrongly refused (exit ${RCODE}): $(grep -m2 '^Error' <<<"$OUT")"; fi
 
 echo "=== C: list outside every mount ==="
 _write_conf "$T/cfg/c2.yaml" "$T/other:/other"

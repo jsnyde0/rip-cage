@@ -796,7 +796,7 @@ _beads_redirect_refusal() {
 }
 
 # --------------------------------------------------------------------------
-# _protected_paths_conf_outside_mounts CONF_FILE [ROWS]
+# _protected_paths_conf_outside_mounts CONF_FILE [ROWS [SPELLED]]
 #
 # Refuse (non-zero, reason on stderr) when the cage config file itself resolves
 # INSIDE one of the trees it mounts. ADR-031 D5(a): the composition inputs are
@@ -823,8 +823,15 @@ _protected_paths_conf_outside_mounts() {
   # config that is itself a link into a mounted tree is a file the cage can
   # rewrite. The walker also resolves a FILE mount source, which the old
   # `cd` + `pwd -P` could not (a file source was silently skipped).
-  local _conf_real
-  _conf_real="$(_protected_paths_walk_path "${_conf}")" || true
+  #
+  # SPELLED is the config path as the operator gave it (default CONF_FILE).
+  # Every symlink on the way counts, folders included (rip-cage-r69f.48): a
+  # link the cage can write is a link it can aim at its own config. Walked
+  # without a subshell, so _PP_LINKS survives.
+  local _conf_real _loc
+  _protected_paths_walk_path "${3:-${_conf}}" >/dev/null || true
+  _conf_real="${_PP_RES}"
+  local _conf_links=(${_PP_LINKS[@]+"${_PP_LINKS[@]}"})
 
   # The protected-paths list is the fourth composition input: the file this run
   # resolved must lie outside every mount too, or a cage that mounts its
@@ -851,9 +858,14 @@ _protected_paths_conf_outside_mounts() {
     IFS=$'\t' read -r _name _fn _env _what <<<"${_spec}"
     _l="$("${_fn}" 2>/dev/null)" || continue
     [[ -n "${_l}" ]] || continue
-    _lr="$(_protected_paths_walk_path "${_l}")" || continue
-    [[ -n "${_sd_real}" && "${_lr}" == "${_sd_real}"/* ]] && continue
-    _lspecs+=("${_spec}"); _lpaths+=("${_l}"); _lreals+=("${_lr}")
+    _protected_paths_walk_path "${_l}" >/dev/null || continue
+    # Links on the way to rc's own install are the $SCRIPT_DIR question above.
+    [[ -n "${SCRIPT_DIR:-}" && "${_l}" == "${SCRIPT_DIR}"/* ]] && _PP_LINKS=()
+    # One entry per location an edit could reach: each link, then the file.
+    for _lr in ${_PP_LINKS[@]+"${_PP_LINKS[@]}"} "${_PP_RES}"; do
+      [[ -n "${_sd_real}" && "${_lr}" == "${_sd_real}"/* ]] && continue
+      _lspecs+=("${_spec}"); _lpaths+=("${_l}"); _lreals+=("${_lr}")
+    done
   done
 
   local _mounts _host _guest _mode _host_real
@@ -867,11 +879,17 @@ _protected_paths_conf_outside_mounts() {
       echo "Error: the cage config ${_conf} sits inside ${_host}, which that same config mounts into the cage. Refusing to launch before any msb call: an agent inside the cage could edit the file that decides what the next cage mounts (ADR-031 D5(a)). Move the config to ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/projects/ and point rc at it there." >&2
       return 1
     fi
+    for _loc in ${_conf_links[@]+"${_conf_links[@]}"}; do
+      if [[ "${_loc}" == "${_host_real}" || "${_loc}" == "${_host_real}"/* ]]; then
+        echo "Error: the cage config ${3:-${_conf}} is reached through the symlink ${_loc}, which sits inside ${_host}, and that same config mounts ${_host} into the cage. Refusing to launch before any msb call: an agent inside the cage could aim the link at a config of its own (ADR-031 D5(a)). Point rc at the real file, ${_conf_real}, or move the link outside every mount." >&2
+        return 1
+      fi
+    done
     for (( _i = 0; _i < ${#_lspecs[@]}; _i++ )); do
       IFS=$'\t' read -r _name _fn _env _what <<<"${_lspecs[_i]}"
       _l="${_lpaths[_i]}"; _lr="${_lreals[_i]}"
       if [[ "${_lr}" == "${_host_real}" || "${_lr}" == "${_host_real}"/* ]]; then
-        echo "Error: the cage config ${_conf} mounts ${_host}, which is or contains the ${_name} list this run read (${_l}). Refusing to launch before any msb call: an agent inside the cage could ${_what} (ADR-031 D5(a)). Remove that mount line from ${_conf}, or move the list outside every mount (\$${_env} or ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/${_name})." >&2
+        echo "Error: the cage config ${_conf} mounts ${_host}, which is or contains the ${_name} list this run read (${_l}$([[ "${_l}" == "${_lr}" ]] || printf ', by way of %s' "${_lr}")). Refusing to launch before any msb call: an agent inside the cage could ${_what} (ADR-031 D5(a)). Remove that mount line from ${_conf}, or move the list outside every mount (\$${_env} or ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/${_name})." >&2
         return 1
       fi
     done

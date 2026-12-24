@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`rc up` checks symlinks on the way to the config and its lists** (rip-cage-r69f.48). A config path through a link inside a folder that config mounts, pointing out of it, passed the check, so the caged agent could aim the link at a config of its own for the next launch. Every link on the way is now checked, for the config and for the protected-paths, projection-rows and agent-config-paths lists.
 - **`rc build` checks symlinked folders on the way to the Dockerfile** (rip-cage-r69f.45). A path through a linked folder inside a project a cage mounts, pointing out of it, passed the check, so the caged agent could aim the link at its own Dockerfile. Every link on the way is now checked, folders included, and `link/../Dockerfile` is judged where the system really opens it.
 - **`rc --output json destroy` gives a reason when a volume stays behind** (rip-cage-r69f.46). It exited 1 with no `error` or `code`; it now adds both (`VOLUME_REMOVE_FAILED`). `rc destroy --dry-run` also names the volumes it would keep, in JSON as `volumes_kept`.
 - **The refusal about a cage's kept multiplexer says where the name came from** (rip-cage-r69f.47). It blamed `RC_MULTIPLEXER` for a value the cage had stored, and in JSON said the image had dropped it even when the image could not be read.
