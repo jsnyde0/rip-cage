@@ -126,10 +126,6 @@
 #                            is dead without it. Guards the python3 entry in the
 #                            apt-get package list in cage/Dockerfile.
 #                            (Lifted out of init section 5.)
-#   mise-trusted-path        MISE_TRUSTED_CONFIG_PATHS is still /workspace.
-#                            Guards the `ENV MISE_TRUSTED_CONFIG_PATHS=/workspace` line in
-#                            cage/Dockerfile. Widening it lets mise
-#                            auto-trust config outside the workspace.
 #   file-covers              Every protected FILE inside a read-only mount that
 #                            rc covered in-guest still reads empty, and the
 #                            record listing them is root-owned, not agent-
@@ -811,16 +807,6 @@ if [ -n "$_rc_floor_py" ]; then
   check "python3" "pass" "$_rc_floor_py"
 else
   check "python3" "fail" "not installed — skill discovery (skill-server.py) cannot run"
-fi
-
-# ---------------------------------------------------------------------------
-# mise-trusted-path (cage/Dockerfile: `ENV MISE_TRUSTED_CONFIG_PATHS=/workspace`)
-# ---------------------------------------------------------------------------
-if [ "${MISE_TRUSTED_CONFIG_PATHS:-}" = "/workspace" ]; then
-  check "mise-trusted-path" "pass" "/workspace"
-else
-  check "mise-trusted-path" "fail" \
-    "MISE_TRUSTED_CONFIG_PATHS='${MISE_TRUSTED_CONFIG_PATHS:-<unset>}' (expected /workspace) — mise would auto-trust config outside the workspace"
 fi
 
 # ---------------------------------------------------------------------------

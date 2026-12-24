@@ -72,6 +72,7 @@ E2E_TESTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
 RC="${REPO_ROOT}/rc"
 IMAGE="rip-cage:latest"
+MISE_IMAGE="rip-cage-x-e2e-mise:1"
 
 # Short, symlink-free TMPDIR before the first mktemp below (rip-cage-6v34.6).
 # This file deliberately builds its OWN config sandbox (the a5dk block further
@@ -296,7 +297,7 @@ CLEANUP() {
   [[ -n "$E2E_TMP2" ]] && rm -rf "$E2E_TMP2"
   [[ -n "$AUTH_TMP" ]] && rm -rf "$AUTH_TMP"
   [[ -n "$DCG_TMP"  ]] && rm -rf "$DCG_TMP"
-  [[ -n "$MISE_TMP" ]] && rm -rf "$MISE_TMP"
+  [[ -n "$MISE_TMP" ]] && { mise_recipe_image_rm "$MISE_IMAGE"; rm -rf "$MISE_TMP"; }
   [[ -n "$GLOBAL_CFG_TMP" ]] && rm -rf "$GLOBAL_CFG_TMP"
   [[ -n "${TTY_GUARD_TMP:-}" ]] && rm -rf "$TTY_GUARD_TMP"
   # Keep diagnostic logs only when a check failed; a passing run has nothing
@@ -341,6 +342,8 @@ mkdir -p "$TEST_WS"
 # staged above.
 # shellcheck source=tests/_cage-conf-lib.sh
 source "${E2E_TESTS}/_cage-conf-lib.sh"
+# shellcheck source=tests/_mise-recipe-image-lib.sh
+source "${E2E_TESTS}/_mise-recipe-image-lib.sh"
 _e2e_conf_err=$(mktemp)
 E2E_CAGE_CONF=$(REPO_ROOT="${E2E_TESTS}/.." cage_conf_install "$TEST_WS" "$XDG_CONFIG_HOME" "$IMAGE" 2>"$_e2e_conf_err")
 if [[ -z "$E2E_CAGE_CONF" || ! -f "$E2E_CAGE_CONF" ]]; then
@@ -473,7 +476,7 @@ fi
 # Surface missing advisory tools as detail but do not fail.
 tools_missing=()
 tools_advisory_missing=()
-for tool in claude bd uv bun node gh git perl jq zsh; do
+for tool in claude bd uv node gh git perl jq zsh; do
   if ! msb exec "$CONTAINER_NAME" -- which "$tool" > /dev/null 2>&1; then
     tools_missing+=("$tool")
   fi
@@ -1203,6 +1206,9 @@ fi
 # -----------------------------------------------------------------------------
 # Mise toolchain provisioning (ADR-015 D3, ported from test-integration.sh 14-16)
 #
+# The base image carries no mise (rip-cage-0xm8.4): these cages boot MISE_IMAGE, the
+# examples/mise recipe composed on ${IMAGE}.
+#
 # Each sub-test spins up a dedicated cage so the workspace's tool-version files
 # (not the main TEST_WS) drive mise.
 # Each cage carries its own rc-mise-cache-<cage> volume (ADR-015 D2); rc destroy reaps it.
@@ -1227,9 +1233,14 @@ fi
 # -----------------------------------------------------------------------------
 
 MISE_TMP=$(_host_scratch_mktemp_d mise)
+if mise_recipe_image "$IMAGE" "$MISE_IMAGE" "${MISE_TMP}/image"; then
+  check "mise: the recipe image builds on ${IMAGE}" "pass"
+else
+  check "mise: the recipe image builds on ${IMAGE}" "fail" "see the build log above"
+fi
 
 # _mise_conf_for <workspace> <host...> -- cage_conf_for plus the per-cage mise
-# cache volume the shipped template carries (share/rip-cage/cage.yaml.template:
+# cache volume the shipped template offers (share/rip-cage/cage.yaml.template:
 # named rc-mise-cache-<cage> at /home/agent/.local/share/mise, ADR-015 D2 as
 # evolved by rip-cage-p4ss.2). The bare fixture declares no named volumes, so
 # check 27's whole subject -- a second cage NOT seeing the first's cache -- had
@@ -1242,7 +1253,7 @@ _mise_conf_for() {
   local _mc _mname
   _mname=$(bash -c "source '${RC}' 2>/dev/null; container_name \"\$(cd '$_mw' && pwd -P)\"") || return 1
   [[ -n "$_mname" ]] || return 1
-  _mc=$(cage_conf_for "$_mw" "$IMAGE" "$@") || return 1
+  _mc=$(cage_conf_for "$_mw" "$MISE_IMAGE" "$@") || return 1
   awk -v vol="rc-mise-cache-${_mname}" '
     { print }
     /:\/workspace"$/ && !done {

@@ -89,7 +89,7 @@ Two images, one ghcr package ([ADR-008](../decisions/ADR-008-open-source-publica
 
 | Image | What it is | Tags |
 |---|---|---|
-| **default** | `cage/Dockerfile`'s last stage, built the way `rc build` builds it (ADR-031 D5(c)): the floor plus the claude and pi recipe lines and bun. `rc up` pulls this one. | `ghcr.io/jsnyde0/rip-cage:$VERSION`, `:latest` |
+| **default** | `cage/Dockerfile`'s last stage, built the way `rc build` builds it (ADR-031 D5(c)): the floor plus the claude and pi recipe lines. `rc up` pulls this one. | `ghcr.io/jsnyde0/rip-cage:$VERSION`, `:latest` |
 | **floor** | the `floor` stage (`docker build --target floor`): the containment floor and generic mechanics, no agent. For a Dockerfile that composes its own agent set. | `ghcr.io/jsnyde0/rip-cage:$VERSION-floor`, `:floor` |
 
 Other tools are `FROM ghcr.io/jsnyde0/rip-cage:latest` (or `:floor`) recipes the operator composes, never baked in here.

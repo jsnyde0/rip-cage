@@ -1049,7 +1049,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-git-config-cover-live.sh"   # rip-cage-rsh9.2: in a real cage, core.fsmonitor writes fail in the workspace and a second mounted repo, .git cannot be renamed away, push -u and a bare push still land (NEEDS_CONTAINER; SKIPs without a scratch RC_IMAGE)
   run_test "${SCRIPT_DIR}/test-provider-env-guest-absent.sh"   # rip-cage-565x: in a real cage, host-exported provider API keys never appear in the guest env or any process environ; the OPENROUTER secrets: placeholder does (NEEDS_CONTAINER; SKIPs without a scratch RC_IMAGE)
   run_test "${SCRIPT_DIR}/test-pi-install.sh"
-  run_test "${SCRIPT_DIR}/test-image-waste.sh"   # rip-cage-pawn: the built image carries no npm cache, unused bun builds or second uv, each removed in its install layer, and claude/pi/bun/uv/uvx answer (NEEDS_CONTAINER; RC_WASTE_IMAGE, default rip-cage:latest)
+  run_test "${SCRIPT_DIR}/test-image-waste.sh"   # rip-cage-pawn: the built image carries no npm cache or second uv, each removed in its install layer, and claude/pi/uv/uvx answer (NEEDS_CONTAINER; RC_WASTE_IMAGE, default rip-cage:latest)
   run_test "${SCRIPT_DIR}/test-pi-auth-mount.sh"
   run_test "${SCRIPT_DIR}/test-pi-cage-context.sh"
   run_test "${SCRIPT_DIR}/test-pi-e2e.sh"
@@ -1159,6 +1159,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-help-parser-agree.sh"   # rip-cage-r69f.21: rc --help and the parser agree on eight points (create-only flags warn, --help exits 0, missing values and dropped arguments refuse in text and JSON); fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-build-file-nearmiss.sh"   # rip-cage-ib4y: rc build near-miss --file spellings (--file=x, -f x) get "use --file PATH" only; other disallowed args keep the Dockerfile advice; host-only
   run_test "${SCRIPT_DIR}/test-retired-mise-volume-warn.sh"   # rip-cage-p4ss.13: a config mounting the retired shared rc-mise-cache volume makes rc up --dry-run and rc doctor warn naming the rename; per-cage names and commented rows print none; fake docker+msb, host-only
+  run_test "${SCRIPT_DIR}/test-mise-bun-recipes.sh"   # rip-cage-0xm8.4: no base file names mise or bun; the examples/mise and examples/bun snippets are complete; the 05-mise hook's triggers and its warn-only failures, against a stub mise; host-only
   run_test "${SCRIPT_DIR}/test-up-port-loopback.sh"   # rip-cage-p4ss.10: rc up --port N reaches msb as -p 127.0.0.1:N:N, none without --port; fake docker+msb, host-only
 
   # rip-cage-9oyh: rc behavior-preservation golden-master harness (baseline

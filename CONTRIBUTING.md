@@ -87,7 +87,7 @@ The test suite (`tests/test-safety-stack.sh`) runs 30+ checks organized into sec
 
 **Git** — verifies the `agent` user has a git identity configured.
 
-**Tools** — verifies all pre-installed tools are present and executable: `claude`, `jq`, `tmux`, `bd`, `python3`, `uv`, `node`, `bun`, `gh`.
+**Tools** — verifies all pre-installed tools are present and executable: `claude`, `jq`, `tmux`, `bd`, `python3`, `uv`, `node`, `gh`.
 
 **Beads functional** — if the workspace has a `.beads/` directory, verifies `bd list` returns a valid response.
 

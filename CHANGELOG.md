@@ -13,12 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the shipped image no longer has mise or bun** (rip-cage-0xm8.4). Both are now recipes. A cage on the stock image loses them at its next image pull or `rc build`; an image of your own built `FROM rip-cage:latest` loses them at its next rebuild. Without mise, a cage no longer installs the versions a project declares in `.nvmrc`, `.tool-versions`, `.mise.toml` or a yarn `packageManager`. Python projects lose nothing: `uv` reads `.python-version` itself. To get them back, on the stock image first create a Dockerfile holding `FROM ghcr.io/jsnyde0/rip-cage:latest`, outside every directory a cage mounts. Then:
+  - mise: copy `boot-fragment.json`, `smoke.sh` and `init.d/` from `examples/mise/` next to your Dockerfile, and paste `examples/mise/Dockerfile.snippet` after its `FROM` line.
+  - bun: paste `examples/bun/Dockerfile.snippet` after the `FROM` line. These are the lines that matter:
+    ```dockerfile
+    USER root
+    RUN npm install -g bun@1.3.14
+    USER agent
+    ```
+  - Build it under your own tag: `RC_IMAGE=my-cage:latest rc build --file <your Dockerfile>`. Without `RC_IMAGE` the build overwrites `rip-cage:latest`. Set `image: my-cage:latest` in the cage config, then run `rc up --replace`. An existing config that mounts `rc-mise-cache-<cage>` keeps booting; without the recipe that row does nothing. In a new config it is commented out.
 - **A pane opened through `as-agent` starts in the directory you asked for** (rip-cage-sk79.20). The pane helper moved every shell to agent's home, so `--cwd` on a new pane, split or workspace had no effect. It now stays in the caller's directory when agent can enter it, else goes to agent's home as before, and sets `PWD` to match. Run `rc build`, then `rc up --replace`.
 - **The agent can no longer hard-link a file it does not own** (rip-cage-sk79.17). The cage's kernel boots with `fs.protected_hardlinks=0`; `rc up` now sets it to 1 as guest root on every create and resume, before any other boot step, and stops the boot if it cannot. The floor probe fails a cage where it is not 1. The probe half reaches a cage after `rc build`; a cage on the new image needs this `rc` to boot.
 
 ### Fixed
 
 - **The workbench recipe lets `gh` use the GitHub token** (rip-cage-hko3). The `GH_TOKEN` entry in `examples/workbench` allowed only `github.com`, so `gh pr create` was blocked at `api.github.com`. Both hosts are now listed. If you copied the recipe, add `- "api.github.com"` to the `allow:` list of `GH_TOKEN` under `secrets:` in your config, then run `rc up --replace`.
+- **Four host messages name the true cause** (rip-cage-xnoq). `rc test` on a stopped cage says the cage is not running, not that its image lacks the floor probe. `rc doctor` says it could not read the cage's log, not "none observed". `rc build` says `RIP_CAGE_IMAGE_REGISTRY` is empty, not unset. A host-tool declaration error drops UTF-8 C1 control characters too.
 - **Shell history survives a recreate** (rip-cage-r69f.16). Every shipped config mounts an `rc-history-<cage>` volume for it, but zsh wrote to `~/.zsh_history`, which `rc up --replace` wipes. It now writes to the volume. No config change is needed: run `rc build`, then `rc up --replace`. History from before is not carried over. Delete the row to keep history on the cage's own disk.
 - **A chosen Claude output style now applies in a cage** (rip-cage-r69f.15). With the output-styles row on and `outputStyle` naming one of your styles, Claude ignored it, because the session wrapper did not link the styles folder into the session's own config folder. If you built an image from the claude recipe: copy the current `claude-session-wrapper.sh` and rebuild. On the stock image, run `rc build`, then `rc up --replace`.
 - **`rc --help` and the parser agree** (rip-cage-r69f.21). `rc --help` and `rc -h` now exit 0. `--port`, `--env-file`, `--cpus` and `--memory` only apply when a cage is created; on a cage that is attached to or resumed, `rc up` now warns that it ignores them, where it said nothing. `rc test` and `rc doctor` refuse an argument they used to drop (exit 2). Under `--output json`, a flag without its value (`FLAG_VALUE_MISSING`), two flags that exclude each other (`FLAGS_CONFLICT`) and `rc test --host`, `--e2e` or `--e2e-security` (`JSON_UNSUPPORTED`) now give `{error, code}`. The help text also states the real `--conf` default, what `--replace` covers and which verbs take `--dry-run`.

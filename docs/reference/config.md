@@ -73,6 +73,8 @@ mounts:
   - "/Users/you/.claude/sessions/my-app:/home/agent/.claude/sessions"
 ```
 
+**A file the host replaces can look missing in the cage for up to 5 seconds.** Many host programs save by writing a new file and renaming it over the old one: `git checkout`, most formatters, editors with safe-save. In a **directory** mount, `/workspace` included, a cage that looked that file up less than 5 seconds earlier gets "No such file or directory" until 5 seconds after its lookup, then sees the new content. Deleting and recreating a file does the same. Writing the file in place does not, nor does a file the cage had not looked up, nor a single-file mount. Measured on Linux with msb 0.8.5; macOS and other msb versions were not measured. The cause appears to be msb's cache of file names, and msb has no option to shorten it yet ([microsandbox#1551](https://github.com/superradcompany/microsandbox/issues/1551) asks for one). If a watcher or test run in the cage trips on it, retry for 5 seconds before treating the file as gone, or edit from inside the cage.
+
 **The session mounts are not optional if you care about continuity.** Adding a host to the allowlist recreates the cage; without this project's transcripts and the cage's sessions on the host, the running conversation goes with it. The config owns these two lines; `rc` adds neither, and `rc up` warns when one is missing.
 
 **The lines are narrow, not whole-directory (ADR-027 D5).** The first mounts only `~/.claude/projects/<project key>`, where the key is the project's resolved absolute path with every character outside `A-Za-z0-9` turned into `-` (the name Claude Code gives the project's directory; the claude recipe's init hook computes the same key from `RC_HOST_WORKSPACE`, the host project path `rc` exports). The second mounts a per-cage directory, `~/.claude/sessions/<cage name>`, at the guest's `~/.claude/sessions`. A cage therefore reads and writes its own project's transcripts and memory and nothing of any other project's. `rc up` creates both host directories when the config names them, so the bind sources exist before `msb create`. The shipped template carries them as placeholders (`<HOST_PROJECT_KEY>`, `<CAGE-NAME>`) and the `cage-config` skill fills them.
@@ -127,6 +129,7 @@ mounts:
   - named: "rc-history-<cage-name>"
     target: /commandhistory
     create: ensure-exists
+  # only with the mise recipe (examples/mise/)
   - named: "rc-mise-cache-<cage-name>"
     target: /home/agent/.local/share/mise
     create: ensure-exists

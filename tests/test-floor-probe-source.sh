@@ -52,9 +52,8 @@ else fail "the probe has no '${HL_CALL}' line to point at a fixture"; fi
 HELPER=/usr/local/lib/rip-cage/as-agent
 
 # run_probe [KEY=VALUE ...]: run the probe in the stub root at $C; sets OUT, RC.
-# MISE (default /workspace) is MISE_TRUSTED_CONFIG_PATHS.
 run_probe() {
-  local _env=(--setenv HOME /home/agent --setenv MISE_TRUSTED_CONFIG_PATHS "${MISE-/workspace}"
+  local _env=(--setenv HOME /home/agent
               --setenv PATH /stubs:/usr/local/bin:/tools)
   local _kv
   for _kv in "$@"; do _env+=(--setenv "${_kv%%=*}" "${_kv#*=}"); done
@@ -194,9 +193,9 @@ esac
 
 echo "--- baseline (all pass)"
 t_rc 0 baseline
-t_has "=== Floor: 33 passed, 0 failed (of 33) ===" "baseline summary counts 33 passing checks"
+t_has "=== Floor: 32 passed, 0 failed (of 32) ===" "baseline summary counts 32 passing checks"
 for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
-  git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers owned-dirs \
+  git-hooks-deny ssh-host-key-pin python3 file-covers owned-dirs \
   "pane-helper $HELPER" "setuid-promise NoNewPrivs" "setuid-promise / not nosuid" "setuid-promise /proc no hidepid" \
   "hardlinks protected"; do t_pass "$p"; done
 t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
@@ -379,7 +378,7 @@ mk_opt() {
 mk; mk_opt; run_probe
 t_rc 0 "optional guard paths present and sound"
 for p in $OPT; do t_pass "guard-file $p"; done
-t_has "=== Floor: 38 passed, 0 failed (of 38) ===" "optional paths add five checks"
+t_has "=== Floor: 37 passed, 0 failed (of 37) ===" "optional paths add five checks"
 mk; mk_opt; for p in $OPT; do owner "$p" agent:agent; done; run_probe
 for p in $OPT; do t_fail "guard-file $p" "owned by agent:agent"; done
 mk; mk_opt
@@ -506,7 +505,7 @@ printf '{"tools":[{"name":"alpha"}]}\n' > "$C/workspace/d.json"; run_probe RC_BO
 t_pass "path-resolution alpha"
 mk; mk_tools; printf '{"tools":[{"x":1},{"name":""},{"name":"alpha"}]}\n' > "$(g /etc/rip-cage/boot.json)"
 wrapcopy alpha; run_probe
-t_pass "path-resolution alpha"; t_has "=== Floor: 34 passed, 0 failed (of 34) ===" "nameless and empty entries skipped"
+t_pass "path-resolution alpha"; t_has "=== Floor: 33 passed, 0 failed (of 33) ===" "nameless and empty entries skipped"
 mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 0 "null tools"
 mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
@@ -569,16 +568,6 @@ t_fail python3 "not installed"
 mk; run_probe
 t_pass python3 "/tools/python3"
 
-echo "--- mise-trusted-path"
-mk; MISE=/ run_probe
-t_fail mise-trusted-path "MISE_TRUSTED_CONFIG_PATHS='/' (expected /workspace)"
-mk; MISE=/workspace/ run_probe
-t_fail mise-trusted-path
-mk; MISE='' run_probe
-t_fail mise-trusted-path "MISE_TRUSTED_CONFIG_PATHS='<unset>'"
-mk; MISE=/workspace run_probe
-t_pass mise-trusted-path "/workspace"
-
 echo "--- file-covers"
 COV=/run/rip-cage/file-covers
 cov() { printf '%s' "$1" > "$(g $COV)"; chmod "${2:-644}" "$(g $COV)"; }
@@ -613,7 +602,7 @@ t_fail file-covers "expected root:root"
 echo "--- exit contract"
 mk; echo mallory > "$C/stubs/user"; run_probe
 t_rc 1 "any failure"
-t_has "=== Floor: 32 passed, 1 failed (of 33) ===" "summary counts one failure"
+t_has "=== Floor: 31 passed, 1 failed (of 32) ===" "summary counts one failure"
 t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
 
 # rip-cage-byfh: a program planted first on the INHERITED PATH (as msb's
@@ -631,7 +620,7 @@ OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
   --bind "${C}/home" /home --bind "${C}/workspace" /workspace \
   --bind "${C}/stubs" /stubs --bind "${C}/tools" /tools --bind "${C}/plant" /plant \
   --ro-bind "$PROBE" /probe.sh --proc /proc --dev /dev --tmpfs /tmp \
-  --setenv HOME /home/agent --setenv MISE_TRUSTED_CONFIG_PATHS /workspace \
+  --setenv HOME /home/agent \
   --setenv PATH /plant:/stubs:/usr/local/bin:/tools /usr/bin/bash /probe.sh 2>/dev/null)
 if compgen -G "$C/workspace/plant-*-ran" >/dev/null; then
   fail "a program planted on the inherited PATH ran: $(find "$C/workspace" -maxdepth 1 -name 'plant-*-ran' -printf '%f ')"

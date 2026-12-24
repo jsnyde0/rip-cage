@@ -11,7 +11,7 @@ set -euo pipefail
 # above the RC_INIT_LIB_ONLY guard (these two, plus the daemon block, which
 # also precedes it) and unit-test the resolution order with a stubbed
 # resolver -- without executing the rest
-# of this script (floor probe, mise install, agent-tool bootstrap,
+# of this script (floor probe, git identity, init hooks,
 # etc.) on the bare host. Real invocation is unchanged in place further down
 # (originally ADR-016 D2's "7a. Host-bridge preflight probe").
 #
@@ -203,39 +203,6 @@ fi
 git config --global user.name "${GIT_AUTHOR_NAME:-Rip Cage Agent}"
 git config --global user.email "${GIT_AUTHOR_EMAIL:-agent@rip-cage.local}"
 echo "[rip-cage] Git identity: $(git config user.name) <$(git config user.email)>"
-
-# 7. Project toolchain provisioning (mise)
-#    No-op unless /workspace declares tools via .tool-versions / .mise.toml / .nvmrc / etc.
-if [ -r /workspace ]; then
-  _toolfiles=(.mise.toml mise.toml .tool-versions .nvmrc .node-version .python-version .ruby-version rust-toolchain.toml go.mod)
-  _found_tool=""
-  for f in "${_toolfiles[@]}"; do
-    if [ -f "/workspace/$f" ]; then _found_tool="$f"; break; fi
-  done
-  # package.json triggers mise only when it declares packageManager or engines.node —
-  # most Node projects without these fields should not incur a mise install.
-  # jq is always present (installed in Dockerfile) — no grep fallback needed.
-  if [ -z "$_found_tool" ] && [ -f /workspace/package.json ]; then
-    if jq -e '.packageManager or .engines.node' /workspace/package.json >/dev/null 2>&1; then
-      _found_tool="package.json (packageManager/engines.node)"
-    fi
-  fi
-  if [ -n "$_found_tool" ]; then
-    echo "[rip-cage] Toolchain: detected /workspace/$_found_tool — running mise install"
-    # The mise cache volume was handed to agent before init by rc's own-dir step
-    # (owned_dirs[] in /etc/rip-cage/boot.json, rip-cage-sk79.3).
-    # Fail-loud on install errors so the agent sees them; but don't block container start —
-    # a broken lockfile shouldn't render the whole cage unusable.
-    if (cd /workspace && mise install 2>&1 | tee /tmp/mise-install.log); then
-      echo "[rip-cage] Toolchain: mise install complete"
-    else
-      echo "[rip-cage] WARNING: mise install failed (see /tmp/mise-install.log). Toolchain may be unavailable." >&2
-    fi
-  else
-    echo "[rip-cage] Toolchain: no tool-version files detected — skipping"
-  fi
-  unset _toolfiles _found_tool
-fi
 
 # 7a. Host-bridge preflight probe (ADR-016 D2; rip-cage-woox).
 # Resolution order + preset-honoring logic lives in _rc_probe_host_bridge, at
