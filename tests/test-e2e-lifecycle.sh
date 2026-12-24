@@ -274,6 +274,9 @@ CLEANUP() {
   # enumerating `msb list` and matching a source-path glob. That shape once
   # destroyed an operator's live cage when a staging root was still empty
   # (rip-cage-neu7.8 incident, rip-cage-neu7.9 hardening).
+  # The config generator makes this empty folder in the real home, one per run.
+  # rmdir, not rm: a folder with anything in it stays.
+  [[ -n "$E2E_TMP"  ]] && rmdir "${HOME}/.claude/sessions/$(basename "$E2E_TMP")-e2e-test" 2>/dev/null
   [[ -n "$E2E_TMP"  ]] && rm -rf "$E2E_TMP"
   [[ -n "$E2E_TMP2" ]] && rm -rf "$E2E_TMP2"
   [[ -n "$AUTH_TMP" ]] && rm -rf "$AUTH_TMP"
@@ -368,12 +371,16 @@ fi
 # Check 3: rc up headless — cage starts and is REALLY running (msb-native
 # state read via _msb_sandbox_state; the old rc.egress=on label check is
 # retired along with the label itself, ADR-029 D2).
-"$RC" up "$TEST_WS" < /dev/null > /tmp/rc-e2e-up.out 2>&1 || true
-CONTAINER_NAME=$(_find_cage_by_source_path "$(realpath "$TEST_WS")")
-# A failed up leaves no name to read; use rc's derivation so no call below
-# gets an empty one.
-CONTAINER_NAME="${CONTAINER_NAME:-$(container_name "$(realpath "$TEST_WS")")}"
+#
+# Every cage here is registered under rc's own derived name before the rc up
+# that creates it, so a kill during rc up leaves a cage the sweep can find
+# (rip-cage-b8kd.73).
+CONTAINER_NAME=$(container_name "$(realpath "$TEST_WS")")
 scratch_cage_register "$CONTAINER_NAME"
+"$RC" up "$TEST_WS" < /dev/null > /tmp/rc-e2e-up.out 2>&1 || true
+# A failed up leaves no name to read; the derived one stands.
+_found=$(_find_cage_by_source_path "$(realpath "$TEST_WS")")
+CONTAINER_NAME="${_found:-$CONTAINER_NAME}"
 cage_state=$(_msb_sandbox_state "$CONTAINER_NAME" 2>/dev/null || true)
 if [[ "$cage_state" == "running" ]]; then
   check "rc up headless -- cage running (msb-native state read)" "pass"
@@ -576,10 +583,11 @@ git -C "$_aws1" init > /dev/null 2>&1
 # rc up forwards no host-exported provider key (rip-cage-rsh9.4, ADR-019 D5);
 # --env-file is the explicit API-key path (docs/reference/auth.md).
 printf 'ANTHROPIC_API_KEY=sk-test-case1\n' > "${AUTH_TMP}/case1.env"
+_ac1_name=$(container_name "$(realpath "$_aws1")")
+scratch_cage_register "$_ac1_name"
 RC_CAGE_CONF="$(cage_conf_for "$_aws1" "$IMAGE")" \
   "$RC" up --env-file "${AUTH_TMP}/case1.env" "$_aws1" </dev/null >"$_ac1_out" 2>&1 || true
 _ac1_name=$(_find_cage_by_source_path "$(realpath "$_aws1")")
-[[ -z "$_ac1_name" ]] || scratch_cage_register "$_ac1_name"
 if [[ -z "$_ac1_name" ]]; then
   check "auth-warn case 1: Claude API key set → no WARNING" "fail" "container did not start"
 else
@@ -623,11 +631,12 @@ _aws2="${AUTH_TMP}/case2"
 _ac2_out="${AUTH_TMP}/case2-up.out"
 mkdir -p "$_aws2"
 git -C "$_aws2" init > /dev/null 2>&1
+_ac2_name=$(container_name "$(realpath "$_aws2")")
+scratch_cage_register "$_ac2_name"
 ANTHROPIC_API_KEY="" \
   RC_CAGE_CONF="$(cage_conf_for "$_aws2" "$IMAGE")" \
   "$RC" up "$_aws2" </dev/null >"$_ac2_out" 2>&1 || true
 _ac2_name=$(_find_cage_by_source_path "$(realpath "$_aws2")")
-[[ -z "$_ac2_name" ]] || scratch_cage_register "$_ac2_name"
 if [[ -z "$_ac2_name" ]]; then
   check "auth-warn case 2" "fail" "container did not start"
 else
@@ -660,11 +669,12 @@ _aws3="${AUTH_TMP}/case3"
 _ac3_out="${AUTH_TMP}/case3-up.out"
 mkdir -p "$_aws3"
 git -C "$_aws3" init > /dev/null 2>&1
+_ac3_name=$(container_name "$(realpath "$_aws3")")
+scratch_cage_register "$_ac3_name"
 ANTHROPIC_API_KEY="" \
   RC_CAGE_CONF="$(cage_conf_for "$_aws3" "$IMAGE")" \
   "$RC" up "$_aws3" </dev/null >"$_ac3_out" 2>&1 || true
 _ac3_name=$(_find_cage_by_source_path "$(realpath "$_aws3")")
-[[ -z "$_ac3_name" ]] || scratch_cage_register "$_ac3_name"
 if [[ -z "$_ac3_name" ]]; then
   check "auth-warn case 3" "fail" "container did not start"
 else
@@ -696,10 +706,11 @@ git -C "$_aws4" init > /dev/null 2>&1
 # rc up forwards no host-exported provider key (rip-cage-rsh9.4, ADR-019 D5);
 # --env-file is the explicit API-key path (docs/reference/auth.md).
 printf 'ANTHROPIC_API_KEY=sk-test-case4\n' > "${AUTH_TMP}/case4.env"
+_ac4_name=$(container_name "$(realpath "$_aws4")")
+scratch_cage_register "$_ac4_name"
 RC_CAGE_CONF="$(cage_conf_for "$_aws4" "$IMAGE")" \
   "$RC" up --env-file "${AUTH_TMP}/case4.env" "$_aws4" </dev/null >"$_ac4_out" 2>&1 || true
 _ac4_name=$(_find_cage_by_source_path "$(realpath "$_aws4")")
-[[ -z "$_ac4_name" ]] || scratch_cage_register "$_ac4_name"
 if [[ -z "$_ac4_name" ]]; then
   check "auth-warn case 4: Claude API key + pi auth → no WARNING" "fail" "container did not start"
 else
@@ -739,13 +750,14 @@ _ac5_home=$(_host_scratch_mktemp_d h5)
 _link_real_docker "$_ac5_home"
 mkdir -p "$_aws5"
 git -C "$_aws5" init > /dev/null 2>&1
+_ac5_name=$(container_name "$(realpath "$_aws5")")
+scratch_cage_register "$_ac5_name"
 HOME="$_ac5_home" \
   MSB_HOME="$REAL_MSB_HOME" \
   ANTHROPIC_API_KEY="" \
   RC_CAGE_CONF="$(cage_conf_for "$_aws5" "$IMAGE")" \
   "$RC" up "$_aws5" </dev/null >"$_ac5_out" 2>&1 || true
 _ac5_name=$(_find_cage_by_source_path "$(realpath "$_aws5")")
-[[ -z "$_ac5_name" ]] || scratch_cage_register "$_ac5_name"
 if [[ -z "$_ac5_name" ]]; then
   check "auth-warn case 5: no Claude auth → WARNING present (rip-cage-f4i)" "fail" "container did not start (log kept at $(_keep_log "$_ac5_out"))"
 else
@@ -784,13 +796,14 @@ mkdir -p "$_aws6"
 git -C "$_aws6" init > /dev/null 2>&1
 printf 'CLAUDE_CODE_OAUTH_TOKEN=placeholder-token-case6\n' > "$_ac6_envfile"
 chmod 600 "$_ac6_envfile"
+_ac6_name=$(container_name "$(realpath "$_aws6")")
+scratch_cage_register "$_ac6_name"
 HOME="$_ac6_home" \
   MSB_HOME="$REAL_MSB_HOME" \
   ANTHROPIC_API_KEY="" \
   RC_CAGE_CONF="$(cage_conf_for "$_aws6" "$IMAGE")" \
   "$RC" up "$_aws6" --env-file "$_ac6_envfile" </dev/null >"$_ac6_out" 2>&1 || true
 _ac6_name=$(_find_cage_by_source_path "$(realpath "$_aws6")")
-[[ -z "$_ac6_name" ]] || scratch_cage_register "$_ac6_name"
 if [[ -z "$_ac6_name" ]]; then
   check "auth-warn case 6: CLAUDE_CODE_OAUTH_TOKEN set (non-possession) → no WARNING (rip-cage-df1c)" "fail" "container did not start (log kept at $(_keep_log "$_ac6_out"))"
 else
@@ -966,13 +979,17 @@ mkdir -p "$COLLIDE_WS"
 git -C "$COLLIDE_WS" init > /dev/null 2>&1
 
 # Re-up the primary workspace so there's something to collide against.
-"$RC" up "$TEST_WS" < /dev/null > /dev/null 2>&1 || true
 scratch_cage_register "$CONTAINER_NAME"
+"$RC" up "$TEST_WS" < /dev/null > /dev/null 2>&1 || true
+collide_resolved=$(realpath "$COLLIDE_WS")
+# rc's suffix: the last four digits of the path's cksum (_up_resolve_cage).
+_collide_sum=$(printf '%s' "$collide_resolved" | cksum | cut -d' ' -f1)
+_collide_derived="$(container_name "$collide_resolved")-$(printf '%s' "$_collide_sum" | tail -c 4)"
+scratch_cage_register "$_collide_derived"
 RC_CAGE_CONF="$(cage_conf_for "$COLLIDE_WS" "$IMAGE")" "$RC" up "$COLLIDE_WS" < /dev/null > /dev/null 2>&1 || true
 
-collide_resolved=$(realpath "$COLLIDE_WS")
 collision_name=$(_find_cage_by_source_path "$collide_resolved")
-[[ -z "$collision_name" ]] || scratch_cage_register "$collision_name"
+[[ -z "$collision_name" || "$collision_name" == "$_collide_derived" ]] || scratch_cage_register "$collision_name"
 if [[ "$collision_name" =~ -[0-9a-f]{4}$ ]]; then
   check "name collision produces -XXXX suffix" "pass" "$collision_name"
 else
@@ -1082,10 +1099,11 @@ destructive_patterns:
 RULEFILE
 
 _dcg_ws_resolved=$(realpath "$_dcg_ws")
+_dcg_container=$(container_name "$(realpath "$_dcg_ws")")
+scratch_cage_register "$_dcg_container"
 RC_CAGE_CONF="$(cage_conf_for "$_dcg_ws" "$IMAGE")" \
   "$RC" up "$_dcg_ws" < /dev/null > /tmp/rc-e2e-dcg-up.out 2>&1 || true
 _dcg_container=$(_find_cage_by_source_path "$_dcg_ws_resolved")
-[[ -z "$_dcg_container" ]] || scratch_cage_register "$_dcg_container"
 
 # Check 23: DCG fixture cage started with custom rule config.
 if [[ -n "$_dcg_container" ]]; then
@@ -1228,11 +1246,12 @@ _nvmrc_ws="${MISE_TMP}/nvmrc-test"
 mkdir -p "$_nvmrc_ws"
 printf '20.18.0\n' > "${_nvmrc_ws}/.nvmrc"
 git -C "$_nvmrc_ws" init > /dev/null 2>&1
+_nvmrc_container=$(container_name "$(realpath "$_nvmrc_ws")")
+scratch_cage_register "$_nvmrc_container"
 RC_CAGE_CONF="$(_mise_conf_for "$_nvmrc_ws" nodejs.org mise-versions.jdx.dev)" \
   "$RC" up "$_nvmrc_ws" < /dev/null > /tmp/rc-e2e-mise-nvmrc-up.out 2>&1 || true
 _nvmrc_resolved=$(realpath "$_nvmrc_ws")
 _nvmrc_container=$(_find_cage_by_source_path "$_nvmrc_resolved")
-[[ -z "$_nvmrc_container" ]] || scratch_cage_register "$_nvmrc_container"
 
 if [[ -z "$_nvmrc_container" ]]; then
   check "mise: .nvmrc=20.18.0 → node v20.18.0 provisioned (ADR-015 D3)" "fail" \
@@ -1272,11 +1291,12 @@ _cache_ws="${MISE_TMP}/cache-test"
 mkdir -p "$_cache_ws"
 printf '20.18.0\n' > "${_cache_ws}/.nvmrc"
 git -C "$_cache_ws" init > /dev/null 2>&1
+_cache_container=$(container_name "$(realpath "$_cache_ws")")
+scratch_cage_register "$_cache_container"
 RC_CAGE_CONF="$(_mise_conf_for "$_cache_ws" nodejs.org mise-versions.jdx.dev)" \
   "$RC" up "$_cache_ws" < /dev/null > /tmp/rc-e2e-mise-cache-up.out 2>&1 || true
 _cache_resolved=$(realpath "$_cache_ws")
 _cache_container=$(_find_cage_by_source_path "$_cache_resolved")
-[[ -z "$_cache_container" ]] || scratch_cage_register "$_cache_container"
 
 if [[ "$_plant_ok" -ne 1 ]]; then
   check "mise: a second cage does not see the first cage's mise cache (ADR-015 D2)" "fail" \
@@ -1322,6 +1342,8 @@ git -C "$_yarn_ws" init > /dev/null 2>&1
 # classic.yarnpkg.com, with mise-versions.jdx.dev consulted for version
 # resolution (all four discovered live via the trace-log deny-miner
 # against a real cage -- see the section header above).
+_yarn_container=$(container_name "$(realpath "$_yarn_ws")")
+scratch_cage_register "$_yarn_container"
 RC_CAGE_CONF="$(_mise_conf_for "$_yarn_ws" \
       nodejs.org classic.yarnpkg.com mise-versions.jdx.dev \
       release-assets.githubusercontent.com github.com api.github.com \
@@ -1329,7 +1351,6 @@ RC_CAGE_CONF="$(_mise_conf_for "$_yarn_ws" \
   "$RC" up "$_yarn_ws" < /dev/null > /tmp/rc-e2e-mise-yarn-up.out 2>&1 || true
 _yarn_resolved=$(realpath "$_yarn_ws")
 _yarn_container=$(_find_cage_by_source_path "$_yarn_resolved")
-[[ -z "$_yarn_container" ]] || scratch_cage_register "$_yarn_container"
 
 if [[ -z "$_yarn_container" ]]; then
   check "mise: packageManager=yarn@1.22.22 → yarn 1.22.22 provisioned (ADR-015 D3)" "fail" \

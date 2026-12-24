@@ -148,6 +148,9 @@ NP_UP_OUT="${NP_WS_ROOT}/np-up.out"
 # HOME has no such file, so the cage boots without the mount — the input V1
 # needs.
 NP_CONF=$(HOME="$NP_HOME" cage_conf_for "$NP_WS" "$TEST_IMAGE")
+# Registered before rc up, so a kill during it leaves a cage the sweep can find.
+NP_NAME="$(basename "$NP_WS_ROOT")-np-cage"
+scratch_cage_register "$NP_NAME"
 HOME="$NP_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
   ANTHROPIC_API_KEY="" \
   RC_CAGE_CONF="$NP_CONF" \
@@ -159,7 +162,6 @@ NP_LIVE=false
 if [[ -z "$NP_NAME" ]]; then
   fail "NP cage did not start (see $NP_UP_OUT)"
 else
-  scratch_cage_register "$NP_NAME"
   NP_LOG=$(cat "$NP_UP_OUT" 2>/dev/null || true)
   # Gate on the init sentinel so an absence assertion below can't pass
   # vacuously against an empty capture (rip-cage-igm discipline).
@@ -312,6 +314,8 @@ LG_MARKER='MARKER_p4ss8_host_derived'
 LG_PLANT='{"'"$LG_MARKER"'":"x","hasCompletedOnboarding":true,"mcpServers":{"s":{"env":{"T":"tok"}}}}'
 LG_UP_OUT="${LG_WS_ROOT}/lg-up.out"
 LG_CONF=$(HOME="$LG_HOME" cage_conf_for "$LG_WS" "$TEST_IMAGE")
+LG_NAME="$(basename "$LG_WS_ROOT")-lg-cage"
+scratch_cage_register "$LG_NAME"
 HOME="$LG_HOME" DOCKER_CONFIG="$RC_TEST_REAL_DOCKER_CONFIG" MSB_HOME="$REAL_MSB_HOME" \
   RC_CAGE_CONF="$LG_CONF" \
   RIP_CAGE_EGRESS=off \
@@ -322,7 +326,6 @@ LG_LIVE=false
 if [[ -z "$LG_NAME" ]]; then
   fail "LG cage did not start (see $LG_UP_OUT)"
 else
-  scratch_cage_register "$LG_NAME"
   if grep -q '\[rip-cage\] pi ' "$LG_UP_OUT" 2>/dev/null; then
     LG_LIVE=true
     pass "LG cage booted (init sentinel present)"

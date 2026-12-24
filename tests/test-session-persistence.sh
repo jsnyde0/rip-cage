@@ -121,12 +121,13 @@ HOST_KEY=$(printf '%s' "$E2E_PROJECT_RESOLVED" | tr -c 'A-Za-z0-9' '-')
 HOST_PROJECTS_DIR="$HOME/.claude/projects/$HOST_KEY"
 
 UP_OUT=$(mktemp)
-RC_CAGE_CONF="$(cage_conf_for "$E2E_PROJECT")" "$RC" up "$E2E_PROJECT" </dev/null >"$UP_OUT" 2>&1 || true
-CONTAINER_NAME=$(cage_name_for_source "$E2E_PROJECT_RESOLVED")
-# A failed up leaves no name to read; use rc's derivation so no call below
-# gets an empty one.
-CONTAINER_NAME="${CONTAINER_NAME:-$(basename "$E2E_TMP")-rc-dn2-test}"
+# Registered before rc up, so a kill during it leaves a cage the sweep can find.
+CONTAINER_NAME="$(basename "$E2E_TMP")-rc-dn2-test"
 scratch_cage_register "$CONTAINER_NAME"
+RC_CAGE_CONF="$(cage_conf_for "$E2E_PROJECT")" "$RC" up "$E2E_PROJECT" </dev/null >"$UP_OUT" 2>&1 || true
+# A failed up leaves no name to read; the derived one stands.
+_found=$(cage_name_for_source "$E2E_PROJECT_RESOLVED")
+CONTAINER_NAME="${_found:-$CONTAINER_NAME}"
 
 if cage_is_running "$CONTAINER_NAME"; then
   check "rc up brings container up" pass

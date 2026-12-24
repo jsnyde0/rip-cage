@@ -178,9 +178,9 @@ _spin_up_cage() {
   # function's stdout via `$(...)` (e.g. `_re1_cage=$(_spin_up_cage ...)`),
   # which forks a subshell — a registration in this scope would arm the trap
   # and fill the array in that subshell only (a real leak with an earlier
-  # array, rip-cage-neu7.12). Callers MUST call
-  # `scratch_cage_register "$real_cage_name"` themselves, in the parent shell,
-  # right after capturing this function's output.
+  # array, rip-cage-neu7.12). Callers MUST register the name themselves, in the
+  # parent shell, BEFORE calling this function: a kill during rc up would
+  # otherwise strand the cage (rip-cage-b8kd.73).
   echo "$real_cage_name"
 }
 
@@ -206,8 +206,9 @@ _re1_ro_dir=$(cd "$_re1_ro_dir" && pwd -P)
 # One extra mount, read-only. The :ro suffix IS the subject of this case.
 _re1_mounts=$(printf '  - "%s:/home/agent/ro-asset:ro"' "$_re1_ro_dir")
 
+_re1_cage="$(basename "$_re1_tmpdir")-rc-mount-mode-e2e-re1"
+scratch_cage_register "$_re1_cage"  # parent shell, before the call — see _spin_up_cage's note above
 _re1_cage=$(_spin_up_cage "re1" "$_re1_mounts" "$_re1_tmpdir")
-scratch_cage_register "$_re1_cage"  # parent shell — see _spin_up_cage's subshell note above
 
 # Wait briefly for the container to start
 _re1_ready=0
@@ -272,8 +273,9 @@ _re2_rw_dir=$(cd "$_re2_rw_dir" && pwd -P)
 # write lands on the host, so the absence of the suffix is the fixture.
 _re2_mounts=$(printf '  - "%s:/home/agent/rw-asset"' "$_re2_rw_dir")
 
+_re2_cage="$(basename "$_re2_tmpdir")-rc-mount-mode-e2e-re2"
+scratch_cage_register "$_re2_cage"  # parent shell, before the call — see _spin_up_cage's note above
 _re2_cage=$(_spin_up_cage "re2" "$_re2_mounts" "$_re2_tmpdir")
-scratch_cage_register "$_re2_cage"  # parent shell — see _spin_up_cage's subshell note above
 
 # Wait for container
 _re2_ready=0
@@ -342,8 +344,9 @@ _re3_rw_dir=$(cd "$_re3_rw_dir" && pwd -P)
 _re3_mounts=$(printf '  - "%s:/home/agent/ro-guard:ro"\n  - "%s:/home/agent/rw-skill"' \
   "$_re3_ro_dir" "$_re3_rw_dir")
 
+_re3_cage="$(basename "$_re3_tmpdir")-rc-mount-mode-e2e-re3"
+scratch_cage_register "$_re3_cage"  # parent shell, before the call — see _spin_up_cage's note above
 _re3_cage=$(_spin_up_cage "re3" "$_re3_mounts" "$_re3_tmpdir")
-scratch_cage_register "$_re3_cage"  # parent shell — see _spin_up_cage's subshell note above
 
 # Wait for container
 _re3_ready=0

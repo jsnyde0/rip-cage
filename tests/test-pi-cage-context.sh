@@ -234,6 +234,9 @@ cat "${TEST_HOME_SANDBOX}/conf.with-pi-row" > "$TEST_CONF"
 if ! grep -qF "$_pi_row" "$TEST_CONF"; then
   echo "FATAL: could not add the pi-AGENTS.md row to ${TEST_CONF}"; exit 1
 fi
+# Registered before rc up, so a kill during it leaves a cage the sweep can find.
+CONTAINER="$(basename "$TEST_WS_ROOT")-ws"
+scratch_cage_register "$CONTAINER"
 RC_CAGE_CONF="$TEST_CONF" "$RC" up "$TEST_WS" </dev/null >/dev/null 2>&1 || true
 
 CONTAINER=$(_resolve_container "$TEST_WS")
@@ -242,7 +245,6 @@ if [[ -z "$CONTAINER" ]]; then
   echo "$FAILURES test(s) FAILED (fatal — cannot continue without container)."
   exit 1
 fi
-scratch_cage_register "$CONTAINER"
 
 # ---- Test 1: Host ~/.pi/agent/AGENTS.md content + mtime unchanged after rc up ----
 echo ""
@@ -386,6 +388,8 @@ fi
 TEST_WS2_ROOT=$(_host_scratch_mktemp_d pictx)
 TEST_WS2="${TEST_WS2_ROOT}/ws2"
 mkdir -p "$TEST_WS2"
+CONTAINER2="$(basename "$TEST_WS2_ROOT")-ws2"
+scratch_cage_register "$CONTAINER2"
 RC_CAGE_CONF="$(cage_conf_for "$TEST_WS2")" "$RC" up "$TEST_WS2" </dev/null >/dev/null 2>&1 || true
 
 # Restore the pi agent dir immediately after rc up
@@ -397,7 +401,6 @@ CONTAINER2=$(_resolve_container "$TEST_WS2")
 if [[ -z "$CONTAINER2" ]]; then
   fail "Test 7: container2 did not come up"
 else
-  scratch_cage_register "$CONTAINER2"
   # Re-run init explicitly and capture exit code
   init_exit=0
   msb exec "$CONTAINER2" -- /usr/local/bin/init-rip-cage.sh >/dev/null 2>&1 || init_exit=$?

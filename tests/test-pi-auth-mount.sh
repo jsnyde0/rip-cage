@@ -191,6 +191,9 @@ mkdir -p "$TEST_WS"
 echo ""
 echo "=== Test 1: host ~/.pi/agent/auth.json is not visible in the cage ==="
 
+# Registered before rc up, so a kill during it leaves a cage the sweep can find.
+CONTAINER="$(basename "$TEST_WS_ROOT")-ws"
+scratch_cage_register "$CONTAINER"
 RC_CAGE_CONF="$(cage_conf_for "$TEST_WS")" RIP_CAGE_EGRESS=off "$RC" up "$TEST_WS" </dev/null >/dev/null 2>&1 || true
 CONTAINER=$(_resolve_container "$TEST_WS")
 
@@ -199,7 +202,6 @@ if [[ -z "$CONTAINER" ]]; then
   echo "$FAILURES test(s) FAILED (fatal — no container to inspect)."
   exit "$FAILURES"
 fi
-scratch_cage_register "$CONTAINER"
 
 content=$(msb exec "$CONTAINER" -- cat /home/agent/.pi/agent/auth.json 2>/dev/null || true)
 if grep -q "fake" <<<"$content"; then
@@ -261,12 +263,13 @@ TEST_WS2="${TEST_WS2_ROOT}/ws2"
 mkdir -p "$TEST_WS2"
 rc_output=""
 rc_exit=0
+CONTAINER2="$(basename "$TEST_WS2_ROOT")-ws2"
+scratch_cage_register "$CONTAINER2"
 rc_output=$(RC_CAGE_CONF="$(cage_conf_for "$TEST_WS2")" RIP_CAGE_EGRESS=off "$RC" up "$TEST_WS2" </dev/null 2>&1) || rc_exit=$?
 
 CONTAINER2=$(_resolve_container "$TEST_WS2")
 
 if [[ -n "$CONTAINER2" ]]; then
-  scratch_cage_register "$CONTAINER2"
   pass "rc up succeeded without ~/.pi/agent (container came up)"
 else
   fail "rc up failed when ~/.pi/agent absent (should warn, not fatal)" "exit=$rc_exit"
