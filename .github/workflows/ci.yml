@@ -153,7 +153,7 @@ jobs:
         #   test-update-formula-sha.sh F6   no local tag v<release> in a CI
         #     checkout.
         env:
-          RC_TEST_EXPECT_NO_SKIP: 'test-zshrc-one-claude-config-dir.sh,test-msb-flags-generator.sh,test-daemon-restart-policy.sh,test-dotpi-factory-reach.sh,test-claude-recipe-bypass-preaccept.sh,test-destroy-orphaned-volumes.sh'
+          RC_TEST_EXPECT_NO_SKIP: 'test-zshrc-one-claude-config-dir.sh,test-zshrc-history-volume.sh,test-msb-flags-generator.sh,test-daemon-restart-policy.sh,test-dotpi-factory-reach.sh,test-claude-recipe-bypass-preaccept.sh,test-destroy-orphaned-volumes.sh'
         run: bash tests/run-host.sh --host-only --ledger "$RUNNER_TEMP/host-only-ledger.txt"
 
       - name: Upload per-file timing ledger

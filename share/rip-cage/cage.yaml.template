@@ -78,6 +78,8 @@ mounts:
   - named: "rc-state-<CAGE-NAME>"
     target: /home/agent/.claude-state
     create: ensure-exists
+  # Shell history. Delete this row and history stays on the cage's own disk,
+  # which a recreate wipes.
   - named: "rc-history-<CAGE-NAME>"
     target: /commandhistory
     create: ensure-exists
