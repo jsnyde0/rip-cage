@@ -95,6 +95,15 @@ ln -s "$T/proj/real.yaml" "$T/cfg/c.yaml"
 _dry_run "$T/cfg/c.yaml" RC_PROTECTED_PATHS="$T/lists/pp"
 _expect_refuse S
 
+# S2's `!` also passes on a missing function, so first show it exists and accepts an outside config.
+printf 'placeholder\n' > "$T/cfg/free.yaml"
+if (SCRIPT_DIR="$REPO_ROOT"; export RC_PROTECTED_PATHS="$T/lists/pp"; source "${REPO_ROOT}/cli/lib/protected_paths.sh" && \
+    _protected_paths_conf_outside_mounts "$T/cfg/free.yaml" "$(printf '%s\t/proj\trw' "$T/proj")"); then
+  pass "S2-pre _protected_paths_conf_outside_mounts accepts a config outside every mount"
+else
+  fail "S2-pre _protected_paths_conf_outside_mounts is missing or refused an outside config"
+fi
+
 echo "=== S2: the check itself follows a symlinked config (called directly) ==="
 if (SCRIPT_DIR="$REPO_ROOT"; RC_PROTECTED_PATHS="$T/lists/pp"; source "${REPO_ROOT}/cli/lib/protected_paths.sh"; \
     ! _protected_paths_conf_outside_mounts "$T/cfg/c.yaml" "$(printf '%s\t/proj\trw' "$T/proj")" 2>/dev/null); then

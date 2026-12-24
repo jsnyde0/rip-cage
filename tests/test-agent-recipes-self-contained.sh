@@ -37,6 +37,8 @@ _named=$(grep -n -i -E '\b(claude|pi|codex)\b' "$HELPER" || true)
 grep -qE '^COPY --chmod=0755 cage/boot/rc-wrap-tool /usr/local/bin/rc-wrap-tool$' "$DOCKERFILE" \
   && pass "S3 cage/Dockerfile installs rc-wrap-tool 0755" || fail "S3 cage/Dockerfile" "no COPY of rc-wrap-tool"
 _floor_wraps=$(awk '/^FROM debian:trixie AS floor-base$/ { on = 1 } /^FROM floor-base AS default$/ { on = 0 } on' "$DOCKERFILE" | grep -n 'rc-wrap-tool [a-z]' | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
+grep -q '^FROM debian:trixie AS floor-base$' "$DOCKERFILE" && grep -q '^FROM floor-base AS default$' "$DOCKERFILE" \
+  || _floor_wraps="floor stage start or end line not found in cage/Dockerfile"
 [[ -z "$_floor_wraps" ]] && pass "S4 the floor stage wraps no tool itself (each snippet does)" || fail "S4 floor wraps" "$_floor_wraps"
 
 _snippet_checks() { # TOOL PACKAGE ENVVAR ("-": the recipe sets no ENV) CONTEXT
@@ -131,9 +133,9 @@ _build floor "${TAG}-floor" && pass "B1 floor builds" || { fail "B1 floor" "dock
 _lbl=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "${TAG}-floor" 2>&1)
 [[ "$_lbl" == "$LABEL_VERSION" ]] && pass "B11 --target floor carries the version label (${_lbl})" \
   || fail "B11 floor version label" "got '${_lbl}', want ${LABEL_VERSION} (rip-cage-n7kw.11.7)"
-_absent=$(docker run --rm --entrypoint /bin/sh "${TAG}-floor" -c 'for c in claude pi node npm; do command -v $c; done; true')
-[[ -z "$_absent" ]] && pass "B2 floor has no claude, pi, node or npm (snippets cannot lean on the base)" \
-  || fail "B2 floor" "still has: ${_absent}"
+_absent=$(docker run --rm --entrypoint /bin/sh "${TAG}-floor" -c 'for c in claude pi node npm; do command -v $c; done; echo PROBED')
+[[ "$_absent" == PROBED ]] && pass "B2 floor has no claude, pi, node or npm (snippets cannot lean on the base)" \
+  || fail "B2 floor" "probe did not complete, or the floor still has: ${_absent}"
 
 for t in claude pi; do
   _build "with-${t}" "${TAG}-${t}" && pass "B3 floor + ${t} snippet builds" || { fail "B3 ${t}" "docker build failed"; continue; }
