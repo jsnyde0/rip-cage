@@ -28,29 +28,23 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
 RC="${REPO_ROOT}/rc"
+# Short scratch root, then the cage registry, both sourced before HOME is
+# re-pointed below so the registry stays under the real scratch root. Every
+# cage registered is destroyed on exit, and swept by a later run if this one is
+# SIGKILLed.
+# shellcheck source=tests/_host-sandbox-lib.sh
+source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+# shellcheck source=tests/_scratch-cage-lib.sh
+source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 FAILURES=0
 SKIPPED=0
 TEST_WS=""
 TEST_WS2=""
 CONTAINER=""
-CREATED_CAGES=()
 
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1 — got: ${2:-}"; FAILURES=$((FAILURES + 1)); }
 skip() { echo "SKIP: $1"; SKIPPED=$((SKIPPED + 1)); }
-
-_track() { CREATED_CAGES+=("$1"); }
-# _untrack <name> — after this suite's OWN successful destroy, so the exit
-# trap does not destroy it again and print "failed to destroy ... not found"
-# for a cage already gone (rip-cage-sygz.7.7; the same job as
-# scratch_cage_deregister in tests/_scratch-cage-lib.sh).
-_untrack() {
-  local _c _keep=()
-  for _c in "${CREATED_CAGES[@]+"${CREATED_CAGES[@]}"}"; do
-    [[ "$_c" == "$1" ]] || _keep+=("$_c")
-  done
-  CREATED_CAGES=("${_keep[@]+"${_keep[@]}"}")
-}
 
 # shellcheck source=tests/_cage-conf-lib.sh
 source "${SCRIPT_DIR}/_cage-conf-lib.sh"
@@ -141,18 +135,8 @@ cleanup_all() {
   [[ "$CLEANUP_DONE" == "true" ]] && return
   CLEANUP_DONE=true
 
-  local _d_out _d_rc
-  for c in "${CREATED_CAGES[@]:-}"; do
-    if [[ -n "$c" ]]; then
-      _d_out=$("$RC" destroy "$c" 2>&1)
-      _d_rc=$?
-      if [[ "$_d_rc" -ne 0 ]]; then
-        echo "WARNING: failed to destroy '$c' (exit ${_d_rc}): ${_d_out}" >&2
-      fi
-    fi
-  done
-  [[ -n "$TEST_WS" && -d "$TEST_WS" ]] && rm -rf "$TEST_WS"
-  [[ -n "$TEST_WS2" && -d "$TEST_WS2" ]] && rm -rf "$TEST_WS2"
+  [[ -n "${TEST_WS_ROOT:-}" && -d "$TEST_WS_ROOT" ]] && rm -rf "$TEST_WS_ROOT"
+  [[ -n "${TEST_WS2_ROOT:-}" && -d "$TEST_WS2_ROOT" ]] && rm -rf "$TEST_WS2_ROOT"
 
   # Everything under $PI_AGENT_DIR (set below) lives inside
   # $TEST_HOME_SANDBOX, never the real $HOME, so a plain rm -rf of the
@@ -231,7 +215,9 @@ _file_mtime() { stat -c '%Y' "$1" 2>/dev/null || stat -f '%m' "$1" 2>/dev/null |
 AGENTS_CONTENT_BEFORE=$(cat "$AGENTS_MD_PATH")
 AGENTS_MTIME_BEFORE=$(_file_mtime "$AGENTS_MD_PATH")
 
-TEST_WS=$(mktemp -d)
+TEST_WS_ROOT=$(_host_scratch_mktemp_d pictx)
+TEST_WS="${TEST_WS_ROOT}/ws"
+mkdir -p "$TEST_WS"
 
 # ---- Bring up the container ----
 echo ""
@@ -256,7 +242,7 @@ if [[ -z "$CONTAINER" ]]; then
   echo "$FAILURES test(s) FAILED (fatal — cannot continue without container)."
   exit 1
 fi
-_track "$CONTAINER"
+scratch_cage_register "$CONTAINER"
 
 # ---- Test 1: Host ~/.pi/agent/AGENTS.md content + mtime unchanged after rc up ----
 echo ""
@@ -397,7 +383,9 @@ if [[ -d "$PI_AGENT_DIR" ]]; then
   mv "$PI_AGENT_DIR" "$PI_AGENT_BACKUP_TMP"
 fi
 
-TEST_WS2=$(mktemp -d)
+TEST_WS2_ROOT=$(_host_scratch_mktemp_d pictx)
+TEST_WS2="${TEST_WS2_ROOT}/ws2"
+mkdir -p "$TEST_WS2"
 RC_CAGE_CONF="$(cage_conf_for "$TEST_WS2")" "$RC" up "$TEST_WS2" </dev/null >/dev/null 2>&1 || true
 
 # Restore the pi agent dir immediately after rc up
@@ -409,7 +397,7 @@ CONTAINER2=$(_resolve_container "$TEST_WS2")
 if [[ -z "$CONTAINER2" ]]; then
   fail "Test 7: container2 did not come up"
 else
-  _track "$CONTAINER2"
+  scratch_cage_register "$CONTAINER2"
   # Re-run init explicitly and capture exit code
   init_exit=0
   msb exec "$CONTAINER2" -- /usr/local/bin/init-rip-cage.sh >/dev/null 2>&1 || init_exit=$?
@@ -454,7 +442,7 @@ else
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$CONTAINER2' (exit ${_d_rc}): ${_d_out}" >&2
   else
-    _untrack "$CONTAINER2"
+    scratch_cage_deregister "$CONTAINER2"
   fi
 fi
 

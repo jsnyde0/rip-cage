@@ -38,6 +38,12 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Short scratch root, then the cage registry: every cage registered below is
+# destroyed on exit, and swept by a later run if this one is SIGKILLed.
+# shellcheck source=tests/_host-sandbox-lib.sh
+source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+# shellcheck source=tests/_scratch-cage-lib.sh
+source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 # shellcheck source=tests/_cage-lookup-lib.sh
 source "${SCRIPT_DIR}/_cage-lookup-lib.sh"
 REPO_ROOT="${SCRIPT_DIR}/.."
@@ -87,27 +93,6 @@ fi
 echo "=== test-mount-mode-e2e.sh — real-cage ro/rw mount behavioral probes (rip-cage-wlwc.3) ==="
 echo ""
 
-# Register-array cleanup shape (incident-hardened, rip-cage-neu7.12): every
-# cage this test creates is tracked here and destroyed via `rc destroy
-# --force` (which also removes its rc-state/rc-history volumes) -- never
-# enumerated/pattern-matched (see /tmp/msb-port-canonical.md).
-CREATED_CAGES=()
-_track() { CREATED_CAGES+=("$1"); }
-
-_e2e_cleanup() {
-  local cage _d_out _d_rc
-  for cage in "${CREATED_CAGES[@]:-}"; do
-    if [[ -n "$cage" ]]; then
-      _d_out=$("${RC}" destroy "$cage" 2>&1)
-      _d_rc=$?
-      if [[ "$_d_rc" -ne 0 ]]; then
-        echo "WARNING: failed to destroy '$cage' (exit ${_d_rc}): ${_d_out}" >&2
-      fi
-    fi
-  done
-}
-trap _e2e_cleanup EXIT
-
 # ---------------------------------------------------------------------------
 # Helper: spin up a minimal cage with a config-declared mount and return
 # the container name. The workspace is a fresh tmpdir; the cage is daemonized.
@@ -121,7 +106,7 @@ _spin_up_cage() {
   local ws_base="$3"
 
   local cage_name="rc-mount-mode-e2e-${suffix}"
-  local ws="${ws_base}/rc/${cage_name}"
+  local ws="${ws_base}/${cage_name}"
   mkdir -p "$ws"
 
   # THE MOUNT DECLARATION MOVED (rip-cage-ely4.7.4, ADR-031 D2/D4). It used to
@@ -170,14 +155,10 @@ _spin_up_cage() {
   RC_CAGE_CONF="$conf" "${RC}" up "${ws}" </dev/null >"$up_log" 2>&1 || true
 
   # Resolve the ACTUAL cage name by workspace/source_path (canonical port
-  # idiom, /tmp/msb-port-canonical.md) rather than trusting $cage_name as
-  # given to `rc up`: container_name() derives the real name from the last
-  # two path components of $ws ("rc" + "$cage_name"), which prepends an
-  # extra "rc-" here since $cage_name already starts with "rc-" — a
-  # pre-existing naming quirk in this helper's workspace staging (predates
-  # this msb port), not something the port should silently paper over by
-  # assuming a name. Resolving by source_path sidesteps it and matches
-  # whatever `rc up` actually created, so cleanup destroys the right cage.
+  # idiom, /tmp/msb-port-canonical.md) rather than trusting $cage_name:
+  # container_name() derives the real name from the last two path components
+  # of $ws (the mktemp dir + "$cage_name"). Reading it back matches whatever
+  # `rc up` actually created, so cleanup destroys the right cage.
   local ws_full_real
   ws_full_real=$(realpath "$ws" 2>/dev/null) || ws_full_real="$ws"
   local real_cage_name
@@ -185,7 +166,7 @@ _spin_up_cage() {
   if [[ -z "$real_cage_name" ]]; then
     echo "_spin_up_cage(${suffix}): could not resolve cage by source_path=${ws_full_real}; rc up output:" >&2
     cat "$up_log" >&2
-    real_cage_name="$cage_name"  # fallback: makes the readiness-poll fail loudly below
+    real_cage_name="$(basename "$ws_base")-${cage_name}"  # fallback: makes the readiness-poll fail loudly below
   fi
   if [[ -n "${RC_MOUNTMODE_KEEP_LOG:-}" ]]; then
     echo "_spin_up_cage(${suffix}): rc up log at ${up_log}" >&2
@@ -193,15 +174,13 @@ _spin_up_cage() {
     rm -f "$up_log"
   fi
 
-  # NOTE: _track is NOT called here. Callers capture this function's stdout
-  # via `$(...)` (e.g. `_re1_cage=$(_spin_up_cage ...)`), which forks a
-  # subshell — a `_track` call in this scope would mutate a subshell-local
-  # copy of CREATED_CAGES that vanishes when the subshell exits, silently
-  # leaving the cleanup trap's array empty (a real leak: verified via `rc ls`
-  # after a full green run while porting this test, rip-cage-neu7.12 — same
-  # subshell trap existed in the pre-port docker `_CAGES_TO_CLEAN` array).
-  # Callers MUST call `_track "$real_cage_name"` themselves, in the parent
-  # shell, right after capturing this function's output.
+  # NOTE: scratch_cage_register is NOT called here. Callers capture this
+  # function's stdout via `$(...)` (e.g. `_re1_cage=$(_spin_up_cage ...)`),
+  # which forks a subshell — a registration in this scope would arm the trap
+  # and fill the array in that subshell only (a real leak with an earlier
+  # array, rip-cage-neu7.12). Callers MUST call
+  # `scratch_cage_register "$real_cage_name"` themselves, in the parent shell,
+  # right after capturing this function's output.
   echo "$real_cage_name"
 }
 
@@ -213,7 +192,7 @@ _spin_up_cage() {
 # ---------------------------------------------------------------------------
 echo "--- RE1: ro mount — write attempt by agent → EACCES/EROFS ---"
 
-_re1_tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/rc-e2e-re1-XXXXXX")
+_re1_tmpdir=$(_host_scratch_mktemp_d re1)
 _re1_ro_dir="${_re1_tmpdir}/ro-asset"
 mkdir -p "$_re1_ro_dir"
 echo "ro-sentinel" > "${_re1_ro_dir}/sentinel.txt"
@@ -228,7 +207,7 @@ _re1_ro_dir=$(cd "$_re1_ro_dir" && pwd -P)
 _re1_mounts=$(printf '  - "%s:/home/agent/ro-asset:ro"' "$_re1_ro_dir")
 
 _re1_cage=$(_spin_up_cage "re1" "$_re1_mounts" "$_re1_tmpdir")
-_track "$_re1_cage"  # parent-shell tracking — see _spin_up_cage's subshell note above
+scratch_cage_register "$_re1_cage"  # parent shell — see _spin_up_cage's subshell note above
 
 # Wait briefly for the container to start
 _re1_ready=0
@@ -277,7 +256,7 @@ rm -rf "$_re1_tmpdir"
 echo ""
 echo "--- RE2: rw mount — agent write propagates to host filesystem ---"
 
-_re2_tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/rc-e2e-re2-XXXXXX")
+_re2_tmpdir=$(_host_scratch_mktemp_d re2)
 _re2_rw_dir="${_re2_tmpdir}/rw-asset"
 mkdir -p "$_re2_rw_dir"
 # Make agent-writable (the host dir must be writable by the agent uid=1000)
@@ -294,7 +273,7 @@ _re2_rw_dir=$(cd "$_re2_rw_dir" && pwd -P)
 _re2_mounts=$(printf '  - "%s:/home/agent/rw-asset"' "$_re2_rw_dir")
 
 _re2_cage=$(_spin_up_cage "re2" "$_re2_mounts" "$_re2_tmpdir")
-_track "$_re2_cage"  # parent-shell tracking — see _spin_up_cage's subshell note above
+scratch_cage_register "$_re2_cage"  # parent shell — see _spin_up_cage's subshell note above
 
 # Wait for container
 _re2_ready=0
@@ -344,7 +323,7 @@ rm -rf "$_re2_tmpdir"
 echo ""
 echo "--- RE3: mixed cage — ro guard and rw skill simultaneously on separate paths ---"
 
-_re3_tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/rc-e2e-re3-XXXXXX")
+_re3_tmpdir=$(_host_scratch_mktemp_d re3)
 _re3_ro_dir="${_re3_tmpdir}/guard-asset"
 _re3_rw_dir="${_re3_tmpdir}/skill-asset"
 mkdir -p "$_re3_ro_dir" "$_re3_rw_dir"
@@ -364,7 +343,7 @@ _re3_mounts=$(printf '  - "%s:/home/agent/ro-guard:ro"\n  - "%s:/home/agent/rw-s
   "$_re3_ro_dir" "$_re3_rw_dir")
 
 _re3_cage=$(_spin_up_cage "re3" "$_re3_mounts" "$_re3_tmpdir")
-_track "$_re3_cage"  # parent-shell tracking — see _spin_up_cage's subshell note above
+scratch_cage_register "$_re3_cage"  # parent shell — see _spin_up_cage's subshell note above
 
 # Wait for container
 _re3_ready=0

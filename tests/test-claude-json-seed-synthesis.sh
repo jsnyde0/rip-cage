@@ -38,6 +38,12 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Short scratch root, then the cage registry: every cage registered below is
+# destroyed on exit, and swept by a later run if this one is SIGKILLed.
+# shellcheck source=tests/_host-sandbox-lib.sh
+source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+# shellcheck source=tests/_scratch-cage-lib.sh
+source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 # shellcheck source=tests/_cage-lookup-lib.sh
 source "${SCRIPT_DIR}/_cage-lookup-lib.sh"
 REPO_ROOT="${SCRIPT_DIR}/.."
@@ -107,30 +113,11 @@ echo "image under test: ${TEST_IMAGE}"
 NP_HOME=""; NP_WS_ROOT=""; NP_NAME=""
 LG_HOME=""; LG_WS_ROOT=""
 
-# HARDENED CLEANUP SHAPE (rip-cage-neu7.14, Batch E msb port; incident
-# guardrail — see /tmp/msb-port-canonical.md). CREATED_CAGES holds ONLY the
-# cage names this run actually created, appended via _track in THIS (parent)
-# shell right after each cage's name is resolved below — never inside a
-# $(...) subshell (rip-cage-neu7.12 lesson: array mutations inside a
-# captured subshell never propagate to the trap). cleanup() destroys ONLY
-# these tracked names via a single `rc destroy --force` each (replaces the
-# separate `docker rm -f` + `docker volume rm rc-state-*` pair — rc destroy
-# removes the sandbox AND its rc-state/rc-history volumes together). NEVER
-# an `rc ls`/`msb list` enumeration matched by pattern/glob.
-CREATED_CAGES=()
-_track() { [[ -n "${1:-}" ]] && CREATED_CAGES+=("$1"); }
-
+# Cages are registered in THIS (parent) shell right after each name is resolved
+# -- never inside $(...), where the registration dies with the subshell
+# (rip-cage-neu7.12). _scratch-cage-lib.sh's trap destroys them before this one
+# reaps the host files.
 cleanup() {
-  local c _d_out _d_rc
-  for c in "${CREATED_CAGES[@]:-}"; do
-    if [[ -n "$c" ]]; then
-      _d_out=$("$RC" destroy "$c" 2>&1)
-      _d_rc=$?
-      if [[ "$_d_rc" -ne 0 ]]; then
-        echo "WARNING: failed to destroy '$c' (exit ${_d_rc}): ${_d_out}" >&2
-      fi
-    fi
-  done
   [[ -n "$NP_HOME" && -d "$NP_HOME" ]] && rm -rf "$NP_HOME"
   [[ -n "$NP_WS_ROOT" && -d "$NP_WS_ROOT" ]] && rm -rf "$NP_WS_ROOT"
   [[ -n "$LG_HOME" && -d "$LG_HOME" ]] && rm -rf "$LG_HOME"
@@ -145,7 +132,7 @@ trap cleanup EXIT
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== Setup: NP cage (cage config carries no Claude-config mount) ==="
-NP_WS_ROOT=$(mktemp -d)
+NP_WS_ROOT=$(_host_scratch_mktemp_d np)
 NP_HOME=$(mktemp -d)
 NP_WS="${NP_WS_ROOT}/np-cage"
 mkdir -p "$NP_WS"
@@ -172,7 +159,7 @@ NP_LIVE=false
 if [[ -z "$NP_NAME" ]]; then
   fail "NP cage did not start (see $NP_UP_OUT)"
 else
-  _track "$NP_NAME"
+  scratch_cage_register "$NP_NAME"
   NP_LOG=$(cat "$NP_UP_OUT" 2>/dev/null || true)
   # Gate on the init sentinel so an absence assertion below can't pass
   # vacuously against an empty capture (rip-cage-igm discipline).
@@ -316,7 +303,7 @@ fi
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== Setup: LG cage (host-derived seed planted) ==="
-LG_WS_ROOT=$(mktemp -d)
+LG_WS_ROOT=$(_host_scratch_mktemp_d lg)
 LG_HOME=$(mktemp -d)
 LG_WS="${LG_WS_ROOT}/lg-cage"
 mkdir -p "$LG_WS"
@@ -335,7 +322,7 @@ LG_LIVE=false
 if [[ -z "$LG_NAME" ]]; then
   fail "LG cage did not start (see $LG_UP_OUT)"
 else
-  _track "$LG_NAME"
+  scratch_cage_register "$LG_NAME"
   if grep -q '\[rip-cage\] pi ' "$LG_UP_OUT" 2>/dev/null; then
     LG_LIVE=true
     pass "LG cage booted (init sentinel present)"

@@ -19,6 +19,12 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Short scratch root, then the cage registry: every cage registered below is
+# destroyed on exit, and swept by a later run if this one is SIGKILLed.
+# shellcheck source=tests/_host-sandbox-lib.sh
+source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+# shellcheck source=tests/_scratch-cage-lib.sh
+source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 # shellcheck source=tests/_cage-lookup-lib.sh
 source "${SCRIPT_DIR}/_cage-lookup-lib.sh"
 REPO_ROOT="${SCRIPT_DIR}/.."
@@ -46,34 +52,9 @@ E2E_TMP=""
 CONTAINER_NAME=""
 HOST_PROJECTS_DIR=""
 
-# Register-array cleanup shape (incident-hardened, rip-cage-neu7.12): every
-# cage this test creates is tracked here and destroyed via `rc destroy`
-# -- never enumerated/pattern-matched (see /tmp/msb-port-canonical.md).
-CREATED_CAGES=()
-_track() { CREATED_CAGES+=("$1"); }
-# _untrack <name> — after this suite's OWN destroy has verifiably removed the
-# cage, so the exit trap does not destroy it again and print "failed to
-# destroy ... not found" for a cage already gone (rip-cage-wft7; same shape as
-# test-pi-cage-context.sh, rip-cage-sygz.7.7).
-_untrack() {
-  local _c _keep=()
-  for _c in "${CREATED_CAGES[@]+"${CREATED_CAGES[@]}"}"; do
-    [[ "$_c" == "$1" ]] || _keep+=("$_c")
-  done
-  CREATED_CAGES=("${_keep[@]+"${_keep[@]}"}")
-}
-
+# Cages are destroyed by _scratch-cage-lib.sh's trap, which runs before this
+# one; this reaps the host files.
 CLEANUP() {
-  local _d_out _d_rc
-  for c in "${CREATED_CAGES[@]:-}"; do
-    if [[ -n "$c" ]]; then
-      _d_out=$("$RC" destroy "$c" 2>&1)
-      _d_rc=$?
-      if [[ "$_d_rc" -ne 0 ]]; then
-        echo "WARNING: failed to destroy '$c' (exit ${_d_rc}): ${_d_out}" >&2
-      fi
-    fi
-  done
   [[ -n "$HOST_PROJECTS_DIR" && "$HOST_PROJECTS_DIR" == "$HOME/.claude/projects/"*"-rc-dn2-test"* ]] && rm -rf "$HOST_PROJECTS_DIR"
   [[ -n "$DRY_TMP"  ]] && rm -rf "$DRY_TMP"
   [[ -n "$E2E_TMP"  ]] && rm -rf "$E2E_TMP"
@@ -129,25 +110,23 @@ if ! command -v msb >/dev/null 2>&1; then
   exit $FAIL
 fi
 
-# container_name() derives from parent + basename. Stage as <tmp>/rc/dn2-test
-# so we get the deterministic name "rc-dn2-test".
-E2E_TMP=$(mktemp -d)
-mkdir -p "$E2E_TMP/rc"
-E2E_PROJECT="$E2E_TMP/rc/dn2-test"
+# container_name() derives from parent + basename, so the cage is named
+# "dn2.XXXXXX-rc-dn2-test": unique per run, and a harness scratch name the
+# registry accepts. The basename keeps the "-rc-dn2-test" CLEANUP matches on.
+E2E_TMP=$(_host_scratch_mktemp_d dn2)
+E2E_PROJECT="$E2E_TMP/rc-dn2-test"
 mkdir -p "$E2E_PROJECT"
-CONTAINER_NAME="rc-dn2-test"
 E2E_PROJECT_RESOLVED=$(cd "$E2E_PROJECT" && pwd -P)
 HOST_KEY=$(printf '%s' "$E2E_PROJECT_RESOLVED" | tr -c 'A-Za-z0-9' '-')
 HOST_PROJECTS_DIR="$HOME/.claude/projects/$HOST_KEY"
 
-# Pre-clean any leftover cage from a prior run of this exact deterministic name.
-# swallow-ok(rip-cage-54q3.6.5): pre-emptive stale-cage cleanup; non-zero means there was nothing to destroy.
-"$RC" destroy "$CONTAINER_NAME" >/dev/null 2>&1 || true
-rm -rf "$HOST_PROJECTS_DIR"
-
 UP_OUT=$(mktemp)
 RC_CAGE_CONF="$(cage_conf_for "$E2E_PROJECT")" "$RC" up "$E2E_PROJECT" </dev/null >"$UP_OUT" 2>&1 || true
-_track "$CONTAINER_NAME"
+CONTAINER_NAME=$(cage_name_for_source "$E2E_PROJECT_RESOLVED")
+# A failed up leaves no name to read; use rc's derivation so no call below
+# gets an empty one.
+CONTAINER_NAME="${CONTAINER_NAME:-$(basename "$E2E_TMP")-rc-dn2-test}"
+scratch_cage_register "$CONTAINER_NAME"
 
 if cage_is_running "$CONTAINER_NAME"; then
   check "rc up brings container up" pass
@@ -225,7 +204,7 @@ if cage_exists "$CONTAINER_NAME"; then
   check "rc destroy removes container" fail
 else
   check "rc destroy removes container" pass
-  _untrack "$CONTAINER_NAME"
+  scratch_cage_deregister "$CONTAINER_NAME"
 fi
 if [[ -f "$HOST_PROJECTS_DIR/dn2-probe.jsonl" ]]; then
   check "session file survives rc destroy" pass
@@ -233,8 +212,8 @@ else
   check "session file survives rc destroy" fail "lost $HOST_PROJECTS_DIR/dn2-probe.jsonl"
 fi
 
-# On a verified destroy the cage was untracked above, so the CLEANUP trap does
-# not destroy it a second time; on a failed one it stays tracked as the backstop.
+# On a verified destroy the cage was deregistered above, so the exit trap does
+# not destroy it a second time; on a failed one it stays registered as the backstop.
 rm -f "$UP_OUT"
 
 echo ""

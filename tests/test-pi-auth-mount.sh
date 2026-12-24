@@ -20,6 +20,14 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
 RC="${REPO_ROOT}/rc"
+# Short scratch root, then the cage registry, both sourced before HOME is
+# re-pointed below so the registry stays under the real scratch root. Every
+# cage registered is destroyed on exit, and swept by a later run if this one is
+# SIGKILLed.
+# shellcheck source=tests/_host-sandbox-lib.sh
+source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+# shellcheck source=tests/_scratch-cage-lib.sh
+source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}/_cage-conf-lib.sh"
 # shellcheck source=tests/_cage-lookup-lib.sh
@@ -29,12 +37,9 @@ FAILURES=0
 TEST_WS=""
 CONTAINER=""
 CONTAINER2=""
-CREATED_CAGES=()
 
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1 — got: ${2:-}"; FAILURES=$((FAILURES + 1)); }
-
-_track() { CREATED_CAGES+=("$1"); }
 
 # Resolve the container name from the workspace label — robust against
 # rc's collision-hash fallback and tr/sed name normalization.
@@ -86,9 +91,8 @@ fi
 # test-ssh-preflight.sh / test-ssh-config.sh for the same pattern). Point
 # HOME at a throwaway dir for the lifetime of this script BEFORE deriving
 # PI_AGENT_DIR, so every operation below lands in the sandbox regardless of
-# how/where this test is invoked. Not nested under the real $HOME, so
-# teardown is a plain rm -rf (mirrors TEST_WS/TEST_WS2 cleanup below) — no
-# DCG home-path collision is possible.
+# how/where this test is invoked. It is a mktemp dir under the scratch root,
+# so teardown is a plain rm -rf (mirrors TEST_WS/TEST_WS2 cleanup below).
 #
 # REAL_MSB_HOME: captured BEFORE the HOME override (msb-port note, mirrors
 # test-e2e-lifecycle.sh). msb derives its per-sandbox agent-relay Unix socket
@@ -131,20 +135,10 @@ fi
 
 cleanup() {
   local prior_exit=$?
-  local c _d_out _d_rc
-  # Tear down any cages we started (register-array shape — never enumerate+glob)
-  for c in "${CREATED_CAGES[@]:-}"; do
-    if [[ -n "$c" ]]; then
-      _d_out=$("$RC" destroy "$c" 2>&1)
-      _d_rc=$?
-      if [[ "$_d_rc" -ne 0 ]]; then
-        echo "WARNING: failed to destroy '$c' (exit ${_d_rc}): ${_d_out}" >&2
-      fi
-    fi
-  done
-  # Clean up test workspace dirs
-  [[ -n "$TEST_WS" && -d "$TEST_WS" ]] && rm -rf "$TEST_WS"
-  [[ -n "${TEST_WS2:-}" && -d "${TEST_WS2}" ]] && rm -rf "$TEST_WS2"
+  # Clean up test workspace dirs (the cages are already destroyed: the
+  # scratch-cage trap runs first)
+  [[ -n "${TEST_WS_ROOT:-}" && -d "$TEST_WS_ROOT" ]] && rm -rf "$TEST_WS_ROOT"
+  [[ -n "${TEST_WS2_ROOT:-}" && -d "$TEST_WS2_ROOT" ]] && rm -rf "$TEST_WS2_ROOT"
   # Restore ~/.pi/agent state — atomic mv-swap to avoid losing data on cp failure
   if [[ "$PI_AGENT_EXISTED" == "true" && -n "$PI_AGENT_BACKUP" ]]; then
     mv "$PI_AGENT_DIR" "${PI_AGENT_DIR}.evicting"
@@ -162,10 +156,10 @@ cleanup() {
       fi
     fi
   fi
-  # Tear down the throwaway HOME sandbox itself. It is never nested under
-  # the real $HOME (mktemp'd, like TEST_WS/TEST_WS2 above), so a plain
-  # rm -rf is safe here too — the whole point of the sandbox is that
-  # discarding it can never touch the operator's real ~/.pi/agent.
+  # Tear down the throwaway HOME sandbox itself. It is its own mktemp dir
+  # (like the workspace roots above), so a plain rm -rf is safe here too — the
+  # whole point of the sandbox is that discarding it can never touch the
+  # operator's real ~/.pi/agent.
   [[ -n "${TEST_HOME_SANDBOX:-}" && -d "$TEST_HOME_SANDBOX" ]] && rm -rf "$TEST_HOME_SANDBOX"
 
   # ---- REAL-HOME SAFETY ASSERTION (rip-cage-bh0r acceptance #1/#2) ----
@@ -187,7 +181,9 @@ trap cleanup EXIT
 mkdir -p "$PI_AGENT_DIR"
 printf '{"fake":true}\n' > "$PI_AGENT_DIR/auth.json"
 
-TEST_WS=$(mktemp -d)
+TEST_WS_ROOT=$(_host_scratch_mktemp_d piauth)
+TEST_WS="${TEST_WS_ROOT}/ws"
+mkdir -p "$TEST_WS"
 
 # ================================================================
 # Test 1: the host auth.json is NOT mounted into the cage
@@ -203,7 +199,7 @@ if [[ -z "$CONTAINER" ]]; then
   echo "$FAILURES test(s) FAILED (fatal — no container to inspect)."
   exit "$FAILURES"
 fi
-_track "$CONTAINER"
+scratch_cage_register "$CONTAINER"
 
 content=$(msb exec "$CONTAINER" -- cat /home/agent/.pi/agent/auth.json 2>/dev/null || true)
 if grep -q "fake" <<<"$content"; then
@@ -260,7 +256,9 @@ echo "=== Test 6: rc up succeeds when ~/.pi/agent is missing ==="
 # Rename the pi agent dir to simulate absence
 mv "$PI_AGENT_DIR" "${PI_AGENT_DIR}.bak-test"
 
-TEST_WS2=$(mktemp -d)
+TEST_WS2_ROOT=$(_host_scratch_mktemp_d piauth)
+TEST_WS2="${TEST_WS2_ROOT}/ws2"
+mkdir -p "$TEST_WS2"
 rc_output=""
 rc_exit=0
 rc_output=$(RC_CAGE_CONF="$(cage_conf_for "$TEST_WS2")" RIP_CAGE_EGRESS=off "$RC" up "$TEST_WS2" </dev/null 2>&1) || rc_exit=$?
@@ -268,7 +266,7 @@ rc_output=$(RC_CAGE_CONF="$(cage_conf_for "$TEST_WS2")" RIP_CAGE_EGRESS=off "$RC
 CONTAINER2=$(_resolve_container "$TEST_WS2")
 
 if [[ -n "$CONTAINER2" ]]; then
-  _track "$CONTAINER2"
+  scratch_cage_register "$CONTAINER2"
   pass "rc up succeeded without ~/.pi/agent (container came up)"
 else
   fail "rc up failed when ~/.pi/agent absent (should warn, not fatal)" "exit=$rc_exit"

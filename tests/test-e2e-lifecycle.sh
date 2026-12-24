@@ -56,8 +56,10 @@
 # Run from host only; rc hard-exits when /etc/rip-cage/release is present.
 #
 # NAMING: rc container_name() derives from parent+basename of the workspace
-# path, so we stage workspaces under /var/folders/.../rc/e2e-test to produce
-# the deterministic container name "rc-e2e-test".
+# path, so each workspace is a direct subdir of a _host_scratch_mktemp_d dir
+# and its cage is named "<hint>.XXXXXX-<subdir>": unique per run, and a harness
+# scratch name the registry in tests/_scratch-cage-lib.sh accepts, so a later
+# run can sweep what a SIGKILLed one stranded.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -78,6 +80,10 @@ IMAGE="rip-cage:latest"
 # /var/folders root breaks cage creation on msb >= 0.6.9.
 # shellcheck source=tests/_host-sandbox-lib.sh
 source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+# The cage registry: sourced here, before `source "$RC"` reassigns SCRIPT_DIR
+# and before any per-case HOME override.
+# shellcheck source=tests/_scratch-cage-lib.sh
+source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 
 PASS=0; FAIL=0; TOTAL=0
 check() {
@@ -175,14 +181,12 @@ GLOBAL_CFG_TMP=$(_host_scratch_mktemp_d cfg)
 mkdir -p "${GLOBAL_CFG_TMP}/rip-cage"
 export XDG_CONFIG_HOME="$GLOBAL_CFG_TMP"
 
-CONTAINER_NAME="rc-e2e-test"
+CONTAINER_NAME=""           # read back after the first rc up
 E2E_TMP=""
 E2E_TMP2=""
 AUTH_TMP=""
 DCG_TMP=""
 MISE_TMP=""
-CREATED_CAGES=()            # fail-safe: cleanup destroys ONLY names captured here at creation time
-_track_cage() { [[ -n "$1" ]] && CREATED_CAGES+=("$1"); }
 
 # shellcheck source=/dev/null
 source "$RC" 2>/dev/null
@@ -265,39 +269,11 @@ _rc_test_only_known_exceptions_failed() {
 
 CLEANUP() {
   local cleanup_status=$?
-  # FAIL-SAFE SHAPE (post-incident hardening, rip-cage-neu7.9): this
-  # function destroys ONLY cage names captured into CREATED_CAGES at the
-  # moment THIS run actually created (or resolved) them -- never a name
-  # obtained by enumerating `msb list` and matching on a source-path glob.
-  #
-  # The prior shape enumerated EVERY real msb sandbox and destroyed any
-  # whose rc.source.path label prefix-matched one of this run's staging
-  # roots (E2E_TMP/E2E_TMP2/AUTH_TMP/DCG_TMP/MISE_TMP). When CLEANUP fires
-  # via the EXIT trap before mktemp has assigned those roots (e.g. on an
-  # uncaught signal early in the script), a bare
-  # `case "$src" in "$root"/*)` degenerates to the glob `/*` when $root is
-  # "", matching EVERY absolute path on the host -- this destroyed the
-  # orchestrator's own live `code-personal` cage on 2026-07-28
-  # (rip-cage-neu7.8 incident). An interim empty-var guard patched that one
-  # failure mode, but the SHAPE remained fragile: any future path that adds
-  # a new staging root, or a bug in the guard itself, reopens the same
-  # class of blast radius. CREATED_CAGES removes the enumeration/glob
-  # entirely -- there is no code path left that can compute a destroy
-  # target from anything other than an explicit name this run itself
-  # produced. See rip-cage-neu7.9 (hardening follow-up bead).
-  local c
-  # `${...[@]:-}` keeps this safe under `set -u` on bash 3.2 when CREATED_CAGES
-  # is empty (early-exit before any cage) -- expands to nothing, loop skips.
-  local _d_out _d_rc
-  for c in "${CREATED_CAGES[@]:-}"; do
-    if [[ -n "$c" ]]; then
-      _d_out=$("$RC" destroy "$c" 2>&1)
-      _d_rc=$?
-      if [[ "$_d_rc" -ne 0 ]]; then
-        echo "WARNING: failed to destroy '$c' (exit ${_d_rc}): ${_d_out}" >&2
-      fi
-    fi
-  done
+  # Cages are destroyed by _scratch-cage-lib.sh's trap, which runs before this
+  # one and reaches ONLY names this run registered -- never a name obtained by
+  # enumerating `msb list` and matching a source-path glob. That shape once
+  # destroyed an operator's live cage when a staging root was still empty
+  # (rip-cage-neu7.8 incident, rip-cage-neu7.9 hardening).
   [[ -n "$E2E_TMP"  ]] && rm -rf "$E2E_TMP"
   [[ -n "$E2E_TMP2" ]] && rm -rf "$E2E_TMP2"
   [[ -n "$AUTH_TMP" ]] && rm -rf "$AUTH_TMP"
@@ -330,18 +306,12 @@ _keep_log() {
   printf '%s\n' "$_dst"
 }
 
-# Pre-cleanup: remove any leftover state from a prior aborted run so we
-# don't accidentally hit the name-collision code path.
-# swallow-ok(rip-cage-54q3.6.5): pre-emptive stale-cage cleanup; non-zero means there was nothing to destroy.
-"$RC" destroy "$CONTAINER_NAME" > /dev/null 2>&1 || true
-
 echo "=== E2E Lifecycle Checks (msb) ==="
 echo ""
 
-# Stage workspaces so container_name() = "rc-e2e-test". Parent dir must be "rc".
+# Stage the primary workspace: container_name() = "e2e.XXXXXX-e2e-test".
 E2E_TMP=$(_host_scratch_mktemp_d e2e)
-mkdir -p "${E2E_TMP}/rc"
-TEST_WS="${E2E_TMP}/rc/e2e-test"
+TEST_WS="${E2E_TMP}/e2e-test"
 mkdir -p "$TEST_WS"
 
 # THE CAGE CONFIG (rip-cage-ely4.7.3). Without one, `rc up` refuses with
@@ -399,8 +369,11 @@ fi
 # state read via _msb_sandbox_state; the old rc.egress=on label check is
 # retired along with the label itself, ADR-029 D2).
 "$RC" up "$TEST_WS" < /dev/null > /tmp/rc-e2e-up.out 2>&1 || true
-_track_cage "$CONTAINER_NAME"
-_track_cage "$(_find_cage_by_source_path "$(realpath "$TEST_WS")")"
+CONTAINER_NAME=$(_find_cage_by_source_path "$(realpath "$TEST_WS")")
+# A failed up leaves no name to read; use rc's derivation so no call below
+# gets an empty one.
+CONTAINER_NAME="${CONTAINER_NAME:-$(container_name "$(realpath "$TEST_WS")")}"
+scratch_cage_register "$CONTAINER_NAME"
 cage_state=$(_msb_sandbox_state "$CONTAINER_NAME" 2>/dev/null || true)
 if [[ "$cage_state" == "running" ]]; then
   check "rc up headless -- cage running (msb-native state read)" "pass"
@@ -588,8 +561,7 @@ fi
 AUTH_TMP=$(_host_scratch_mktemp_d auth)
 
 # Each case gets its own workspace to avoid container-name collisions.
-# Pattern: parent "rc-auth", base "caseN" → container "rc-auth-caseN"
-mkdir -p "${AUTH_TMP}/rc-auth"
+# Pattern: parent "auth.XXXXXX", base "caseN" → container "auth.XXXXXX-caseN"
 
 # Each auth case boots its OWN cage in its own workspace, so each needs its own
 # cage config: without one `rc up` refuses with CAGE_CONFIG_MISSING before
@@ -597,7 +569,7 @@ mkdir -p "${AUTH_TMP}/rc-auth"
 # cage_conf_for writes it BESIDE the workspace, which is where rc will accept
 # it from (ADR-031 D5(a)).
 # Case 1: Claude auth via ANTHROPIC_API_KEY → no 'WARNING: No auth' in log.
-_aws1="${AUTH_TMP}/rc-auth/case1"
+_aws1="${AUTH_TMP}/case1"
 _ac1_out="${AUTH_TMP}/case1-up.out"
 mkdir -p "$_aws1"
 git -C "$_aws1" init > /dev/null 2>&1
@@ -607,7 +579,7 @@ printf 'ANTHROPIC_API_KEY=sk-test-case1\n' > "${AUTH_TMP}/case1.env"
 RC_CAGE_CONF="$(cage_conf_for "$_aws1" "$IMAGE")" \
   "$RC" up --env-file "${AUTH_TMP}/case1.env" "$_aws1" </dev/null >"$_ac1_out" 2>&1 || true
 _ac1_name=$(_find_cage_by_source_path "$(realpath "$_aws1")")
-_track_cage "$_ac1_name"
+[[ -z "$_ac1_name" ]] || scratch_cage_register "$_ac1_name"
 if [[ -z "$_ac1_name" ]]; then
   check "auth-warn case 1: Claude API key set → no WARNING" "fail" "container did not start"
 else
@@ -627,6 +599,8 @@ else
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_ac1_name' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_ac1_name"
   fi
 fi
 
@@ -645,7 +619,7 @@ fi
 # documents that "pi auth is present but still gets a Claude warning" is the EXPECTED behavior,
 # not a regression.  Any future change to the warn-block that suppresses Claude warnings for
 # pi-authed cages would break case 2 but not case 3, surfacing the ADR-019 D2 violation.
-_aws2="${AUTH_TMP}/rc-auth/case2"
+_aws2="${AUTH_TMP}/case2"
 _ac2_out="${AUTH_TMP}/case2-up.out"
 mkdir -p "$_aws2"
 git -C "$_aws2" init > /dev/null 2>&1
@@ -653,7 +627,7 @@ ANTHROPIC_API_KEY="" \
   RC_CAGE_CONF="$(cage_conf_for "$_aws2" "$IMAGE")" \
   "$RC" up "$_aws2" </dev/null >"$_ac2_out" 2>&1 || true
 _ac2_name=$(_find_cage_by_source_path "$(realpath "$_aws2")")
-_track_cage "$_ac2_name"
+[[ -z "$_ac2_name" ]] || scratch_cage_register "$_ac2_name"
 if [[ -z "$_ac2_name" ]]; then
   check "auth-warn case 2" "fail" "container did not start"
 else
@@ -674,13 +648,15 @@ else
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_ac2_name' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_ac2_name"
   fi
 fi
 
 # Case 3: Neither Claude env auth nor pi auth → WARNING always fires now
 # (same simplification as case 2 above — no host-credential-file dimension
 # left to depend on post rip-cage-ely4.7.17).
-_aws3="${AUTH_TMP}/rc-auth/case3"
+_aws3="${AUTH_TMP}/case3"
 _ac3_out="${AUTH_TMP}/case3-up.out"
 mkdir -p "$_aws3"
 git -C "$_aws3" init > /dev/null 2>&1
@@ -688,7 +664,7 @@ ANTHROPIC_API_KEY="" \
   RC_CAGE_CONF="$(cage_conf_for "$_aws3" "$IMAGE")" \
   "$RC" up "$_aws3" </dev/null >"$_ac3_out" 2>&1 || true
 _ac3_name=$(_find_cage_by_source_path "$(realpath "$_aws3")")
-_track_cage "$_ac3_name"
+[[ -z "$_ac3_name" ]] || scratch_cage_register "$_ac3_name"
 if [[ -z "$_ac3_name" ]]; then
   check "auth-warn case 3" "fail" "container did not start"
 else
@@ -707,11 +683,13 @@ else
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_ac3_name' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_ac3_name"
   fi
 fi
 
 # Case 4: Both Claude API key and pi auth → no 'WARNING: No auth'.
-_aws4="${AUTH_TMP}/rc-auth/case4"
+_aws4="${AUTH_TMP}/case4"
 _ac4_out="${AUTH_TMP}/case4-up.out"
 mkdir -p "$_aws4"
 git -C "$_aws4" init > /dev/null 2>&1
@@ -721,7 +699,7 @@ printf 'ANTHROPIC_API_KEY=sk-test-case4\n' > "${AUTH_TMP}/case4.env"
 RC_CAGE_CONF="$(cage_conf_for "$_aws4" "$IMAGE")" \
   "$RC" up --env-file "${AUTH_TMP}/case4.env" "$_aws4" </dev/null >"$_ac4_out" 2>&1 || true
 _ac4_name=$(_find_cage_by_source_path "$(realpath "$_aws4")")
-_track_cage "$_ac4_name"
+[[ -z "$_ac4_name" ]] || scratch_cage_register "$_ac4_name"
 if [[ -z "$_ac4_name" ]]; then
   check "auth-warn case 4: Claude API key + pi auth → no WARNING" "fail" "container did not start"
 else
@@ -738,6 +716,8 @@ else
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_ac4_name' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_ac4_name"
   fi
 fi
 
@@ -753,7 +733,7 @@ fi
 # XDG_CONFIG_HOME from the a5dk setup above is already exported and takes precedence over
 # any $HOME-derived default, so rc's host config dir stays the sandbox, never the temp HOME's
 # ~/.config/rip-cage/.
-_aws5="${AUTH_TMP}/rc-auth/case5"
+_aws5="${AUTH_TMP}/case5"
 _ac5_out="${AUTH_TMP}/case5-up.out"
 _ac5_home=$(_host_scratch_mktemp_d h5)
 _link_real_docker "$_ac5_home"
@@ -765,7 +745,7 @@ HOME="$_ac5_home" \
   RC_CAGE_CONF="$(cage_conf_for "$_aws5" "$IMAGE")" \
   "$RC" up "$_aws5" </dev/null >"$_ac5_out" 2>&1 || true
 _ac5_name=$(_find_cage_by_source_path "$(realpath "$_aws5")")
-_track_cage "$_ac5_name"
+[[ -z "$_ac5_name" ]] || scratch_cage_register "$_ac5_name"
 if [[ -z "$_ac5_name" ]]; then
   check "auth-warn case 5: no Claude auth → WARNING present (rip-cage-f4i)" "fail" "container did not start (log kept at $(_keep_log "$_ac5_out"))"
 else
@@ -783,6 +763,8 @@ else
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_ac5_name' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_ac5_name"
   fi
 fi
 rm -rf "$_ac5_home"
@@ -793,7 +775,7 @@ rm -rf "$_ac5_home"
 # CLAUDE_CODE_OAUTH_TOKEN, mirroring rc test check 13's recognition set
 # (test-safety-stack.sh:187) — this is the load-bearing non-possession auth path
 # (rip-cage-73bz).
-_aws6="${AUTH_TMP}/rc-auth/case6"
+_aws6="${AUTH_TMP}/case6"
 _ac6_out="${AUTH_TMP}/case6-up.out"
 _ac6_home=$(_host_scratch_mktemp_d h6)
 _link_real_docker "$_ac6_home"
@@ -808,7 +790,7 @@ HOME="$_ac6_home" \
   RC_CAGE_CONF="$(cage_conf_for "$_aws6" "$IMAGE")" \
   "$RC" up "$_aws6" --env-file "$_ac6_envfile" </dev/null >"$_ac6_out" 2>&1 || true
 _ac6_name=$(_find_cage_by_source_path "$(realpath "$_aws6")")
-_track_cage "$_ac6_name"
+[[ -z "$_ac6_name" ]] || scratch_cage_register "$_ac6_name"
 if [[ -z "$_ac6_name" ]]; then
   check "auth-warn case 6: CLAUDE_CODE_OAUTH_TOKEN set (non-possession) → no WARNING (rip-cage-df1c)" "fail" "container did not start (log kept at $(_keep_log "$_ac6_out"))"
 else
@@ -825,6 +807,8 @@ else
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_ac6_name' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_ac6_name"
   fi
 fi
 rm -rf "$_ac6_home"
@@ -952,6 +936,7 @@ fi
 "$RC" destroy "$CONTAINER_NAME" > /dev/null 2>&1 || true
 if ! _msb_exists "$CONTAINER_NAME"; then
   check "rc destroy removes container" "pass"
+  scratch_cage_deregister "$CONTAINER_NAME"
 else
   check "rc destroy removes container" "fail"
 fi
@@ -975,18 +960,19 @@ fi
 # Check 20: Second workspace whose parent+base would compute the SAME raw name
 # triggers rc's collision handling (-XXXX suffix appended).
 E2E_TMP2=$(_host_scratch_mktemp_d e2b)
-mkdir -p "${E2E_TMP2}/rc"
-COLLIDE_WS="${E2E_TMP2}/rc/e2e-test"
+# Same last two path components as TEST_WS, so the raw names collide.
+COLLIDE_WS="${E2E_TMP2}/$(basename "$E2E_TMP")/e2e-test"
 mkdir -p "$COLLIDE_WS"
 git -C "$COLLIDE_WS" init > /dev/null 2>&1
 
 # Re-up the primary workspace so there's something to collide against.
 "$RC" up "$TEST_WS" < /dev/null > /dev/null 2>&1 || true
+scratch_cage_register "$CONTAINER_NAME"
 RC_CAGE_CONF="$(cage_conf_for "$COLLIDE_WS" "$IMAGE")" "$RC" up "$COLLIDE_WS" < /dev/null > /dev/null 2>&1 || true
 
 collide_resolved=$(realpath "$COLLIDE_WS")
 collision_name=$(_find_cage_by_source_path "$collide_resolved")
-_track_cage "$collision_name"
+[[ -z "$collision_name" ]] || scratch_cage_register "$collision_name"
 if [[ "$collision_name" =~ -[0-9a-f]{4}$ ]]; then
   check "name collision produces -XXXX suffix" "pass" "$collision_name"
 else
@@ -999,12 +985,16 @@ if [[ -n "$collision_name" ]]; then
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$collision_name' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$collision_name"
   fi
 fi
 _d_out=$("$RC" destroy "$CONTAINER_NAME" 2>&1)
 _d_rc=$?
 if [[ "$_d_rc" -ne 0 ]]; then
   echo "WARNING: failed to destroy '$CONTAINER_NAME' (exit ${_d_rc}): ${_d_out}" >&2
+else
+  scratch_cage_deregister "$CONTAINER_NAME"
 fi
 
 # -----------------------------------------------------------------------------
@@ -1053,8 +1043,7 @@ fi
 
 # Check 23 setup: create fixture workspace under a dedicated staging root.
 DCG_TMP=$(_host_scratch_mktemp_d dcg)
-mkdir -p "${DCG_TMP}/rc-dcg"
-_dcg_ws="${DCG_TMP}/rc-dcg/e2e-test"
+_dcg_ws="${DCG_TMP}/e2e-test"
 mkdir -p "$_dcg_ws"
 git -C "$_dcg_ws" init > /dev/null 2>&1
 
@@ -1096,7 +1085,7 @@ _dcg_ws_resolved=$(realpath "$_dcg_ws")
 RC_CAGE_CONF="$(cage_conf_for "$_dcg_ws" "$IMAGE")" \
   "$RC" up "$_dcg_ws" < /dev/null > /tmp/rc-e2e-dcg-up.out 2>&1 || true
 _dcg_container=$(_find_cage_by_source_path "$_dcg_ws_resolved")
-_track_cage "$_dcg_container"
+[[ -z "$_dcg_container" ]] || scratch_cage_register "$_dcg_container"
 
 # Check 23: DCG fixture cage started with custom rule config.
 if [[ -n "$_dcg_container" ]]; then
@@ -1174,6 +1163,8 @@ if [[ -n "$_dcg_container" ]]; then
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_dcg_container' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_dcg_container"
   fi
 fi
 
@@ -1204,7 +1195,6 @@ fi
 # -----------------------------------------------------------------------------
 
 MISE_TMP=$(_host_scratch_mktemp_d mise)
-mkdir -p "${MISE_TMP}/rc-mise"
 
 # _mise_conf_for <workspace> <host...> -- cage_conf_for plus the per-cage mise
 # cache volume the shipped template carries (share/rip-cage/cage.yaml.template:
@@ -1234,7 +1224,7 @@ _mise_conf_for() {
 }
 
 # Check 26: mise provisions node version declared in .nvmrc (ADR-015 D3)
-_nvmrc_ws="${MISE_TMP}/rc-mise/nvmrc-test"
+_nvmrc_ws="${MISE_TMP}/nvmrc-test"
 mkdir -p "$_nvmrc_ws"
 printf '20.18.0\n' > "${_nvmrc_ws}/.nvmrc"
 git -C "$_nvmrc_ws" init > /dev/null 2>&1
@@ -1242,7 +1232,7 @@ RC_CAGE_CONF="$(_mise_conf_for "$_nvmrc_ws" nodejs.org mise-versions.jdx.dev)" \
   "$RC" up "$_nvmrc_ws" < /dev/null > /tmp/rc-e2e-mise-nvmrc-up.out 2>&1 || true
 _nvmrc_resolved=$(realpath "$_nvmrc_ws")
 _nvmrc_container=$(_find_cage_by_source_path "$_nvmrc_resolved")
-_track_cage "$_nvmrc_container"
+[[ -z "$_nvmrc_container" ]] || scratch_cage_register "$_nvmrc_container"
 
 if [[ -z "$_nvmrc_container" ]]; then
   check "mise: .nvmrc=20.18.0 → node v20.18.0 provisioned (ADR-015 D3)" "fail" \
@@ -1278,7 +1268,7 @@ if [[ -n "$_nvmrc_container" ]] \
   _plant_ok=1
 fi
 
-_cache_ws="${MISE_TMP}/rc-mise/cache-test"
+_cache_ws="${MISE_TMP}/cache-test"
 mkdir -p "$_cache_ws"
 printf '20.18.0\n' > "${_cache_ws}/.nvmrc"
 git -C "$_cache_ws" init > /dev/null 2>&1
@@ -1286,7 +1276,7 @@ RC_CAGE_CONF="$(_mise_conf_for "$_cache_ws" nodejs.org mise-versions.jdx.dev)" \
   "$RC" up "$_cache_ws" < /dev/null > /tmp/rc-e2e-mise-cache-up.out 2>&1 || true
 _cache_resolved=$(realpath "$_cache_ws")
 _cache_container=$(_find_cage_by_source_path "$_cache_resolved")
-_track_cage "$_cache_container"
+[[ -z "$_cache_container" ]] || scratch_cage_register "$_cache_container"
 
 if [[ "$_plant_ok" -ne 1 ]]; then
   check "mise: a second cage does not see the first cage's mise cache (ADR-015 D2)" "fail" \
@@ -1311,11 +1301,13 @@ for _mc_cage in "$_nvmrc_container" "$_cache_container"; do
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_mc_cage' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_mc_cage"
   fi
 done
 
 # Check 28: mise provisions yarn via packageManager field in package.json (ADR-015 D3)
-_yarn_ws="${MISE_TMP}/rc-mise/yarn-test"
+_yarn_ws="${MISE_TMP}/yarn-test"
 mkdir -p "$_yarn_ws"
 cat > "${_yarn_ws}/package.json" << 'PKGJSON'
 {
@@ -1337,7 +1329,7 @@ RC_CAGE_CONF="$(_mise_conf_for "$_yarn_ws" \
   "$RC" up "$_yarn_ws" < /dev/null > /tmp/rc-e2e-mise-yarn-up.out 2>&1 || true
 _yarn_resolved=$(realpath "$_yarn_ws")
 _yarn_container=$(_find_cage_by_source_path "$_yarn_resolved")
-_track_cage "$_yarn_container"
+[[ -z "$_yarn_container" ]] || scratch_cage_register "$_yarn_container"
 
 if [[ -z "$_yarn_container" ]]; then
   check "mise: packageManager=yarn@1.22.22 → yarn 1.22.22 provisioned (ADR-015 D3)" "fail" \
@@ -1355,6 +1347,8 @@ else
   _d_rc=$?
   if [[ "$_d_rc" -ne 0 ]]; then
     echo "WARNING: failed to destroy '$_yarn_container' (exit ${_d_rc}): ${_d_out}" >&2
+  else
+    scratch_cage_deregister "$_yarn_container"
   fi
 fi
 
