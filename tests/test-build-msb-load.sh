@@ -478,11 +478,6 @@ run_cmd_build_e2e() {
     source "'"${RC}"'"
     SCRIPT_DIR="'"${REPO_ROOT}"'"
     OUTPUT_FORMAT="${RC_TEST_OUTPUT_FORMAT:-}"
-    # Positive-control stubs: the safety-floor
-    # validators are not what these cases are about, and they need a real
-    # built image to inspect.
-    _manifest_check_binary_root_owned() { return 0; }
-    _manifest_check_mount_root_owned() { return 0; }
     cmd_build
   ' rc-test-528o 2>"$E2E_STDERR"
 }
@@ -492,7 +487,7 @@ echo "=== T8: real cmd_build (human leg) -- load reported success, msb cache doe
 : > "$CALL_LOG"
 : > "$E2E_STDERR"
 _t8_rc=0
-_t8_stdout=$(run_cmd_build_e2e "$FAKE_BIN" "") || _t8_rc=$?
+run_cmd_build_e2e "$FAKE_BIN" "" >/dev/null || _t8_rc=$?
 _t8_stderr=$(cat "$E2E_STDERR")
 
 if grep -q "^msb load" "$CALL_LOG"; then
@@ -555,7 +550,7 @@ echo "=== T10: real cmd_build, tiny-save fixture -> msb load never invoked, no w
 : > "$CALL_LOG"
 : > "$E2E_STDERR"
 _t10_rc=0
-_t10_stdout=$(run_cmd_build_e2e "$FAKE_BIN_TINY_SAVE" "") || _t10_rc=$?
+run_cmd_build_e2e "$FAKE_BIN_TINY_SAVE" "" >/dev/null || _t10_rc=$?
 _t10_stderr=$(cat "$E2E_STDERR")
 
 if grep -q "^msb load" "$CALL_LOG"; then
@@ -752,7 +747,7 @@ echo "=== T15: real cmd_build (human leg), docker save fails -> warning on stder
 : > "$CALL_LOG"
 : > "$E2E_STDERR"
 _t15_rc=0
-_t15_stdout=$(run_cmd_build_e2e "$FAKE_BIN_FAIL_SAVE" "") || _t15_rc=$?
+run_cmd_build_e2e "$FAKE_BIN_FAIL_SAVE" "" >/dev/null || _t15_rc=$?
 _t15_stderr=$(cat "$E2E_STDERR")
 if grep -qF "docker save rip-cage:latest" <<<"$_t15_stderr" && grep -qF "disk quota exceeded" <<<"$_t15_stderr"; then
   pass "T15: cmd_build's stderr names the save failure and docker's stderr"
@@ -968,7 +963,7 @@ echo ""
 echo "=== T20: real cmd_build (human leg), msb load fails -> non-zero exit, reason names cause + stale image ==="
 : > "$CALL_LOG"; : > "$E2E_STDERR"
 _t20_rc=0
-_t20_stdout=$(E2E_MSB_LOAD_EXIT=1 E2E_MSB_LOAD_STDERR="catalog ancestor permits path substitution" run_cmd_build_e2e "$FAKE_BIN" "") || _t20_rc=$?
+E2E_MSB_LOAD_EXIT=1 E2E_MSB_LOAD_STDERR="catalog ancestor permits path substitution" run_cmd_build_e2e "$FAKE_BIN" "" >/dev/null || _t20_rc=$?
 _t20_stderr=$(cat "$E2E_STDERR")
 if [[ "$_t20_rc" -ne 0 ]]; then
   pass "T20: cmd_build exits non-zero on a failed msb load"
@@ -1006,9 +1001,9 @@ echo ""
 echo "=== T22: real cmd_build, load succeeds -> stderr carries docker id and msb digest side by side, exit 0 ==="
 : > "$CALL_LOG"; : > "$E2E_STDERR"
 _t22_rc=0
-_t22_stdout=$(E2E_DOCKER_IMAGE_ID="sha256:dockerid111" \
+E2E_DOCKER_IMAGE_ID="sha256:dockerid111" \
   E2E_MSB_IMAGE_LIST='[{"reference":"rip-cage:latest","digest":"sha256:msbdigest222"}]' \
-  run_cmd_build_e2e "$FAKE_BIN" "") || _t22_rc=$?
+  run_cmd_build_e2e "$FAKE_BIN" "" >/dev/null || _t22_rc=$?
 _t22_stderr=$(cat "$E2E_STDERR")
 if grep -qF "docker image id: sha256:dockerid111; msb digest: sha256:msbdigest222" <<<"$_t22_stderr"; then
   pass "T22: both digests printed on stderr"
@@ -1026,7 +1021,7 @@ echo "=== T23: load fails on a group-writable ~/.microsandbox -> message names '
 mkdir -p "${E2E_HOME}/.microsandbox"; chmod 775 "${E2E_HOME}/.microsandbox"
 : > "$CALL_LOG"; : > "$E2E_STDERR"
 _t23_rc=0
-_t23_stdout=$(E2E_MSB_LOAD_EXIT=1 run_cmd_build_e2e "$FAKE_BIN" "") || _t23_rc=$?
+E2E_MSB_LOAD_EXIT=1 run_cmd_build_e2e "$FAKE_BIN" "" >/dev/null || _t23_rc=$?
 if grep -qF "chmod go-w" "$E2E_STDERR"; then
   pass "T23: failure message names chmod go-w"
 else

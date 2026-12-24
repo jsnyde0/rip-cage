@@ -56,15 +56,6 @@ fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 # test tree (RULING 2026-09-28 point 4 on the parent bead).
 DUMMY_TOKEN="sk-ant-oatodJFCrnl2edlBDdz1C5Jau2RJtBRnlWmTSHf6pWkLUyifDLkDmWJ6UuVTAIjvFu7WICPhDeOZIiBOB-Y6sHrFH2ZUCr-lgotu2iX"
 
-# _link_real_docker <scratch-home> -- give a scratch HOME the real docker
-# CLI context (so `docker info` still resolves OrbStack/Desktop) without
-# giving it anything else real (same idiom as tests/test-e2e-lifecycle.sh).
-REAL_DOCKER_CFG="${HOME}/.docker"
-_link_real_docker() {
-  [[ -e "$REAL_DOCKER_CFG" ]] || return 0
-  ln -sfn "$REAL_DOCKER_CFG" "${1}/.docker" 2>/dev/null || true
-}
-
 # shellcheck source=tests/_fake-runtime-lib.sh
 source "${SCRIPT_DIR}/_fake-runtime-lib.sh"
 
@@ -78,7 +69,6 @@ _fresh_home() {
   # 0.6.18, spike rip-cage-ely4.16). /tmp, not a /private/tmp template:
   # Linux has no /private (rip-cage-0sit).
   _h=$(mktemp -d /tmp/rc-auth-secret-XXXXXX) && _h=$(cd "$_h" && pwd -P) || return 1
-  _link_real_docker "$_h"
   printf '%s\n' "$_h"
 }
 
@@ -607,8 +597,7 @@ for _n in SCRIPT_DIR OUTPUT_FORMAT path; do
   else
     fail "(y1) rc auth bypassed or mis-reported secret ${_n} (exit=$rc_y1): $out_y1"
   fi
-  CALL_LOG_Y1=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
-  FAKE_BIN_Y1=$(fake_runtime_bin "$CALL_LOG_Y1")
+  FAKE_BIN_Y1=$(fake_runtime_bin)
   out_y1u=$(HOME="$HOME_Y1" XDG_CONFIG_HOME="${HOME_Y1}/.config" RC_CAGE_CONF="$CONF_Y1" PATH="${FAKE_BIN_Y1}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y1" 2>&1)
   rc_y1u=$?
   if [[ $rc_y1u -ne 0 ]] && grep -q "Secret ${_n}: no file" <<<"$out_y1u"; then
@@ -616,7 +605,7 @@ for _n in SCRIPT_DIR OUTPUT_FORMAT path; do
   else
     fail "(y1) rc up --dry-run bypassed secret ${_n} (exit=$rc_y1u): $out_y1u"
   fi
-  rm -rf "$FAKE_BIN_Y1" "$CALL_LOG_Y1"
+  rm -rf "$FAKE_BIN_Y1"
 done
 # Control: genuinely exported in the environment still passes.
 if HOME="$HOME_Y1" XDG_CONFIG_HOME="${HOME_Y1}/.config" RC_CAGE_CONF="$CONF_Y1" path="/x" bash "$RC" auth >/dev/null 2>&1; then
@@ -642,8 +631,7 @@ if [[ $rc_y2 -ne 0 ]] && grep -q "writable by group or others" <<<"$out_y2" && g
 else
   fail "(y2) rc auth (exit=$rc_y2) did not refuse a 0777 secrets dir: $out_y2"
 fi
-CALL_LOG_Y2=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
-FAKE_BIN_Y2=$(fake_runtime_bin "$CALL_LOG_Y2")
+FAKE_BIN_Y2=$(fake_runtime_bin)
 out_y2u=$(HOME="$HOME_Y2" XDG_CONFIG_HOME="${HOME_Y2}/.config" RC_CAGE_CONF="$CONF_Y2" PATH="${FAKE_BIN_Y2}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y2" 2>&1)
 rc_y2u=$?
 if [[ $rc_y2u -ne 0 ]] && grep -q "writable by group or others" <<<"$out_y2u"; then
@@ -657,7 +645,7 @@ if HOME="$HOME_Y2" XDG_CONFIG_HOME="${HOME_Y2}/.config" RC_CAGE_CONF="$CONF_Y2" 
 else
   fail "(y2) still refused after chmod 700"
 fi
-rm -rf "$HOME_Y2" "$FAKE_BIN_Y2" "$CALL_LOG_Y2"
+rm -rf "$HOME_Y2" "$FAKE_BIN_Y2"
 
 echo ""
 echo "=== Test (y3): a secrets block that does not parse fails closed; mode 000 prints as 0000 ==="
@@ -675,8 +663,7 @@ if [[ $rc_y3 -ne 0 ]] && grep -q "Cannot read secrets" <<<"$out_y3"; then
 else
   fail "(y3) rc auth (exit=$rc_y3) did not fail closed: $out_y3"
 fi
-CALL_LOG_Y3=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
-FAKE_BIN_Y3=$(fake_runtime_bin "$CALL_LOG_Y3")
+FAKE_BIN_Y3=$(fake_runtime_bin)
 out_y3u=$(HOME="$HOME_Y3" XDG_CONFIG_HOME="${HOME_Y3}/.config" RC_CAGE_CONF="$CONF_Y3" PATH="${FAKE_BIN_Y3}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y3" 2>&1)
 rc_y3u=$?
 if [[ $rc_y3u -ne 0 ]] && grep -q "Cannot read secrets" <<<"$out_y3u" && ! grep -q '^Would run: msb create' <<<"$out_y3u"; then
@@ -692,7 +679,7 @@ if grep -q "is mode 0000, not 0600" <<<"$out_y3b"; then
 else
   fail "(y3) mode 000 not formatted as 0000: $out_y3b"
 fi
-rm -rf "$HOME_Y3" "$FAKE_BIN_Y3" "$CALL_LOG_Y3"
+rm -rf "$HOME_Y3" "$FAKE_BIN_Y3"
 
 echo ""
 echo "=== Test (y4): rc auth resolves its config like rc up (PATH, --conf, symlinked cwd) and falls back to the template ==="
@@ -917,8 +904,7 @@ PROJ_K="${HOME_K}/proj"
 mkdir -p "$PROJ_K"
 git -C "$PROJ_K" init -q >/dev/null 2>&1
 CONF_K=$(_plain_conf "$HOME_K" "$PROJ_K")
-CALL_LOG_K=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
-FAKE_BIN_K=$(fake_runtime_bin "$CALL_LOG_K")
+FAKE_BIN_K=$(fake_runtime_bin)
 out_k=$(HOME="$HOME_K" XDG_CONFIG_HOME="${HOME_K}/.config" RC_CAGE_CONF="$CONF_K" PATH="${FAKE_BIN_K}:${PATH}" bash "$RC" up --dry-run "$PROJ_K" 2>&1)
 rc_k=$?
 if [[ $rc_k -eq 0 ]]; then
@@ -931,7 +917,7 @@ if grep -qi "secrets" <<<"$out_k"; then
 else
   pass "(k) no secrets-dir refusal wording on an unrelated mount"
 fi
-rm -rf "$HOME_K" "$FAKE_BIN_K" "$CALL_LOG_K"
+rm -rf "$HOME_K" "$FAKE_BIN_K"
 
 # =============================================================================
 # (l)/(l2) rip-cage-ely4.7.17 fix round 4, re-aimed by rip-cage-1spv: rc used
@@ -992,8 +978,7 @@ git -C "$PROJ_L2" init -q >/dev/null 2>&1
 ln -s "${HOME_L2}/code/skill-src/skill-target" "${HOME_L2}/.claude/skills/my-skill"
 CONF_L2=$(_plain_conf "$HOME_L2" "$PROJ_L2")
 sed -i.bak "s#^mounts:#mounts:\n  - \"${HOME_L2}/.claude/skills:/home/agent/.rc-context/skills:ro\"#" "$CONF_L2"
-CALL_LOG_L2=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
-FAKE_BIN_L2=$(fake_runtime_bin "$CALL_LOG_L2")
+FAKE_BIN_L2=$(fake_runtime_bin)
 out_l2=$(HOME="$HOME_L2" XDG_CONFIG_HOME="${HOME_L2}/.config" RC_CAGE_CONF="$CONF_L2" PATH="${FAKE_BIN_L2}:${PATH}" bash "$RC" up --dry-run "$PROJ_L2" 2>&1)
 rc_l2=$?
 argv_line_l2=$(printf '%s\n' "$out_l2" | grep '^Would run: msb create' || true)
@@ -1012,7 +997,7 @@ if grep -qF "${HOME_L2}/code/skill-src" <<<"$argv_line_l2"; then
 else
   pass "(l2) rc adds no symlink-parent mount to the msb create argv"
 fi
-rm -rf "$HOME_L2" "$FAKE_BIN_L2" "$CALL_LOG_L2"
+rm -rf "$HOME_L2" "$FAKE_BIN_L2"
 
 
 echo ""

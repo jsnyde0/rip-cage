@@ -66,7 +66,6 @@ mkdir -p "$H/.config/rip-cage" "$H/.claude" "$H/.pi/agent" "$H/.local/share/x/.b
 printf '{}\n' > "$H/.claude/metadata.json"
 printf '{}\n' > "$H/.pi/agent/metadata.json"
 printf '{}\n' > "$H/.local/share/x/.beads/metadata.json"
-[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
 
 # Projects live under $H/code so ../ walks reach the fake dotdirs.
 mkdir -p "$H/code/main/.beads" "$H/code/sibling" "$H/code/nometa/.beads"
@@ -170,7 +169,6 @@ H="${T}/home-s"
 mkdir -p "$H/.config/rip-cage" "$H/code" "${T}/dotfiles/cl/.beads" "$H/.pi/agent"
 printf '{}\n' > "${T}/dotfiles/cl/.beads/metadata.json"
 ln -s "${T}/dotfiles/cl" "$H/.claude"
-[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
 _dry_run S "../../.claude/.beads"
 _expect_refuse S
 H="$H_SAVE"

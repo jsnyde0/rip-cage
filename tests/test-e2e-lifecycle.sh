@@ -1070,8 +1070,8 @@ fi
 # -----------------------------------------------------------------------------
 # DCG custom-rule integration chain (ADR-025 D1 / rip-cage-hhh.13)
 #
-# Exercises the full chain: .rip-cage.yaml dcg.custom_rule_paths → rc up
-# translate → msb RO-mount over /usr/local/lib/rip-cage/dcg/config.toml
+# Exercises the full chain: a `mounts:` row in the cage config
+# → msb RO-mount over /usr/local/lib/rip-cage/dcg/config.toml
 # → dcg-guard wrapper denies a command the custom rule covers.
 #
 # Uses a dedicated fixture cage so this check is independent of CONTAINER_NAME
@@ -1089,21 +1089,10 @@ _dcg_ws="${DCG_TMP}/e2e-test"
 mkdir -p "$_dcg_ws"
 git -C "$_dcg_ws" init > /dev/null 2>&1
 
-# Write .rip-cage.yaml with dcg.custom_rule_paths pointing at workspace rule pack.
-# HEADS-UP for whoever composes the dcg recipe and un-skips checks 24-25: `rc`
-# reads nothing from .rip-cage.yaml any more (ADR-031 D2 retired the schema), so
-# this declaration is inert and the RO-mount it is supposed to drive will not
-# happen. Re-express the custom-rule mount as a `mounts:` line in the cage config
-# before trusting a green here. Left as-is rather than half-fixed blind: the
-# chain cannot be proven on an image without the recipe (rip-cage-ely4.7.11).
-cat > "${_dcg_ws}/.rip-cage.yaml" << 'RIPCAGEYAML'
-version: 2
-dcg:
-  custom_rule_paths:
-    - .rip-cage/dcg-rules/*.yaml
-RIPCAGEYAML
-
 # Write the sentinel rule pack YAML.
+# HEADS-UP for whoever composes the dcg recipe and un-skips checks 24-25: no
+# config row mounts this pack yet, so add the custom-rule mount as a `mounts:`
+# line in the cage config before trusting a green here (rip-cage-ely4.7.11).
 # Schema: DCG v0.4.0 custom rule pack format (confirmed empirically — see
 # tests/fixtures/ripcage-testsentinel-rule.yaml and rip-cage-hhh.13 report).
 mkdir -p "${_dcg_ws}/.rip-cage/dcg-rules"
