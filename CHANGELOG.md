@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The herdr-pi recipe builds again** (rip-cage-r2rq). Its `herdr integration install pi` step failed with "pi extension directory not found", because the pi recipe points `PI_CODING_AGENT_DIR` at the agent's home. If you copied the recipe, change that line to `PI_CODING_AGENT_DIR=/root/.pi/agent herdr integration install pi`.
 - **The workbench recipe lets `gh` use the GitHub token** (rip-cage-hko3). The `GH_TOKEN` entry in `examples/workbench` allowed only `github.com`, so `gh pr create` was blocked at `api.github.com`. Both hosts are now listed. If you copied the recipe, add `- "api.github.com"` to the `allow:` list of `GH_TOKEN` under `secrets:` in your config, then run `rc up --replace`.
 - **Four host messages name the true cause** (rip-cage-xnoq). `rc test` on a stopped cage says the cage is not running, not that its image lacks the floor probe. `rc doctor` says it could not read the cage's log, not "none observed". `rc build` says `RIP_CAGE_IMAGE_REGISTRY` is empty, not unset. A host-tool declaration error drops UTF-8 C1 control characters too.
 - **Shell history survives a recreate** (rip-cage-r69f.16). Every shipped config mounts an `rc-history-<cage>` volume for it, but zsh wrote to `~/.zsh_history`, which `rc up --replace` wipes. It now writes to the volume. No config change is needed: run `rc build`, then `rc up --replace`. History from before is not carried over. Delete the row to keep history on the cage's own disk.

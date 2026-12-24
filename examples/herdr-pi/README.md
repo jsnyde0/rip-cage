@@ -76,10 +76,9 @@ composing DCG only changes whether a command-level guard runs at all.
 ## D8 open-verification finding
 
 `herdr integration install pi` accepts no output-directory flag — it always
-writes to `<PI_CODING_AGENT_DIR>/extensions/herdr-agent-state.ts`, defaulting
-to `~/.pi/agent/extensions/` when unset (inside this build stage, running as
-root with no override, that resolves to `/root/.pi/agent/extensions/`). This
-recipe runs the CLI first (the file content is 100% herdr-generated — never
+writes to `<PI_CODING_AGENT_DIR>/extensions/herdr-agent-state.ts`. The pi
+recipe sets that variable to the agent's own dir, so this build step overrides
+it with `/root/.pi/agent` for the one command. This recipe runs the CLI first (the file content is 100% herdr-generated — never
 hand-authored) and relocates only the *location* to the cage-owned path. The
 herdr maintainer could close this fully by adding an `--output-dir` flag;
 until then, generate-then-relocate is the correct minimal deviation.
