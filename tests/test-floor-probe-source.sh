@@ -690,6 +690,11 @@ mk_owner 4242 /home/owner; users '[{"name":"agent"}]'; run_reach
 t_fail "declared-user agent" "is agent's"
 mk_owner 4242 /srv/owner; users '[{"name":"owner"}]'; run_reach
 t_fail "declared-user owner" "home /srv/owner is not a direct child of /home"
+# a malformed sibling array must not hide a valid users[] owner (reads as "no user")
+for d in '{"tools":[],"multiplexers":7,"users":[{"name":"owner"}]}' '{"tools":[],"daemons":"x","users":[{"name":"owner"}]}'; do
+  mk_owner 4242 /home/owner; printf '%s\n' "$d" > "$(g /etc/rip-cage/boot.json)"; run_reach
+  t_fail declared-user "cannot read the declared users"
+done
 
 # (3) a planted agent-writable node on the PATH
 mk_owner 4242 /home/owner; users '[{"name":"owner"}]'

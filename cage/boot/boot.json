@@ -3,7 +3,7 @@
     "BOOT DESCRIPTOR — /etc/rip-cage/boot.json (ADR-031 D4). The one declarative",
     "file init reads at boot. JSON, because jq is the base image's only parser and",
     "init already depends on it; JSON has no comment syntax, so this _readme key IS",
-    "the header comment. Every reader ignores unknown keys.",
+    "the header comment. Every reader ignores unknown top-level keys; a users[] entry with an unknown key is refused.",
     "",
     "SCHEMA — five optional top-level arrays; a listed field marked (req) missing or",
     "empty fails loud naming the entry (ADR-001): init exits non-zero for daemons[],",

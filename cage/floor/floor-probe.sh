@@ -671,7 +671,11 @@ if [ -f "$_rc_floor_descriptor" ]; then
     check "declared-user users[]" "fail" "users[] is not a list of {name, paths} with normalised absolute paths — fix the fragment that declares it (rc-boot-merge)"
   fi
   _rc_floor_du_names=$(jq -r '[ ((.daemons // [])[], (.multiplexers // [])[] | objects | .user // empty),
-      ((.users // []) | arrays | .[] | objects | .name | strings) ] | unique | .[]' "$_rc_floor_descriptor" 2>/dev/null || echo "")
+      ((.users // []) | arrays | .[] | objects | .name | strings) ] | unique | .[]' "$_rc_floor_descriptor" 2>/dev/null) || {
+    # A descriptor the probe cannot read must not read as "no declared user".
+    check "declared-user" "fail" "cannot read the declared users from ${_rc_floor_descriptor} — daemons[], multiplexers[] and users[] must each be a list"
+    _rc_floor_du_names=""
+  }
 fi
 if [ -n "$_rc_floor_du_names" ]; then
   _rc_floor_agent_uid=$(id -u 2>/dev/null || echo "")
