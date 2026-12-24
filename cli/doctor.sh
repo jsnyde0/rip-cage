@@ -202,27 +202,22 @@ _doctor_bd_version_compare() {
 
 # _doctor_dead_file_mounts <name>
 #
-# rip-cage-uben: generic dead-handle detection for single-FILE msb `-v`
-# mounts (was a Docker bind mount pre-cutover; same class of mount shape). A
-# host atomic-rename (write tmp + rename over — the standard safe-rewrite
-# idiom) severing the inode a single-file bind mount
-# tracks — the mount listing (`docker inspect` pre-cutover; `msb inspect`
-# now, see `_msb_inspect_json` below) keeps showing the mount, but the
-# in-cage destination path goes ENOENT (dead handle) — is CONFIRMED for the
-# pre-cutover Docker single-file bind shape but UNVERIFIED for msb virtiofs
-# (ADR-010 D4 / ADR-029 "re-verify"; live re-verify tracked in
-# rip-cage-9mbw). Directory-mount coherence under virtiofs was separately
-# measured clean (an inode-changing delete-and-recreate propagated
-# correctly, ~19ms, zero staleness — see
-# docs/2026-07-09-msb-spike-lifecycle.md §8), but that spike exercised a
-# DIRECTORY mount, not this function's single-file shape, so it does not by
-# itself confirm or refute the single-file hazard on msb. This probe exists
-# as the defensive catch regardless of which way that re-verify lands: it
-# does NOT assume the hazard fires on msb, it just checks whether the
-# destination is currently alive. DIRECTORY mounts do NOT have this problem
-# (the dentry re-resolves) — only DIRECTORY-sourced mounts are skipped up
-# front (host source is a dir, no msb-exec probe issued — no stat storm);
-# everything else (regular file, socket, or a host path that no longer
+# rip-cage-uben: generic dead-handle detection for single-FILE msb mounts: the
+# host source is still there but the in-cage path no longer resolves. Docker
+# bind mounts did this whenever a host tool replaced the file by rename (write
+# tmp + mv over), because the mount tracked the old inode.
+#
+# msb on Linux/KVM does NOT (measured 2026-12-24, msb 0.8.5, x86_64,
+# rip-cage-9mbw): after an mv-replace on the host, a running guest reads the
+# new content of a single-file mount at once, `:ro` or not. macOS/HVF is not
+# measured, so the probe stays as a cheap check; it never assumes the hazard,
+# it only asks whether the destination is alive now.
+#
+# DIRECTORY-sourced mounts are skipped up front (no msb-exec probe issued, no
+# stat storm): they recover by themselves. In the same measurement a file
+# replaced by mv inside a mounted directory read as missing (ENOENT) in the
+# guest for about 2 seconds, then as the new content. Everything else (regular
+# file, socket, or a host path that no longer
 # exists at all) gets exactly one msb-exec destination probe
 # (`_msb_exec ... -- test -e`, the probe is msb-side).
 #
