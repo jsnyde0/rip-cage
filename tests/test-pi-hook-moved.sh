@@ -150,6 +150,7 @@ _trust "an empty trust.json is left alone, with a warning" '' '' -
 grep -q 'WARNING: could not write project trust' "${_t}/out" && pass "T the empty file warns" || fail "T the empty file warns" "$(cat "${_t}/out")"
 # The agent dir is a symlink into a mount: only its resolved path names the mount.
 mkdir -p "${_t}/hostdir"; ln -s "${_t}/hostdir" "${_t}/link"
+  # shellcheck disable=SC2016 # the $1 is for the generated script, not this one
 { cat "$PRO"; printf '_rc_mount_holding() { case "$1" in "%s"/*) echo mount;; *) return 1;; esac; }\n' "$(cd "${_t}/hostdir" && pwd -P)"; cat "${_t}/block.sh"; } > "${_t}/run.sh"
 if PI_CODING_AGENT_DIR="${_t}/link" bash "${_t}/run.sh" >"${_t}/out" 2>&1 </dev/null && [[ ! -e "${_t}/hostdir/trust.json" ]]; then
   pass "T an agent dir symlinked into a mount is never written"
