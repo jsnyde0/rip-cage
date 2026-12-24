@@ -96,7 +96,7 @@ _dry_run "$T/cfg/c.yaml" RC_PROTECTED_PATHS="$T/lists/pp"
 _expect_refuse S
 
 echo "=== S2: the check itself follows a symlinked config (called directly) ==="
-if (SCRIPT_DIR="$REPO_ROOT"; RC_PROTECTED_PATHS="$T/lists/pp"; source "${REPO_ROOT}/cli/lib/protected_paths.sh"; \
+if (SCRIPT_DIR="$REPO_ROOT"; export RC_PROTECTED_PATHS="$T/lists/pp"; source "${REPO_ROOT}/cli/lib/protected_paths.sh"; \
     ! _protected_paths_conf_outside_mounts "$T/cfg/c.yaml" "$(printf '%s\t/proj\trw' "$T/proj")" 2>/dev/null); then
   pass "S2 _protected_paths_conf_outside_mounts refuses cfg/c.yaml -> proj/real.yaml with proj mounted"
 else
