@@ -13,12 +13,8 @@
 # forwarding loop already carries them to the child process unmodified.
 #
 # GM_MSB_CREATE_CAPTURE   file path — `msb create` appends "$@" here (one
-#                         arg per line, blank line as separator), then exits
-#                         GM_MSB_CREATE_EXIT (default 1: §3(i) F2's
-#                         deterministic-termination-before-any-live-sandbox-
-#                         code design, msb-side counterpart to
-#                         GM_DOCKER_RUN_CAPTURE/GM_DOCKER_RUN_EXIT).
-# GM_MSB_CREATE_EXIT      override the `msb create` exit code (default 1).
+#                         arg per line), then exits 1 (§3(i) F2: deterministic
+#                         termination before any live-sandbox code).
 #
 # Any invocation this shim does not recognize fails LOUD (nonzero exit +
 # stderr naming the unhandled argv), matching ./docker's discipline.
@@ -55,22 +51,11 @@ case "${1:-}" in
     jq -nc \
       --arg status "$_status" \
       --arg source_path "${GM_DOCKER_LABEL_SOURCE_PATH:-}" \
-      --arg egress_mode "${GM_DOCKER_LABEL_EGRESS_MODE:-}" \
-      --arg egress_override "${GM_DOCKER_LABEL_EGRESS_OVERRIDE:-}" \
-      --arg config_mode "${GM_MSB_LABEL_CONFIG_MODE:-ro}" \
-      --arg symlink_fp "${GM_MSB_LABEL_SYMLINK_FP:-}" \
-      --arg manifest_digest "${GM_MSB_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000fa}" \
       '{
         status: $status,
         config: {
-          manifest_digest: $manifest_digest,
-          labels: (
-            {"rc.source.path": $source_path}
-            + (if ($egress_mode | length) > 0 then {"rc.egress.mode": $egress_mode} else {} end)
-            + (if ($egress_override | length) > 0 then {"rc.egress.config-override": $egress_override} else {} end)
-            + {"rc.config-mode": $config_mode}
-            + (if ($symlink_fp | length) > 0 then {"rc.symlink-follow-fingerprint": $symlink_fp} else {} end)
-          ),
+          manifest_digest: "sha256:0000000000000000000000000000000000000000000000000000000000fa",
+          labels: {"rc.source.path": $source_path, "rc.config-mode": "ro"},
           mounts: []
         }
       }'
@@ -82,7 +67,7 @@ case "${1:-}" in
     if [[ -n "${GM_MSB_CREATE_CAPTURE:-}" ]]; then
       printf '%s\n' "$@" >> "$GM_MSB_CREATE_CAPTURE"
     fi
-    exit "${GM_MSB_CREATE_EXIT:-1}"
+    exit 1
     ;;
 
   exec|start|stop|remove|logs)
@@ -92,10 +77,9 @@ case "${1:-}" in
   image)
     if [[ "${2:-}" == "list" ]]; then
       # _msb_current_image_digest("$IMAGE") reads this -- default digest
-      # matches the inspect handler's default GM_MSB_IMAGE_DIGEST above so
-      # a resume case's stored-vs-current image-drift compare agrees
-      # (no-drift) unless a case explicitly overrides one or the other.
-      jq -nc --arg ref "rip-cage:latest" --arg digest "${GM_MSB_IMAGE_DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000fa}" \
+      # matches the inspect handler's manifest_digest above so a resume
+      # case's stored-vs-current image-drift compare agrees (no drift).
+      jq -nc --arg ref "rip-cage:latest" --arg digest "sha256:0000000000000000000000000000000000000000000000000000000000fa" \
         '[{reference: $ref, digest: $digest}]'
       exit 0
     fi
@@ -115,13 +99,11 @@ case "${1:-}" in
     # same shim reports as absent — an incoherent world, which surfaced as
     # destroy_dry_run_absent flipping from exit 1 to exit 0.
     #
-    # Volumes accompany their cage, so existence defaults to GM_DOCKER_STATE.
-    # GM_MSB_VOLUME_STATE overrides it, which is what makes o5ie's real case
-    # (sandbox already gone, volumes still present) expressible here.
+    # Volumes accompany their cage, so existence follows GM_DOCKER_STATE.
     shift
     case "${1:-}" in
       inspect)
-        if [[ "${GM_MSB_VOLUME_STATE:-${GM_DOCKER_STATE:-absent}}" == "absent" ]]; then
+        if [[ "${GM_DOCKER_STATE:-absent}" == "absent" ]]; then
           exit 1
         fi
         exit 0
@@ -141,17 +123,6 @@ case "${1:-}" in
     ;;
 
   list)
-    # GM_MSB_LIST_NAMES: newline-separated sandbox names for `rc ls`'s
-    # populated case (rip-cage-dcok). Each listed name is inspected via the
-    # SAME single-set GM_DOCKER_STATE/GM_DOCKER_LABEL_* vars the `inspect`
-    # branch above reads -- there is no per-name state, so multi-name lists
-    # all share one status/labels row shape. Default (unset): empty list,
-    # matching every pre-existing case's "no cages" expectation.
-    if [[ -n "${GM_MSB_LIST_NAMES:-}" ]]; then
-      jq -nc --arg names "$GM_MSB_LIST_NAMES" \
-        '[$names | split("\n")[] | select(length > 0) | {name: .}]'
-      exit 0
-    fi
     echo "[]"
     exit 0
     ;;

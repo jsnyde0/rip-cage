@@ -280,7 +280,7 @@ rm -f "$HOME/.claude/skills/broken-link"
 echo "=== D: the real create argv holds no rc-generated projection or symlink-parent -v row ==="
 mk_conf "$T/conf/d.yaml"
 : > "$LOG"
-(cd "$T/cwd" && GM_MSB_CREATE_CAPTURE="$T/create.argv" "$RC" --output json up --conf "$T/conf/d.yaml" "$T/ws" >/dev/null 2>&1)
+(cd "$T/cwd" && "$RC" --output json up --conf "$T/conf/d.yaml" "$T/ws" >/dev/null 2>&1)
 # the fake runtime records calls; the create argv is in the log
 if grep -q '^msb create' "$LOG"; then
   _create=$(grep '^msb create' "$LOG")
