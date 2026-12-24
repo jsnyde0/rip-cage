@@ -27,6 +27,9 @@ name: Live-cage tier (Linux x86_64 / KVM)
 #     test-doctor-runnability.sh                      host `bd` on PATH
 #     test-msb-lifecycle-cockpit-reregistration.sh    an image carrying the examples/herdr recipe (RC_TEST_IMAGE)
 #
+# A mixed file (host checks plus live blocks gated on RC_HOST_ONLY) may be in
+# the subset without being in NEEDS_CONTAINER: test-multiplexer-composable.sh.
+#
 # A subset file that self-skips whole-file FAILS the job
 # (RC_TEST_EXPECT_NO_SKIP = the whole subset): a live proof that quietly
 # skipped is the gap this job exists to close. Partial skips inside a PASS
@@ -81,7 +84,8 @@ jobs:
         # A live file added to NEEDS_CONTAINER and forgotten here would run
         # nowhere on a schedule -- the gap rip-cage-1as6.6 found. Fails before
         # any build if a file is in neither LIVE_SUBSET nor this header's named
-        # exclusions, in both, or listed here but absent from NEEDS_CONTAINER.
+        # exclusions, in both, or listed here but unknown: a subset file must be
+        # registered in the driver, an exclusion must be in NEEDS_CONTAINER.
         run: |
           nc="$(awk '/^NEEDS_CONTAINER=\(/{on=1; next} on && /^\)/{exit} on' tests/run-host.sh \
                 | grep -oE '^[[:space:]]*"[^"]+"' | tr -d ' "' | sort)"
@@ -93,8 +97,10 @@ jobs:
           [ -z "$both" ] || { echo "::error::in both LIVE_SUBSET and the exclusions: $both"; bad=1; }
           nowhere="$(comm -23 <(echo "$nc") <(sort -u <(echo "$sub"; echo "$exc")))"
           [ -z "$nowhere" ] || { echo "::error::NEEDS_CONTAINER file in neither list: $nowhere"; bad=1; }
-          stray="$(comm -13 <(echo "$nc") <(sort -u <(echo "$sub"; echo "$exc")))"
-          [ -z "$stray" ] || { echo "::error::listed here but not in NEEDS_CONTAINER: $stray"; bad=1; }
+          reg="$(bash tests/run-host.sh --list | sort -u)"
+          [ -n "$reg" ] || { echo "::error::run-host.sh --list came back empty"; exit 1; }
+          stray="$(comm -13 <(echo "$reg") <(echo "$sub"); comm -13 <(echo "$nc") <(echo "$exc"))"
+          [ -z "$stray" ] || { echo "::error::LIVE_SUBSET file the driver does not register, or exclusion not in NEEDS_CONTAINER: $stray"; bad=1; }
           echo "NEEDS_CONTAINER=$(wc -l <<<"$nc") subset=$(wc -l <<<"$sub") excluded=$(wc -l <<<"$exc")"
           exit "$bad"
 

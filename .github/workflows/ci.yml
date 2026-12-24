@@ -148,10 +148,8 @@ jobs:
         #   test-guest-file-covers.sh G6    needs `unshare -rm`; ubuntu-latest
         #     restricts unprivileged user namespaces (AppArmor).
         #   test-host-tool-gatekeeper.sh uid-0 case  same `unshare -r` need.
-        #   test-scratch-cage-cleanup.sh (whole file)  needs alpine cached in
-        #     msb; a `msb pull alpine` step would turn the SKIP into real VM
-        #     boots on the runner, which no CI run has exercised, so it is
-        #     left accepted until someone verifies that on a branch.
+        #   test-scratch-cage-cleanup.sh cases 1-5  start real sandboxes, which
+        #     --host-only never does (ADR-013 D6). Cases 6-7 run here.
         #   test-update-formula-sha.sh F6   no local tag v<release> in a CI
         #     checkout.
         env:
