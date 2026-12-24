@@ -173,7 +173,7 @@ _container_multiplexer() {
 }
 
 
-# _container_mux_hook_cmd <name> <hook> [<cage_name>]
+# _container_mux_hook_cmd <name> <hook> <cage_name>
 #
 # Resolve one multiplexer hook to the shell command that runs it, out of the
 # cage's boot descriptor (/etc/rip-cage/boot.json, ADR-031 D4). Prints the
@@ -181,11 +181,7 @@ _container_multiplexer() {
 #
 #   name:  multiplexer name (a name declared in the descriptor's multiplexers[])
 #   hook:  start | attach | exec | new_session | teardown
-#   cage_name: (optional) running cage, for host-side callers such as rc up.
-#              Present -> the descriptor is read INSIDE the cage via msb exec.
-#              Absent   -> the LOCAL file is read (in-cage callers, and
-#                          host-tier unit tests pointing RC_BOOT_DESCRIPTOR at a
-#                          temp descriptor with no cage anywhere).
+#   cage_name: running cage; the descriptor is read INSIDE it via msb exec.
 #
 # Behavior, unchanged in contract from the baked-registry resolver this replaces
 # (rip-cage-61al.2): the multiplexer not being declared at all is FAIL LOUD
@@ -205,31 +201,24 @@ _container_mux_hook_cmd() {
     echo "Error: _container_mux_hook_cmd: hook name is required." >&2
     return 1
   fi
+  if [[ -z "$_cmhc_cage" ]]; then
+    echo "Error: _container_mux_hook_cmd: cage name is required." >&2
+    return 1
+  fi
 
-  local _cmhc_desc_path="${RC_BOOT_DESCRIPTOR:-/etc/rip-cage/boot.json}"
+  # As guest root, PATH-proof, always (rip-cage-sk79 D4, rip-cage-sk79.5.8):
+  # this read decides which user rc up attaches as, and runs while agent
+  # processes are alive, so it reads the root-owned baked file through an
+  # absolute /bin/cat that no /.msb/scripts plant can shadow.
+  local _cmhc_desc_path=/etc/rip-cage/boot.json
   local _cmhc_json=""
-  if [[ -n "$_cmhc_cage" ]]; then
-    # As guest root, PATH-proof, always (rip-cage-sk79 D4, rip-cage-sk79.5.8):
-    # this read decides which user rc up attaches as, and runs while agent
-    # processes are alive, so it reads the root-owned baked file through an
-    # absolute /bin/cat that no /.msb/scripts plant can shadow.
-    _cmhc_desc_path=/etc/rip-cage/boot.json
-    if ! _cmhc_json=$(_msb_exec_root "$_cmhc_cage" -- /bin/cat "$_cmhc_desc_path" 2>/dev/null); then
-      echo "Error: could not read the boot descriptor ${_cmhc_desc_path} in cage '${_cmhc_cage}' (ADR-001 fail-loud). Check \`msb inspect ${_cmhc_cage}\` and the image it was created from." >&2
-      return 1
-    fi
-  else
-    if [[ ! -f "$_cmhc_desc_path" ]]; then
-      echo "Error: no boot descriptor at ${_cmhc_desc_path} (ADR-001 fail-loud)." >&2
-      return 1
-    fi
-    _cmhc_json=$(cat "$_cmhc_desc_path")
+  if ! _cmhc_json=$(_msb_exec_root "$_cmhc_cage" -- /bin/cat "$_cmhc_desc_path" 2>/dev/null); then
+    echo "Error: could not read the boot descriptor ${_cmhc_desc_path} in cage '${_cmhc_cage}' (ADR-001 fail-loud). Check \`msb inspect ${_cmhc_cage}\` and the image it was created from." >&2
+    return 1
   fi
 
   if ! jq -e --arg n "$_cmhc_name" '(.multiplexers // []) | any(.name == $n)' <<<"$_cmhc_json" >/dev/null 2>&1; then
-    local _cmhc_where="$_cmhc_desc_path"
-    [[ -n "$_cmhc_cage" ]] && _cmhc_where="${_cmhc_desc_path} in cage ${_cmhc_cage}"
-    echo "Error: multiplexer '${_cmhc_name}' is not declared in ${_cmhc_where} — the image was built without it (ADR-001 fail-loud). Add a multiplexers[] entry to the descriptor fragment your Dockerfile merges, then rebuild." >&2
+    echo "Error: multiplexer '${_cmhc_name}' is not declared in ${_cmhc_desc_path} in cage ${_cmhc_cage} — the image was built without it (ADR-001 fail-loud). Add a multiplexers[] entry to the descriptor fragment your Dockerfile merges, then rebuild." >&2
     return 1
   fi
 
