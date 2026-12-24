@@ -171,11 +171,13 @@ else
 fi
 
 # Static: both cmd_up paths (dry-run + real) keep the catch-all fail-loud arm
-state_unsupported_count=$(grep -c '"CONTAINER_STATE_UNSUPPORTED"' <<<"$cmd_up_slice" || true)
+# The refusal text and code live in one helper (rip-cage-r69f.17); each path must
+# call it and then stop, since in text mode the helper itself does not exit.
+state_unsupported_count=$(grep -A1 '^ *_up_refuse_unrecognized_state ' <<<"$cmd_up_slice" | grep -c '^ *return 1$' || true)
 if [[ "$state_unsupported_count" -ge 2 ]]; then
-  pass "CONTAINER_STATE_UNSUPPORTED catch-all present on both cmd_up paths ($state_unsupported_count)"
+  pass "unrecognized-state refusal, then return 1, on both cmd_up paths ($state_unsupported_count)"
 else
-  fail "CONTAINER_STATE_UNSUPPORTED only referenced $state_unsupported_count times in cmd_up; expected >= 2 (dry-run + real catch-all)"
+  fail "unrecognized-state refusal followed by return 1 found $state_unsupported_count times in cmd_up; expected >= 2 (dry-run + real catch-all)"
 fi
 
 # The two cmd_ls egress-normalization assertions that lived here -- "legacy"
