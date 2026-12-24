@@ -102,8 +102,34 @@ Without it, a fresh cage's `rc up` attach opens on herdr's onboarding screen
 until someone presses Enter once. The modal is decided when the in-cage herdr
 server starts, so the line is expected to take effect at the cage's next boot
 (`rc up` on a stopped cage, or `rc up --replace`), not on a cage already showing
-it (inferred from the modal being server-side; not measured in a cage). This is
-your composition: rc and init never write herdr's config.
+it (inferred from the modal being server-side; not measured in a cage). If you
+create that file yourself, add the two update-check lines from the next section
+too.
+
+## Update checks: no requests to herdr.dev
+
+On start, herdr fetches an update manifest and an agent-detection manifest from
+herdr.dev, which the cage's default-deny egress blocks. herdr is bumped by a
+rebuild, so before `herdr server` the `start` hook writes
+`~/.config/herdr/config.toml` with:
+
+```toml
+[update]
+version_check = false
+manifest_check = false
+```
+
+It writes only when no `config.toml` exists there (a dangling symlink counts as
+existing). The file has no `onboarding` key, so the first-run screen still
+appears; dismissing it, herdr adds `onboarding = false` and keeps the table. If
+the write fails, the hook prints a `[rip-cage] WARNING` and starts the server
+anyway.
+
+**If you already have a `config.toml`, the hook never changes it: add
+`version_check = false` and `manifest_check = false` under `[update]`
+yourself.** That includes a state directory from an earlier boot of this recipe
+where herdr saved its own `onboarding = false`. `rc` and init never write
+herdr's config; only this recipe's hook does, and only in that no-file case.
 
 ## Session variable: `RC_SESSION_NAME`
 
