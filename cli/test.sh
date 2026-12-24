@@ -19,7 +19,8 @@
 # 1 when the probe IS present.
 #
 # An image with no probe is an image whose floor is unverified, so this is a FAIL
-# and not a skip -- same posture init takes at boot.
+# and not a skip -- same posture init takes at boot. Any failing exec takes this
+# path, a stopped cage or an msb error too: the line then names the wrong cause.
 _test_floor_probe_missing_line() {
   local _name="$1"
   if _msb_exec "$_name" -- /usr/bin/test -x /usr/local/lib/rip-cage/floor-probe.sh >/dev/null 2>&1; then
@@ -45,6 +46,12 @@ _test_suite_exec() {
   _msb_exec "$_name" ${_env[@]+"${_env[@]}"} -- /bin/bash "/usr/local/lib/rip-cage/${_suite}"
 }
 
+# _test_ht_counts JSON -- "N tool(s)/M verb(s)" from a [[tool,[verbs]]] array, or
+# "unreadable" when it is not one. Counts only: rc names no tool (ADR-005 D12).
+_test_ht_counts() {
+  jq -r '"\(length) tool(s)/\([.[][1] | length] | add // 0) verb(s)"' <<<"${1:-}" 2>/dev/null || echo unreadable
+}
+
 # _test_host_tools_host_half NAME -- the declared arm's host-side check (ADR-032
 # D7 (a)): the client's list, taken through rc test's own exec at the absolute
 # path, names the same tools and verbs as <state>/tools.json -- what the RUNNING
@@ -52,12 +59,6 @@ _test_suite_exec() {
 # drift, not a test failure). Retries on busy for up to 30 s (RC_TEST_LIST_BUSY_SECS
 # shortens it for the hermetic test). Prints PASS/FAIL lines naming no tool or
 # verb; returns 1 on a FAIL. Calls no declared verb and stops nothing.
-# _test_ht_counts JSON -- "N tool(s)/M verb(s)" from a [[tool,[verbs]]] array, or
-# "unreadable" when it is not one. Counts only: rc names no tool (ADR-005 D12).
-_test_ht_counts() {
-  jq -r '"\(length) tool(s)/\([.[][1] | length] | add // 0) verb(s)"' <<<"${1:-}" 2>/dev/null || echo unreadable
-}
-
 _test_host_tools_host_half() {
   local _name="$1" _sd _tj _out _rc _i=0 _max=30
   local _jq_listed='[.result.tools // {} | to_entries[] | [.key, (.value | keys)]] | sort'

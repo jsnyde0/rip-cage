@@ -27,10 +27,8 @@ trap 'exit 100' TERM INT HUP PIPE
 # to every hook. Unset is a floor bug, so refuse the boot (set -u does it, loudly).
 : "${CAGE_HOST_ADDR:?CAGE_HOST_ADDR not exported by init}"
 
-# debt: _rc_mount_holding is a copy of init-rip-cage.sh's helper (each hook is its own
-# process and may not source init); _rc_leave_mounted lives only here now. Ceiling: two
-# copies of _rc_mount_holding to keep in step (the other is in examples/pi/init.d/20-pi;
-# init's own copy is gone). Upgrade trigger: a third hook needing it, then a shared floor
+# debt: _rc_mount_holding has a second copy in examples/pi/init.d/20-pi (each hook is its
+# own process and may not source another). Ceiling: two copies to keep in step. Upgrade trigger: a third hook needing it, then a shared floor
 # helper is considered.
 
 # ~/.claude and ~/.claude-state, when msb creates them root-owned for a mount, are handed
@@ -40,8 +38,8 @@ trap 'exit 100' TERM INT HUP PIPE
 # _rc_mount_holding PATH: prints the nearest mountpoint at PATH or at one of
 # its ancestors below "/", and returns 0; returns 1 when none is. A path under
 # such a mount may be a HOST directory, and init must never delete or replace
-# one (rip-cage-f08b). /proc/mounts field 2, same predicate as _is_mountpoint
-# below.
+# one (rip-cage-f08b). /proc/mounts field 2, compared raw: a path with an
+# octal escape there (a space, say) does not match.
 _rc_mount_holding() {
   local _p="$1"
   while [ -n "$_p" ] && [ "$_p" != "/" ]; do
@@ -162,7 +160,7 @@ if [ "$_rc_settings_cage_local" = 1 ]; then
     /etc/rip-cage/preference-keys ~/.claude/settings.json
 fi
 
-# 2. Copy CLAUDE.md files (skip if source missing or empty)
+# 2. Copy the global CLAUDE.md (an empty file when the source is missing or empty)
 mkdir -p ~/.claude
 _rc_claude_md_cage_local=1
 _rc_leave_mounted /home/agent/.claude/CLAUDE.md && _rc_claude_md_cage_local=0

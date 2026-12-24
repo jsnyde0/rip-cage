@@ -5,7 +5,7 @@
 # rip-cage-n7kw.11, by cage/Dockerfile too (stock rip-cage:latest behaves as before).
 #
 # It does what init-rip-cage.sh and the pi boot fragment's tools[].init used to do for pi:
-# create ~/.pi/agent (container-local, ADR-019 D1) and hand it to the agent, create its
+# create ~/.pi/agent (container-local, ADR-019 D1; rc hands it to the agent), create its
 # extensions/ dir (herdr's `integration install pi` writes into it but does not create it,
 # rip-cage-fwp3), log where the cage-topology doc is, link the host's staged pi substrate
 # (.rc-context/pi-*) into it, and refuse the boot (exit 100) when `pi` is not in the image.

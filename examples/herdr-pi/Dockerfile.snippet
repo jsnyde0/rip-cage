@@ -4,10 +4,10 @@
 # to run `herdr integration install pi`) and AFTER examples/dcg/Dockerfile.snippet
 # (needs dcg-gate.ts already baked at /etc/rip-cage/pi/dcg-gate.ts).
 #
-# IMPORTANT: when composing this recipe, DROP the final two lines of BOTH
-# examples/herdr/Dockerfile.snippet and examples/dcg/Dockerfile.snippet — the
-# `COPY boot-fragment.json ... / RUN rc-boot-merge ...` pair each of those
-# snippets ends with. This recipe's own boot-fragment.json below is the ONE
+# IMPORTANT: when composing this recipe, DROP from BOTH
+# examples/herdr/Dockerfile.snippet and examples/dcg/Dockerfile.snippet the
+# `COPY boot-fragment.json ... / RUN rc-boot-merge ...` pair just before each
+# one's closing `USER agent`. This recipe's own boot-fragment.json below is the ONE
 # merge that declares both the herdr multiplexer AND pi's combined launch
 # line. Running the other two recipes' own merges first is wasted work and
 # only conditionally harmless: this merge replaces "pi" wholesale, but

@@ -15,8 +15,9 @@
 # thing an extension Dockerfile can change; the mount side and the egress side
 # are msb config `rc up` emits before the cage exists (ADR-031 D5(a)/(d)).
 #
-# WHERE IT RUNS IN INIT, AND WHY THAT IS SAFE. It runs BEFORE init section 1,
-# the block that chowns the bind-mounted dirs. That is deliberate and it costs
+# WHERE IT RUNS, AND WHY THAT IS SAFE. `rc up` runs it BEFORE own-dir, the
+# guest-root step that hands the boot descriptor's owned_dirs to their users,
+# and init runs it again before anything else. Running before own-dir costs
 # nothing, because NO CHECK BELOW STATS ANYTHING UNDER THE MOUNTED HOME. The
 # settings-template check reads the image's baked /etc/rip-cage/settings.json,
 # not the runtime copy in the agent's home, precisely so the probe never has to
@@ -49,8 +50,8 @@
 #                            baked by the `/etc/sudoers.d/agent`
 #                            line in the same RUN as `useradd` in cage/Dockerfile — no wildcard, and
 #                            nothing a second /etc/sudoers.d file added.
-#   guard-file <path>        Each root-owned floor artifact is root-owned AND
-#                            carries no group/other write bit. Owner alone is
+#   guard-file <path>        Each floor artifact listed at _rc_floor_guard_paths
+#                            is root-owned AND carries no group/other write bit. Owner alone is
 #                            not enough: a chmod o+w on a root-owned file leaves
 #                            it agent-writable and passed the old owner-only
 #                            check (rip-cage-ely4.15). Paths and their lines are
@@ -92,6 +93,10 @@
 #                            COPY (the in-cage client) and the `tool-launch-wrapper`
 #                            COPY + RUN loop (the generic launch wrapper) in cage/Dockerfile. The tool names come from the boot
 #                            descriptor, so this file names no tool (ADR-005 D12).
+#   owned-dirs               Every owned_dirs[] entry of the boot descriptor names
+#                            a non-root user and a path strictly under that
+#                            user's home, so rc's own-dir step cannot be told to
+#                            hand over anything else (rip-cage-sk79.3).
 #   git-hooks-deny           The baked settings template, when present, still
 #                            denies writes to .git/hooks. The `COPY cage/agent/settings.json
 #                            /etc/rip-cage/settings.json` line in a recipe's Dockerfile.snippet
@@ -356,6 +361,12 @@ fi
 #   /usr/local/lib/rip-cage/floor-probe.sh     `COPY cage/floor/floor-probe.sh`: this probe itself
 #   /usr/local/lib/rip-cage/daemon-lib.sh      `COPY cage/init/daemon-lib.sh`: daemon code init and declared users run (rip-cage-sk79.5.4)
 #   /usr/local/lib/rip-cage/run-declared       `COPY cage/init/run-declared`: the declared-user supervisor (rip-cage-sk79.5.7)
+#   /usr/local/lib/rip-cage/as-agent.sha256    written by the as-agent RUN: the hash pane-helper compares against
+#   /etc/ssh/ssh_known_hosts, /etc/ssh/ssh_config.d/00-rip-cage.conf   the pinned github.com key and strict mode (see ssh-host-key-pin)
+#
+# Root-owned in the image but NOT checked here: tool-launch-wrapper, rc-wrap-tool
+# and rc-boot-merge. path-resolution covers where the wrapper's names resolve,
+# not its mode bits; the other two run only while an image is being built.
 #
 # Paths a composed recipe provisions — checked only when present, because a
 # minimal cage has none of them and that is a valid cage, not a broken one.

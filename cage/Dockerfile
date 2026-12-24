@@ -158,7 +158,7 @@ RUN mkdir -p /etc/rip-cage \
 
 # Canonical in-guest "inside the cage" marker (ADR-002 D14, rip-cage-r5f9):
 # root-owned, root:root 0444, like cage-env above. The whole point is injection-resistance: the agent's sudo grant is
-# scoped (see the sudoers.d/agent line below) and cannot touch a root-owned
+# scoped (see the sudoers.d/agent line above) and cannot touch a root-owned
 # /etc/ file, so this is unforgeable by a prompt-injected agent trying to
 # convince a tool it's on the host. Replaces the retired /.dockerenv check
 # (absent in msb guests — no Docker runtime in-guest at all).
@@ -369,7 +369,7 @@ COPY examples/claude/claude-session-wrapper.sh /usr/local/lib/rip-cage/claude-se
 RUN chown root:root /usr/local/lib/rip-cage/claude-session-wrapper.sh \
     && chmod 0755 /usr/local/lib/rip-cage/claude-session-wrapper.sh
 
-# Cage-topology doc, surfaced via a reference in ~/.claude/CLAUDE.md.
+# Cage-topology doc; the init hook appends it to ~/.claude/CLAUDE.md.
 COPY examples/claude/cage-claude.md /etc/rip-cage/cage-claude.md
 RUN mkdir -p /etc/rip-cage \
     && chown root:root /etc/rip-cage/cage-claude.md && chmod 0644 /etc/rip-cage/cage-claude.md

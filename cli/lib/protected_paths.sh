@@ -793,18 +793,15 @@ _beads_redirect_refusal() {
 # directory hands the agent inside the cage an edit on the file that decides
 # what the next cage mounts -- which makes every other rule here advisory.
 #
-# The protected-paths LIST FILE is the fourth D5(a) input and gets the same
-# treatment structurally rather than by a check: _protected_paths_resolve only
-# ever looks at rc's own install directory or the operator's host config
-# directory, never at a path derived from the cage config.
+# The list files get the same check in the body: the protected-paths list (the
+# fourth D5(a) input), projection-rows and agent-config-paths.
 #
 # rip-cage-ely4.7.17 fix round 4: the secrets directory (the fifth D5(a)
 # input) moved OUT of this function into its own
 # _protected_paths_conf_secrets_dir_mount below, with its own JSON error code
 # (SECRETS_DIR_INSIDE_MOUNT, cli/up.sh) -- fix round 3 folded it in here under
 # the shared CAGE_CONFIG_INSIDE_MOUNT code, which meant a caller could not
-# tell the two refusals apart. This function is back to checking only the
-# config-location case, its original scope.
+# tell the two refusals apart.
 # --------------------------------------------------------------------------
 _protected_paths_conf_outside_mounts() {
   local _conf="$1"

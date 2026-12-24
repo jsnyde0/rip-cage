@@ -30,7 +30,7 @@ fi
 
 # --- Diagnostic: server mode but no usable port (ADR-007 D7) ---
 # If BEADS_DOLT_SERVER_MODE=1 but BEADS_DOLT_SERVER_PORT is missing/0,
-# bd will dial host.docker.internal:0 and fail with a confusing timeout.
+# bd will dial port 0 on the host and fail with a confusing timeout.
 # Emit a clear diagnostic to stderr before invoking bd-real so the caller
 # gets actionable info. Skip for trivially-safe commands that don't need the db.
 # `:-0` default covers unset/empty and literal "0" in a single comparison.
