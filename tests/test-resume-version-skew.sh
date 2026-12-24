@@ -75,7 +75,7 @@ chmod +x "${STUB_DIR}/msb" "${STUB_DIR}/docker"
 mkdir -p "${TEST_HOME}/.config/rip-cage"
 TEST_WS="${TEST_HOME}/workspace"; mkdir -p "$TEST_WS"
 
-RC_ERR="" RC_EXIT=0 RC_LOG=""
+RC_OUT="" RC_ERR="" RC_EXIT=0 RC_LOG=""
 run_up() { # $1 state  $2 image label  [$3 = "unknown" to run a VERSION-less rc tree]
   RC_LOG=$(mktemp "${TEST_HOME}/rc-skew-log-XXXXXX")
   local _conf _sha _errfile _rc="$RC"
@@ -94,9 +94,9 @@ run_up() { # $1 state  $2 image label  [$3 = "unknown" to run a VERSION-less rc 
   PATH="${STUB_DIR}:${PATH}" HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" \
     RC_CAGE_CONF="$_conf" SKEW_LOG="$RC_LOG" SKEW_STATE="$1" SKEW_LABEL="$2" SKEW_IMG="$IMG" \
     SKEW_WS="$TEST_WS" SKEW_CONF_SHA="$_sha" \
-    "$_rc" up --dry-run "$TEST_WS" >/dev/null 2>"$_errfile" </dev/null
+    "$_rc" up --dry-run "$TEST_WS" >"${_errfile}.out" 2>"$_errfile" </dev/null
   RC_EXIT=$?
-  RC_ERR=$(cat "$_errfile"); rm -f "$_errfile"
+  RC_OUT=$(cat "${_errfile}.out"); RC_ERR=$(cat "$_errfile"); rm -f "$_errfile" "${_errfile}.out"
 }
 
 NEWER="9.9.9"
@@ -123,7 +123,7 @@ else
 fi
 
 run_up running ""
-if ! grep -qi "version skew" <<<"$RC_ERR"; then pass S6 "absent label is silent"; else fail S6 "absent label" "$RC_ERR"; fi
+if [[ "$RC_EXIT" -eq 0 ]] && grep -q "^Would attach container " <<<"$RC_OUT" && ! grep -qi "version skew" <<<"$RC_ERR"; then pass S6 "absent label is silent"; else fail S6 "absent label" "exit=$RC_EXIT stdout=$RC_OUT stderr=$RC_ERR"; fi
 
 run_up running "$NEWER" unknown
 if grep -qi "version skew" <<<"$RC_ERR" && grep -qi "unknown" <<<"$RC_ERR" && grep -qF "$NEWER" <<<"$RC_ERR"; then

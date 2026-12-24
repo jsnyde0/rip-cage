@@ -282,7 +282,7 @@ run_up -- up --conf "$CONF" "$T/ws"
 if [[ "$EX" -eq 0 && "$OUT" == *'host-tool declaration changed; takes effect on `rc up --replace`'* && "$(gk_pid)" == "$G1" ]] && alive "$G1" && [[ "$(listed)" != *newverb* ]]; then pass "E1: a changed file prints the --replace line and keeps the live pid (${G1})"; else fail "E1: ex=${EX} pid=$(gk_pid) ${OUT}"; fi
 mk_decl "$DECL"
 run_up -- up --conf "$CONF" "$T/ws"
-if [[ "$OUT" != *"takes effect"* ]]; then pass "E1b: an unchanged file prints nothing"; else fail "E1b: ${OUT}"; fi
+if [[ "$EX" -eq 0 && "$OUT" == *"is running (multiplexer=none)"* && "$OUT" != *"takes effect"* ]]; then pass "E1b: an unchanged file prints nothing"; else fail "E1b: ex=${EX} ${OUT}"; fi
 # presence drift: added
 mk_inspect Running absent
 run_up -- up --conf "$CONF" "$T/ws"
