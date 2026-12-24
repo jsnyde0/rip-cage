@@ -366,7 +366,15 @@ _host_tools_load() {
     _host_tools_fail "${_file}" "(declaration file)" "the declaration file resolves to ${_fres}, inside mount source ${_fsrc}"
     return 1
   fi
-  for _fres in ${_PP_LINKS[@]+"${_PP_LINKS[@]}"}; do
+  # rc up finds the declaration beside the config, so the links on the way to the
+  # config as spelled count too. The config's own check knows only the mounts it
+  # declares, not the ones an existing cage still has (rip-cage-r69f.51).
+  local _links=(${_PP_LINKS[@]+"${_PP_LINKS[@]}"})
+  if [[ -n "${_UP_CONF_SPELLED:-}" ]]; then
+    _protected_paths_walk_path "${_UP_CONF_SPELLED}" >/dev/null || true
+    _links+=(${_PP_LINKS[@]+"${_PP_LINKS[@]}"})
+  fi
+  for _fres in ${_links[@]+"${_links[@]}"}; do
     if _fsrc="$(_host_tools_mount_hit "${_fres}")"; then
       _host_tools_fail "${_file}" "(declaration file)" "the path to the declaration file goes through the symlink ${_fres}, inside mount source ${_fsrc}; the cage could re-aim it"
       return 1

@@ -3416,9 +3416,9 @@ _up_preflight_config() {
   # refusals; split back into two calls with their own JSON error codes so a
   # caller can tell "the config sits inside its own mount" apart from "a
   # mount exposes the secrets dir".
-  local _up_conf_spelled
-  _up_conf_spelled=$(_up_resolve_conf "$path" "$_conf_name" spelled) || _up_conf_spelled="$_UP_CAGE_CONF"
-  if ! _protected_paths_conf_outside_mounts "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_conf_spelled"; then
+  # Global: _host_tools_load judges its links too, at every check site.
+  _UP_CONF_SPELLED=$(_up_resolve_conf "$path" "$_conf_name" spelled) || _UP_CONF_SPELLED="$_UP_CAGE_CONF"
+  if ! _protected_paths_conf_outside_mounts "$_UP_CAGE_CONF" "$_up_mount_rows" "$_UP_CONF_SPELLED"; then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} sits inside a location it mounts into the cage (see stderr)" "CAGE_CONFIG_INSIDE_MOUNT"
     exit 1
   fi

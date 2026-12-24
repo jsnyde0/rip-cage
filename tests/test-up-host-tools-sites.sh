@@ -354,6 +354,20 @@ mk_inspect Running present "$T/ws"
 run_up -- up --conf "$T/conf/a.yaml" "$T/ws"
 if [[ "$EX" -eq 0 && "$OUT" == *"is running"* ]] && ! has_call "start" && ! has_call "create"; then pass "D4: control: running cage, recorded mounts clear: rc up attaches (exit 0, no start, no create)"; else fail "D4 running: ${OUT}"; calls | sed 's/^/    /'; fi
 
+# D7 (rip-cage-r69f.51): the config is named through a symlink in a folder this
+# config no longer mounts but the existing cage still does. The cage can re-aim
+# that link, and with it the declaration beside the config.
+mkdir -p "$T/old"; ln -s "$T/conf" "$T/old/conf"
+mk_inspect Stopped present "$T/ws" "$T/old"
+run_up -- up --conf "$T/old/conf/a.yaml" "$T/ws"
+assert_refused "D7: stopped cage, config named through a symlink in a recorded mount: not started" "start|exec|create|remove" "Error:" "$T/old/conf" "nothing was started"
+mk_inspect Running present "$T/ws" "$T/old"
+run_up -- up --conf "$T/old/conf/a.yaml" "$T/ws"
+assert_refused "D7: running cage, same link: not attaching" "start|exec|create|remove" "Error:" "$T/old/conf" "not attaching"
+mk_inspect Stopped present "$T/ws"
+run_up -- up --conf "$T/old/conf/a.yaml" "$T/ws"
+if [[ "$EX" -eq 0 ]] && has_call "start"; then pass "D7: control: same link, its folder in no recorded mount: started"; else fail "D7 control: ${OUT}"; fi
+
 # JSON code
 mk_inspect Stopped present "$T/ws" "$T/bin"
 : > "$LOG"
