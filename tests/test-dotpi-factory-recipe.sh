@@ -191,6 +191,20 @@ for sub in public/tools agent; do
     fail "T5 README mounts dotpi/${sub} read-only" "line missing"
   fi
 done
+# rip-cage-5bwq: the trees dotpi's links resolve into. Host skill links point
+# into public/skills; two agent/extensions entries link on into public/adapters.
+for sub in public/skills public/adapters; do
+  if grep -qF "\"<DOTPI>/${sub}:<DOTPI_DIR>/${sub}:ro\"" "$README"; then
+    pass "T5 README mounts dotpi/${sub}, a tree dotpi's links resolve into"
+  else
+    fail "T5 README mounts dotpi/${sub}" "line missing"
+  fi
+done
+if grep -qF 'needs those two trees and nothing else' "$README"; then
+  fail "T5 README prose does not call two trees enough" "it still does"
+else
+  pass "T5 README prose does not call two trees enough"
+fi
 # shellcheck disable=SC2016 # the backticks are literal markdown, not command substitution
 readme_default=$(grep -oE '`/home/agent/[^`]+`, the default' "$README" | sed -E 's/^`([^`]+)`.*/\1/')
 if [[ -n "$dotpi_dir" && "$readme_default" == "$dotpi_dir" ]]; then

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The dotpi-factory recipe also mounts `public/skills` and `public/adapters`** (rip-cage-5bwq). dotpi's skills and two of its pi extensions moved there, so a cage with only the old lines gets dangling links. Add the two lines from the recipe's README to your config, then run `rc up --replace`.
 - **The dotpi-factory recipe links dotpi's CLIs from `public/tools/`** (rip-cage-53ac). dotpi moved `grants`, `seat`, `mail`, `dispatch` and `pacemaker` out of `scripts/`. If you built an image from this recipe: paste the current snippet into your Dockerfile, rebuild, change the config's `<DOTPI>/scripts` mount line to `<DOTPI>/public/tools`, and run `rc up --replace`. Do it before dotpi drops its transition links, or the CLIs in the cage dangle.
 
 ## [0.16.0] - 2026-12-18

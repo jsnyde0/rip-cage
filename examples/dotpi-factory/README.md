@@ -90,7 +90,10 @@ in step 2, and `<CAGE-NAME>` with your cage's name.
 mounts:
   # dotpi code, read-only, at the path the CLI symlinks and skill symlinks expect.
   - "<DOTPI>/public/tools:<DOTPI_DIR>/public/tools:ro"
+  - "<DOTPI>/public/skills:<DOTPI_DIR>/public/skills:ro"
+  # pi extensions; two of them link on into public/adapters.
   - "<DOTPI>/agent:<DOTPI_DIR>/agent:ro"
+  - "<DOTPI>/public/adapters:<DOTPI_DIR>/public/adapters:ro"
 
   # Factory state, cage-local, on named volumes so it survives a recreate.
   - named: "dotpi-grants-<CAGE-NAME>"
@@ -110,10 +113,14 @@ mounts:
     create: ensure-exists
 ```
 
-**Mount only `public/tools/` and `agent/`, never the whole checkout.** The cage
-needs those two trees and nothing else in the checkout. (A read-only mount of
-the whole checkout would boot: rc covers its protected `.env` from inside the
-cage, rip-cage-849o. Narrow mounts still show the cage less.)
+**Mount only these four trees, never the whole checkout.** `public/tools/`
+holds the CLIs, `public/skills/` is where your host's skill links point, and
+`agent/` and `public/adapters/` hold the pi extensions; a cage with no pi can
+drop those last two. If your config also carries rows for agents or other
+linked pieces, `rc up` prints the exact line for each link no mount reaches. (A
+read-only mount of the whole checkout would boot: rc covers its protected
+`.env` from inside the cage, rip-cage-849o. Narrow mounts still show the cage
+less.)
 
 **Why the named volumes.** The factory writes its grant registry to
 `~/.grants`, its mail store to `~/.dotpi-mail`, pacemaker state to
