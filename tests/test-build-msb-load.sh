@@ -893,6 +893,9 @@ _t19_script=$(mktemp)
   echo "OUTPUT_FORMAT=''"
   echo "_image_absent=true"
   echo '_pull_or_build() { return 0; }'
+  # The device-ceiling preflight needs cmd_up's resolved config, which this
+  # extracted block has not got; the block under test is the load call.
+  echo '_up_dry_run_argv() { return 0; }'
   echo "$_t19_absent_block"
 } >"$_t19_script"
 : >"$CALL_LOG"

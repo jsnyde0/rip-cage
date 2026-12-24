@@ -1405,7 +1405,7 @@ _up_check_conf_secrets() {
 }
 
 
-# _up_state_decls_load IMG [never]
+# _up_state_decls_load IMG
 #
 # rip-cage-n7kw.16.3, the persistent agent-state seam. A recipe declares, in
 # its boot-descriptor fragment, the guest dirs where its tool keeps state that
@@ -1427,7 +1427,7 @@ _up_state_decls_load() {
   if [[ "$_UP_STATE_DECLS_KNOWN" == 1 && "$_UP_STATE_DECLS_IMG" == "$_img" ]]; then
     return 0
   fi
-  _desc=$(_up_read_boot_descriptor "$_img" "${2:-never}") || return 1
+  _desc=$(_up_read_boot_descriptor "$_img" never) || return 1
   _UP_STATE_DECLS=$(_rc_state_decls "$_desc") || { _UP_STATE_DECLS=""; return 1; }
   _UP_STATE_UNDECLARED=""
   _rc_state_undeclared "$_desc" && _UP_STATE_UNDECLARED=1
@@ -2516,22 +2516,14 @@ _up_start_container() {
 
   _up_prepare_secret_env
 
-  # The builder runs the mount/env translator once and returns 3 if it fails.
-  local _UP_MSB_ARGV=() _argv_rc=0
-  _up_build_msb_create_argv "$_name" || _argv_rc=$?
-  case "$_argv_rc" in
-    0) ;;
-    3)
-      if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-        json_error "Failed to translate mount/env args to msb for $_name" "MSB_ARGS_TRANSLATE_FAILED"
-      fi
-      return 1
-      ;;
-    *)
-      echo "Error: failed to assemble the msb create argv for $_name" >&2
-      return 1
-      ;;
-  esac
+  # The builder runs the mount/env translator once and fails if it does.
+  local _UP_MSB_ARGV=()
+  if ! _up_build_msb_create_argv "$_name"; then
+    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+      json_error "Failed to translate mount/env args to msb for $_name" "MSB_ARGS_TRANSLATE_FAILED"
+    fi
+    return 1
+  fi
 
   # Check site 2: the FINAL argv, immediately before it executes.
   if ! _up_host_tools_site2 "$_name"; then
@@ -3862,12 +3854,7 @@ _up_image_sync() {
 _up_resolve_cage() {
   name_disambiguated=false
 
-  name=$(container_name "$path")
-  if [[ -z "$name" ]]; then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cannot derive container name from path: $path" "PATH_INVALID"
-    echo "Error: path components produce an empty container name: $path" >&2
-    exit 1
-  fi
+  name=$(container_name "$path")   # never empty: _up_preflight_config refused that
 
   # Check for existing container
   local existing_path
@@ -4381,11 +4368,7 @@ _up_provision_image() {
     # refuse an over-ceiling fresh create BEFORE the pull/build/tag/save/load
     # transfer, not after it. The quiet preflight is the same assembly the
     # --replace and converge paths run; the real create keeps its own check.
-    # Only with a resolved config: cmd_up refuses an unresolved one before here,
-    # so an empty _UP_CAGE_CONF means a caller outside that flow (nothing to count).
-    if [[ -n "${_UP_CAGE_CONF:-}" ]]; then
-      _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" quiet
-    fi
+    _up_dry_run_argv "$name" "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" quiet
     # rip-cage-dgwm: a config image rc does not make is msb's to pull, never
     # docker's to pull or build; the rest of this block is for $IMAGE.
     if [[ "${_UP_BOOT_IMAGE:-$IMAGE}" != "$IMAGE" ]]; then
@@ -4450,13 +4433,6 @@ _up_create_cage() {
   # building body (_up_prepare_docker_mounts, _up_prepare_environment,
   # DCG, manifest mounts) is untouched by the msb cutover.
   _UP_RUN_ARGS+=(--label "rc.source.path=$path")
-
-  # Per-container cache dir (DCG merged config lives here; ssh-cluster cache
-  # content — translated ssh-config, filtered known_hosts, ssh-allowed-keys
-  # sentinel — retired at the msb cutover, ADR-029 D3 / rip-cage-f1qo S5).
-  local _rc_cache_dir="${HOME}/.cache/rip-cage/${name}"
-  mkdir -p "$_rc_cache_dir"
-
 
   # Credential-mount label, a constant: the switches (auth.credential_mounts,
   # auth.per_tool) retired with the schema (ADR-031 D2), and no agent
