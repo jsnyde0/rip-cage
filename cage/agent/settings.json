@@ -38,10 +38,6 @@
       "Bash(npm run lint:*)",
       "Bash(npm install:*)",
       "Bash(npm ci:*)",
-      "Bash(bun test:*)",
-      "Bash(bun install:*)",
-      "Bash(bun run test:*)",
-      "Bash(bun run lint:*)",
       "Bash(ls:*)",
       "Bash(pwd)",
       "Bash(echo:*)"

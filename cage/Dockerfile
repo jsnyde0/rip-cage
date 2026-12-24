@@ -44,7 +44,6 @@ FROM debian:trixie AS floor-base
 ENV TERM=xterm-256color
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
-ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
 
 # No package docs, man pages, info pages or translations (~130 MB across the
 # apt, nodejs and gh installs; rip-cage-4bvb). dpkg skips the paths at unpack,
@@ -78,12 +77,6 @@ RUN apt-get update && apt-get install -y \
 RUN curl -LsSf https://astral.sh/uv/install.sh \
       | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
     && /usr/local/bin/uv --version && /usr/local/bin/uvx --version
-
-# Mise (project toolchain provisioner) — see ADR-015
-ARG MISE_VERSION=2026.4.5
-RUN curl -fsSL https://mise.run | MISE_VERSION=v${MISE_VERSION} MISE_INSTALL_PATH=/usr/local/bin/mise sh \
-    && chmod +x /usr/local/bin/mise \
-    && /usr/local/bin/mise --version
 
 # gh CLI
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
@@ -257,18 +250,10 @@ RUN chmod +x /usr/local/bin/init-rip-cage.sh \
 
 USER agent
 WORKDIR /home/agent
-# Pre-create the mise mount target so it is agent-owned on first use. If msb
-# creates it root-owned, rc's own-dir step hands it back as guest root before init
-# (owned_dirs[] in /etc/rip-cage/boot.json, rip-cage-sk79.3). An agent recipe
+# Agent-owned before any mount lands: msb creates a mount target's missing
+# parents root-owned, and per-user tools (uv among them) write here. A recipe
 # creates its own mount targets.
-RUN mkdir -p /home/agent/.local/share/mise
-# Mise global config: enable idiomatic version file detection for tools that use
-# .nvmrc (node) and packageManager field in package.json (yarn). Without this,
-# mise's core backends don't detect these files even with legacy_version_file=true.
-# See: ADR-015 D3 (init.rip-cage.sh hooks), Tier 2 test scenarios.
-RUN mkdir -p /home/agent/.config/mise \
-    && printf '[settings]\nidiomatic_version_file_enable_tools = ["node", "yarn"]\n' \
-       > /home/agent/.config/mise/config.toml
+RUN mkdir -p /home/agent/.local/share
 COPY --chown=agent:agent --chmod=0644 cage/agent/zshrc /home/agent/.zshrc
 CMD ["zsh"]
 
@@ -285,7 +270,7 @@ ARG RC_VERSION=""
 LABEL org.opencontainers.image.version="${RC_VERSION}"
 
 # Stage 4: default — rip-cage:latest, what `rc build` builds (ADR-031 D4,
-# rip-cage-n7kw.11.2): the floor plus the recipe blocks below, and bun. Each
+# rip-cage-n7kw.11.2): the floor plus the recipe blocks below. Each
 # recipe block between its BEGIN/END markers is its examples/<r>/Dockerfile.snippet
 # pasted byte for byte; tests/test-default-stage-recipe-drift.sh fails when one
 # drifts. Edit the snippet, then re-paste it here. A Dockerfile built FROM the floor
@@ -477,18 +462,6 @@ RUN if jq -e '(.tools // []) | any(.name == "pi")' /etc/rip-cage/boot.json >/dev
 
 USER agent
 # END recipe examples/pi/Dockerfile.snippet
-
-# bun: in the default image by ruling (rip-cage-n7kw Q2, 2026-12-15) and no recipe
-# of its own yet. It needs npm, which the recipes above bring.
-USER root
-# Bun. npm installs every CPU build of bun as an optional @oven/* package;
-# bun's postinstall copies the one this machine runs into bun/bin, so the
-# packages are dead weight (~260 MB) and go in the same RUN (rip-cage-pawn).
-ARG BUN_VERSION=1.3.14
-RUN npm install -g bun@${BUN_VERSION} \
-    && rm -rf "$(npm root -g)/bun/node_modules/@oven" /root/.npm \
-    && bun --version
-USER agent
 
 # Version label — baked in at build time so rc up can detect stale local images.
 # Placed last so version bumps don't invalidate upstream layer cache.

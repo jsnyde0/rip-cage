@@ -213,7 +213,6 @@ for tool_check in \
   "python3:python3 --version" \
   "uv:uv --version" \
   "node:node --version" \
-  "bun:bun --version" \
   "gh:gh --version"; do
   tool_name="${tool_check%%:*}"
   tool_cmd="${tool_check#*:}"
@@ -597,44 +596,6 @@ else
 fi
 
 echo ""
-echo "-- Mise (ADR-015) --"
-
-# mise binary installed and executable
-check "mise binary installed" "$([[ -x /usr/local/bin/mise ]] && echo pass || echo fail)"
-
-# mise --version exits 0
-if /usr/local/bin/mise --version >/dev/null 2>&1; then
-  check "mise --version exits 0" "pass" "$(/usr/local/bin/mise --version 2>&1 | head -1)"
-else
-  check "mise --version exits 0" "fail"
-fi
-
-# mise activate hook present in .zshrc
-if grep -q 'mise activate zsh' /home/agent/.zshrc 2>/dev/null; then
-  check "mise activate zsh in .zshrc" "pass"
-else
-  check "mise activate zsh in .zshrc" "fail"
-fi
-
-# MISE_TRUSTED_CONFIG_PATHS lifted to the floor probe's `mise-trusted-path`.
-# The mise-cache sudoers line lifted to the probe's `sudo-scope`, which asserts
-# the WHOLE effective grant equals the baked one — stronger than grepping for
-# one entry, and it catches a second /etc/sudoers.d file granting more.
-
-# mise cache dir exists (created by Dockerfile RUN mkdir or volume mount)
-check "mise cache dir exists" "$([[ -d /home/agent/.local/share/mise ]] && echo pass || echo fail)"
-
-# mise config.toml exists
-check "mise config.toml exists" "$([[ -f /home/agent/.config/mise/config.toml ]] && echo pass || echo fail)"
-
-# mise config.toml has idiomatic_version_file_enable_tools
-if grep -q 'idiomatic_version_file_enable_tools' /home/agent/.config/mise/config.toml 2>/dev/null; then
-  check "mise config.toml has idiomatic_version_file_enable_tools" "pass"
-else
-  check "mise config.toml has idiomatic_version_file_enable_tools" "fail"
-fi
-
-echo ""
 echo "-- Cage Host-Network Awareness (ADR-016) --"
 
 # SKIP_HOST_BRIDGE=1: air-gapped / offline cages. The resolution assertion
@@ -762,7 +723,6 @@ manifest_tool() {
 manifest_tool "bd" "bd --version"
 manifest_tool "dolt" "dolt version"
 manifest_tool "claude" "claude --version"
-manifest_tool "bun" "bun --version"
 # dcg binary removed from base image (rip-cage-wlwc.10 / ADR-025 D2 — opt-in via examples/dcg recipe)
 manifest_tool "node" "node --version"
 manifest_tool "debian" "cat /etc/debian_version"

@@ -56,7 +56,7 @@
     "other filesystems, and is skipped when the top is already the user's. An absent",
     "path is left alone. rc-boot-merge appends a fragment's entries and refuses a",
     "malformed one; the floor probe and own-dir refuse any other bad entry, failing",
-    "the boot. The base declares the mise cache; each recipe declares its own.",
+    "the boot. The base declares none; each recipe declares its own.",
     "",
     "tools[].launch wraps how the tool STARTS (the base image bakes one generic",
     "wrapper per agent binary; the entry supplies its command). A one-shot boot",
@@ -79,11 +79,5 @@
   "daemons": [],
   "multiplexers": [],
   "tools": [],
-  "owned_dirs": [
-    {
-      "user": "agent",
-      "path": "/home/agent/.local/share/mise",
-      "recursive": true
-    }
-  ]
+  "owned_dirs": []
 }
