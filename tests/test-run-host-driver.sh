@@ -551,6 +551,7 @@ eval "$(_extract_fn _rh_run_bounded | sed 's/^_rh_run_bounded()/_f1_run_bounded(
 eval "$(_extract_fn _rh_kill_group)"
 _rh_leak_snapshot() { :; }
 _rh_leak_report() { :; }
+_rh_image_guard_tripped() { return 1; }
 _run_host_cleanup() { :; }
 # shellcheck disable=SC2034  # read by the extracted _rh_run_bounded
 RH_FILE_TIMEOUT=60
