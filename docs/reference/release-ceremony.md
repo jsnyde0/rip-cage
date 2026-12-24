@@ -34,7 +34,9 @@ python3 .github/scripts/bump-pins.py --dry-run       # current and newest, per p
 
 The dry-run replaces looking each version up by hand. If it shows a bump and no PR is open, run `gh workflow run bump-pins.yml`. CI on the PR starts only after you press "Approve workflows to run". The script's header lists the pins it does not cover.
 
-Done when the dry-run on `main` shows no `yes`, or the PR or a commit message says why a pin was held back.
+To hold a pin back, commit two edits on the PR's branch: its old version, and a line in the script's `HELD` table with the reason. Without the `HELD` line the next weekly run bumps it again.
+
+Done when the dry-run on `main` shows no `yes`.
 
 ### 2. Pre-tag gate — run the FULL host suite (not lint-only)
 

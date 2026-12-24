@@ -56,6 +56,10 @@ jobs:
               echo "::error::main conflicts with ${BRANCH}. Merge or close PR #${open}; the next run starts from main." >&2
               exit 1
             fi
+            # The branch's own script from here on: a pin added to HELD on the PR stays held,
+            # in the files and in the list.
+            git worktree add -q --detach "${RUNNER_TEMP}/main" origin/main
+            python3 .github/scripts/bump-pins.py --root "${RUNNER_TEMP}/main" > "$body"
             python3 .github/scripts/bump-pins.py > /dev/null
             git diff --quiet || git commit -qam "$title"
           else

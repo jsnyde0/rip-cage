@@ -8,6 +8,7 @@
 #   C  a current tree reports no bump and nothing is written
 #   O  a planted older pin is reported old -> new
 #   N  an npm pin is looked up under the package its install line names
+#   H  a held pin is listed and left alone, and cannot fail the run
 #   F  an unknown pin, a failed or empty lookup, a hostile or prerelease value, a
 #      vanished pin and a failed download each exit non-zero by name, writing nothing
 # SC2015: the `A && pass || fail` idiom, pass never fails. SC2016: literal Dockerfile text.
@@ -30,6 +31,9 @@ spec = importlib.util.spec_from_file_location("bump_pins", sys.argv[1])
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 stub = json.loads(os.environ.get("STUB", "{}"))
+# Nothing is held unless a case asks, so B covers every pin. "real" keeps the shipped table.
+if stub.get("held") != "real":
+    mod.HELD = stub.get("held", {})
 version = stub.get("v", "999999.0.1")
 
 def fetch(url, headers=None, method="GET"):
@@ -43,8 +47,10 @@ def fetch(url, headers=None, method="GET"):
         return b"", {"content-type": "application/vnd.oci.image.index.v1+json",
                      "docker-content-digest": "sha256:" + stub.get("d", "a") * 64}
     if "registry.npmjs.org" in url:
-        return json.dumps({"latest": version}).encode(), {}
+        return json.dumps({"version": version}).encode(), {}
     if "api.github.com" in url:
+        if stub.get("auth") and (headers or {}).get("Authorization") != stub["auth"]:
+            raise OSError("no token on " + url)
         return json.dumps({"tag_name": "v" + version}).encode(), {}
     if "/releases/download/" in url:
         return ("artifact " + url).encode(), {}
@@ -90,6 +96,8 @@ _run "${WORK}/cur"
 [[ "$RC" == 0 ]] && pass "B3 the bump exits 0" || fail "B3 bump" "rc=$RC $ERR"
 grep -qE '^- `BEADS_VERSION`: v[0-9.]+ -> v999999\.0\.1' <<<"$OUT" \
   && pass "B11 a v-prefixed pin's new value is listed with its v" || fail "B11 v in list" "$OUT"
+[[ "$(grep -c 'major: check before merge' <<<"$OUT")" == "$(grep -vc 'DEBIAN_IMAGE' <<<"$OUT")" ]] \
+  && pass "B12 a major-version jump is marked, a digest is not" || fail "B12 major" "$OUT"
 _missing=""
 while read -r n; do grep -qE "^- \`${n}\`: .+ -> .+" <<<"$OUT" || _missing+=" $n"; done <<<"$NAMES"
 [[ -z "$_missing" ]] && pass "B4 the markdown lists every pin old -> new" || fail "B4 markdown" "missing:$_missing"
@@ -145,7 +153,7 @@ _run "${WORK}/older" --dry-run
 grep -qE '^CLAUDE_CODE_VERSION .*999999\.0\.0.*999999\.0\.1 +yes$' <<<"$OUT" \
   && pass "O1 --dry-run reports the planted pin as a bump" || fail "O1 dry-run" "$OUT $ERR"
 _run "${WORK}/older"
-[[ "$RC" == 0 && "$OUT" == *'`CLAUDE_CODE_VERSION`: 999999.0.0'*'-> 999999.0.1'* && "$(wc -l <<<"$OUT")" == 1 ]] \
+[[ "$RC" == 0 && "$OUT" == '- `CLAUDE_CODE_VERSION`: 999999.0.0, 999999.0.1 -> 999999.0.1' ]] \
   && _same "${WORK}/cur" "${WORK}/older" \
   && pass "O2 only that pin is listed and it is rewritten" || fail "O2 bump" "rc=$RC out=$OUT $ERR"
 
@@ -162,12 +170,14 @@ _tree "${WORK}/f"; cp -R "${WORK}/f" "${WORK}/f.was"
 _lookup() { STUB="$3" _run "${WORK}/f"; _refuses "$1" "$2" "${WORK}/f"; }
 _lookup "F1 a failed npm lookup names the pin" PI_VERSION '{"match": "pi-coding-agent", "raise": "boom"}'
 _lookup "F2 an empty npm reply fails" CODEX_VERSION '{"match": "codex", "body": ""}'
-_lookup "F3 an npm reply with no version fails" BUN_VERSION '{"match": "package/bun/", "body": "{}"}'
+_lookup "F3 an npm reply with no version fails" BUN_VERSION '{"match": "npmjs.org/bun/", "body": "{}"}'
 _lookup "F4 an empty release tag fails" DOLT_VERSION '{"match": "dolthub/dolt", "body": "{\"tag_name\": \"\"}"}'
 _lookup "F5 a registry reply with no digest fails" DEBIAN_IMAGE '{"match": "registry-1", "body": ""}'
 _lookup "F6 a version carrying shell text is refused" MISE_VERSION '{"match": "jdx/mise", "body": "{\"tag_name\": \"v9999999.1.1; rm -rf /\"}"}'
 _lookup "F7 a trailing newline is refused" MISE_VERSION '{"match": "jdx/mise", "body": "{\"tag_name\": \"v3000.1.1\\n\"}"}'
-_lookup "F8 a prerelease is refused" BEADS_VERSION '{"match": "steveyegge/beads", "body": "{\"tag_name\": \"v999999.1.0-rc.1\"}"}'
+_lookup "F8 a prerelease is refused" BEADS_VERSION '{"match": "gastownhall/beads", "body": "{\"tag_name\": \"v999999.1.0-rc.1\"}"}'
+_lookup "F24 a package npm calls deprecated is not reported as fresh" PI_VERSION '{"match": "pi-coding-agent", "body": "{\"version\": \"0.0.1\", \"deprecated\": \"moved\"}"}'
+_lookup "F25 a held name that is no pin" NO_SUCH_VERSION '{"held": {"NO_SUCH_VERSION": "typo"}}'
 _lookup "F9 a failed artifact download names herdr" herdr '{"match": "releases/download", "raise": "boom"}'
 _lookup "F10 an empty artifact is not hashed" herdr '{"match": "releases/download", "body": ""}'
 
@@ -208,9 +218,29 @@ _plant renamed examples/pi/Dockerfile.snippet 's#npm install -g [^ ]*@${PI_VERSI
 sed -i.bak 's#npm install -g [^ ]*@${PI_VERSION}#npm install -g @new-scope/pi-renamed@${PI_VERSION}#' "${WORK}/renamed/cage/Dockerfile"
 rm "${WORK}/renamed/cage/Dockerfile.bak"
 # Only the new name answers 999999.0.2; every other lookup says the tree is current.
-STUB='{"match": "@new-scope/pi-renamed", "body": "{\"latest\": \"999999.0.2\"}"}' _run "${WORK}/renamed"
+STUB='{"match": "@new-scope/pi-renamed", "body": "{\"version\": \"999999.0.2\"}"}' _run "${WORK}/renamed"
 [[ "$RC" == 0 && "$OUT" == '- `PI_VERSION`: 999999.0.1 -> 999999.0.2' ]] \
   && pass "N1 a renamed package is looked up under its new name" || fail "N1 rename" "rc=$RC out=$OUT $ERR"
+
+# --- H: held pins -----------------------------------------------------------------------
+_tree "${WORK}/held"
+STUB='{"held": "real"}' _run "${WORK}/held"
+_kept=$(_args "${WORK}/held" | grep -vE '=v?999999\.0\.1$' | sort -u)
+_want=$(_args "${WORK}/orig" | grep -E '^(BEADS|DOLT)_VERSION=' | sort -u)
+[[ "$RC" == 0 && "$_kept" == "$_want" && "$(grep -c ", held: moves with the host's bd (newest v\{0,1\}999999.0.1)" <<<"$OUT")" == 2 ]] \
+  && pass "H1 beads and Dolt are listed as held and not rewritten; the rest are bumped" || fail "H1 held" "rc=$RC kept=$_kept out=$OUT $ERR"
+_plant heldonly examples/bun/Dockerfile.snippet 's/^ARG BUN_VERSION=.*/ARG BUN_VERSION=1.0.0/'
+rm -rf "${WORK}/heldonly.was"; cp -R "${WORK}/heldonly" "${WORK}/heldonly.was"
+STUB='{"held": {"BUN_VERSION": "why"}}' _run "${WORK}/heldonly"
+[[ "$RC" == 0 && -z "$OUT" ]] && _same "${WORK}/heldonly" "${WORK}/heldonly.was" \
+  && pass "H2 a stale held pin alone gives an empty list, so no pull request" || fail "H2 held only" "rc=$RC out=$OUT $ERR"
+STUB='{"held": {"BUN_VERSION": "why"}, "match": "npmjs.org/bun/", "raise": "boom"}' _run "${WORK}/heldonly" --dry-run
+[[ "$RC" == 0 && "$ERR" == *BUN_VERSION* ]] && grep -qE '^BUN_VERSION +1\.0\.0 +unknown +held$' <<<"$OUT" \
+  && pass "H3 a held pin's failed lookup is said, and does not stop the rest" || fail "H3 held lookup" "rc=$RC out=$OUT $ERR"
+
+# --- T: the token -----------------------------------------------------------------------
+GITHUB_TOKEN=dummy STUB='{"auth": "Bearer dummy"}' _run "${WORK}/again" --dry-run
+[[ "$RC" == 0 ]] && pass "T1 every GitHub lookup carries GITHUB_TOKEN" || fail "T1 token" "rc=$RC $ERR"
 
 echo "--- Results: ${FAILURES} failure(s) ---"
 [[ $FAILURES -eq 0 ]]

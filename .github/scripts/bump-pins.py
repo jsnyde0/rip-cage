@@ -31,16 +31,23 @@ PINS = {
     "PI_VERSION": ("npm", None),
     "CODEX_VERSION": ("npm", None),
     "BUN_VERSION": ("npm", None),
-    "BEADS_VERSION": ("github", "steveyegge/beads"),
+    "BEADS_VERSION": ("github", "gastownhall/beads"),
     "DOLT_VERSION": ("github", "dolthub/dolt"),
     "MISE_VERSION": ("github", "jdx/mise"),
-    "herdr": ("github", "ogulcancelik/herdr"),
+    "herdr": ("github", "herdrdev/herdr"),
     "DEBIAN_IMAGE": ("digest", "library/debian"),
 }
-# Printed under a bump in the PR body: what CI on that PR does not check.
+# name -> why the pin stays put. A held pin is looked up and listed, never rewritten.
+# To hold one back, add it here and restore its old version, both on the bump PR's branch.
+HELD = {
+    "BEADS_VERSION": "moves with the host's bd",
+    # `bd compact --dolt` runs this dolt on bd's own store, and 1.x cannot always read what 2.x wrote.
+    "DOLT_VERSION": "moves with the host's bd",
+}
+# Printed beside a bump in the PR body: what CI on that PR does not check.
 NOTES = {
-    "BEADS_VERSION": "must match the host's `bd`; a newer beads may also need a newer `golang` builder",
-    "herdr": "run `tests/test-herdr-owner-live.sh` before merging",
+    "CODEX_VERSION": "run the Check step of `examples/codex/README.md` before merging",
+    "herdr": "run `tests/test-herdr-owner-live.sh` and the tests `examples/herdr/README.md` names before merging",
 }
 # One to six digits per part: no prerelease, no suffix, nothing a shell would read.
 VERSION = re.compile(r"v?([0-9]{1,6}(?:\.[0-9]{1,6}){1,3})")
@@ -87,7 +94,10 @@ def newest(name, current, upstream):
                 raise PinError(f"{name}: not a multi-arch digest: {value!r}")
             return value
         if kind == "npm":
-            value = json.loads(fetch(f"https://registry.npmjs.org/-/package/{upstream}/dist-tags")[0])["latest"]
+            latest = json.loads(fetch(f"https://registry.npmjs.org/{upstream}/latest")[0])
+            if latest.get("deprecated"):
+                raise PinError(f"{name}: npm says {upstream} is deprecated: {latest['deprecated']!r}")
+            value = latest["version"]
         else:
             headers = {"Accept": "application/vnd.github+json"}
             if os.environ.get("GITHUB_TOKEN"):
@@ -162,11 +172,23 @@ def npm_package(root, name, texts, paths):
 
 
 def plan(values, upstreams):
-    """[(name, distinct current values, newest, is it a bump)]."""
+    """[(name, distinct current values, newest, is it a bump)]. Held: never a bump, newest may be None."""
+    for name in HELD:
+        if name not in PINS:
+            raise PinError(f"{name}: in HELD but not in PINS")
     rows = []
     for name in sorted(values):
         current = sorted(set(values[name]))
-        new = newest(name, current, upstreams[name])
+        try:
+            new = newest(name, current, upstreams[name])
+        except PinError as error:
+            if name not in HELD:
+                raise
+            print(f"bump-pins: held, so not fatal: {error}", file=sys.stderr)
+            new = None
+        if name in HELD:
+            rows.append((name, current, new, False))
+            continue
         if PINS[name][0] == "digest":
             bump = any(v.split("@")[1] != new for v in current)
         else:
@@ -233,6 +255,8 @@ def short(value):
 
 def shown(current, new):
     """newest, written the way the tree writes this pin."""
+    if new is None:
+        return "unknown"
     return ("v" if current[0].startswith("v") else "") + short(new)
 
 
@@ -250,7 +274,8 @@ def main(argv=None):
         return 1
     if args.dry_run:
         table = [("pin", "current", "newest", "bump")]
-        table += [(n, ",".join(map(short, c)), shown(c, v), "yes" if b else "no") for n, c, v, b in rows]
+        table += [(n, ",".join(map(short, c)), shown(c, v), "held" if n in HELD else "yes" if b else "no")
+                  for n, c, v, b in rows]
         widths = [max(len(row[i]) for row in table) for i in range(3)]
         for row in table:
             print("  ".join(cell.ljust(w) for cell, w in zip(row, widths)) + "  " + row[3])
@@ -259,8 +284,15 @@ def main(argv=None):
         path.write_text(texts[path])
     for name, current, new, bump in rows:
         if bump:
-            note = f" ({NOTES[name]})" if name in NOTES else ""
+            notes = [NOTES[name]] if name in NOTES else []
+            if PINS[name][0] != "digest" and any(key(v)[0] != key(new)[0] for v in current):
+                notes.insert(0, "major: check before merge")
+            note = f" ({'; '.join(notes)})" if notes else ""
             print(f"- `{name}`: {', '.join(map(short, current))} -> {shown(current, new)}{note}")
+    # Held pins alone are no reason for a pull request, so they print only beside a bump.
+    for name, current, new, _ in rows if any(row[3] for row in rows) else []:
+        if name in HELD:
+            print(f"- `{name}`: {', '.join(map(short, current))}, held: {HELD[name]} (newest {shown(current, new)})")
     return 0
 
 
