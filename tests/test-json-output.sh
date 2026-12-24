@@ -45,7 +45,8 @@ fi
 echo ""
 echo "=== Test 5: --output without json argument errors ==="
 bad_output=$("$RC" --output foo doctor 2>&1) || true
-if grep -qi "error\|requires" <<<"$bad_output"; then
+# Its own message: `doctor` with no cage prints an error too.
+if grep -qxF "Error: --output requires 'json'" <<<"$bad_output"; then
   pass "--output foo produces error"
 else
   fail "--output foo did not produce error. Got: $bad_output"
@@ -102,23 +103,19 @@ echo "=== Test 8: check_docker emits DOCKER_DAEMON_UNREACHABLE in JSON ==="
 # Codes emitted by check_docker (rip-cage-3t1):
 #   DOCKER_NOT_INSTALLED       — docker CLI absent
 #   DOCKER_DAEMON_UNREACHABLE  — daemon not responsive (down OR wedged)
-# Use `rc doctor --host` (which is bounded by RC_DOCKER_PREFLIGHT_TIMEOUT) as
-# the precondition probe — a direct `docker info` here would hang against a
-# wedged daemon, defeating the very class of bug this test guards against.
-# Needs a real docker CLI whose daemon is down: without the CLI, check_docker
-# emits DOCKER_NOT_INSTALLED instead, so docker's absence skips this case only.
-# (T9 runs against its own fake-docker shim and needs no real docker.)
-if ! command -v docker >/dev/null 2>&1; then
-  echo "SKIP: docker CLI not installed, cannot test DOCKER_DAEMON_UNREACHABLE path"
-elif ! "$RC" --output json doctor --host >/dev/null 2>&1; then
-  up_docker_err=$("$RC" --output json up /tmp 2>&1) || true
-  if echo "$up_docker_err" | jq -e '.code == "DOCKER_DAEMON_UNREACHABLE"' >/dev/null 2>&1; then
-    pass "daemon-unreachable returns JSON error with DOCKER_DAEMON_UNREACHABLE code"
-  else
-    fail "daemon-unreachable did not return correct JSON error. Got: $up_docker_err"
-  fi
+# `rc build` is the one verb that always runs check_docker (rip-cage-sygz.4). A
+# fake docker stands in for the CLI with its daemon down, so this always runs.
+_T8_FAKE_RT=$(fake_runtime_bin)
+cat > "${_T8_FAKE_RT}/docker" <<'FAKE'
+#!/usr/bin/env bash
+exit 1
+FAKE
+build_docker_err=$(PATH="${_T8_FAKE_RT}:${PATH}" "$RC" --output json build 2>/dev/null) || true
+rm -rf "$_T8_FAKE_RT"
+if jq -e '.code == "DOCKER_DAEMON_UNREACHABLE"' <<<"$build_docker_err" >/dev/null 2>&1; then
+  pass "daemon-unreachable returns JSON error with DOCKER_DAEMON_UNREACHABLE code"
 else
-  echo "SKIP: Docker is running, cannot test DOCKER_DAEMON_UNREACHABLE path"
+  fail "daemon-unreachable did not return correct JSON error. Got: $build_docker_err"
 fi
 
 # --- Test 9: log function sends to stderr in JSON mode ---
@@ -149,18 +146,19 @@ fi
 _t9_cleanup
 trap - EXIT
 
-# --- Test 10: --dry-run flag is accepted (parsed without error) ---
+# --- Test 10: --dry-run is refused on a verb that does not support it ---
 echo ""
-echo "=== Test 10: --dry-run flag is accepted ==="
+echo "=== Test 10: --dry-run is refused for doctor ==="
 # --dry-run is supported on up and destroy only; every other verb rejects it.
 # `ls` was this case's subject until it retired (rip-cage-ely4.10); `doctor` is
 # a surviving verb on the same rejecting side of that split.
 dryrun_exit=0
-"$RC" --dry-run doctor >/dev/null 2>&1 || dryrun_exit=$?
-if [[ $dryrun_exit -ne 0 ]]; then
+dryrun_err=$("$RC" --dry-run doctor 2>&1) || dryrun_exit=$?
+# Its own message: `doctor` with no cage exits non-zero too.
+if [[ $dryrun_exit -ne 0 ]] && grep -qF -- "--dry-run is only supported for 'up' and 'destroy'" <<<"$dryrun_err"; then
   pass "--dry-run correctly rejected for the doctor command"
 else
-  fail "--dry-run should be rejected for doctor, but was accepted"
+  fail "--dry-run should be rejected for doctor by name (exit $dryrun_exit). Got: $dryrun_err"
 fi
 
 # --- Test 11: RETIRED with `rc ls` (rip-cage-ely4.10 / ADR-031 D3) ---
@@ -177,22 +175,17 @@ fi
 # its legacy label name in "labels".
 echo ""
 echo "=== Test 12: --output json doctor labels include rc.egress.config-override ==="
-# rc doctor requires a running or stopped rc-managed container.
-# `rc ls` used to name the first available cage; it retired with the six-verb
-# thinning (rip-cage-ely4.10), so this reads the same fleet from msb directly —
-# which is exactly the successor the deleted verb points at.
-_doctor_test_name=$(
-  msb list --format json 2>/dev/null | jq -r '(.sandboxes // . )[0].name // empty' 2>/dev/null || true
-)
-if [[ -n "$_doctor_test_name" ]]; then
-  doctor12_output=$("$RC" --output json doctor "$_doctor_test_name" 2>/dev/null) || true
-  if echo "$doctor12_output" | jq -e '.labels | has("rc.egress.config-override")' >/dev/null 2>&1; then
-    pass "doctor --output json: labels include rc.egress.config-override"
-  else
-    fail "doctor --output json: labels missing rc.egress.config-override. Got: $doctor12_output"
-  fi
+# A stopped fake cage, so the case always runs and never probes a real one. Its
+# label reads "true" because rc prints "false" for a cage without the label.
+_T12_FAKE_RT=$(fake_runtime_bin)
+_T12_INSPECT="${_T12_FAKE_RT}/inspect.json"
+printf '%s\n' '{"status":"Stopped","config":{"labels":{"rc.source.path":"/tmp","rc.egress.config-override":"true"}}}' > "$_T12_INSPECT"
+doctor12_output=$(PATH="${_T12_FAKE_RT}:${PATH}" FAKE_MSB_INSPECT_FILE="$_T12_INSPECT" "$RC" --output json doctor t12-cage 2>/dev/null) || true
+rm -rf "$_T12_FAKE_RT"
+if jq -e '.labels["rc.egress.config-override"] | tostring == "true"' <<<"$doctor12_output" >/dev/null 2>&1; then
+  pass "doctor --output json: labels carry the cage's rc.egress.config-override"
 else
-  echo "SKIP: no rc-managed containers found — doctor egress-object test deferred (H-tier)"
+  fail "doctor --output json: labels missing the cage's rc.egress.config-override. Got: $doctor12_output"
 fi
 
 # --- Test 13: RETIRED by rip-cage-1spv ---
