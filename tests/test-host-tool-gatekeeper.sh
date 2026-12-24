@@ -236,10 +236,10 @@ sent "plainvalue"
 r="$(call echo '{"v":"plainvalue"}')"
 [[ "$(jq -r .result <<<"$r")" == "$(printf '1\nplainvalue')" ]] && pass "well-formed call returns stdout (argc 1 + the value)" || fail "ok call: $r"
 
-META='; touch canary $(id) | cat'
+META="; touch $T/canary-meta \$(id) | cat"  # absolute: a shell's cwd is the per-call dir, deleted after
 r="$(call echo "$(jq -nc --arg v "$META" '{v:$v}')")"
 [[ "$(jq -r .result <<<"$r")" == "$(printf '1\n%s' "$META")" ]] && pass "metacharacter value arrives as exactly one literal argv element" || fail "metachar: $r"
-[[ ! -e "$T/canary-marker" && ! -e "$T/state/canary" ]] && pass "no canary file after the metacharacter call" || fail "canary file appeared"
+[[ ! -e "$T/canary-meta" ]] && pass "no canary file after the metacharacter call" || fail "canary file appeared"
 
 # --- defaults ----------------------------------------------------------------
 r="$(call dflt '{}')"
@@ -345,12 +345,12 @@ hv="$(sed -n 's/^HOME=//p' <<<"$envtxt")"
 r="$(call homecwd '{}')"; h="$(jq -r .result <<<"$r" | sed -n 1p)"; c="$(jq -r .result <<<"$r" | sed -n 2p)"
 [[ -n "$h" && "$h" == "$c" && "$c" == "$T/state/calls/"* ]] && pass "cwd equals HOME (gatekeeper launched from a different cwd)" || fail "cwd/HOME: '$h' '$c'"
 calls_empty && pass "call directory gone after the call" || fail "calls/ not empty"
-call plant '{}' >/dev/null
+planted=0; r="$(call plant '{}')"; [[ "$(kind "$r")" == ok ]] && { planted=1; pass "plant call ran"; } || fail "plant: $r"
 r="$(call lshome '{}')"
-[[ "$(jq -r .result <<<"$r")" == "" && "$(kind "$r")" == ok ]] && pass "plant then ls: the next call's HOME is empty" || fail "ls-home: $r"
-calls_empty && pass "calls/ empty after plant (incl. a read-only subdirectory)" || fail "calls/ not empty after plant: $(ls -A "$T/state/calls")"
-r="$(call gitshaped '{}')"; [[ "$(jq -r .result <<<"$r")" == absent ]] && pass "git-shaped command finds no .gitconfig" || fail "git-shaped: $r"
-[[ ! -e "$T/state/.gitconfig" && ! -e "$T/state/planted" && -s "$T/state/gatekeeper.pid" && -s "$T/state/tools.json" ]] && pass "state dir untouched by a tool's HOME writes" || fail "state dir polluted"
+[[ $planted -eq 1 && "$(jq -r .result <<<"$r")" == "" && "$(kind "$r")" == ok ]] && pass "plant then ls: the next call's HOME is empty" || fail "ls-home (planted=$planted): $r"
+[[ $planted -eq 1 ]] && calls_empty && pass "calls/ empty after plant (incl. a read-only subdirectory)" || fail "calls/ after plant (planted=$planted): $(ls -A "$T/state/calls")"
+r="$(call gitshaped '{}')"; [[ $planted -eq 1 && "$(jq -r .result <<<"$r")" == absent ]] && pass "git-shaped command finds no .gitconfig" || fail "git-shaped (planted=$planted): $r"
+[[ $planted -eq 1 && ! -e "$T/state/.gitconfig" && ! -e "$T/state/planted" && -s "$T/state/gatekeeper.pid" && -s "$T/state/tools.json" ]] && pass "state dir untouched by a tool's HOME writes" || fail "state dir polluted"
 
 # --- tool-failed and stderr -----------------------------------------------------
 r="$(call fail7 '{}')"
@@ -490,10 +490,6 @@ else
   fail "second gatekeeper (fixture) did not start: $(cat "$T/state2/gatekeeper.log" 2>/dev/null)"
 fi
 
-# --- python compiles -----------------------------------------------------------------
-mkdir -p "$T/pyc"
-if "$PY" -I -c 'import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)' "$GK" "$T/pyc/gk.pyc"; then pass "py_compile clean"; else fail "py_compile failed"; fi
-
 # --- SIGTERM teardown (and the race: a request read AFTER SIGTERM must not spawn) -------
 : > "$T/pids/sleeper"; : > "$T/pids/late"
 ( call sleeper '{}' > "$T/term.out" ) &
@@ -501,12 +497,13 @@ for i in $(seq 1 50); do [[ "$(grep -c . "$T/pids/sleeper")" -ge 2 ]] && break; 
 # a second connection, accepted before SIGTERM, whose request arrives 1.5 s later
 printf '%s\n' '{"v":1,"tool":"t","verb":"late","args":{}}' | rpc "$SOCK" --delay 1.5 > "$T/late.out" &
 sleep 0.3
+inflight=0; any_alive "$T/pids/sleeper" && inflight=1
 t0=$SECONDS
 kill -TERM "$GK_PID"
 for i in $(seq 1 100); do kill -0 "$GK_PID" 2>/dev/null || break; sleep 0.1; done
 el=$((SECONDS - t0))
 if kill -0 "$GK_PID" 2>/dev/null; then fail "gatekeeper still alive ${el}s after SIGTERM"; else pass "gatekeeper exited after SIGTERM (${el}s)"; fi
-if any_alive "$T/pids/sleeper" || [[ $el -gt 8 ]]; then fail "SIGTERM: group alive or slow (elapsed=$el)"; else pass "SIGTERM: in-flight group killed within the 5 s grace"; fi
+if [[ $inflight -ne 1 ]]; then fail "SIGTERM: no command was in flight, so no group kill was tested"; elif any_alive "$T/pids/sleeper" || [[ $el -gt 8 ]]; then fail "SIGTERM: group alive or slow (elapsed=$el)"; else pass "SIGTERM: in-flight group killed within the 5 s grace"; fi
 wait
 lk="$(kind "$(cat "$T/late.out")")"
 { [[ "$lk" == unavailable ]] || grep -q NOREPLY "$T/late.out"; } && pass "request read after SIGTERM is refused (unavailable or closed): $lk" || fail "late request: $(cat "$T/late.out")"
