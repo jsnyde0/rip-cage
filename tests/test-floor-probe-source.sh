@@ -23,6 +23,11 @@ fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 if ! command -v bwrap >/dev/null 2>&1; then
   echo "SKIP: bwrap not installed -- cannot stub the probe's absolute paths"; exit 0
 fi
+# The one host limitation that skips: bwrap cannot run a trivial command.
+if ! bwrap --unshare-user --uid 0 --gid 0 --ro-bind /usr /usr --symlink usr/bin /bin \
+  --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev --tmpfs /tmp /usr/bin/true; then
+  echo "SKIP: bwrap/user namespaces cannot run a trivial command on this host"; exit 0
+fi
 
 S=$(mktemp -d /tmp/rc-floorsrc-XXXXXX) || { echo "FAIL: cannot create a temp dir"; exit 1; }
 trap 'rm -rf "$S"' EXIT
@@ -59,7 +64,7 @@ run_probe() {
     --bind "${C}/stubs" /stubs --bind "${C}/tools" /tools \
     --bind "${C}/fixtures" /fixtures \
     "${_ro[@]}" --ro-bind "${S}/probe.sh" /probe.sh --proc /proc --dev /dev --tmpfs /tmp \
-    "${_env[@]}" /usr/bin/bash /probe.sh 2>/dev/null)
+    "${_env[@]}" /usr/bin/bash /probe.sh 2>"${S}/err")
   RC=$?
 }
 
@@ -163,15 +168,20 @@ t_fail() {
     pass "$1 fails${2:+ ($2)}"
   else fail "$1 should fail, exit 1${2:+ ($2)}; rc=$RC: $(printf '%s' "$OUT" | grep -F "floor: $1")"; fi
 }
-t_absent() { if grep -qF "floor: $1" <<<"$OUT"; then fail "$1 should produce no line"; else pass "$1 produces no line"; fi; }
+# A probe that stopped before its summary line proves nothing by its silence.
+t_absent() {
+  if ! grep -q '^=== Floor: ' <<<"$OUT"; then fail "$1: the probe printed no summary (exit $RC)"
+  elif grep -qF "floor: $1" <<<"$OUT"; then fail "$1 should produce no line"
+  else pass "$1 produces no line"; fi
+}
 t_rc() { if [ "$RC" -eq "$1" ]; then pass "$2: exit $1"; else fail "$2: exit $RC, expected $1"; fi; }
 t_has() { if grep -qF -- "$1" <<<"$OUT"; then pass "$2"; else fail "$2 (missing: $1)"; fi; }
 
-# --- preflight: can the stub root be built here at all? ---------------------
+# --- preflight: the probe reaches its header in the stub root ---------------
 mk; run_probe
 case "$OUT" in
   *"=== Rip Cage floor probe"*) ;;
-  *) echo "SKIP: bwrap/user namespaces cannot build the stub root on this host"; exit 0 ;;
+  *) echo "FAIL: preflight: the probe printed no header (exit $RC):"; cat "${S}/err"; exit 1 ;;
 esac
 
 echo "--- baseline (all pass)"
