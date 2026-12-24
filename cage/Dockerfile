@@ -419,23 +419,16 @@ RUN command -v npm >/dev/null 2>&1 || { \
     && npm config set fetch-retry-maxtimeout 20000
 
 # Pi coding agent — bounded retry loop survives transient registry flakiness.
-# pi's koffi dependency ships a prebuild for ~17 OS/CPU pairs; only this
-# machine's linux_<arch> one loads, so the rest (~24 MB) go in the same RUN,
-# and the RUN fails if koffi then no longer loads (rip-cage-4bvb). An arch with
-# no matching directory keeps them all.
+# --engine-strict fails the build when the image's node is older than pi asks for
+# (1.11 wants >= 22.19); npm only warns by default, and the node step above keeps
+# a node that is already there.
 # Pinned (ADR-019 D8); bumped at a release (docs/reference/release-ceremony.md step 1b).
-ARG PI_VERSION=0.73.1
+ARG PI_VERSION=1.11.0
 RUN for i in 1 2 3; do \
-      npm install -g @mariozechner/pi-coding-agent@${PI_VERSION} && break; \
+      npm install -g @earendil-works/pi-coding-agent@${PI_VERSION} --engine-strict && break; \
       [ "$i" = 3 ] && exit 1; \
       echo "pi-coding-agent npm install failed (attempt $i/3); retrying in 10s" && sleep 10; \
     done \
-    && _k="$(npm root -g)/@mariozechner/pi-coding-agent/node_modules/koffi" \
-    && _keep="linux_$(node -p process.arch)" \
-    && if [ -d "${_k}/build/koffi/${_keep}" ]; then \
-         find "${_k}/build/koffi" -mindepth 1 -maxdepth 1 ! -name "${_keep}" -exec rm -rf {} +; \
-       fi \
-    && node -e "require('${_k}')" \
     && rm -rf /root/.npm
 
 # pi's config dir, container-local. Equals pi's own default; set explicitly so

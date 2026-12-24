@@ -28,12 +28,13 @@ Three lifecycle rules, straight from ADR-005:
 ## The boot descriptor
 
 **`/etc/rip-cage/boot.json`** — one declarative JSON file inside the image, read
-by init at boot (ADR-031 D4). Four optional top-level arrays; a required field
-missing makes init exit non-zero naming the field and the entry:
+by init at boot (ADR-031 D4). Five optional top-level arrays; a required field
+missing fails loud naming the entry (the `_readme` says which step refuses):
 `daemons[]` (`name`, `start`, `health` required, `state_dir`/`restart`/`health_timeout`/`user` optional),
 `multiplexers[]` (`name`, `start`, `attach` required, `new_session`/`user` optional),
 `tools[]` (`name` required, `launch` optional; the old `init` field is retired, `rc-boot-merge` refuses it, and the hook folder `/etc/rip-cage/init.d` is the only boot-step seam),
-`owned_dirs[]` (`user`, `path` required, `recursive` optional). Each command value is a
+`owned_dirs[]` (`user`, `path` required, `recursive` optional),
+`users[]` (`name` required, `paths` optional). Each command value is a
 shell command string; the `_readme` says which shell runs it. The file's own `_readme` key is the schema's
 other home; there is no third copy to drift.
 
@@ -170,7 +171,7 @@ correctly, which is easy to get wrong.
 | Agent class | Reach mechanism |
 |---|---|
 | MCP-capable (Claude Code) | an `mcpServers` entry in the image's `settings.json`, written by your Dockerfile |
-| Bash-only (pi — no MCP bridge) | the daemon's **own CLI over the bash tool** |
+| Bash-only (pi, by choice: ADR-019 D9) | the daemon's **own CLI over the bash tool** |
 
 A daemon that wants to serve bash-only agents must ship a CLI; an MCP endpoint
 alone is not enough (ADR-019 D9).

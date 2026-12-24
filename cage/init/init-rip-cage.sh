@@ -95,6 +95,35 @@ _rc_start_multiplexer() {
   echo "[rip-cage] multiplexer=${_mux}: start command completed"
 }
 
+# _rc_repair_history <file>...
+# zsh swallows the first line typed into a new shell when its history file holds
+# a NUL byte: a pane's launch command, or a multiplexer's restore
+# (rip-cage-swl8). zsh never writes a raw NUL itself. Each regular file (not a
+# symlink) that holds one gets a repaired copy renamed over it; failing that it
+# is moved to <file>.corrupt. Never fails the boot.
+_rc_repair_history() {
+  local _file _nuls _tmp
+  for _file in "$@"; do
+    [ -f "$_file" ] && [ ! -L "$_file" ] || continue
+    _nuls=$({ LC_ALL=C tr -cd '\000' <"$_file" | wc -c; } 2>/dev/null) || continue
+    [ "$_nuls" -gt 0 ] || continue
+    _tmp=""
+    if _tmp=$(mktemp "${_file}.repair.XXXXXX" 2>/dev/null) \
+      && LC_ALL=C tr -s '\000' '\n' <"$_file" >"$_tmp" \
+      && chmod 600 "$_tmp" \
+      && mv -f "$_tmp" "$_file"; then
+      echo "[rip-cage] Shell history: repaired NUL bytes in ${_file}"
+      continue
+    fi
+    [ -z "$_tmp" ] || rm -f "$_tmp" || true
+    if mv -f "$_file" "${_file}.corrupt" 2>/dev/null; then
+      echo "[rip-cage] WARNING: could not repair ${_file} (NUL bytes); moved it to ${_file}.corrupt" >&2
+    else
+      echo "[rip-cage] WARNING: could not repair or move ${_file} (NUL bytes); a new shell may swallow its first typed line" >&2
+    fi
+  done
+}
+
 # Sourcing guard: when a host test sources this file with RC_INIT_LIB_ONLY
 # set, stop here -- before any of the imperative init work below runs -- so
 # only the function definitions above get loaded. Real cage boot never sets RC_INIT_LIB_ONLY, so this is a no-op there.
@@ -135,6 +164,10 @@ if [ -e /proc/sys/dev/tty/legacy_tiocsti ]; then
   sudo -n /usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0 >/dev/null 2>&1 \
     || echo "[rip-cage] WARN: could not set dev.tty.legacy_tiocsti=0 — TIOCSTI keystroke injection stays open" >&2
 fi
+
+# Repair damaged shell history before anything that opens a shell starts. Both
+# places the baked zshrc writes it: the cage's disk, and the rc-history volume.
+_rc_repair_history /home/agent/.zsh_history /commandhistory/.zsh_history
 
 # Beads: determine storage mode from project's metadata.json
 # Embedded mode (default): bd uses in-process Dolt on the bind mount — no server needed

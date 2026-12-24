@@ -10,9 +10,11 @@ and pre-accepts the bypass-permissions dialog the cage already declares as
 policy.
 
 This recipe is also the only thing that answers Claude's auto-mode nudge and
-its `/workspace` workspace-trust dialog: rip-cage's own init answers neither
+its `/workspace` workspace-trust dialog: rip-cage's floor answers neither
 (rip-cage-n7kw.5). Drop the recipe and both dialogs come back on the first
-launch.
+launch. Replacing only its `tools[claude].launch` with your own launcher keeps
+both answers. Claude still asks once about a separate git repo below
+`/workspace`.
 
 Not floor (ADR-005 D12 FIRM). rip-cage's own code names no agent recipe; this
 directory is a recipe you compose, and nothing in `rc` knows it exists. The
@@ -28,7 +30,7 @@ the version that stage will paste.
 | `Dockerfile.snippet` | the lines to paste into your own Dockerfile: node, the npm install, `CLAUDE_CONFIG_DIR`, `rc-wrap-tool claude`, the config files, the files below, the `~/.claude` mount targets |
 | `boot-fragment.json` | the `tools[].launch` and `tools[].state` declarations (state: `~/.claude/projects` and `~/.claude/sessions`, the dirs rc creates and guards across a recreate), merged into the image's boot descriptor at build time |
 | `claude-session-wrapper.sh` | the launch command: resolves `CLAUDE_CONFIG_DIR`, seeds the session dir, exec's the real binary |
-| `init.d/10-claude` | the init hook: installs `~/.claude/settings.json` (merged with the workspace's, plus `CAGE_HOST_ADDR`), the CLAUDE.md files, the asset links and session persistence, writes the `.claude.json` seed, refuses the boot (exit 100) when `claude --version` fails, and warns when no auth is set, at every boot; also baked into the base image until `rip-cage-n7kw.11` |
+| `init.d/10-claude` | the init hook: installs `~/.claude/settings.json` (merged with the workspace's, plus `CAGE_HOST_ADDR`), the CLAUDE.md files, the asset links and session persistence, writes the `.claude.json` seed and `~/.claude/.claude.json` with the startup-dialog answers, refuses the boot (exit 100) when `claude --version` fails, and warns when no auth is set, at every boot; also baked into the base image until `rip-cage-n7kw.11` |
 | `cage-claude.md` | the cage-topology doc, surfaced via a reference in `~/.claude/CLAUDE.md` |
 
 ## Use it
@@ -104,11 +106,13 @@ entry to PATH ahead of this one.
   (`permissions.defaultMode=bypassPermissions` in `cage/agent/settings.json`),
   not a new grant — the dialog would otherwise block every restored/spawned
   pane on every cold boot.
-- **The auto-mode nudge and the `/workspace` trust dialog are answered here and
-  nowhere else.** The wrapper sets `hasSeenAutoDefaultNudge` and
+- **The auto-mode nudge and the `/workspace` trust dialog are answered in both
+  files Claude may read.** The wrapper sets `hasSeenAutoDefaultNudge` and
   `projects["/workspace"].hasTrustDialogAccepted` in the session's `.claude.json`
-  on every launch, including a session dir that predates this. Init does not, so
-  without this recipe both dialogs return.
+  on every launch, including a session dir that predates this. The init hook
+  `10-claude` sets the same two in `~/.claude/.claude.json` on every boot, for an
+  image whose own launcher replaces the wrapper (`rip-cage-ps30`). It keeps the
+  folders already trusted there and drops the rest of the old file.
 
 ## Destructive-command guard
 

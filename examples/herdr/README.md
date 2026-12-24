@@ -95,6 +95,11 @@ read and write the same `session.json` and corrupt each other's roster. A real
 host path is also a bonus: it gives host-side visibility into `session.json`
 for diagnostics without exec-ing into the cage.
 
+herdr 0.9.0 writes a change to `session.json` about 5 seconds after it happens
+(measured, `rip-cage-r2rq`). An agent started less than that before the cage
+stops is not in the roster and does not come back; its pane opens a plain shell.
+The conversation file itself is kept, so resume it by hand.
+
 **Skip the first-run modal: put `onboarding = false` in that directory's
 `config.toml`** (`<ABSOLUTE_HOST_DIR>/herdr-<cage-name>/config.toml`, host-side).
 Without it, a fresh cage's `rc up` attach opens on herdr's onboarding screen
