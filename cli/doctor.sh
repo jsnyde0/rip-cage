@@ -278,8 +278,9 @@ _doctor_bd_version_compare() {
 _doctor_dead_file_mounts() {
   local name="$1"
   local mounts_json
-  mounts_json=$(_msb_inspect_json "$name" | jq -c '.config.mounts // []' 2>/dev/null) || return 0
-  [[ -z "$mounts_json" || "$mounts_json" == "null" ]] && return 0
+  # Could not look is not "nothing to look at" (rip-cage-r69f.11).
+  mounts_json=$(_msb_inspect_json "$name" 2>/dev/null | jq -ce '.config | objects | .mounts // []' 2>/dev/null) \
+    || { echo "UNREADABLE"; return 0; }
 
   local src dst
   while IFS=$'\t' read -r src dst; do
@@ -323,6 +324,10 @@ _doctor_format_dead_mounts() {
 
   if [[ -z "$raw" ]]; then
     echo "OK — no single-file bind mounts to check"
+    return
+  fi
+  if [[ "$raw" == "UNREADABLE" ]]; then
+    echo "WARN — could not check: msb inspect gave no readable mount list for this cage"
     return
   fi
 
@@ -436,21 +441,29 @@ _doctor_format_auth_probe() {
 # drift. Never prints a secret value.
 #
 # n/a when the config declares no secrets (an API-key cage has no secret file
-# by design, so it never reads FAIL), or when the config cannot be resolved:
-# the `rc.cage-conf` label `rc up` stamps at create time (cli/up.sh) is
-# missing, or the file is gone. FAIL names the first bad secret.
+# by design, so it never reads FAIL). Also n/a, but saying "could not check"
+# and why (rip-cage-r69f.11), when there is no config to read: the
+# `rc.cage-conf` label `rc up` stamps at create time (cli/up.sh) is missing,
+# the file is gone or unreadable, or yq is not installed. FAIL names the first
+# bad secret.
 _doctor_format_host_auth_probe() {
   local name="$1"
   local _conf _rc=0
   _conf=$(_msb_label "$name" "rc.cage-conf" 2>/dev/null || true)
-  if [[ -z "${_conf}" || ! -r "${_conf}" ]] || ! command -v yq &>/dev/null; then
-    echo "n/a — config declares no secrets"
+  if [[ -z "${_conf}" ]]; then
+    echo "n/a — could not check: the cage records no config path (label rc.cage-conf missing or unreadable)"
+    return
+  elif [[ ! -r "${_conf}" ]]; then
+    echo "n/a — could not check: the cage's config ${_conf} is missing or unreadable"
+    return
+  elif ! command -v yq &>/dev/null; then
+    echo "n/a — could not check: yq is not installed"
     return
   fi
   _auth_check_conf_secrets "${_conf}" || _rc=$?
   if [[ $_rc -eq 2 ]]; then
     echo "FAIL — cannot read secrets: ${_conf} is unreadable or its YAML does not parse"
-  elif [[ $_rc -eq 0 && -z "$_AUTH_CHECKED_NAMES" ]] || [[ $_rc -eq 3 ]]; then
+  elif [[ $_rc -eq 0 && -z "$_AUTH_CHECKED_NAMES" ]]; then
     echo "n/a — config declares no secrets"
   elif [[ $_rc -eq 0 ]]; then
     echo "OK — ${_AUTH_CHECKED_NAMES} (0600 files or exported)"
@@ -683,6 +696,10 @@ _doctor_format_beads_server_probe() {
 # broken symlinks reported. Reads no agent path (rip-cage-13lb).
 _doctor_format_skills_mount_probe() {
   local name="$1" skills_count=0 skills_broken=0
+  if ! _msb_exec "$name" -- true >/dev/null 2>&1; then
+    echo "WARN — could not check: no exec into the cage"
+    return 0
+  fi
   if _msb_exec "$name" -- test -d /home/agent/.rc-context/skills >/dev/null 2>&1; then
     skills_count=$(_msb_exec "$name" -- sh -c 'ls -1 /home/agent/.rc-context/skills 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
     skills_broken=$(_msb_exec "$name" -- sh -c 'find /home/agent/.rc-context/skills/ -maxdepth 2 -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
@@ -739,6 +756,10 @@ _doctor_status_leg() {
 # mismatch). A workspace with no .beads/ or git repo skips that leg.
 _doctor_format_workspace_resolution_probe() {
   local name="$1" _has_beads=0 _has_git=0
+  if ! _msb_exec "$name" -- true >/dev/null 2>&1; then
+    echo "WARN — could not check: no exec into the cage"
+    return 0
+  fi
   if _msb_exec "$name" -- test -d /workspace/.beads >/dev/null 2>&1; then
     _has_beads=1
   fi

@@ -281,6 +281,43 @@ else
 fi
 rm -rf "$H6_HOME" "$H5_STUB_DIR"
 
+# ---------------------------------------------------------------------------
+# H7 (rip-cage-r69f.11): no config to read -> the row says it could not check,
+# and why. It never claims the config declares no secrets.
+# ---------------------------------------------------------------------------
+echo ""
+echo "-- H7: config unreachable -- could not check, never 'declares no secrets' --"
+H7_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-dhas-h7-home-XXXXXX")
+H7_CONF="${H7_HOME}/cage.yaml"
+H7_STUB="${H7_HOME}/stub"; H7_NOYQ="${H7_HOME}/noyq"
+mkdir -p "$H7_STUB" "$H7_NOYQ"
+for _t in bash jq cat head sed grep tr stat id dirname basename env; do
+  _p=$(type -P "$_t") && ln -s "$_p" "${H7_NOYQ}/${_t}"
+done
+_h7_probe() { # PATH
+  HOME="$H7_HOME" PATH="$1" bash -c "
+    source '$MSB_LIB'
+    source '${REPO_ROOT}/cli/lib/protected_paths.sh'
+    source '$AUTH_LIB'
+    $(extract_probe)
+    _doctor_format_host_auth_probe 'h7-cage'
+  "
+}
+_h7_expect() { # LABEL WORD
+  if [[ "$H7_OUT" == *"could not check"*"$2"* && "$H7_OUT" != *"declares no secrets"* ]]; then
+    pass "H7 $1 -> could not check, naming $2"
+  else
+    fail "H7 $1 -> could not check, naming $2" "got: $H7_OUT"
+  fi
+}
+_stub_msb_for_label "$H7_STUB" '{"status":"Running","config":{"labels":{}}}'
+H7_OUT=$(_h7_probe "${H7_STUB}:$PATH"); _h7_expect "label missing" "rc.cage-conf"
+_stub_msb_for_label "$H7_STUB" "{\"status\":\"Running\",\"config\":{\"labels\":{\"rc.cage-conf\":\"${H7_CONF}\"}}}"
+H7_OUT=$(_h7_probe "${H7_STUB}:$PATH"); _h7_expect "config file gone" "$H7_CONF"
+printf 'image: rip-cage:latest\n' > "$H7_CONF"
+H7_OUT=$(_h7_probe "${H7_STUB}:${H7_NOYQ}"); _h7_expect "yq absent" "yq"
+rm -rf "$H7_HOME"
+
 echo ""
 echo "======================================"
 if [[ $FAILURES -eq 0 ]]; then

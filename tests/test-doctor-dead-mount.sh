@@ -799,6 +799,46 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# U (rip-cage-r69f.11): a lookup that fails says "could not check". It never
+# reads as absence ("no skills mount", "no .beads/", "no ... mounts to check").
+# ---------------------------------------------------------------------------
+echo ""
+echo "-- U: a failed exec or inspect -> could not check, never absence --"
+U_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-ddm-u-XXXXXX")
+# U_EXEC: ok = guest commands run and find nothing; else every exec fails.
+# U_INSPECT: what `msb inspect` prints; "fail" = it exits 1.
+cat > "${U_DIR}/msb" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" inspect "*) [[ "$U_INSPECT" == fail ]] && exit 1; printf '%s\n' "$U_INSPECT"; exit 0 ;;
+  *" exec "*" true ") [[ "$U_EXEC" == ok ]] && exit 0 ;;
+esac
+exit 1
+STUB
+chmod +x "${U_DIR}/msb"
+_u_probe() { # FUNCTION EXEC INSPECT
+  U_EXEC="$2" U_INSPECT="$3" PATH="${U_DIR}:$PATH" bash -c "
+    source '$MSB_LIB'
+    $(awk '/^_doctor_[a-z_]*\(\)/ { on=1 } on { print } on && /^\}$/ { on=0 }' "$RC")
+    $1 u-cage /some/path
+  " 2>/dev/null
+}
+_u_expect() { # LABEL ROW ABSENCE-WORDS
+  if [[ "$2" == *"could not check"* && "$2" != *"$3"* ]]; then pass "U $1 -> could not check"; else fail "U $1 -> could not check" "got: $2"; fi
+}
+_u_expect "skills, exec fails" "$(_u_probe _doctor_format_skills_mount_probe fail '{}')" "no skills"
+_u_expect "workspace, exec fails" "$(_u_probe _doctor_format_workspace_resolution_probe fail '{}')" "skipped"
+_u_expect "file mounts, inspect fails" "$(_u_probe _doctor_format_dead_mounts ok fail)" "no single-file"
+_u_expect "file mounts, inspect prints no JSON" "$(_u_probe _doctor_format_dead_mounts ok 'oops')" "no single-file"
+_u_expect "file mounts, inspect has no config" "$(_u_probe _doctor_format_dead_mounts ok '{}')" "no single-file"
+# Controls: the lookup works and finds nothing -> the old rows.
+_u_same() { if [[ "$2" == "$3"* ]]; then pass "U0 $1 -> unchanged"; else fail "U0 $1 -> unchanged" "got: $2"; fi; }
+_u_same "skills, none mounted" "$(_u_probe _doctor_format_skills_mount_probe ok '{}')" "INFO — no skills mount"
+_u_same "workspace, neither store" "$(_u_probe _doctor_format_workspace_resolution_probe ok '{}')" "INFO — no .beads/ in workspace"
+_u_same "file mounts, none" "$(_u_probe _doctor_format_dead_mounts ok '{"config":{"mounts":[]}}')" "OK — no single-file bind mounts"
+rm -rf "$U_DIR"
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 echo ""
