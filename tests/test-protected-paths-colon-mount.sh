@@ -53,7 +53,12 @@ printf 'MARKER\n' > "$T/x/a:b/.env"
 printf 'ok\n' > "$T/plain/visible.txt"
 
 conf() { printf 'image: rip-cage:latest\nnetwork:\n  policy: none\n  allow:\n    - "api.anthropic.com:tcp:443"\nmounts:\n%s\n' "$2" > "$1"; }
-run() { _out=$(_protected_paths_enforce "$1" 2>"$T/err"); _rc=$?; _err=$(cat "$T/err"); }
+run() {  # as rc up: parse the rows once (a parse refusal stops there), then enforce
+  local _r
+  _out=""; _r=$(_protected_paths_conf_bind_mounts "$1" 2>"$T/err"); _rc=$?
+  if [[ $_rc -eq 0 ]]; then _out=$(_protected_paths_enforce "$1" "$_r" "" 2>"$T/err"); _rc=$?; fi
+  _err=$(cat "$T/err")
+}
 
 refused() {  # NAME CONF_FILE
   run "$2"
@@ -83,7 +88,7 @@ conf "$T/c5.yaml" "  - bind: \"$T/plain\"
 conf "$T/c6.yaml" "  - \"$T/x/a:b:ro\"";           refused "C6 relative guest" "$T/c6.yaml"
 
 # --- C7: every reader caller fails closed ----------------------------------
-for _fn in _protected_paths_conf_outside_mounts _protected_paths_conf_secrets_dir_mount _git_exec_covers _protected_paths_conf_bind_mounts; do
+for _fn in _protected_paths_conf_outside_mounts _protected_paths_conf_secrets_dir_mount _protected_paths_conf_bind_mounts; do
   # A missing function also returns non-zero.
   declare -F "$_fn" >/dev/null || { fail "C7 ${_fn} is not defined"; continue; }
   _o=$("$_fn" "$T/c2.yaml" 2>/dev/null); _r=$?

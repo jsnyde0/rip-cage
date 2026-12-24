@@ -1227,7 +1227,11 @@ _protected_paths_depth_args() {
 }
 
 # --------------------------------------------------------------------------
-# _protected_paths_enforce CONF_FILE [ROWS]
+# _protected_paths_enforce CONF_FILE ROWS CLASS
+#
+# ROWS: the config's bind-mount rows (_protected_paths_conf_bind_mounts); empty
+# means zero mounts. CLASS: the _git_classify_repos result, or --tmpfs-only
+# from the classifier itself (see below).
 #
 # The whole rule, run once per `rc up` before any msb call. Prints the cover
 # flags it generated to STDOUT, one msb argv token per line (the same
@@ -1283,7 +1287,7 @@ _protected_paths_enforce() {
   # on the --tmpfs-only classification call). Notice only: nothing is merged and
   # the launch proceeds, so keeping the old list is a knowing act. Silent when
   # the list in use IS the shipped one.
-  if [[ "${3:-}" != "--tmpfs-only" ]]; then
+  if [[ "$3" != "--tmpfs-only" ]]; then
     local _ship="${SCRIPT_DIR:-}/share/rip-cage/protected-paths" _strip _missing
     if [[ -n "${_list}" && -r "${_list}" && -r "${_ship}" && ! "${_list}" -ef "${_ship}" ]]; then
       _strip='s/[[:space:]]*#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//'
@@ -1299,22 +1303,21 @@ _protected_paths_enforce() {
   # argument: nothing at or under a hidden repo gets a cover, and nothing
   # strictly under a skipped one (a --tmpfs inside the read-only README bind,
   # or a bind inside a tmpfs, aborts boot; a skipped repo's own tmpfs is the
-  # cover the skip leaves it to). Called with two arguments it behaves as before.
+  # cover the skip leaves it to).
   # A third argument of --tmpfs-only is _git_classify_repos asking which
   # directories get a tmpfs: it prints only those --tmpfs lines and never
   # refuses for what it finds (no direct-mount refusal, no file cover, no
   # unplaceable or non-regular finding), so content a hide makes invisible
   # cannot stop the launch. The real call refuses under its own code.
   local _hide_g="" _skip_g="" _tmpfs_only=false
-  if [[ "${3:-}" == "--tmpfs-only" ]]; then
+  if [[ "$3" == "--tmpfs-only" ]]; then
     _tmpfs_only=true
-  elif [[ $# -ge 3 ]]; then
+  else
     _hide_g="$(_git_class_guests hide "$3")"
     _skip_g="$(_git_class_guests skip "$3")"
   fi
 
-  local _mounts
-  _mounts="$(_protected_paths_conf_rows "$@")" || return 1
+  local _mounts="$2"
   [[ -z "${_mounts}" ]] && return 0
 
   # Build the find expressions once: -name a -o -name b -o ... for the
@@ -1352,7 +1355,7 @@ _protected_paths_enforce() {
   fi
 
   local _breadcrumb=""
-  local _host _guest _mode _real _resolved _component _found _rel _guest_target
+  local _host _guest _mode _real _resolved _found _rel _guest_target
   local _targets="" _shadow _t _skipped_here
   local -a _covers=()
 

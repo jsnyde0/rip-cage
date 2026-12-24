@@ -162,7 +162,7 @@ _git_classify_repos() {
 }
 
 # --------------------------------------------------------------------------
-# _git_exec_covers CONF_FILE [ROWS]
+# _git_exec_covers CONF_FILE ROWS CLASS
 #
 # ADR-002 D11 (evolved 2026-10-16, rip-cage-rsh9.2). A guest that can write a
 # repo's .git/config can name a command the HOST runs: core.fsmonitor fires on
@@ -190,12 +190,10 @@ _git_classify_repos() {
 # this mount's): a rw pin there would re-expose it. A ro mount BENEATH a rw one
 # shadows nothing -- the guest sees the rw mount's repos, so they are covered.
 #
-# Called with a third argument -- the _git_classify_repos result rc up passes
-# in -- a repo nested below the view's root is not covered: a hidden one gets
-# one -v <rc-cache>/hidden-repo:<guest path>:ro line and nothing beneath it, a
-# skipped one (under a protected-name tmpfs) gets nothing, and every deeper
-# mount of ANY mode owns its subtree. Without it, behaviour is as described
-# above (G19/G21).
+# CLASS is the _git_classify_repos result: a repo nested below the view's root
+# is not covered: a hidden one gets one -v <rc-cache>/hidden-repo:<guest
+# path>:ro line and nothing beneath it, a skipped one (under a protected-name
+# tmpfs) gets nothing, and every deeper mount of ANY mode owns its subtree.
 #
 # Prints msb argv tokens, one per line, for _UP_PROTECTED_COVERS.
 #
@@ -220,45 +218,32 @@ _git_exec_covers() {
   # node_modules still has a config the host's tools may read.
   local -a _depth_args=()
   _protected_paths_depth_args "ADR-002 D11" || return 1
-  local _mounts
-  _mounts="$(_protected_paths_conf_rows "$@")" || return 1
+  local _mounts="$2"
   [[ -z "${_mounts}" ]] && return 0
 
-  # Guest targets of the read-only mounts: nothing under one gets a cover.
-  local _ro_targets="" _host _guest _mode
-  while IFS=$'\t' read -r _host _guest _mode; do
-    [[ "${_mode}" == "ro" && -n "${_guest}" ]] && _ro_targets+="${_guest%/}"$'\n'
-  done <<< "${_mounts}"
-
-  # Classified repos (_git_classify_repos), passed in by rc up as the third
-  # argument. Given them, the deepest mount of ANY mode owns its subtree, a
-  # hidden repo gets exactly one hide line and nothing beneath it, and a
-  # skipped repo gets nothing. Called with two arguments it behaves as D11 did
-  # before the hide.
-  local _sets=false _hide_g="" _skip_g="" _all_targets="" _hide_done=""
-  if [[ $# -ge 3 ]]; then
-    _sets=true
-    _hide_g="$(_git_class_guests hide "$3")"
-    _skip_g="$(_git_class_guests skip "$3")"
-    # Every config mount target, whatever its kind (a named volume or tmpfs
-    # laid on a nested repo owns it as a bind would).
-    local _tlabel _tlist
-    _tlist="$(_protected_paths_conf_targets "${_conf}")" || return 1
-    while IFS=$'\t' read -r _tlabel _guest; do
-      [[ -n "${_guest}" ]] && _all_targets+="${_guest%/}"$'\n'
-    done <<< "${_tlist}"
-  fi
+  # The deepest mount of ANY mode owns its subtree, a hidden repo gets exactly
+  # one hide line and nothing beneath it, and a skipped repo gets nothing.
+  local _host _guest _mode _hide_g _skip_g _all_targets="" _hide_done=""
+  _hide_g="$(_git_class_guests hide "$3")"
+  _skip_g="$(_git_class_guests skip "$3")"
+  # Every config mount target, whatever its kind (a named volume or tmpfs
+  # laid on a nested repo owns it as a bind would).
+  local _tlabel _tlist
+  _tlist="$(_protected_paths_conf_targets "${_conf}")" || return 1
+  while IFS=$'\t' read -r _tlabel _guest; do
+    [[ -n "${_guest}" ]] && _all_targets+="${_guest%/}"$'\n'
+  done <<< "${_tlist}"
 
   local _entry _rel _g _sub _gitfiles _root _p _pg _queue _shadow _t
   while IFS=$'\t' read -r _host _guest _mode; do
     [[ -z "${_host}" ]] && continue
     [[ "${_mode}" == "ro" ]] && continue
-    # Only a ro mount DEEPER than this one shadows it (the deepest mount owns
-    # its subtree): a ro mount above a rw one leaves the rw repos writable.
+    # Only a mount DEEPER than this one shadows it (the deepest mount owns its
+    # subtree): a ro mount above a rw one leaves the rw repos writable.
     _shadow=""
     while IFS= read -r _t; do
       [[ -n "${_t}" && "${_t}" == "${_guest%/}/"* ]] && _shadow+="${_t}"$'\n'
-    done <<< "$(if [[ "${_sets}" == true ]]; then printf '%s' "${_all_targets}"; else printf '%s' "${_ro_targets}"; fi)"
+    done <<< "${_all_targets}"
     while [[ "${_host}" == */ && "${_host}" != "/" ]]; do _host="${_host%/}"; done
     [[ -d "${_host}" ]] || continue
 
@@ -273,20 +258,18 @@ _git_exec_covers() {
       fi
       _g="${_guest%/}/${_rel}"
       _git_under_ro_target "${_g}" "${_shadow}" && continue
-      if [[ "${_sets}" == true ]]; then
-        _pg="${_g%/.git}"
-        if [[ -d "${_entry}" ]] && _git_set_has "${_pg}" "${_hide_g}"; then
-          # One hide per (repo, guest path); nothing else for it.
-          if [[ "${_hide_done}" != *$'\n'"${_pg}"$'\n'* ]]; then
-            _protected_paths_hidden_repo_ensure || return 1
-            printf '%s\n' -v "$(_protected_paths_hidden_repo_dir):${_pg}:ro"
-            _hide_done+=$'\n'"${_pg}"$'\n'
-          fi
-          continue
+      _pg="${_g%/.git}"
+      if [[ -d "${_entry}" ]] && _git_set_has "${_pg}" "${_hide_g}"; then
+        # One hide per (repo, guest path); nothing else for it.
+        if [[ "${_hide_done}" != *$'\n'"${_pg}"$'\n'* ]]; then
+          _protected_paths_hidden_repo_ensure || return 1
+          printf '%s\n' -v "$(_protected_paths_hidden_repo_dir):${_pg}:ro"
+          _hide_done+=$'\n'"${_pg}"$'\n'
         fi
-        _git_under_ro_target "${_pg}" "${_hide_g}" && continue
-        _git_under_ro_target "${_pg}" "${_skip_g}" && continue
+        continue
       fi
+      _git_under_ro_target "${_pg}" "${_hide_g}" && continue
+      _git_under_ro_target "${_pg}" "${_skip_g}" && continue
       _queue+="$(dirname "${_entry}")"$'\n'
       if [[ -f "${_entry}" ]]; then
         _gitfiles+="${_entry}"$'\t'"${_g}"$'\n'
@@ -321,10 +304,8 @@ _git_exec_covers() {
         [[ "${_rel}" == "${_entry}" ]] && continue
         _g="${_guest%/}/${_rel}"
         _git_under_ro_target "${_g}" "${_shadow}" && continue
-        if [[ "${_sets}" == true ]]; then
-          _git_under_ro_target "${_g%/.git}" "${_hide_g}" && continue
-          _git_under_ro_target "${_g%/.git}" "${_skip_g}" && continue
-        fi
+        _git_under_ro_target "${_g%/.git}" "${_hide_g}" && continue
+        _git_under_ro_target "${_g%/.git}" "${_skip_g}" && continue
         _gitfiles+="${_entry}"$'\t'"${_g}"$'\n'
         _queue+="${_root}/${_p}"$'\n'
       done < <(git config -f "${_root}/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null | cut -d' ' -f2-)

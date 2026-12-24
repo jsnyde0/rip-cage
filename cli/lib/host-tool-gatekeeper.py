@@ -2,7 +2,7 @@
 """Host-side gatekeeper for the host-tool line (ADR-032 D3/D6).
 
 Launched by rc as
-  <abs python3> -I host-tool-gatekeeper.py --socket P --decl J --log L --pid F --cwd D [--bound N]
+  <abs python3> -I host-tool-gatekeeper.py --socket P --decl J --log L --pid F --cwd D
 
 Serves one JSON line per request and reply on an AF_UNIX socket. Runs each
 declared verb as an argv array (never a shell) from a fresh per-call
@@ -32,6 +32,7 @@ READ_TIMEOUT = 10.0  # seconds to receive the whole request line
 TERM_GRACE = 5.0  # in-flight commands at SIGTERM
 KILL_GRACE = 0.3  # SIGTERM -> SIGKILL on a command group
 LISTEN_BACKLOG = 128
+MAX_CALLS = 4  # commands running at once; one more is answered "busy"
 BUSY_DRAIN = 2.0  # seconds a busy connection is drained before close
 
 # Fixed message table keyed by error kind. Only bad-argument (declared slot
@@ -125,12 +126,12 @@ def _close(conn):
 
 
 class Gatekeeper(object):
-    def __init__(self, decl, regexes, state, bound, env_lang):
+    def __init__(self, decl, regexes, state, env_lang):
         self.tools = decl["tools"]
         self.regexes = regexes  # (tool, verb, slot) -> compiled
         self.calls_dir = os.path.join(state, "calls")
         self.lang = env_lang
-        self.sem = threading.Semaphore(bound)
+        self.sem = threading.Semaphore(MAX_CALLS)
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.procs = set()
@@ -540,7 +541,6 @@ def main():
     ap.add_argument("--log", required=True)
     ap.add_argument("--pid", required=True)
     ap.add_argument("--cwd", required=True)
-    ap.add_argument("--bound", type=int, default=4)
     ap.add_argument("--_reexeced", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
     sock_path, decl_path, log_path, pid_path, state = (
@@ -585,9 +585,6 @@ def main():
     except Exception:
         log("start refused: declaration unusable (shape or regex)")
         return 1
-    if a.bound < 1:
-        log("start refused: bound")
-        return 1
     try:
         os.makedirs(os.path.join(state, "calls"), mode=0o700, exist_ok=True)
         old = os.umask(0o177)
@@ -597,7 +594,7 @@ def main():
         finally:
             os.umask(old)
         srv.listen(LISTEN_BACKLOG)
-        gk = Gatekeeper(decl, regexes, state, a.bound, lang)
+        gk = Gatekeeper(decl, regexes, state, lang)
         signal.signal(signal.SIGTERM, lambda *_: gk.stop.set())
         signal.signal(signal.SIGINT, lambda *_: gk.stop.set())
         signal.signal(signal.SIGHUP, signal.SIG_IGN)

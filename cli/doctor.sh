@@ -576,7 +576,7 @@ _doctor_format_posture_probe() {
   # list msb inspect reports for the secret. Anything doctor cannot match
   # (no list, another secret's host) keeps the cautious label.
   local violations violation_clause="" tie_clause=""
-  violations=$(_msb_secret_violations_from_trace_log "$name" records 2>/dev/null)
+  violations=$(_msb_secret_violations_from_trace_log "$name" 2>/dev/null)
   local status_prefix="OK"
   [[ -n "$strict_hosts" ]] && status_prefix="WARN"
   if [[ -n "$violations" ]]; then
