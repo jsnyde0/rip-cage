@@ -733,6 +733,34 @@ _rh_leak_report() {
     RH_LEAKERS+=("${base}: ${n}")
   fi
 }
+# rip-cage-mtlh: the per-test image guard. Every host-tier test runs with a docker and an msb first
+# on PATH that refuse a write to rip-cage:latest (tests/_image-write-guard.sh holds the rules), and a
+# test that tried is a FAIL (ledger reason "image-write") even if it swallowed the refusal. This
+# prevents what _rh_check_image_tag_moved only detects at run end; that check stays as the second
+# line. NEEDS_CONTAINER files are not wrapped: they are opt-in, and the rc up they drive may resync
+# msb's cache for the image the operator chose. A binary this host lacks gets no stand-in, so
+# `command -v` still answers no for it.
+RH_IMAGE_GUARD_DIR=""
+_rh_image_guard_install() {
+  local tool real
+  RH_IMAGE_GUARD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rh-image-guard.XXXXXX")"
+  mkdir "$RH_IMAGE_GUARD_DIR/bin"
+  for tool in docker msb; do
+    real="$(type -P "$tool")" || continue
+    printf '#!/bin/bash\nexec /bin/bash %q %q %q %q "$@"\n' \
+      "${SCRIPT_DIR}/_image-write-guard.sh" "$tool" "$real" "$RH_IMAGE_GUARD_DIR/violations" \
+      >> "$RH_IMAGE_GUARD_DIR/bin/$tool"
+    chmod +x "$RH_IMAGE_GUARD_DIR/bin/$tool"
+  done
+}
+# Returns 0, after naming the refused calls in the test's own output, when BASE tripped the guard.
+_rh_image_guard_tripped() {
+  local base="$1" out_file="$2" log="${RH_IMAGE_GUARD_DIR:-}/violations"
+  [[ -n "${RH_IMAGE_GUARD_DIR:-}" && -s "$log" ]] || return 1
+  { echo "FAIL (image guard): ${base} tried to write the production image rip-cage:latest:"
+    sed 's/^/  /' "$log"; } | tee -a "$out_file"
+  rm -f "$log"
+}
 # Run a test file, respecting --host-only mode, --batch/--only selection,
 # --dry-run, and --ledger recording.
 run_test() {
@@ -769,7 +797,7 @@ run_test() {
     return 0
   fi
 
-  local t0 t1 rc out_file
+  local t0 t1 rc out_file fail_reason=""
   t0=$(date +%s)
   out_file="$(mktemp "${TMPDIR:-/tmp}/rh-test-out.XXXXXX")"
   _rh_leak_snapshot
@@ -783,15 +811,20 @@ run_test() {
   if _is_needs_container "$test_file"; then
     _rh_run_bounded "$out_file" bash "$test_file" || rc=$?
   else
-    _rh_run_bounded "$out_file" env -u RC_IMAGE bash "$test_file" || rc=$?
+    _rh_run_bounded "$out_file" env -u RC_IMAGE PATH="${RH_IMAGE_GUARD_DIR:+$RH_IMAGE_GUARD_DIR/bin:}$PATH" bash "$test_file" || rc=$?
   fi
   t1=$(date +%s)
   _rh_leak_report "$base"
+  if [[ "$rc" -eq 124 ]]; then fail_reason=timeout; fi
+  if _rh_image_guard_tripped "$base" "$out_file"; then
+    fail_reason=image-write
+    if [[ "$rc" -eq 0 ]]; then rc=1; fi
+  fi
 
   if [[ "$rc" -ne 0 ]]; then
     [[ "$rc" -eq 124 ]] && echo "FAIL (timeout, bound ${RH_FILE_TIMEOUT}s): $base"
     FAILED_TESTS+=("$base"); FAILED_TAILS+=("$(tail -n 20 "$out_file" 2>/dev/null || true)")
-    _rh_ledger_row "$base" "FAIL" "$([[ "$rc" -eq 124 ]] && echo timeout || true)" "$((t1 - t0))"
+    _rh_ledger_row "$base" "FAIL" "$fail_reason" "$((t1 - t0))"
   elif grep -q '^SKIP[[:space:]:(]' "$out_file" 2>/dev/null && ! grep -q '^PASS' "$out_file" 2>/dev/null; then
     # rip-cage-pow0: exit 0 + a "SKIP" stdout sentinel at column 0 -- either
     # the repo's original "SKIP:" convention (test-msb-boot-smoke.sh comment
@@ -877,7 +910,7 @@ run_pytest() {
     return 0
   fi
 
-  local t0 t1 rc out_file
+  local t0 t1 rc out_file fail_reason=""
   t0=$(date +%s)
   out_file="$(mktemp "${TMPDIR:-/tmp}/rh-test-out.XXXXXX")"
   _rh_leak_snapshot
@@ -886,15 +919,20 @@ run_pytest() {
   if _is_needs_container "$test_file"; then
     _rh_run_bounded "$out_file" uv run "$@" || rc=$?
   else
-    _rh_run_bounded "$out_file" env -u RC_IMAGE uv run "$@" || rc=$?
+    _rh_run_bounded "$out_file" env -u RC_IMAGE PATH="${RH_IMAGE_GUARD_DIR:+$RH_IMAGE_GUARD_DIR/bin:}$PATH" uv run "$@" || rc=$?
   fi
   t1=$(date +%s)
   _rh_leak_report "$base"
+  if [[ "$rc" -eq 124 ]]; then fail_reason=timeout; fi
+  if _rh_image_guard_tripped "$base" "$out_file"; then
+    fail_reason=image-write
+    if [[ "$rc" -eq 0 ]]; then rc=1; fi
+  fi
 
   if [[ "$rc" -ne 0 ]]; then
     [[ "$rc" -eq 124 ]] && echo "FAIL (timeout, bound ${RH_FILE_TIMEOUT}s): $base"
     FAILED_TESTS+=("$base"); FAILED_TAILS+=("$(tail -n 20 "$out_file" 2>/dev/null || true)")
-    _rh_ledger_row "$base" "FAIL" "$([[ "$rc" -eq 124 ]] && echo timeout || true)" "$((t1 - t0))"
+    _rh_ledger_row "$base" "FAIL" "$fail_reason" "$((t1 - t0))"
   elif grep -q '^SKIP[[:space:]:(]' "$out_file" 2>/dev/null && ! grep -q '^PASS' "$out_file" 2>/dev/null; then
     # rip-cage-pow0: same body-decided-SKIP classification as run_test above
     # (see that block's comment for the widened-spelling rationale).
@@ -1105,6 +1143,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-scratch-cage-registry.sh"        # rip-cage-sygz.2: the created-cage registry survives a SIGKILL that runs no trap, and test-pi-install.sh refuses a cage the suite did not create (stub rc + fake docker, host-only, no live cage)
   run_test "${SCRIPT_DIR}/test-scratch-cage-registry-guard.sh"  # rip-cage-znws: scratch_cage_register refuses (loud, naming the caller) to persist a non-conforming / empty / null cage name; registry pointed at a temp file (pure bash, no msb)
   run_test "${SCRIPT_DIR}/test-production-image-tag-write-guard.sh"  # rip-cage-lh62: static recurrence guard — no un-allowlisted test may `docker tag`/`docker build -t` onto the operator's rip-cage:latest; carries its own negative controls, host-only, no docker call at all
+  run_test "${SCRIPT_DIR}/test-image-write-guard.sh"  # rip-cage-mtlh: the per-test guard refuses a docker/msb write to rip-cage:latest and fails the test that tried, even one that swallowed it; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-run-host-image-identity-gate.sh"  # rip-cage-ely4.7.9: a suite run must leave rip-cage:latest untouched in BOTH stores and FAIL when it does not; drives run-host's own comparison with synthetic values, so it needs no docker, no msb and no image
   run_test "${SCRIPT_DIR}/test-scratch-cage-teardown-guard.sh"  # rip-cage-4cuh/22hn/qg25: static recurrence guard — an unpaired msb-remove teardown on an rc-up cage leaks rc-state-*/rc-history-* forever; volume-attachment gated (a direct msb-create cage has no volumes to orphan), host-only
   run_test "${SCRIPT_DIR}/test-real-home-pi-write-guard.sh"     # rip-cage-bh0r: static recurrence guard — a write reaching a real, unsandboxed ${HOME}/.pi path clobbers a live symlink target (dotpi's tracked AGENTS.md, 2026-09-03); host-only
@@ -1310,6 +1349,7 @@ scratch_image_list_leftovers
 # must never enumerate-and-destroy a cage the runner did not create.
 _run_host_cleanup() {
   _host_sandbox_cleanup
+  if [[ -n "$RH_IMAGE_GUARD_DIR" ]]; then rm -rf "$RH_IMAGE_GUARD_DIR"; fi
 }
 trap '_run_host_cleanup' EXIT INT TERM
 
@@ -1318,6 +1358,7 @@ trap '_run_host_cleanup' EXIT INT TERM
 # summary's enumerate pass, which uses the identical call sequence), and
 # actually execute the selected tests.
 _rh_ledger_write_header
+_rh_image_guard_install
 _RH_MODE="run"
 _RH_CALL_INDEX=0
 _run_all_tests
