@@ -429,7 +429,8 @@ elif [ -s ~/.claude/.claude.json.seed ]; then
         break
       fi
     done
-    if [ -n "$_rc_cj_ok" ] && mv -f "$_rc_cj_tmp" ~/.claude/.claude.json; then
+    # Not onto a directory: mv would put the file inside it and report success.
+    if [ -n "$_rc_cj_ok" ] && [ ! -d ~/.claude/.claude.json ] && mv -f "$_rc_cj_tmp" ~/.claude/.claude.json; then
       echo "[rip-cage] Wrote ~/.claude/.claude.json from the seed and the startup-dialog answers (claude's config, rip-cage-jimf.9, rip-cage-ps30)"
     else
       rm -f "$_rc_cj_tmp"

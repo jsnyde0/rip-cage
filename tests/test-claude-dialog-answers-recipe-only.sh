@@ -26,6 +26,8 @@
 #       every other key of the old file are not carried over
 #   H3  an unreadable old file does not stop the boot; both answers are written
 #   H4  an old file of a wrong shape, the same
+#   H5  a FIFO in its place does not hang the boot; both answers are written
+#   H6  a directory in its place: boot goes on, and says it did NOT write
 #
 # ROOT=<tree> points the test at another checkout (red-run against a HEAD export).
 # Hard rules: FAILURES counter + exit $FAILURES; absences gated on a sentinel.
@@ -123,7 +125,7 @@ HOOK="${ROOT}/examples/claude/init.d/10-claude"
 BLOCK=$(sed -n '/^# R4b:/,/^# 8\. Verify Claude Code/p' "$HOOK")
 H="$WORK/hook-home"; HC="$H/.claude/.claude.json"
 mkdir -p "$H/.claude"; cp "$WORK/.claude/.claude.json.seed" "$H/.claude/.claude.json.seed"
-boot() { HOME="$H" bash -c "set -Eeuo pipefail; _rc_leave_mounted() { return 1; }; ${BLOCK}" >"$WORK/boot.log" 2>&1; }
+boot() { HOME="$H" perl -e 'alarm 20; exec @ARGV' bash -c "set -Eeuo pipefail; _rc_leave_mounted() { return 1; }; ${BLOCK}" >"$WORK/boot.log" 2>&1; }
 
 if [[ "$BLOCK" == *'.claude.json.seed'* ]]; then
   boot; _rc=$?
@@ -144,6 +146,17 @@ if [[ "$BLOCK" == *'.claude.json.seed'* ]]; then
     [[ "$_rc" -eq 0 && "$(both "$HC")" == "true" ]] && pass "${_case%%:*} old file: boot goes on, both answers written" \
       || fail "${_case%%:*} old file (exit ${_rc})" "$(cat "$HC" "$WORK/boot.log" 2>/dev/null)"
   done
+
+  rm -f "$HC"; mkfifo "$HC"
+  boot; _rc=$?
+  [[ "$_rc" -eq 0 && -f "$HC" && "$(both "$HC")" == "true" ]] && pass "H5 a FIFO in its place: no hang, both answers written" \
+    || fail "H5 FIFO (exit ${_rc})" "$(cat "$WORK/boot.log")"
+
+  rm -f "$HC"; mkdir "$HC"
+  boot; _rc=$?
+  [[ "$_rc" -eq 0 && -z "$(ls -A "$HC")" ]] && grep -q 'WARNING: could not write' "$WORK/boot.log" \
+    && pass "H6 a directory in its place: boot goes on with a warning, nothing dropped inside" \
+    || fail "H6 directory (exit ${_rc})" "$(ls -A "$HC"; cat "$WORK/boot.log")"
 else
   fail "H0 could not extract the R4b block from the init hook -- H1-H4 not run"
 fi

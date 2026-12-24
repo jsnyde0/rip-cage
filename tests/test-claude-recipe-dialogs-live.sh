@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # tests/test-claude-recipe-dialogs-live.sh -- container-tier proof that the claude
-# RECIPE alone answers Claude's two startup dialogs (the auto-mode nudge and the
-# /workspace trust dialog); init writes neither (rip-cage-n7kw.5, folds
-# rip-cage-x2p1.11; ADR-027 D3 "Evolved in place 2026-12-09").
+# RECIPE's session wrapper answers Claude's two startup dialogs (the auto-mode
+# nudge and the /workspace trust dialog) in its session dirs (rip-cage-n7kw.5, folds
+# rip-cage-x2p1.11; ADR-027 D3 "Evolved in place 2026-12-09"). The recipe's init
+# hook answers them for a launch past the wrapper (rip-cage-ps30), proved in
+# tests/test-claude-unattended-start-live.sh.
 #
 # Needs a RUNNING cage booted from an image built with `./rc build` and composed
 # with examples/claude (its Dockerfile.snippet + boot-fragment, so `claude` on
@@ -20,9 +22,8 @@
 #       carries both answers (mechanism leg)
 #   R2  a session dir that lacks both answers (built by the wrapper, then the
 #       two answers stripped by this test; it stands in for a dir whose file never
-#       got them -- the wrapper's every-launch retrofit itself predates this bead,
-#       and init no longer pre-answers anything): same probe, neither dialog; the
-#       file is retrofitted
+#       got them; init does not touch session dirs): same probe, neither dialog;
+#       the file is retrofitted
 #   R3  control: that same stripped dir, with the wrapper bypassed (claude-real on
 #       PATH), DOES render the trust dialog -- proves R1/R2 can catch it
 # LIMIT (measured 2026-09-29): the auto-mode nudge renders only under a real

@@ -30,9 +30,11 @@
 #   U13    after the resume, claude-real past the recipe's wrapper, through the
 #          image ENV with nothing pre-answered: prompt, no workspace-trust dialog
 #   U13c   control: the same launch on a config dir without the /workspace answer
-#          DOES stop at the trust dialog -- proves U13/U14 can catch it
+#          DOES stop at the trust dialog -- proves U13 can catch it
 #   U14    third boot (stop + resume): a git repo below /workspace that was trusted
 #          before the stop is still trusted (claude-real in it reaches the prompt)
+#   U14c   control: before it was trusted, claude-real in that repo DID stop at the
+#          trust dialog -- proves U14 can catch a lost answer
 #
 # The CCTOK secret is a fake of the setup-token shape; nothing here reaches the
 # API. The auto-mode nudge renders only under a real login (measured
@@ -232,9 +234,9 @@ if prep_answered_dir /tmp/jimf-notrust '.' \
    && gexec 30 sh -c 'cd /tmp/jimf-notrust && jq "del(.projects)" .claude.json > n && mv n .claude.json' >/dev/null 2>&1; then
   probe_real "$CTRL2" /workspace /tmp/jimf-notrust
   if grep -qiE "$TRUST_RE" "$CTRL2"; then
-    pass "U13c control: without the /workspace answer the trust dialog shows -- U13/U14 can catch it"
+    pass "U13c control: without the /workspace answer the trust dialog shows -- U13 can catch it"
   else
-    fail "U13c control: no trust dialog without the /workspace answer -- U13/U14 prove nothing" "$CTRL2"
+    fail "U13c control: no trust dialog without the /workspace answer -- U13 proves nothing" "$CTRL2"
   fi
 else
   fail "U13c control: could not prepare the config dir without the answer"
@@ -242,6 +244,12 @@ fi
 
 # The key claude writes when someone answers "Yes" for a repo below /workspace.
 git init -q "${WS}/repo"
+probe_real "${LOG_DIR}/probe-control-repo.txt" /workspace/repo
+if grep -qiE "$TRUST_RE" "${LOG_DIR}/probe-control-repo.txt"; then
+  pass "U14c control: claude asks about an untrusted repo below /workspace -- U14 can catch a lost answer"
+else
+  fail "U14c control: no trust dialog in an untrusted repo below /workspace -- U14 proves nothing" "${LOG_DIR}/probe-control-repo.txt"
+fi
 gexec 30 sh -c 'cd /home/agent/.claude && jq ".projects[\"/workspace/repo\"].hasTrustDialogAccepted = true" .claude.json > .ps30 && mv .ps30 .claude.json' >/dev/null 2>&1 \
   || fail "U14 setup: could not trust /workspace/repo in the guest"
 perl -e 'alarm shift; exec @ARGV' 120 msb stop "$NAME" > "${LOG_DIR}/stop-repo.log" 2>&1
