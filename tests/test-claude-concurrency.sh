@@ -84,9 +84,12 @@ BOOT_DESCRIPTOR="/etc/rip-cage/boot.json"
 
 # Snapshot the list of files directly under ~/.claude (not recursing into subdirs
 # we explicitly symlink like projects/sessions — those aren't session-written).
-# Returns sorted list of filenames.
+# Returns sorted list of filenames. A listing that worked always holds the
+# directory itself, so empty output means the exec failed (rip-cage-r69f.9).
 _shared_root_files() {
-  cexec find /home/agent/.claude -maxdepth 1 -not -name '.' 2>/dev/null | sort || true
+  local _out
+  _out=$(cexec find /home/agent/.claude -maxdepth 1 -not -name '.' 2>/dev/null) || return 0
+  sort <<<"$_out"
 }
 
 # Shared sticky-miss clobber predicate (rip-cage-7atw.22 acceptance criterion
@@ -376,24 +379,17 @@ else
     fail "Step 3a: seed carries host-shaped data" "oauthAccount=$_base_oauth mcpServers=[$(echo "$_base_mcp_keys" | tr '\n' ' ')]"
   fi
 
-  # rip-cage-sw6s: seeding a fresh session is the claude-recipe wrapper's OWN
-  # mechanism; without the recipe composed the invocation fails to exec, so
-  # gate the session assertion on composition.
-  if [[ "$COMPOSED" != "true" ]]; then
-    echo "SKIP: Step 3a session-seed assertion — claude-recipe not composed (tools[claude].launch unset); seed assertion above already ran"
+  cexec rm -rf "$MCP_SEED_DIR"
+  msb exec \
+    -e CLAUDE_CONFIG_DIR="$MCP_SEED_DIR" \
+    "$CONTAINER" -- \
+    "$CLAUDE_BIN" --version >/dev/null 2>&1 || true
+  _session_oauth=$(cexec bash -c "jq -r 'if .oauthAccount then \"present\" else \"absent\" end' '${MCP_SEED_DIR}/.claude.json' 2>/dev/null" || echo "jq-failed")
+  _session_mcp_keys=$(cexec bash -c "jq -r '(.mcpServers // {}) | keys | sort | .[]' '${MCP_SEED_DIR}/.claude.json' 2>/dev/null" || true)
+  if [[ "$_session_oauth" == "absent" && "$_base_mcp_keys" == "$_session_mcp_keys" ]]; then
+    pass "Step 3a: seeded session mirrors the seed (no oauthAccount, same mcpServers keys)"
   else
-    cexec rm -rf "$MCP_SEED_DIR"
-    msb exec \
-      -e CLAUDE_CONFIG_DIR="$MCP_SEED_DIR" \
-      "$CONTAINER" -- \
-      "$CLAUDE_BIN" --version >/dev/null 2>&1 || true
-    _session_oauth=$(cexec bash -c "jq -r 'if .oauthAccount then \"present\" else \"absent\" end' '${MCP_SEED_DIR}/.claude.json' 2>/dev/null" || echo "jq-failed")
-    _session_mcp_keys=$(cexec bash -c "jq -r '(.mcpServers // {}) | keys | sort | .[]' '${MCP_SEED_DIR}/.claude.json' 2>/dev/null" || true)
-    if [[ "$_session_oauth" == "absent" && "$_base_mcp_keys" == "$_session_mcp_keys" ]]; then
-      pass "Step 3a: seeded session mirrors the seed (no oauthAccount, same mcpServers keys)"
-    else
-      fail "Step 3a: seeded session differs from the seed" "oauthAccount=$_session_oauth session keys=[$(echo "$_session_mcp_keys" | tr '\n' ',')]"
-    fi
+    fail "Step 3a: seeded session differs from the seed" "oauthAccount=$_session_oauth session keys=[$(echo "$_session_mcp_keys" | tr '\n' ',')]"
   fi
 fi
 
@@ -431,14 +427,6 @@ cexec bash -c "
 _sentinel_in_fixture=$(cexec bash -c "jq -r '.mcpServers | keys[] | select(. == \"$MCP_SENTINEL_KEY\")' $MCP_FIXTURE 2>/dev/null" || true)
 if [[ "$_sentinel_in_fixture" != "$MCP_SENTINEL_KEY" ]]; then
   fail "Step 3b: sentinel injection into fixture failed" ""
-elif [[ "$COMPOSED" != "true" ]]; then
-  # rip-cage-sw6s: the seed-by-copy step this assertion is ABOUT is the
-  # claude-recipe wrapper's own mechanism, triggered here only via the
-  # claude invocation below. Without the recipe
-  # composed that exec fails (ENOENT) before any seeding happens, which
-  # would otherwise misreport a missing-binary condition as "seed-by-copy
-  # broken".
-  echo "SKIP: Step 3b — claude-recipe not composed (tools[claude].launch unset); sentinel fixture created above but seed-by-copy cannot run"
 else
   # Seed a fresh session dir with RC_P1P_JSON_BASE pointing at the fixture
   cexec rm -rf "$MCP_SENTINEL_DIR"
@@ -502,16 +490,6 @@ else
     fail "Step 3c: guard key injection into snapshot failed — cannot run R4 guard" ""
     # Restore original before continuing
     cexec cp "$R4_ORIGINAL_BACKUP" /home/agent/.claude/.claude.json.seed
-  elif [[ "$COMPOSED" != "true" ]]; then
-    # rip-cage-sw6s: the seed-from-snapshot behavior this guard is ABOUT is
-    # the claude-recipe wrapper's own mechanism, triggered here only via the
-    # claude invocation below. Without the recipe
-    # composed that exec fails (ENOENT) before any seeding happens, which
-    # would otherwise misreport a missing-binary condition as "wrapper may
-    # have fallen to live mount".
-    echo "SKIP: Step 3c — claude-recipe not composed (tools[claude].launch unset); guard-key injection into snapshot above already ran"
-    # Restore the original clean snapshot (without guard key)
-    cexec cp "$R4_ORIGINAL_BACKUP" /home/agent/.claude/.claude.json.seed
   else
     # Seed a fresh session with NO RC_P1P_JSON_BASE override.
     # The wrapper resolves: snapshot (~/.claude/.claude.json.seed) takes precedence
@@ -559,7 +537,9 @@ echo "=== Step 4: No-leftover-in-shared-root guard ==="
 if [[ "$BOTH_READY" == "true" ]]; then
   AFTER_FILES=$(_shared_root_files)
   NEW_FILES=$(comm -13 <(echo "$BEFORE_FILES") <(echo "$AFTER_FILES"))
-  if [[ -z "$NEW_FILES" ]]; then
+  if [[ -z "$BEFORE_FILES" || -z "$AFTER_FILES" ]]; then
+    fail "Step 4: could not list ~/.claude in the cage — no leftover check was made" "an exec failed before or after the concurrent runs"
+  elif [[ -z "$NEW_FILES" ]]; then
     pass "No unexpected files added to shared ~/.claude root after concurrent runs"
   else
     fail "New files appeared in shared ~/.claude root after concurrent runs" "new files: $NEW_FILES"
@@ -614,7 +594,9 @@ rm -f "$OUT_SINGLE"
 echo ""
 echo "=== Step 5b: host ~/.claude.json is not mounted into the cage ==="
 
-if cexec bash -c 'grep -q " /home/agent/.claude.json " /proc/mounts'; then
+if ! _guest_mounts=$(cexec cat /proc/mounts 2>/dev/null) || [[ -z "$_guest_mounts" ]]; then
+  fail "Step 5b: could not read the cage's mount table — no mount check was made"
+elif grep -qF ' /home/agent/.claude.json ' <<<"$_guest_mounts"; then
   fail "Floor: the cage's mount table has an entry at /home/agent/.claude.json — the host Claude config is mounted"
 else
   pass "Floor: no mount at /home/agent/.claude.json"
@@ -904,44 +886,32 @@ fi
 echo ""
 echo "=== Step 7: Config-dir derivation from RC_SESSION_NAME (none/zsh-shell/direct; variable injected by hand) ==="
 
-if [[ "$COMPOSED" != "true" ]]; then
-  # rip-cage-sw6s: Step 7 in its entirety unit-tests the claude-recipe
-  # wrapper's OWN three-way CLAUDE_CONFIG_DIR derivation logic (examples/
-  # claude/claude-session-wrapper.sh) — every sub-step (7a/7b/7c) invokes
-  # the resolved claude (launching the session wrapper) specifically to exercise that
-  # code, not the native CLI. There is no derivation logic to prove without
-  # the wrapper composed; a floor-only claude execs the real binary, with no such
-  # derivation branches at all. (7c's header note "must PASS, not skip"
-  # refers to a resolved D7 ambiguity about HERDR_SESSION support (rip-cage-1f59.5; the wrapper now reads RC_SESSION_NAME) once the
-  # recipe IS composed — it is not a claim that this step must run
-  # regardless of composition.)
-  echo "SKIP: Step 7 (7a/7b/7c) — claude-recipe not composed (tools[claude].launch unset); this step unit-tests the wrapper's own derivation logic, which does not exist without it"
-else
-
 MUX_TEST_BASE=/home/agent/.claude-sessions
+# 7a and 7c run under a scratch HOME, so the "default" dir they seed, compare
+# and remove is this suite's own. The real ~/.claude-sessions/default belongs to
+# the cage's sessions and is never touched (rip-cage-r69f.9). The wrapper seeds
+# from $HOME/.claude/.claude.json.seed, so the scratch HOME gets one.
+MUX_SCRATCH_HOME="/tmp/conctest-home-$$"
+MUX_SCRATCH_BASE="${MUX_SCRATCH_HOME}/.claude-sessions"
+if ! cexec bash -c "mkdir -p '${MUX_SCRATCH_HOME}/.claude' && printf '{}\n' > '${MUX_SCRATCH_HOME}/.claude/.claude.json.seed'"; then
+  fail "Step 7: could not create the scratch HOME ${MUX_SCRATCH_HOME} in the cage"
+fi
 
 # Cleanup stale derivation test dirs
 cexec rm -rf "${MUX_TEST_BASE}/mux-test-default"
 cexec rm -rf "${MUX_TEST_BASE}/mux-test-herdr-live"
-cexec rm -rf "${MUX_TEST_BASE}/mux-test-herdr-session"
 
 # --- 7a: none (no multiplexer identity) → default fallback ---
 # Unset TMUX and RC_SESSION_NAME; unset CLAUDE_CONFIG_DIR so wrapper derives.
-# The wrapper's else-branch writes to ~/.claude-sessions/default.
-# We give it a unique seeded dir name by using a pre-created empty dir trick:
-# Simply seed via --version and confirm ~/.claude-sessions/default is populated.
-#
-# Note: 'default' is the shared fallback — we must clean it up before and
-# check for the .claude.json presence after (idempotent seeding means if it
-# already exists we just confirm presence).
-cexec rm -rf "${MUX_TEST_BASE}/default"
+# The wrapper's else-branch writes to $HOME/.claude-sessions/default.
 msb exec -u agent \
+  -e HOME="$MUX_SCRATCH_HOME" \
   -e TMUX="" \
   -e RC_SESSION_NAME="" \
   "$CONTAINER" -- \
   "$CLAUDE_BIN" --version >/dev/null 2>&1 || true
 
-if cexec test -f "${MUX_TEST_BASE}/default/.claude.json"; then
+if cexec test -f "${MUX_SCRATCH_BASE}/default/.claude.json"; then
   pass "Step 7a: none multiplexer → CLAUDE_CONFIG_DIR=~/.claude-sessions/default (seeded)"
 else
   fail "Step 7a: none multiplexer — ~/.claude-sessions/default/.claude.json not found (wrapper fallback broken)"
@@ -980,14 +950,14 @@ cexec rm -rf "${MUX_TEST_BASE}/${MUX_HERDR_LIVE_SESSION}"
 # Invoke the wrapper with RC_SESSION_NAME set (and TMUX unset) and confirm the
 # session dir is derived from RC_SESSION_NAME, NOT the 'default' fallback.
 HERDR_TEST_SESSION="mux-test-herdr-session"
-cexec rm -rf "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}"
 msb exec -u agent \
+  -e HOME="$MUX_SCRATCH_HOME" \
   -e TMUX="" \
   -e RC_SESSION_NAME="$HERDR_TEST_SESSION" \
   "$CONTAINER" -- \
   "$CLAUDE_BIN" --version >/dev/null 2>&1 || true
 
-if cexec test -f "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}/.claude.json"; then
+if cexec test -f "${MUX_SCRATCH_BASE}/${HERDR_TEST_SESSION}/.claude.json"; then
   pass "Step 7c (GATING): RC_SESSION_NAME injected → CLAUDE_CONFIG_DIR=~/.claude-sessions/${HERDR_TEST_SESSION} (derived from RC_SESSION_NAME)"
 else
   fail "Step 7c (GATING): RC_SESSION_NAME injected — ~/.claude-sessions/${HERDR_TEST_SESSION}/.claude.json not found (wrapper RC_SESSION_NAME branch broken or variable not honoured)"
@@ -995,10 +965,10 @@ fi
 
 # Verify: the RC_SESSION_NAME-derived dir is NOT the same as the 'default' dir
 # (different inodes confirm per-session isolation, not fallback-to-default)
-if cexec test -f "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}/.claude.json" && \
-   cexec test -f "${MUX_TEST_BASE}/default/.claude.json"; then
-  _herdr_inode=$(cexec stat -c '%i' "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}/.claude.json" 2>/dev/null || echo "missing-herdr")
-  _default_inode=$(cexec stat -c '%i' "${MUX_TEST_BASE}/default/.claude.json" 2>/dev/null || echo "missing-default")
+if cexec test -f "${MUX_SCRATCH_BASE}/${HERDR_TEST_SESSION}/.claude.json" && \
+   cexec test -f "${MUX_SCRATCH_BASE}/default/.claude.json"; then
+  _herdr_inode=$(cexec stat -c '%i' "${MUX_SCRATCH_BASE}/${HERDR_TEST_SESSION}/.claude.json" 2>/dev/null || echo "missing-herdr")
+  _default_inode=$(cexec stat -c '%i' "${MUX_SCRATCH_BASE}/default/.claude.json" 2>/dev/null || echo "missing-default")
   if [[ "$_herdr_inode" != "$_default_inode" && "$_herdr_inode" != "missing-herdr" && "$_default_inode" != "missing-default" ]]; then
     pass "Step 7c: RC_SESSION_NAME session dir is isolated from default dir (different inodes: ${_herdr_inode} vs ${_default_inode})"
   else
@@ -1010,9 +980,7 @@ fi
 
 # Cleanup step 7 dirs
 cexec rm -rf "${MUX_TEST_BASE}/mux-test-default"
-cexec rm -rf "${MUX_TEST_BASE}/${HERDR_TEST_SESSION}"
-
-fi  # COMPOSED (Step 7)
+cexec rm -rf "$MUX_SCRATCH_HOME"
 
 # ---------------------------------------------------------------------------
 # Summary
