@@ -64,6 +64,35 @@ if ! mkdir -p "$_rc_pi_ext_dir" 2>/tmp/rc-pi-ext-mkdir-err; then
 fi
 rm -f /tmp/rc-pi-ext-mkdir-err || true   # fail-warn step: never refuse the boot
 
+# >>> project trust (rip-cage-r2rq)
+# pi 1.x asks "Trust project folder?" before it loads a project's .pi files; an unattended pi
+# would sit on that menu, and `pi -p` skips the files in silence. Answer yes for /workspace
+# only, as pi's own menu would save it. Left alone: an answer already there (pi also reads one
+# for "/"), a settings.json that sets defaultProjectTrust or cannot be read, a symlinked
+# trust.json, and a file inside an operator mount, reached directly or through a symlinked
+# dir. Cost and removal: README, "Project trust". Fail-warn: a miss only brings the menu back.
+_pi_trust="${PI_CODING_AGENT_DIR:-/home/agent/.pi/agent}/trust.json"
+_pi_settings="${_pi_trust%/*}/settings.json"
+_pi_real_dir="$(cd "${_pi_trust%/*}" 2>/dev/null && pwd -P)" || _pi_real_dir=""
+if [ -L "$_pi_trust" ] || _rc_mount_holding "$_pi_trust" >/dev/null \
+   || _rc_mount_holding "${_pi_real_dir}/trust.json" >/dev/null; then
+  echo "[rip-cage] pi: ${_pi_trust} is a symlink or inside a cage-config mount; project trust for /workspace not written"
+elif [ -e "$_pi_settings" ] && ! jq -e 'has("defaultProjectTrust") | not' "$_pi_settings" >/dev/null 2>&1; then
+  echo "[rip-cage] pi: settings.json sets defaultProjectTrust, or is not readable JSON; project trust for /workspace not written"
+else
+  [ -e "$_pi_trust" ] || echo '{}' > "$_pi_trust" || true
+  if jq -e 'if has("/workspace") or (.["/"] | type == "boolean") then . else .["/workspace"] = true end' \
+       "$_pi_trust" > "${_pi_trust}.rc-new" 2>/dev/null \
+     && mv -f "${_pi_trust}.rc-new" "$_pi_trust"; then
+    echo "[rip-cage] pi project trust, saved answers: $(jq -c . "$_pi_trust")"
+  else
+    rm -f "${_pi_trust}.rc-new" || true
+    echo "[rip-cage] WARNING: could not write project trust for /workspace to ${_pi_trust}; pi may stop on its 'Trust project folder?' menu, or fail to read that file" >&2
+  fi
+fi
+unset _pi_trust _pi_settings _pi_real_dir
+# <<< project trust
+
 # Cage-topology doc: surfaced by reference, never appended to the host's AGENTS.md
 # (ADR-019 D3; PI_CODING_AGENT_DIR is the container-local dir, so the host's dotpi files
 # stay intact).
@@ -98,7 +127,7 @@ done
 unset _pi_substrate _pi_stage _pi_dest _pi_mount
 
 # pi verify. pi is npm-installed in the base image, so a missing binary is a broken
-# image: refuse the boot. `pi --version` writes the version to stderr (pi 0.73.x), so
+# image: refuse the boot. `pi --version` writes to stdout (1.x) or stderr (0.73.x), so
 # capture with 2>&1 (rip-cage-igm).
 if command -v pi >/dev/null 2>&1; then
   echo "[rip-cage] pi $(pi --version 2>&1) ready"

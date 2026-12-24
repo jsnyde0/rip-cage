@@ -141,7 +141,7 @@ This assumption is what distinguishes D1's threat class from "adversarial agent"
 
 **Firmness: FLEXIBLE** *(added 2026-06-09, rip-cage-b4c — retires the MCP-server-trust research bead via its "acknowledged-residual-risk" option.)*
 
-Rip-cage's **blessed** way for an in-cage agent to reach a service or tool is **CLI-over-bash** — invoking the service's own command-line interface over the agent's bash tool, not loading it as an MCP server. This is the integration-side counterpart to [ADR-019 D9](ADR-019-pi-coding-agent-support.md) (bash-only agents reach in-cage daemons via the daemon's CLI) and [ADR-005 D7](ADR-005-ecosystem-tools.md) (a daemon's optional `mcp_fragment` reaches MCP-capable agents *only*); here it is elevated from "how bash-only agents cope" to "the preferred path for *all* agents," because it is agent-agnostic (works for pi, which has no MCP client, and for Claude) and rides the cage's existing bash + egress controls rather than MCP's separate process/declaration surface.
+Rip-cage's **blessed** way for an in-cage agent to reach a service or tool is **CLI-over-bash** — invoking the service's own command-line interface over the agent's bash tool, not loading it as an MCP server. This is the integration-side counterpart to [ADR-019 D9](ADR-019-pi-coding-agent-support.md) (bash-only agents reach in-cage daemons via the daemon's CLI) and [ADR-005 D7](ADR-005-ecosystem-tools.md) (a daemon's optional `mcp_fragment` reaches MCP-capable agents *only*); here it is elevated from "how bash-only agents cope" to "the preferred path for *all* agents," because it is agent-agnostic (works for any agent with a bash tool, pi and Claude alike) and rides the cage's existing bash + egress controls rather than MCP's separate process/declaration surface.
 
 Consequences of the posture:
 
@@ -172,7 +172,7 @@ Consequences of the posture:
 
 1. Rip-cage decides to **support host-placed MCP servers** as a blessed surface → then the host-side out-of-proxy egress gap must be closed (it is currently the named residual).
 2. A concrete need arises to run an **untrusted third-party MCP server as a first-class / blessed surface** — at which point per-server trust becomes worth its cost.
-3. **pi (or another bash-only agent) gains a native MCP client** — MCP becomes a default reach path again, and "CLI-first" stops being the universal answer (the D8 guard-parity tripwire in ADR-019 watches for exactly this pin moving).
+3. **pi (or another bash-only agent) gains a native MCP client** — MCP becomes a default reach path again, and "CLI-first" stops being the universal answer. **Fired 2026-12-24 (rip-cage-r2rq):** pi has had an MCP client since 0.99 and the image now pins 1.11. This decision stands unchanged until the revisit, `rip-cage-ncg5`. (The ADR-019 D8 guard-parity check does not see MCP tools, so it would not have reported this.)
 4. The threat model shifts to admit an **adversarial** (not merely injection-affected) agent (D4 #2 narrows) — a hostile agent could use an MCP server as a deliberate exfil channel, which CLI-first does not prevent.
 
 ## Consequences
