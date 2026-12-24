@@ -2,10 +2,11 @@
 # Unit tests for rc doctor's generic dead-handle detection over single-file
 # msb bind mounts (rip-cage-uben; retargeted onto msb, rip-cage-5iti S10).
 #
-# A host atomic-rename (write tmp + rename over — the standard safe-rewrite
-# idiom) severs the inode a single-FILE bind mount tracks: `msb inspect`
-# keeps listing the mount, but the in-cage destination path goes ENOENT.
-# DIRECTORY mounts are immune (the dentry re-resolves) and must be skipped
+# A dead handle: `msb inspect` keeps listing the mount, but the in-cage
+# destination path goes ENOENT. Docker bind mounts did this when a host tool
+# replaced the file by rename; msb on Linux does not (rip-cage-9mbw), macOS is
+# not measured, so the probe reports the state and claims no cause.
+# DIRECTORY mounts recover by themselves and must be skipped
 # with no extra `msb exec` probe (no "stat storm").
 #
 # DESTINATION-FIRST predicate (rip-cage-uben live-negative-control fix,
@@ -171,6 +172,11 @@ if [[ "$D1_FMT" == *"$D1_DST"* ]]; then
   pass "D1d formatted probe names the dead destination path"
 else
   fail "D1d formatted probe names the dead destination path" "got: $D1_FMT"
+fi
+if [[ "$D1_FMT" == *"cause unknown"* && "$D1_FMT" != *"was replaced by atomic rename"* ]]; then
+  pass "D1g formatted probe says the cause is unknown instead of blaming an atomic rename (rip-cage-9mbw)"
+else
+  fail "D1g formatted probe says the cause is unknown" "got: $D1_FMT"
 fi
 # The hint used to read "rc down <name> && rc up <path>". `rc down` retired with
 # the six-verb thinning (rip-cage-ely4.10 / ADR-031 D3) and the stop-then-start
@@ -615,10 +621,10 @@ if [[ "$D7_FMT" == WARN* ]]; then
 else
   fail "D7b formatted probe reports WARN for non-regular-file source" "got: $D7_FMT"
 fi
-if [[ "$D7_FMT" != *"replaced by atomic rename"* ]]; then
-  pass "D7c formatted probe does not CLAIM the atomic-rename diagnosis (a disclaiming mention like 'not the atomic-rename hazard' is fine; attributing the cause to it is not)"
+if [[ "$D7_FMT" != *"dead handle"* ]]; then
+  pass "D7c formatted probe does not reuse the regular-file dead-handle wording"
 else
-  fail "D7c formatted probe does not claim atomic-rename as the cause" "got: $D7_FMT"
+  fail "D7c formatted probe does not reuse the dead-handle wording" "got: $D7_FMT"
 fi
 if [[ "$D7_FMT" != *"deleted, not renamed"* ]]; then
   pass "D7d formatted probe does not reuse the 'deleted, not renamed' (source-missing) wording -- the source is NOT missing, just non-regular"

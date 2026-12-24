@@ -15,10 +15,12 @@ mounts:
 # --- merges into the top-level `secrets:` map ------------------------------
 # No `value:`: msb reads the host env var GH_TOKEN, which rc fills from
 # the host secrets directory (docs/reference/egress.md, Worked example).
+# Both hosts: git uses github.com, gh (`gh pr create`) calls api.github.com.
 secrets:
   GH_TOKEN:
     allow:
       - "github.com"
+      - "api.github.com"
     substitution:
       headers: true
       header_fields: ["authorization"]
@@ -34,7 +36,7 @@ env:
   GIT_CONFIG_VALUE_0: "!gh auth git-credential"
 
 # --- merges into `network.allow` (the list under the top-level `network:`) --
-# github.com carries clone and push; api.github.com only gh API calls.
+# github.com carries clone and push; api.github.com carries gh API calls.
 network:
   allow:
     - "github.com:tcp:443"
