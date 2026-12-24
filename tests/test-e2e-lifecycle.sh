@@ -261,8 +261,10 @@ _rc_test_unexpected_fails() {
   grep '^FAIL' "$1" | grep -vE "$_RC_TEST_KNOWN_EXCEPTIONS" || true
 }
 _rc_test_only_known_exceptions_failed() {
-  local outfile="$1" real_fails
-  grep -qE '^PASS' "$outfile" || return 1
+  local outfile="$1" status="$2" real_fails
+  # A PASS numbered past [0] is in-guest; a non-zero exit needs a FAIL line that explains it.
+  grep -qE '^PASS +\[[1-9]' "$outfile" || return 1
+  [[ "$status" -eq 0 ]] || grep -q '^FAIL' "$outfile" || return 1
   real_fails=$(_rc_test_unexpected_fails "$outfile")
   [[ -z "$real_fails" ]]
 }
@@ -426,12 +428,13 @@ fi
 # the documented fixture-scoped exceptions (see
 # _rc_test_only_known_exceptions_failed above) -- any OTHER FAIL is a real
 # regression and still fails this check.
-"$RC" test "$CONTAINER_NAME" > /tmp/rc-e2e-rctest.out 2>&1 || true
-if _rc_test_only_known_exceptions_failed /tmp/rc-e2e-rctest.out; then
+rctest_rc=0
+"$RC" test "$CONTAINER_NAME" > /tmp/rc-e2e-rctest.out 2>&1 || rctest_rc=$?
+if _rc_test_only_known_exceptions_failed /tmp/rc-e2e-rctest.out "$rctest_rc"; then
   check "rc test passes in-container suites (documented fixture-scoped exceptions excluded, rip-cage-tsf2.1 + rip-cage-6v34.10)" "pass"
 else
   check "rc test passes in-container suites" "fail" \
-    "unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest.out | tr '\n' ';') (see /tmp/rc-e2e-rctest.out)"
+    "rc test exit ${rctest_rc}; unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest.out | tr '\n' ';') (see /tmp/rc-e2e-rctest.out)"
 fi
 
 # Check 8: the cage's source-path label matches realpath of TEST_WS.
@@ -876,12 +879,13 @@ fi
 
 # Check 15: rc test still passes after restart (same documented
 # msb-network-model exceptions tolerated as check 7 above).
-"$RC" test "$CONTAINER_NAME" > /tmp/rc-e2e-rctest2.out 2>&1 || true
-if _rc_test_only_known_exceptions_failed /tmp/rc-e2e-rctest2.out; then
+rctest_rc=0
+"$RC" test "$CONTAINER_NAME" > /tmp/rc-e2e-rctest2.out 2>&1 || rctest_rc=$?
+if _rc_test_only_known_exceptions_failed /tmp/rc-e2e-rctest2.out "$rctest_rc"; then
   check "rc test passes after restart (documented fixture-scoped exceptions excluded, rip-cage-tsf2.1 + rip-cage-6v34.10)" "pass"
 else
   check "rc test passes after restart" "fail" \
-    "unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest2.out | tr '\n' ';') (see /tmp/rc-e2e-rctest2.out)"
+    "rc test exit ${rctest_rc}; unexpected FAIL line(s): $(_rc_test_unexpected_fails /tmp/rc-e2e-rctest2.out | tr '\n' ';') (see /tmp/rc-e2e-rctest2.out)"
 fi
 
 # Check 16: Resume TTY guard (regression guard for 2026-04-20 fix #3).
@@ -945,6 +949,8 @@ fi
 # This line spelled the flag `-f`, which the old ratchet pattern never matched;
 # normalising it away (rip-cage-ely4.10, the flag retired with the prompt) is
 # what let the scan finally see it.
+# Check 19's positive half: the volumes are there before destroy.
+vols_before=$(msb volume list --format json 2>/dev/null | jq -r '.[].name' 2>/dev/null || true)
 # swallow-ok(rip-cage-ely4.10): the exit code is redundant -- the next line asserts the POST-CONDITION (_msb_exists is false), which is the stronger claim.
 "$RC" destroy "$CONTAINER_NAME" > /dev/null 2>&1 || true
 if ! _msb_exists "$CONTAINER_NAME"; then
@@ -957,13 +963,18 @@ fi
 # Check 19: rc destroy removes BOTH named volumes (rc-state-* AND
 # rc-history-*, cli/down_destroy.sh -- `msb remove` alone does not delete
 # volumes, a distinct `msb volume remove` call per volume is required).
-vol_list=$(msb volume list --format json 2>/dev/null | jq -r '.[].name' 2>/dev/null || true)
-if ! grep -qx "rc-state-${CONTAINER_NAME}" <<<"$vol_list" \
+vol_rc=0
+vol_json=$(msb volume list --format json 2>/dev/null) || vol_rc=$?
+vol_list=$(jq -r '.[].name' <<<"$vol_json" 2>/dev/null || true)
+if grep -qx "rc-state-${CONTAINER_NAME}" <<<"$vols_before" \
+   && grep -qx "rc-history-${CONTAINER_NAME}" <<<"$vols_before" \
+   && [[ "$vol_rc" -eq 0 ]] && jq -e 'type == "array"' <<<"$vol_json" >/dev/null 2>&1 \
+   && ! grep -qx "rc-state-${CONTAINER_NAME}" <<<"$vol_list" \
    && ! grep -qx "rc-history-${CONTAINER_NAME}" <<<"$vol_list"; then
   check "rc destroy removes rc-state-* and rc-history-* volumes" "pass"
 else
   check "rc destroy removes rc-state-* and rc-history-* volumes" "fail" \
-    "$(echo "$vol_list" | grep -E "^(rc-state|rc-history)-${CONTAINER_NAME}\$" || true)"
+    "volume list exit ${vol_rc}; before: $(grep -cE "^(rc-state|rc-history)-${CONTAINER_NAME}\$" <<<"$vols_before") of 2; after: $(grep -E "^(rc-state|rc-history)-${CONTAINER_NAME}\$" <<<"$vol_list" || true)"
 fi
 
 # -----------------------------------------------------------------------------
