@@ -7,8 +7,8 @@
 # (read from the snippet, never hardcoded here), the durable state mount,
 # socket relocation, the scripted-attach helper, the herdr-pi twin of the
 # multiplexer entry, pi's extension dir in the start hook, and the
-# CLAUDE_CODE_CHILD_SESSION scrub in the claude session wrapper. No
-# docker/msb needed. The live leg (a herdr boot on the pinned release) is
+# CLAUDE_CODE_CHILD_SESSION scrub in the claude session wrapper, and the
+# start hook's update-check config. No docker/msb needed. The live leg (a herdr boot on the pinned release) is
 # tests/test-msb-lifecycle-cockpit-reregistration.sh.
 #
 # History (rip-cage-8jg5.1, 2026-09-29): T3-T8 used to read
@@ -454,6 +454,89 @@ STUB
   fi
 }
 test_t11_login_shell
+
+# =============================================================================
+# T12 -- the start hook turns herdr's two herdr.dev fetches off (rip-cage-1okf):
+# it writes ~/.config/herdr/config.toml before 'herdr server', only when none
+# exists (a dangling symlink counts as existing), and a failed write warns
+# without stopping the server. Both fragments are run.
+# Method: run the UNMODIFIED start string under sh with stub herdr/python3 on
+# PATH; only its /tmp/ paths are rewritten into this test's scratch dir. The
+# herdr stub copies the config.toml it sees when 'server' starts.
+# =============================================================================
+echo ""
+echo "--- T12: start hook writes herdr's update-check config only when none exists ---"
+
+test_t12_update_config() {
+  local label="$1" fragment="$2"
+  local work stubs start_hook out want case_name home cfg
+  work="${TMPROOT}/t12-${label}"
+  stubs="${work}/bin"
+  mkdir -p "$stubs"
+  cat > "${stubs}/herdr" <<'STUB'
+#!/bin/sh
+if [ "$1" = server ]; then
+  : > "${HOME}/server-started"
+  cat "${HOME}/.config/herdr/config.toml" > "${HOME}/config-at-server-start" 2>/dev/null
+fi
+exit 0
+STUB
+  printf '#!/bin/sh\nexit 0\n' > "${stubs}/python3"
+  chmod +x "${stubs}/herdr" "${stubs}/python3"
+  want=$'[update]\nversion_check = false\nmanifest_check = false'
+
+  for case_name in absent existing dangling unwritable; do
+    home="${work}/${case_name}"
+    cfg="${home}/.config/herdr/config.toml"
+    mkdir -p "${home}/tmp"
+    case "$case_name" in
+      absent) ;;
+      existing)
+        mkdir -p "${home}/.config/herdr"
+        printf 'onboarding = false\n# operator file, no trailing newline' > "$cfg"
+        cp "$cfg" "${home}/before" ;;
+      dangling)
+        mkdir -p "${home}/.config/herdr"
+        ln -s "${home}/no-such-target" "$cfg" ;;
+      unwritable)
+        mkdir -p "${home}/.config/herdr"
+        chmod 0555 "${home}/.config/herdr" ;;
+    esac
+    start_hook=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["multiplexers"][0]["start"])' "$fragment")
+    start_hook=${start_hook//\/tmp\//${home}/tmp/}
+    out=$(env -i PATH="${stubs}:/usr/bin:/bin" HOME="$home" PI_CODING_AGENT_DIR="${home}/pi-agent" sh -c "$start_hook" 2>&1)
+
+    case "$case_name" in
+      absent)
+        if [[ -f "${home}/server-started" && "$(cat "${home}/config-at-server-start" 2>/dev/null)" == "$want" ]]; then
+          pass "T12a (${label}): no config.toml -> both checks are off in it when herdr server starts"
+        else
+          fail "T12a (${label}): herdr server did not see the two-key [update] config" "$out"
+        fi ;;
+      existing)
+        if [[ -f "${home}/server-started" ]] && cmp -s "$cfg" "${home}/before"; then
+          pass "T12b (${label}): an existing config.toml is byte-identical afterwards; server started"
+        else
+          fail "T12b (${label}): existing config.toml changed, or server did not start" "$out"
+        fi ;;
+      dangling)
+        if [[ -f "${home}/server-started" && -L "$cfg" && ! -e "${home}/no-such-target" ]]; then
+          pass "T12c (${label}): a dangling config.toml symlink is left alone; server started"
+        else
+          fail "T12c (${label}): dangling symlink written through or replaced, or server did not start" "$out"
+        fi ;;
+      unwritable)
+        chmod 0755 "${home}/.config/herdr"
+        if [[ -f "${home}/server-started" && ! -e "$cfg" ]] && grep -qF "[rip-cage] WARNING: could not write ${cfg}" <<<"$out"; then
+          pass "T12d (${label}): an unwritable dir prints a [rip-cage] WARNING and the server still starts"
+        else
+          fail "T12d (${label}): expected the WARNING naming ${cfg} and a started server" "$out"
+        fi ;;
+    esac
+  done
+}
+test_t12_update_config herdr "$HERDR_BOOT"
+test_t12_update_config herdr-pi "${REPO_ROOT}/examples/herdr-pi/boot-fragment.json"
 
 echo ""
 if (( FAILURES > 0 )); then
