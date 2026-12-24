@@ -87,7 +87,7 @@ else
     echo "[rip-cage] pi project trust, saved answers: $(jq -c . "$_pi_trust")"
   else
     rm -f "${_pi_trust}.rc-new" || true
-    echo "[rip-cage] WARNING: could not write project trust for /workspace to ${_pi_trust}; pi may stop on its 'Trust project folder?' menu" >&2
+    echo "[rip-cage] WARNING: could not write project trust for /workspace to ${_pi_trust}; pi may stop on its 'Trust project folder?' menu, or fail to read that file" >&2
   fi
 fi
 unset _pi_trust _pi_settings _pi_real_dir

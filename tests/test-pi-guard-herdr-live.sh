@@ -128,7 +128,7 @@ if rc_up; then pass "rc up created the cage"; else fail "rc up" "$(tail -15 "$T/
 echo "=== P1 the package ==="
 PIN=$(sed -n 's/^ARG PI_VERSION=//p' "${REPO_ROOT}/examples/pi/Dockerfile.snippet")
 _o=$(gexec sh -c 'npm ls -g --depth=0 2>&1')
-if grep -qF "@earendil-works/pi-coding-agent@${PIN}" <<<"$_o" && ! grep -q '@mariozechner' <<<"$_o"; then
+if [[ -n "$PIN" ]] && grep -qF "@earendil-works/pi-coding-agent@${PIN}" <<<"$_o" && ! grep -q '@mariozechner' <<<"$_o"; then
   pass "P1 $(grep -oE '@earendil-works/pi-coding-agent@[0-9.]+' <<<"$_o"), no @mariozechner package"
 else fail "P1 installed packages" "$_o"; fi
 
@@ -197,12 +197,16 @@ check_back() {
   else fail "$1: pi did not come back on its session" "path=${_path} | $(screen "${_pane:-$P}")"; fi
   if [[ -n "$_pane" ]] && ! grep -qF "$TRUST_Q" <<<"$(screen "$_pane")"; then pass "$1: no trust question"
   else fail "$1: trust question, or no pi pane"; fi
+  # No question could also mean pi silently distrusts the project.
+  if gexec test -s /tmp/project-ext-loaded; then pass "$1: the project's extension loaded again"
+  else fail "$1: the project's extension did not load"; fi
 }
 
 echo "=== P5 stop and start ==="
 # A stop that did not happen would leave the old pi on screen and pass; the guest's
 # boot id proves a new boot.
 BOOT1=$(gexec cat /proc/sys/kernel/random/boot_id)
+gexec rm -f /tmp/project-ext-loaded
 timeout 120 msb stop "$NAME" >/dev/null 2>&1
 if rc_up; then
   BOOT2=$(gexec cat /proc/sys/kernel/random/boot_id)
