@@ -48,9 +48,9 @@
 #     that surface and closed it by removing the mechanism, not by a scan.
 #     rip-cage-ely4.7.9 re-decided this and kept the exclusion: a scan here
 #     would fire on every one of those assertion lines while still missing the
-#     write it is after. msb's cache is guarded at RUNTIME instead, by
-#     tests/test-run-host-image-identity-gate.sh and the identity comparison
-#     it holds run-host.sh to -- which catches the write whatever spelled it.
+#     write it is after. msb's cache is guarded at RUNTIME instead: per test by
+#     tests/_image-write-guard.sh, which refuses the write (rip-cage-mtlh), and
+#     at run end by the identity comparison in run-host.sh.
 #
 #   * A test that makes **rc** provision onto the tag. This is the one that got
 #     us (rip-cage-ely4.7.9): no test text held `docker tag`, so every case in
@@ -58,8 +58,8 @@
 #     read the local image's version label, judged it stale, pulled the release
 #     and tagged it onto rip-cage:latest -- then saved it into msb's cache. A
 #     static scan of tests/ cannot see a write that happens inside cli/. The
-#     lever is RC_IMAGE, the runtime gate is the backstop, and neither is a
-#     scan; that is why this file stays narrow rather than growing heuristics.
+#     lever is RC_IMAGE, the two runtime guards above are the backstop, and none
+#     is a scan; that is why this file stays narrow rather than growing heuristics.
 #
 # Host-only, static. No docker, no msb, no cage.
 #
