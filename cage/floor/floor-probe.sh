@@ -65,6 +65,11 @@
 #                            probe, / is not mounted nosuid, /proc has no
 #                            hidepid. The pane helper and dotpi's setuid-to-owner
 #                            door need all three (rip-cage-sk79 D6).
+#   hardlinks protected      Runtime, not image content:
+#                            /proc/sys/fs/protected_hardlinks reads 1, so the
+#                            agent cannot hard-link a setuid or root file it
+#                            does not own. rc up sets it as guest root before
+#                            every other step (rip-cage-sk79.17).
 #   declared-user <name>     Present only when the boot descriptor declares a
 #   declared-user-hooks      `user` (rip-cage-sk79 D2/D6): the user is a separate,
 #   exec-reach               non-root user with a private /home child; no hook of
@@ -943,6 +948,27 @@ _rc_floor_setuid_promise() {
   fi
 }
 _rc_floor_setuid_promise /proc/self/status /proc/self/mounts
+
+# ---------------------------------------------------------------------------
+# hardlinks protected (rip-cage-sk79.17)
+# ---------------------------------------------------------------------------
+# A runtime kernel property, not a cage/Dockerfile construct: msb's guest kernel
+# boots with fs.protected_hardlinks=0, and rc up (_up_init_container, cli/up.sh)
+# sets 1 as guest root before this probe first runs. Anything but 1, a missing
+# or unreadable file included, fails.
+# _rc_floor_hardlinks_protected FILE
+_rc_floor_hardlinks_protected() {
+  local _value
+  if ! _value=$(cat "$1" 2>/dev/null); then
+    check "hardlinks protected" "fail" "cannot read $1, so fs.protected_hardlinks is unverified"
+  elif [ "$_value" != "1" ]; then
+    check "hardlinks protected" "fail" \
+      "fs.protected_hardlinks is '${_value}' (expected 1; rc up sets it, so run 'rc up --replace' with a current rc)"
+  else
+    check "hardlinks protected" "pass" "fs.protected_hardlinks=1"
+  fi
+}
+_rc_floor_hardlinks_protected /proc/sys/fs/protected_hardlinks
 
 # ---------------------------------------------------------------------------
 echo "=== Floor: ${_RC_FLOOR_PASS} passed, ${_RC_FLOOR_FAIL} failed (of ${_RC_FLOOR_TOTAL}) ==="

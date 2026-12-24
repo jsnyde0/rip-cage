@@ -2597,6 +2597,15 @@ _up_start_container() {
 _up_init_container() {
   local _name="$1"
   _UP_INIT_OK=true
+  # fs.protected_hardlinks=1 as guest root, before every other step
+  # (rip-cage-sk79.17): the agent then cannot hard-link a file it does not own,
+  # such as a setuid or root one. msb's guest kernel boots with 0 and each
+  # resume is a fresh kernel, so this runs on every create and resume; a failure
+  # stops init (fail closed). The floor probe reads the value back.
+  if ! _msb_exec_root "$_name" -- /usr/sbin/sysctl -w fs.protected_hardlinks=1 >/dev/null; then
+    echo "Error: could not set fs.protected_hardlinks=1 as guest root. Refusing to run init." >&2
+    _UP_INIT_OK=false; return 0
+  fi
   _up_apply_guest_file_covers "$_name" || { _UP_INIT_OK=false; return 0; }
   # cage-env as guest root (rip-cage-73qm): every shell sources it, so it is
   # root:root 0444 and the floor probe fails an agent-writable one. Host-side

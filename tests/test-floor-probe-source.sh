@@ -42,6 +42,13 @@ sed "s#^${SP_CALL}\$#_rc_floor_setuid_promise /fixtures/status /fixtures/mounts#
 if grep -qx '_rc_floor_setuid_promise /fixtures/status /fixtures/mounts' "${S}/probe.sh"; then
   pass "the probe copy reads setuid-promise fixtures"
 else fail "the probe has no '${SP_CALL}' line to point at fixtures"; fi
+# Same for the hardlinks check (rip-cage-sk79.17): the host's own value must not
+# decide this test, so the copy reads a fixture file.
+HL_CALL='_rc_floor_hardlinks_protected /proc/sys/fs/protected_hardlinks'
+sed -i "s#^${HL_CALL}\$#_rc_floor_hardlinks_protected /fixtures/protected_hardlinks#" "${S}/probe.sh"
+if grep -qx '_rc_floor_hardlinks_protected /fixtures/protected_hardlinks' "${S}/probe.sh"; then
+  pass "the probe copy reads the protected_hardlinks fixture"
+else fail "the probe has no '${HL_CALL}' line to point at a fixture"; fi
 HELPER=/usr/local/lib/rip-cage/as-agent
 
 # run_probe [KEY=VALUE ...]: run the probe in the stub root at $C; sets OUT, RC.
@@ -140,6 +147,7 @@ mk() {
   printf 'helper\n' > "$(g "$HELPER")"; chmod 4755 "$(g "$HELPER")"
   sha256sum "$(g "$HELPER")" | cut -d' ' -f1 > "$(g "$HELPER").sha256"
   mkdir -p "$C/fixtures"
+  echo 1 > "$C/fixtures/protected_hardlinks"
   printf 'Name:\tbash\nNoNewPrivs:\t0\nSeccomp:\t0\n' > "$C/fixtures/status"
   printf '%s\n' 'overlay / overlay rw,relatime,lowerdir=/.msb/rootfs/lower 0 0' \
     'proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0' > "$C/fixtures/mounts"
@@ -186,16 +194,27 @@ esac
 
 echo "--- baseline (all pass)"
 t_rc 0 baseline
-t_has "=== Floor: 32 passed, 0 failed (of 32) ===" "baseline summary counts 32 passing checks"
+t_has "=== Floor: 33 passed, 0 failed (of 33) ===" "baseline summary counts 33 passing checks"
 for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
   git-hooks-deny ssh-host-key-pin python3 mise-trusted-path file-covers owned-dirs \
-  "pane-helper $HELPER" "setuid-promise NoNewPrivs" "setuid-promise / not nosuid" "setuid-promise /proc no hidepid"; do t_pass "$p"; done
+  "pane-helper $HELPER" "setuid-promise NoNewPrivs" "setuid-promise / not nosuid" "setuid-promise /proc no hidepid" \
+  "hardlinks protected"; do t_pass "$p"; done
 t_has "floor: runtime-user — agent (uid 1000)" "runtime-user detail"
 t_has "no in-guest file covers recorded" "file-covers with no record"
 t_has "3 scoped command(s), file root:root 0440" "sudo-scope detail"
 for p in $GUARD_REQ $GUARD_CLAUDE; do t_pass "guard-file $p"; done
 t_pass "guard-file /etc/rip-cage/init.d"
 t_absent "guard-file /etc/rip-cage/pi"
+
+echo "--- hardlinks protected (rip-cage-sk79.17)"
+mk; echo 0 > "$C/fixtures/protected_hardlinks"; run_probe
+t_fail "hardlinks protected" "fs.protected_hardlinks is '0'"
+mk; rm "$C/fixtures/protected_hardlinks"; run_probe
+t_fail "hardlinks protected" "cannot read"
+mk; : > "$C/fixtures/protected_hardlinks"; run_probe
+t_fail "hardlinks protected" "fs.protected_hardlinks is ''"
+mk; echo 1 > "$C/fixtures/protected_hardlinks"; run_probe
+t_pass "hardlinks protected"
 
 echo "--- runtime-user / agent-home"
 mk; echo 0 > "$C/stubs/uid"; echo root > "$C/stubs/user"; run_probe
@@ -360,7 +379,7 @@ mk_opt() {
 mk; mk_opt; run_probe
 t_rc 0 "optional guard paths present and sound"
 for p in $OPT; do t_pass "guard-file $p"; done
-t_has "=== Floor: 37 passed, 0 failed (of 37) ===" "optional paths add five checks"
+t_has "=== Floor: 38 passed, 0 failed (of 38) ===" "optional paths add five checks"
 mk; mk_opt; for p in $OPT; do owner "$p" agent:agent; done; run_probe
 for p in $OPT; do t_fail "guard-file $p" "owned by agent:agent"; done
 mk; mk_opt
@@ -487,7 +506,7 @@ printf '{"tools":[{"name":"alpha"}]}\n' > "$C/workspace/d.json"; run_probe RC_BO
 t_pass "path-resolution alpha"
 mk; mk_tools; printf '{"tools":[{"x":1},{"name":""},{"name":"alpha"}]}\n' > "$(g /etc/rip-cage/boot.json)"
 wrapcopy alpha; run_probe
-t_pass "path-resolution alpha"; t_has "=== Floor: 33 passed, 0 failed (of 33) ===" "nameless and empty entries skipped"
+t_pass "path-resolution alpha"; t_has "=== Floor: 34 passed, 0 failed (of 34) ===" "nameless and empty entries skipped"
 mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 0 "null tools"
 mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
@@ -594,7 +613,7 @@ t_fail file-covers "expected root:root"
 echo "--- exit contract"
 mk; echo mallory > "$C/stubs/user"; run_probe
 t_rc 1 "any failure"
-t_has "=== Floor: 31 passed, 1 failed (of 32) ===" "summary counts one failure"
+t_has "=== Floor: 32 passed, 1 failed (of 33) ===" "summary counts one failure"
 t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
 
 # rip-cage-byfh: a program planted first on the INHERITED PATH (as msb's

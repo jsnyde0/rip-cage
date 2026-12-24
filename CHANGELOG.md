@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **New recipe: herdr as its own user** (rip-cage-sk79.6). `examples/herdr-owner` runs the herdr server as a separate user, `owner`, with no capabilities; every pane shell is `agent`, and agents cannot open herdr's socket. `examples/herdr` is unchanged and stays the pick when agents should drive herdr.
 
+### Changed
+
+- **The agent can no longer hard-link a file it does not own** (rip-cage-sk79.17). The cage's kernel boots with `fs.protected_hardlinks=0`; `rc up` now sets it to 1 as guest root on every create and resume, before any other boot step, and stops the boot if it cannot. The floor probe fails a cage where it is not 1. The probe half reaches a cage after `rc build`; a cage on the new image needs this `rc` to boot.
+
 ### Fixed
 
 - **Shell history survives a recreate** (rip-cage-r69f.16). Every shipped config mounts an `rc-history-<cage>` volume for it, but zsh wrote to `~/.zsh_history`, which `rc up --replace` wipes. It now writes to the volume. No config change is needed: run `rc build`, then `rc up --replace`. History from before is not carried over. Delete the row to keep history on the cage's own disk.

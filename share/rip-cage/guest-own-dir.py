@@ -40,8 +40,9 @@ THE CORE, kept from cage/substrate/own-agent-dir (rip-cage-rsh9.1):
     leaving the target's filesystem; each non-directory is opened
     O_PATH|O_NOFOLLOW and chowned through that fd, so the inode checked is the
     inode changed; symlinks are left alone; a file with more than one hard link
-    is skipped, since it may be a root file linked in (the guest runs
-    fs.protected_hardlinks=0);
+    is skipped, since it may be a root file linked in. rc up sets
+    fs.protected_hardlinks=1 before this runs (rip-cage-sk79.17), but that stops
+    only new links: one planted earlier stays on the rootfs across resumes;
   - the ownership-mismatch guard: a recursive target whose top is already the
     user's is not re-walked, so a large mise cache is not walked every boot.
   - an absent target is a no-op: the recipe's hook creates it as the user.
