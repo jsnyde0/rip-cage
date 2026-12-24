@@ -59,17 +59,50 @@ check "Distinguishes worktrees from submodules via /worktrees/ path" \
 check "Sets wt_name from basename of host_gitdir" \
   "$(grep_check 'wt_name.*basename.*host_gitdir')"
 
+# Behavioural fixture (shape: test-worktree-gitdir-validity.sh): real rc, fake
+# docker + msb, genuine worktrees.
+# shellcheck source=tests/_host-sandbox-lib.sh
+source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+# shellcheck source=tests/_fake-runtime-lib.sh
+source "${SCRIPT_DIR}/_fake-runtime-lib.sh"
+T=$(_host_scratch_mktemp_d rc-wt-support) && T=$(cd "$T" && pwd -P) || exit 1
+FAKE_BIN=$(fake_runtime_bin)
+trap 'rm -rf "$_RC_ALL_SOURCE" "$T" "$FAKE_BIN"' EXIT
+_git() { git -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
+MAIN="${T}/main"; WS="${T}/wt"; WS_R="${T}/wt-redir"
+_git init "$MAIN"; _git -C "$MAIN" commit --allow-empty -m init
+_git -C "$MAIN" worktree add "$WS" -b wt
+_git -C "$MAIN" worktree add "$WS_R" -b wt-redir
+mkdir -p "${T}/home" "$MAIN/.git/hooks" "$MAIN/.beads" "$WS_R/.beads" "${T}/shared/.beads"
+echo '{}' > "${T}/shared/.beads/metadata.json"
+echo '../shared/.beads' > "$WS_R/.beads/redirect"
+echo '[{"reference":"wt:test"}]' > "${T}/images.json"
+
+# _rc_up WS [rc up flags] -> OUT (stdout), ARGV (the dry run's msb create line)
+_rc_up() {
+  local _ws="$1"; shift
+  printf 'image: wt:test\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\nnetwork:\n  policy: none\n' "$_ws" > "${T}/cage.yaml"
+  OUT=$(HOME="${T}/home" XDG_CONFIG_HOME="${T}/home/.config" XDG_STATE_HOME="${T}/home/.state" \
+    FAKE_MSB_IMAGE_LIST_FILE="${T}/images.json" RC_CAGE_CONF="${T}/cage.yaml" PATH="${FAKE_BIN}:${PATH}" \
+    bash "${REPO_ROOT}/rc" up "$@" "$_ws" 2>/dev/null </dev/null)
+  ARGV=$(grep '^Would run: msb create' <<<"$OUT")
+}
+# _wt_json ACTION -- OUT is that action's JSON object, naming the worktree
+_wt_json() {
+  jq -e --arg a "$1" --arg g "$MAIN/.git" \
+    '.action == $a and .worktree == {name: "wt", main_git_dir: $g}' <<<"$OUT" >/dev/null 2>&1 && echo true || echo false
+}
+
 # Test 7: Dry-run JSON includes worktree metadata
-check "Dry-run JSON includes worktree metadata when wt_detected" \
-  "$(grep_check 'wt_name.*wt_main_git')"
+_rc_up "$WS" --dry-run --output json
+check "Dry-run JSON includes worktree metadata when wt_detected" "$(_wt_json would_create)"
 
 # Test 8: Dry-run text output mentions worktree mount
 check "Dry-run text output mentions worktree when wt_detected" \
   "$(grep_check 'Would mount worktree')"
 
-# Test 9: Creates temp gitfile at ~/.cache/rc/<name>.gitfile
-check "Creates temp gitfile at ~/.cache/rc/<name>.gitfile" \
-  "$(grep_check '\.cache/rc.*\.gitfile')"
+# Test 9 (RETIRED): the gitfile write is driven by test-hidden-repo-converge.sh
+# "R3 control: a create writes the gitfile".
 
 # Test 10: Uses umask 077 for gitfile creation
 check "Uses umask 077 for gitfile creation" \
@@ -79,33 +112,17 @@ check "Uses umask 077 for gitfile creation" \
 check "Mounts main .git/ at /workspace/.git-main" \
   "$(grep_check '\.git-main:delegated')"
 
-# Test 12: Mounts corrected .git file at /workspace/.git:ro
-check "Mounts corrected .git file at /workspace/.git:ro" \
-  "$(grep_check '\.git:ro')"
+# Test 12 (RETIRED): test-git-config-cover.sh G17 requires exactly one
+# /workspace/.git:ro mount, rc's own.
 
-# Test 13: Mounts hooks read-only as sub-mount
-check "Mounts hooks at /workspace/.git-main/hooks:ro" \
-  "$(grep_check '\.git-main/hooks.*:ro')"
+# Test 13 (RETIRED): test-git-config-cover.sh G17 requires main .git/hooks ro at
+# /workspace/.git-main/hooks.
 
-# Test 14: the NESTED worktree mount is added after the tree it nests inside.
-#
-# REVISED by rip-cage-ely4.9. This compared source-line numbers of the
-# workspace mount and the .git-main mount. The workspace mount is no longer in
-# the source at all -- it is a line in the project's own cage config
-# (ADR-031 D2) -- so the old grep matched nothing and the case failed on its
-# own premise rather than on the invariant.
-#
-# The invariant that survives is the one rc still controls: hooks mount INSIDE
-# .git-main, so rc must emit .git-main before .git-main/hooks, or the more
-# specific mount is shadowed by the less specific one landing on top of it.
-# Both lines are rc's own, so source order is still the right observable.
-wt_line=$(grep -n 'git-main:delegated' "$RC_FILE" | head -1 | cut -d: -f1)
-hooks_line=$(grep -n 'git-main/hooks' "$RC_FILE" | head -1 | cut -d: -f1)
-if [[ -n "$wt_line" && -n "$hooks_line" && "$hooks_line" -gt "$wt_line" ]]; then
-  check "Nested hooks mount added after the .git-main mount it nests inside" "true"
-else
-  check "Nested hooks mount added after the .git-main mount it nests inside" "false"
-fi
+# Test 14: the hooks cover nests inside .git-main, so it must follow it in argv
+# or the outer mount lands on top of it.
+_rc_up "$WS" --dry-run
+check "Nested hooks mount added after the .git-main mount it nests inside" \
+  "$([[ "$ARGV" == *"${MAIN}/.git:/workspace/.git-main "*"/workspace/.git-main/hooks:ro"* ]] && echo true || echo false)"
 
 # Test 15: _up_prepare_docker_mounts adds the worktree mounts and NO
 # .rc-context projection row. It used to be an ordering check (worktree mounts
@@ -120,26 +137,16 @@ else
   check "Worktree mounts present; _up_prepare_docker_mounts adds no .rc-context projection row" "false"
 fi
 
-# Test 16: Creation JSON includes worktree metadata (2 occurrences: dry-run + creation)
-count=$(grep -c 'worktree.*wt_name\|wt_name.*wt_main_git' "$RC_FILE" 2>/dev/null || echo 0)
-if [[ "$count" -ge 2 ]]; then
-  check "Creation JSON includes worktree metadata (2 jq calls with wt_name/wt_main_git)" "true"
-else
-  check "Creation JSON includes worktree metadata (2 jq calls with wt_name/wt_main_git)" "false"
-fi
+# Test 16: Creation JSON includes worktree metadata (the real create path)
+_rc_up "$WS" --output json
+check "Creation JSON includes worktree metadata" "$(_wt_json created)"
 
 # Test 17: cmd_destroy cleans up gitfile
 check "cmd_destroy removes ~/.cache/rc/<name>.gitfile" \
   "$(grep_check 'rm -f.*\.cache/rc.*\.gitfile')"
 
-# Test 18: Detection block is BEFORE dry-run check (line ordering)
-wt_detect_line=$(grep -n 'wt_detected=false' "$RC_FILE" | head -1 | cut -d: -f1)
-dry_run_line=$(grep -n 'DRY_RUN.*==.*true' "$RC_FILE" | head -1 | cut -d: -f1)
-if [[ -n "$wt_detect_line" && -n "$dry_run_line" && "$wt_detect_line" -lt "$dry_run_line" ]]; then
-  check "Worktree detection block is before dry-run check" "true"
-else
-  check "Worktree detection block is before dry-run check" "false"
-fi
+# Test 18 (RETIRED): test-worktree-gitdir-validity.sh "G argv mounts the real
+# main .git" shows detection runs before the dry-run exit.
 
 # Test 19: Relative gitdir resolved with realpath
 check "Relative gitdir paths resolved with realpath" \
@@ -178,9 +185,8 @@ else
   check "Every dry_run JSON emitter goes through _up_json_output except the 2 named legacy emitters (helper calls ${wt_json_calls}/6+, direct dry_run emitters ${wt_direct_dry}/2, legacy-named ${wt_legacy_dry}/2)" "false"
 fi
 
-# Test 24: _up_json_output handles non-worktree git_hooks_ro too
-check "Non-worktree JSON also includes git_hooks_ro" \
-  "$(grep -q 'git_hooks_ro.*git_hooks_ro' <<<"$(awk '/_up_json_output/,/^}/' "$RC_FILE")" && echo true || echo false)"
+# Test 24 (RETIRED): golden-master/capture.sh case up_dry_run_json_absent_create
+# pins git_hooks_ro in the non-worktree JSON.
 
 # Test 25: git_hooks_ro computation: worktree branch sets it to true
 # Check that the git_hooks_ro=true assignment is reachable when wt_detected==true
@@ -226,10 +232,10 @@ check "Auto-redirect warns when main .beads/ not found" \
 # deleted whole -- only the "main repo .beads/ not found" warning (Test 29c,
 # above) remains.
 
-# Test 30: Explicit .beads/redirect still takes precedence (elif branch)
-# shellcheck disable=SC2016  # literal $ in the grep pattern
-check "Explicit .beads/redirect has precedence (elif branch for auto)" \
-  "$(grep -q 'elif \[\[ "\$wt_detected" == "true" \]\]' "$RC_FILE" && echo true || echo false)"
+# Test 30: Explicit .beads/redirect still takes precedence over the auto-redirect
+_rc_up "$WS_R" --dry-run
+check "Explicit .beads/redirect has precedence over the main repo .beads/" \
+  "$([[ "$ARGV" == *"-v ${T}/shared/.beads:/workspace/.beads"* && "$ARGV" != *"${MAIN}/.beads:"* ]] && echo true || echo false)"
 
 echo ""
 echo "Results: ${pass_count} passed, ${fail_count} failed"
