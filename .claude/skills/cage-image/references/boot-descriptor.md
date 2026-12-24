@@ -16,9 +16,8 @@ This page covers what the schema does not: behaviour and diagnosis.
 ## What it is
 
 One JSON file at `/etc/rip-cage/boot.json` inside the cage, read by init on
-every boot. Three optional top-level arrays — `daemons[]`, `multiplexers[]`,
-`tools[]` — declare what starts, what `rc up` attaches to, and how agent
-binaries launch.
+every boot. Its optional top-level arrays declare, among other things, what
+starts, what `rc up` attaches to, and how agent binaries launch.
 
 It is **root-owned deliberately.** A cage whose agent can rewrite it decides
 what starts in its own cage.
@@ -28,7 +27,7 @@ edits it for you: appending your fragment is mechanical, deciding what to
 declare is yours.
 
 A fragment may carry its own `_readme` key to document itself (its twin,
-its reason). `rc-boot-merge` drops it: only the three arrays merge, and the
+its reason). `rc-boot-merge` drops it: only the schema's arrays merge, and the
 descriptor keeps the base `_readme`.
 
 ---

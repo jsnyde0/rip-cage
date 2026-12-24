@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A recipe can declare a user that no boot entry runs as** (rip-cage-sk79.19). The boot descriptor takes a top-level `users[]` (`{name, paths}`), for a user that exists only as a setuid helper's target. The floor probe's `declared-user` and `exec-reach` checks now run for it, and `rc test` checks its locked password; its process checks print `SKIP` when nothing runs as it. `rc-boot-merge` refuses a malformed entry, or one name with two different path lists. Before, such a user got none of these checks. Run `rc build` to get it.
 - **New recipe: herdr as its own user** (rip-cage-sk79.6). `examples/herdr-owner` runs the herdr server as a separate user, `owner`, with no capabilities; every pane shell is `agent`, and agents cannot open herdr's socket. `examples/herdr` is unchanged and stays the pick when agents should drive herdr.
 
 ### Changed
