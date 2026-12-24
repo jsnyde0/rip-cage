@@ -206,6 +206,9 @@ run_absent_block() {
     echo "OUTPUT_FORMAT=''"
     echo "_image_absent=true"
     echo '_pull_or_build() { return 0; }'
+    # The block's device-ceiling preflight needs a resolved cage config, which
+    # this harness has none of; tests/test-device-ceiling.sh D2b2 covers it.
+    echo '_up_dry_run_argv() { return 0; }'
     echo "$_block"
     # shellcheck disable=SC2016  # intentional: this literal text is written
     # into the generated script file for the INNER bash to expand later, not

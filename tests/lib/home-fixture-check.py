@@ -31,7 +31,6 @@ EXEMPT = {
     ".config": "XDG config root: rc reads the cage config, tools declaration and protected-paths here; none is a host condition on an argument (the fixture sets XDG_CONFIG_HOME)",
     ".local/state": "rc's own state dir, created by rc; the only argument it feeds (rc.state-dir) is gated on the host-tool declaration, not on this path",
     ".cache/rc": "rc's own scratch (gitfile copy, hidden-repo placeholder), created by rc, not a host condition",
-    ".cache/rip-cage": "rc's own per-cage cache dir, created by rc, not a host condition",
     ".claude/projects": "the cage's own project key dir, created by rc itself (_up_precreate_state_sources, for a declared state dir); a config row's source, never an rc argument",
     ".claude/sessions": "the cage's own sessions dir, created by rc itself; a config row's source, never an rc argument",
     ".microsandbox": "msb's storage root: rc build reads its mode only to word a failed msb load's chmod hint (rip-cage-14j4); never an rc up argument",
