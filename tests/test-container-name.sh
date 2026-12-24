@@ -240,12 +240,13 @@ test_t2_disambiguation_fires() {
 # distinct NAMES, and this proves the template spends those names on the
 # volumes, which is the step that makes the state actually separate.
 #
-# The mise toolchain cache joined the keyed set with rip-cage-p4ss.2 (ADR-015
+# The mise toolchain cache (commented out in the template: the mise recipe's row,
+# rip-cage-0xm8.4) joined the keyed set with rip-cage-p4ss.2 (ADR-015
 # D2 evolved): one writable cache shared by every cage let any cage replace a
 # tool binary that every later cage ran. The check renders the template for two
 # cage names, the way an operator fills it in, and requires the two rendered
 # volume sets to be disjoint — so a template edit that reintroduces ANY shared
-# volume (rc-mise-cache, or a new one) fails here, not just the three named.
+# volume fails here, not just the three named. Commented rows render too.
 # ===========================================================================
 test_t3_distinct_state_history_volumes() {
   local template="${REPO_ROOT}/share/rip-cage/cage.yaml.template"
@@ -262,8 +263,8 @@ test_t3_distinct_state_history_volumes() {
 
   # Render for two cages and collect each one's named volumes.
   local vols_a vols_b shared
-  vols_a=$(sed 's#<CAGE-NAME>#proj-a#g' "$template" | sed -n 's/^ *- named: "\(.*\)"$/\1/p' | sort -u)
-  vols_b=$(sed 's#<CAGE-NAME>#proj-b#g' "$template" | sed -n 's/^ *- named: "\(.*\)"$/\1/p' | sort -u)
+  vols_a=$(sed 's#<CAGE-NAME>#proj-a#g' "$template" | sed -n 's/^ *\(# *\)\{0,1\}- named: "\(.*\)"$/\2/p' | sort -u)
+  vols_b=$(sed 's#<CAGE-NAME>#proj-b#g' "$template" | sed -n 's/^ *\(# *\)\{0,1\}- named: "\(.*\)"$/\2/p' | sort -u)
   shared=$(comm -12 <(printf '%s\n' "$vols_a") <(printf '%s\n' "$vols_b") | tr '\n' ' ')
 
   if [[ "$state_keyed" -gt 0 && "$history_keyed" -gt 0 && "$mise_keyed" -gt 0 \

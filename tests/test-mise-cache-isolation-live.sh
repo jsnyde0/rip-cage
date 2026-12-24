@@ -18,6 +18,8 @@
 # Image: RC_IMAGE, REQUIRED to be an explicit scratch tag, never
 # rip-cage:latest (same guards as tests/test-init-mount-guard-live.sh). Build
 # one: RC_IMAGE=<tag> rc build --file cage/Dockerfile
+# The cages boot examples/mise composed on it (the base carries no mise,
+# rip-cage-0xm8.4), with the template's commented mise row uncommented.
 #
 # NEEDS_CONTAINER.
 set -uo pipefail
@@ -57,7 +59,12 @@ fi
 source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
 T=$(_host_scratch_mktemp_d rc-live-mise)
 T=$(cd "$T" && pwd -P)
-trap 'rm -rf "$T"' EXIT
+MISE_IMAGE=rip-cage-x-mise-isolation:1
+trap 'mise_recipe_image_rm "$MISE_IMAGE"; rm -rf "$T"' EXIT
+# shellcheck source=tests/_mise-recipe-image-lib.sh
+source "${SCRIPT_DIR}/_mise-recipe-image-lib.sh"
+mise_recipe_image "$IMAGE" "$MISE_IMAGE" "${T}/image" || { echo "FAIL: could not build the mise recipe on ${IMAGE}"; exit 1; }
+IMAGE="$MISE_IMAGE"; export RC_IMAGE="$MISE_IMAGE"
 
 export HOME="${T}/home"
 export XDG_CONFIG_HOME="${T}/xdg"
@@ -84,6 +91,7 @@ _render_project() {
       -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${HOME}#g" \
       -e "s#<CAGE-NAME>#${_name}#g" \
       -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
+      -e '/^  # - named: "rc-mise-cache-/,/^  #   create:/s/^  # /  /' \
       "${REPO_ROOT}/share/rip-cage/cage.yaml.template" \
       > "${XDG_CONFIG_HOME}/rip-cage/projects/${_name}.yaml"
   printf '%s\n' "$_name"

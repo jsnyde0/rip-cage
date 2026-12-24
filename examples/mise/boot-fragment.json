@@ -1,0 +1,9 @@
+{
+  "owned_dirs": [
+    {
+      "user": "agent",
+      "path": "/home/agent/.local/share/mise",
+      "recursive": true
+    }
+  ]
+}

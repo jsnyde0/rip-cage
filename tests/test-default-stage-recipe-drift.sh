@@ -59,15 +59,15 @@ LABEL org.opencontainers.image.version="${RC_VERSION}"'
 
 # The floor names no agent in any instruction, with no allowlisted line: the sudoers
 # grant names no agent folder since rip-cage-sk79.3.
-_agent_re='\b(claude|pi)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING|nodesource|npm |\bbun\b|settings\.json|preference-keys|skill-server|init\.d/[0-9]+-'
+_agent_re='\b(claude|pi)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING|nodesource|npm |\bbun\b|\bmise\b|MISE_|settings\.json|preference-keys|skill-server|init\.d/[0-9]+-'
 _hits=$(floor_stage "$DF" | grep -n -i -E "$_agent_re" | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
-[[ -z "$_hits" ]] && pass "D4 the floor stage has no agent, node or bun instruction" || fail "D4 floor names an agent" "$_hits"
+[[ -z "$_hits" ]] && pass "D4 the floor stage has no agent, node, mise or bun instruction" || fail "D4 floor names an agent" "$_hits"
 
-# Outside the pasted blocks, the default stage adds only bun and the version label: an
-# agent line written there instead of in its snippet escapes D1, so it fails here.
+# Outside the pasted blocks, the default stage adds only the version label: a tool
+# line written there instead of in its snippet escapes D1, so it fails here.
 _outside=$(default_stage "$DF" | awk '/^# BEGIN recipe / { skip = 1 } !skip { print } /^# END recipe / { skip = 0 }' \
-  | grep -v -E '^[[:space:]]*(#|$)' | grep -i -E '\b(claude|pi)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING' || true)
-[[ -z "$_outside" ]] && pass "D5 no agent instruction in the default stage outside a recipe block" || fail "D5 unpasted agent line" "$_outside"
+  | grep -v -E '^[[:space:]]*(#|$)' | grep -i -E '\b(claude|pi|mise|bun)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING' || true)
+[[ -z "$_outside" ]] && pass "D5 no agent, mise or bun instruction in the default stage outside a recipe block" || fail "D5 unpasted agent line" "$_outside"
 
 # D6 (rip-cage-n7kw.11.7): floor and default share floor-base. The floor stage is
 # floor-base plus the version label and nothing else, so the published :floor and the

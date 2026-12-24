@@ -72,9 +72,7 @@ mounts:
   # --- named volumes (map form) ------------------------------------------
   # State msb owns rather than the host filesystem. `create: ensure-exists`
   # makes the volume during `msb create`, so a fresh machine needs no setup.
-  # Substitute your cage name for <CAGE-NAME> in all three volumes. The mise
-  # toolchain cache is per cage too: a cache shared between cages would let one
-  # cage replace a tool binary that every other cage then runs (ADR-015 D2).
+  # Substitute your cage name for <CAGE-NAME> in every volume line.
   - named: "rc-state-<CAGE-NAME>"
     target: /home/agent/.claude-state
     create: ensure-exists
@@ -83,9 +81,12 @@ mounts:
   - named: "rc-history-<CAGE-NAME>"
     target: /commandhistory
     create: ensure-exists
-  - named: "rc-mise-cache-<CAGE-NAME>"
-    target: /home/agent/.local/share/mise
-    create: ensure-exists
+  # The mise recipe's toolchain cache: uncomment only if your image carries mise
+  # (examples/mise/). Per cage: a cache shared between cages would let one cage
+  # replace a tool binary that every other cage then runs (ADR-015 D2).
+  # - named: "rc-mise-cache-<CAGE-NAME>"
+  #   target: /home/agent/.local/share/mise
+  #   create: ensure-exists
 
   # pi on the OpenAI subscription only (see secrets: CODEX below): the
   # placeholder auth.json examples/pi-providers/codex-secret.sh writes. It

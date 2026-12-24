@@ -34,7 +34,7 @@ reason.
 | `~/.pi/agent/sessions/<pi-project-key>` (guest: `/home/agent/.pi/agent/sessions/--workspace--`) | this project's pi conversations; the key is `--`, the resolved project path without its leading `/` and with each `/` as `-`, then `--` | `pi --resume` finds nothing — the pi conversation is gone |
 | `rc-state-<cage>` → `/home/agent/.claude-state` | cage-local agent state | state resets each recreate |
 | `rc-history-<cage>` → `/commandhistory` | shell history | history resets each recreate |
-| `rc-mise-cache-<cage>` → `/home/agent/.local/share/mise` | toolchain cache, per cage | runtimes re-download each recreate |
+| `rc-mise-cache-<cage>` → `/home/agent/.local/share/mise` | toolchain cache, per cage; only with `examples/mise/` | runtimes re-download each recreate |
 
 **The two Claude session mounts are the ones people drop and regret.** They are
 what makes "add a host, recreate, keep working" a two-minute interruption
