@@ -8,7 +8,10 @@
 export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
 
 # History
+# On the volume the config's rc-history row mounts at /commandhistory, so it outlives a
+# recreate. Without that row, or if the agent cannot write there: the cage's own disk.
 HISTFILE=~/.zsh_history
+[[ -d /commandhistory && -w /commandhistory ]] && HISTFILE=/commandhistory/.zsh_history
 HISTSIZE=10000
 SAVEHIST=10000
 setopt appendhistory sharehistory hist_ignore_dups
