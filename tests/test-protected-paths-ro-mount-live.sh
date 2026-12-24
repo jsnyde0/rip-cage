@@ -155,20 +155,20 @@ fi
 
 _rec=$(gexec -- cat /run/rip-cage/file-covers)
 if [[ "$_rec" == "/mnt/ro/${S}" ]]; then pass "C5 the guest's cover record lists the file"; else fail "C5 cover record" "'${_rec}'"; fi
-if grep -q "floor: file-covers" "$UP_LOG"; then
-  if grep -qE "^PASS .*floor: file-covers" "$UP_LOG"; then
-    pass "C5 the floor probe's file-covers check passed in init"
-  else
-    fail "C5 the floor probe's file-covers check passed in init" "$(grep "floor: file-covers" "$UP_LOG" | head -1)"
-  fi
+# has=1 is the only proof the image predates the check; anything else must run it.
+_has_fc=$(gexec -- sh -c 'grep -q file-covers /usr/local/lib/rip-cage/floor-probe.sh; echo has=$?')
+if grep -qE "^PASS .*floor: file-covers" "$UP_LOG"; then
+  pass "C5 the floor probe's file-covers check passed in init"
+elif [[ "$_has_fc" == "has=1" ]]; then
+  echo "SKIP: C5 ${IMAGE}'s floor probe predates the file-covers check"
 else
-  echo "--- note: ${IMAGE}'s floor probe predates the file-covers check; C5's probe half not exercised"
+  fail "C5 the floor probe's file-covers check passed in init" "probe='${_has_fc}' $(grep "floor: file-covers" "$UP_LOG" | head -1)"
 fi
 
 # --- C7: guest root can undo the cover, and the floor probe sees it ----------
 # The stated strength (a visibility default, not a boundary), measured, and the
 # probe's check proven non-vacuous. C6's resume then restores the cover.
-if grep -q "floor: file-covers" "$UP_LOG"; then
+if [[ "$_has_fc" != "has=1" ]]; then
   _um=$(gexec -u root -- umount "/mnt/ro/${S}")
   _probe=$(gexec -- /usr/local/lib/rip-cage/floor-probe.sh)
   if grep -qF "$MARKER" <<<"$(gexec -- cat "/mnt/ro/${S}")" \
@@ -177,6 +177,8 @@ if grep -q "floor: file-covers" "$UP_LOG"; then
   else
     fail "C7 undo + probe" "umount: '${_um}'; probe: $(printf '%s\n' "$_probe" | grep file-covers)"
   fi
+else
+  echo "SKIP: C7 ${IMAGE}'s floor probe predates the file-covers check"
 fi
 
 # --- C6: resume is a fresh boot; the cover must come back --------------------

@@ -175,9 +175,13 @@ else
   fi
 
   PID1=$(msb exec "$LIVE_CAGE" -- cat /tmp/rip-cage-daemon-probe.pid 2>/dev/null | tr -d '[:space:]')
-  msb exec "$LIVE_CAGE" -- /usr/local/bin/init-rip-cage.sh >"$WORK/ok-init2.log" 2>&1
+  INIT2_RC=0
+  msb exec "$LIVE_CAGE" -- /usr/local/bin/init-rip-cage.sh >"$WORK/ok-init2.log" 2>&1 || INIT2_RC=$?
   PID2=$(msb exec "$LIVE_CAGE" -- cat /tmp/rip-cage-daemon-probe.pid 2>/dev/null | tr -d '[:space:]')
-  if [[ -n "$PID1" && "$PID1" == "$PID2" ]]; then
+  # An init that never ran leaves the pid alone too.
+  if [[ "$INIT2_RC" -ne 0 ]] || ! grep -q "Initialization complete" "$WORK/ok-init2.log"; then
+    fail "the second init did not complete (exit ${INIT2_RC}), so an unchanged pid proves nothing"
+  elif [[ -n "$PID1" && "$PID1" == "$PID2" ]]; then
     pass "a second init left the daemon's pid unchanged (a true no-op, not kill-and-restart)"
   else
     fail "the daemon's pid changed across a second init (${PID1:-none} -> ${PID2:-none})"
