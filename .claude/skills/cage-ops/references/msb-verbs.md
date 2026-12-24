@@ -97,7 +97,7 @@ This is the tool for "the config says X, is the cage actually X?".
 Named volumes are separate objects with their own lifecycle. **`msb remove`
 does not delete them** — that is why `rc destroy` removes the sandbox and then
 deletes `rc-state-<cage>`, `rc-history-<cage>` and `rc-mise-cache-<cage>`
-explicitly.
+explicitly. The last exists only with the mise recipe.
 
 An older config may still name one shared `rc-mise-cache`. Rename that line to
 `rc-mise-cache-<cage>`, then `msb volume remove rc-mise-cache` (ADR-015 D2).

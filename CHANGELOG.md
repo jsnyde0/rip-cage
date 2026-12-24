@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the shipped image no longer has mise or bun** (rip-cage-0xm8.4). Both are now recipes. A cage on the stock image loses them at its next image pull or `rc build`; an image of your own built `FROM rip-cage:latest` loses them at its next rebuild. Without mise, a cage no longer installs the versions a project declares in `.nvmrc`, `.tool-versions`, `.mise.toml` or a yarn `packageManager`. Python projects lose nothing: `uv` reads `.python-version` itself. To get them back, on the stock image first create a Dockerfile holding `FROM ghcr.io/jsnyde0/rip-cage:latest`, outside every directory a cage mounts. Then:
+  - mise: copy `boot-fragment.json`, `smoke.sh` and `init.d/` from `examples/mise/` next to your Dockerfile, and paste `examples/mise/Dockerfile.snippet` after its `FROM` line.
+  - bun: paste `examples/bun/Dockerfile.snippet` after the `FROM` line. These are the lines that matter:
+    ```dockerfile
+    USER root
+    RUN npm install -g bun@1.3.14
+    USER agent
+    ```
+  - Build it under your own tag: `RC_IMAGE=my-cage:latest rc build --file <your Dockerfile>`. Without `RC_IMAGE` the build overwrites `rip-cage:latest`. Set `image: my-cage:latest` in the cage config, then run `rc up --replace`. An existing config that mounts `rc-mise-cache-<cage>` keeps booting; without the recipe that row does nothing. In a new config it is commented out.
 - **A pane opened through `as-agent` starts in the directory you asked for** (rip-cage-sk79.20). The pane helper moved every shell to agent's home, so `--cwd` on a new pane, split or workspace had no effect. It now stays in the caller's directory when agent can enter it, else goes to agent's home as before, and sets `PWD` to match. Run `rc build`, then `rc up --replace`.
 - **The agent can no longer hard-link a file it does not own** (rip-cage-sk79.17). The cage's kernel boots with `fs.protected_hardlinks=0`; `rc up` now sets it to 1 as guest root on every create and resume, before any other boot step, and stops the boot if it cannot. The floor probe fails a cage where it is not 1. The probe half reaches a cage after `rc build`; a cage on the new image needs this `rc` to boot.
 

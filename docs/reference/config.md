@@ -129,6 +129,7 @@ mounts:
   - named: "rc-history-<cage-name>"
     target: /commandhistory
     create: ensure-exists
+  # only with the mise recipe (examples/mise/)
   - named: "rc-mise-cache-<cage-name>"
     target: /home/agent/.local/share/mise
     create: ensure-exists
