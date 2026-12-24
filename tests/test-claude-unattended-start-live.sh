@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # tests/test-claude-unattended-start-live.sh -- container-tier proof that
 # claude clears the bypass-permissions accept dialog on every cold boot of a
-# template-shaped cage (rip-cage-jimf), and that init leaves the auto-mode
-# nudge and the /workspace trust dialog open. Since rip-cage-n7kw.5 those two
-# are the claude recipe's session wrapper's to answer (see
-# tests/test-claude-recipe-dialogs-live.sh), so claude-real launched past the
-# wrapper stops at the trust dialog. Since rip-cage-n7kw.11.2 the default image
-# carries the claude recipe, wrapper included. Each check tests ONE dialog: the bypass-accept legs run in a
+# template-shaped cage (rip-cage-jimf), and that claude launched past the claude
+# recipe's session wrapper -- what an image with its own tools[claude].launch
+# does -- reaches its prompt after a stop and start, because the recipe's init
+# hook answers the auto-mode nudge and the /workspace trust dialog every boot
+# (rip-cage-ps30). The wrapper's own answers are proved in
+# tests/test-claude-recipe-dialogs-live.sh. Each check tests ONE dialog: the bypass-accept legs run in a
 # guest config dir the test itself pre-answers for trust and nudge, so the
 # accept dialog is reachable whatever order claude shows its dialogs in.
 #
@@ -21,24 +21,23 @@
 #   U3/U8  in the pre-answered config dir (init's .claude.json + both answers,
 #          the cage's settings.json): no bypass-permissions accept dialog
 #   U4/U9  mechanism leg: in the guest CLAUDE_CONFIG_DIR is /home/agent/.claude
-#          (image ENV) and /home/agent/.claude/.claude.json is init's copy of
-#          the seed, carrying NO hasSeenAutoDefaultNudge (the recipe's to answer,
-#          rip-cage-n7kw.5)
+#          (image ENV) and /home/agent/.claude/.claude.json, as init wrote it,
+#          answers the nudge and trusts /workspace
 #   U5/U10 in that same dir, the prompt rendered (the bypass-permissions status line)
 #   U11    the host ~/.claude.json fixture is absent in the guest (floor row)
 #   U12    control: the pre-answered dir minus skipDangerousModePermissionPrompt
 #          DOES show the accept dialog -- proves U3/U8 can catch it
-#   U13    control through the image ENV, no pre-answer: claude-real, launched
-#          past the recipe's wrapper, DOES stop at the workspace-trust dialog
-#          (init's file is first checked to lack the key) -- the answer is the
-#          recipe's, not init's
-#   U14    third boot (stop + resume): init's rewritten ~/.claude/.claude.json
-#          carries neither dialog answer
+#   U13    after the resume, claude-real past the recipe's wrapper, through the
+#          image ENV with nothing pre-answered: prompt, no workspace-trust dialog
+#   U13c   control: the same launch on a config dir without the /workspace answer
+#          DOES stop at the trust dialog -- proves U13/U14 can catch it
+#   U14    third boot (stop + resume): a git repo below /workspace that was trusted
+#          before the stop is still trusted (claude-real in it reaches the prompt)
 #
 # The CCTOK secret is a fake of the setup-token shape; nothing here reaches the
 # API. The auto-mode nudge renders only under a real login (measured
 # 2026-09-29), so this test never checks its screen; it is pre-answered in the
-# U3-U5/U12 dir and its init-side absence is the U4/U9 mechanism leg. The
+# U3-U5/U12 dir and init's answer to it is the U4/U9 mechanism leg. The
 # recipe's own nudge check lives in tests/test-claude-recipe-dialogs-live.sh.
 # Probe transcripts land in $RC_JIMF_LOG_DIR (default: the temp dir, removed at
 # exit) for the ship-record.
@@ -159,11 +158,11 @@ probe_boot() {
   if grep -qF "Yes, I accept" "$_out"; then fail "${_acc} ${_label}: bypass-permissions accept dialog appeared" "$_out"; else pass "${_acc} ${_label}: no bypass-permissions accept dialog"; fi
   local _cd _nf
   _cd=$(gexec 30 printenv CLAUDE_CONFIG_DIR 2>/dev/null | tr -d '\r\n')
-  _nf=$(gexec 30 jq -r ".hasSeenAutoDefaultNudge // \"absent\"" /home/agent/.claude/.claude.json 2>/dev/null | tr -d "\r\n")
-  if [[ "$_cd" == "/home/agent/.claude" && "$_nf" == "absent" ]]; then
-    pass "${_nud}m ${_label}: mechanism -- CLAUDE_CONFIG_DIR=${_cd}, init's ~/.claude/.claude.json carries no hasSeenAutoDefaultNudge (the recipe answers it)"
+  _nf=$(gexec 30 jq -r '(.hasSeenAutoDefaultNudge == true) and (.projects["/workspace"].hasTrustDialogAccepted == true)' /home/agent/.claude/.claude.json 2>/dev/null | tr -d "\r\n")
+  if [[ "$_cd" == "/home/agent/.claude" && "$_nf" == "true" ]]; then
+    pass "${_nud}m ${_label}: mechanism -- CLAUDE_CONFIG_DIR=${_cd}, init's ~/.claude/.claude.json answers the nudge and trusts /workspace"
   else
-    fail "${_nud}m ${_label}: mechanism leg" "CLAUDE_CONFIG_DIR='${_cd}' hasSeenAutoDefaultNudge='${_nf}'"
+    fail "${_nud}m ${_label}: mechanism leg" "CLAUDE_CONFIG_DIR='${_cd}' both-answered='${_nf}'"
   fi
   if grep -qiE "bypass permissions on" "$_out"; then pass "${_pr} ${_label}: prompt rendered (bypass permissions on)"; else fail "${_pr} ${_label}: prompt status line not seen" "$_out"; fi
 }
@@ -204,46 +203,56 @@ else
   fail "U12 control: the probe did not catch the accept dialog with the key absent -- U3/U8 prove nothing" "$CTRL"
 fi
 
-# --- U13: control -- past the recipe's wrapper, the trust dialog shows ------
-# init's ~/.claude/.claude.json no longer carries the /workspace answer
-# (rip-cage-n7kw.5). claude-real with the inherited env, no launch wrapper, must
-# therefore render the workspace-trust dialog: proves the probe catches it, and
-# that claude reads $CLAUDE_CONFIG_DIR/.claude.json (the file init wrote). The
-# pre-check makes the absence real before the screen is read. The probe execs
-# `claude` from PATH, so a guest dir holding a `claude` link to claude-real goes
-# first (rip-cage-n7kw.11.2: the default image routes `claude` through the
-# wrapper, which answers the dialog).
-CTRL2="${LOG_DIR}/probe-control-trust.txt"
-_u13_pre=$(gexec 30 jq -r '(.projects // {}) | has("/workspace")' /home/agent/.claude/.claude.json 2>/dev/null | tr -d '\r\n')
-if [[ "$_u13_pre" != "false" ]]; then
-  fail "U13 control: init's ~/.claude/.claude.json already names /workspace" "has=${_u13_pre:-<none>}"
-else
-  # shellcheck disable=SC2016  # $1 expands in the guest sh
-  gexec 60 sh -c 'mkdir -p /tmp/rc-u13-bin && ln -sf /usr/local/lib/rip-cage/bin/claude-real /tmp/rc-u13-bin/claude && PATH=/tmp/rc-u13-bin:$PATH python3 -c "$1" 25 /workspace' _ "$(cat "$PROBE")" > "$CTRL2" 2>&1
-  if ! grep -qE "Claude Code|trust this folder|Quick safety check|bypass permissions on" "$CTRL2"; then
-    fail "U13 control: probe captured no claude screen (no positive sentinel)" "$(head -c 200 "$CTRL2" | tr '\n' ' ')"
-  elif grep -qiE "trust this folder|Quick safety check|trust the files" "$CTRL2"; then
-    pass "U13 control: claude-real past the wrapper renders the workspace-trust dialog -- the answer is the recipe's"
+# --- U13/U14: claude past the recipe's wrapper (rip-cage-ps30) -------------
+# An image with its own tools[claude].launch never runs the session wrapper, so
+# claude reads the file init wrote. The probe execs `claude` from PATH: a guest
+# dir holding a `claude` link to claude-real goes first.
+# probe_real <out-file> <cwd> [guest CLAUDE_CONFIG_DIR]
+probe_real() {
+  # shellcheck disable=SC2016  # $1-$3 expand in the guest sh
+  gexec 60 sh -c 'mkdir -p /tmp/rc-u13-bin && ln -sf /usr/local/lib/rip-cage/bin/claude-real /tmp/rc-u13-bin/claude && export PATH=/tmp/rc-u13-bin:$PATH && { [ -z "$3" ] || export CLAUDE_CONFIG_DIR="$3"; } && exec python3 -c "$1" 25 "$2"' _ "$(cat "$PROBE")" "$2" "${3:-}" > "$1" 2>&1
+}
+TRUST_RE="trust this (folder|repository)|Quick safety check|trust the files"
+# check_real <label> <out-file>: the prompt, and no trust dialog
+check_real() {
+  if grep -qiE "$TRUST_RE" "$2"; then
+    fail "$1: workspace-trust dialog appeared" "$2"
+  elif grep -qiE "bypass permissions on" "$2"; then
+    pass "$1: claude-real past the wrapper reaches the prompt, no trust dialog"
   else
-    fail "U13 control: no workspace-trust dialog from claude-real with no /workspace answer" "$CTRL2"
+    fail "$1: prompt not seen" "$(head -c 300 "$2" | tr '\n' ' ')"
   fi
+}
+
+probe_real "${LOG_DIR}/probe-real-resume.txt" /workspace
+check_real "U13 resume" "${LOG_DIR}/probe-real-resume.txt"
+
+CTRL2="${LOG_DIR}/probe-control-trust.txt"
+if prep_answered_dir /tmp/jimf-notrust '.' \
+   && gexec 30 sh -c 'cd /tmp/jimf-notrust && jq "del(.projects)" .claude.json > n && mv n .claude.json' >/dev/null 2>&1; then
+  probe_real "$CTRL2" /workspace /tmp/jimf-notrust
+  if grep -qiE "$TRUST_RE" "$CTRL2"; then
+    pass "U13c control: without the /workspace answer the trust dialog shows -- U13/U14 can catch it"
+  else
+    fail "U13c control: no trust dialog without the /workspace answer -- U13/U14 prove nothing" "$CTRL2"
+  fi
+else
+  fail "U13c control: could not prepare the config dir without the answer"
 fi
 
-# --- U14: boot 3 -- init's rewrite carries neither answer ------------------
-perl -e 'alarm shift; exec @ARGV' 120 msb stop "$NAME" > "${LOG_DIR}/stop-notrust.log" 2>&1
-"$RC" up "$WS" < /dev/null > "${LOG_DIR}/up-notrust.log" 2>&1; _u14_rc=$?
+# The key claude writes when someone answers "Yes" for a repo below /workspace.
+git init -q "${WS}/repo"
+gexec 30 sh -c 'cd /home/agent/.claude && jq ".projects[\"/workspace/repo\"].hasTrustDialogAccepted = true" .claude.json > .ps30 && mv .ps30 .claude.json' >/dev/null 2>&1 \
+  || fail "U14 setup: could not trust /workspace/repo in the guest"
+perl -e 'alarm shift; exec @ARGV' 120 msb stop "$NAME" > "${LOG_DIR}/stop-repo.log" 2>&1
+"$RC" up "$WS" < /dev/null > "${LOG_DIR}/up-repo.log" 2>&1; _u14_rc=$?
 if [[ "$_u14_rc" -ne 0 ]]; then
-  fail "U14 resume: rc up exit ${_u14_rc}" "log tail: $(tail -5 "${LOG_DIR}/up-notrust.log" | tr '\n' ' ')"
+  fail "U14 resume: rc up exit ${_u14_rc}" "log tail: $(tail -5 "${LOG_DIR}/up-repo.log" | tr '\n' ' ')"
+elif ! grep -qF "Wrote ~/.claude/.claude.json from the seed" "${LOG_DIR}/up-repo.log"; then
+  fail "U14 resume: init did not rewrite ~/.claude/.claude.json this boot" "${LOG_DIR}/up-repo.log"
 else
-  _u14_seed=$(gexec 30 jq -c '(.projects // {}) | has("/workspace")' /home/agent/.claude/.claude.json.seed 2>/dev/null | tr -d '\r\n')
-  _u14_cj=$(gexec 30 jq -c '[.hasSeenAutoDefaultNudge, (.projects // {})["/workspace"]] | map(. == null) | all' /home/agent/.claude/.claude.json 2>/dev/null | tr -d '\r\n')
-  _u14_wrote=no
-  grep -qF "Wrote ~/.claude/.claude.json from the seed (" "${LOG_DIR}/up-notrust.log" && _u14_wrote=yes
-  if [[ "$_u14_seed" == "false" && "$_u14_cj" == "true" && "$_u14_wrote" == "yes" ]]; then
-    pass "U14 resume: the seed has no /workspace key; this boot's init rewrote ~/.claude/.claude.json with neither dialog answer"
-  else
-    fail "U14 resume: init's rewrite" "seed has /workspace='${_u14_seed}' file-answer-free='${_u14_cj}' rewritten-this-boot='${_u14_wrote}'"
-  fi
+  probe_real "${LOG_DIR}/probe-real-repo.txt" /workspace/repo
+  check_real "U14 repo trusted before the stop" "${LOG_DIR}/probe-real-repo.txt"
 fi
 
 echo ""

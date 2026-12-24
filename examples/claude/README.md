@@ -12,7 +12,9 @@ policy.
 This recipe is also the only thing that answers Claude's auto-mode nudge and
 its `/workspace` workspace-trust dialog: rip-cage's own init answers neither
 (rip-cage-n7kw.5). Drop the recipe and both dialogs come back on the first
-launch.
+launch. Replacing only its `tools[claude].launch` with your own launcher keeps
+both answers. Claude still asks once about a separate git repo below
+`/workspace`.
 
 Not floor (ADR-005 D12 FIRM). rip-cage's own code names no agent recipe; this
 directory is a recipe you compose, and nothing in `rc` knows it exists. The
@@ -104,11 +106,13 @@ entry to PATH ahead of this one.
   (`permissions.defaultMode=bypassPermissions` in `cage/agent/settings.json`),
   not a new grant — the dialog would otherwise block every restored/spawned
   pane on every cold boot.
-- **The auto-mode nudge and the `/workspace` trust dialog are answered here and
-  nowhere else.** The wrapper sets `hasSeenAutoDefaultNudge` and
+- **The auto-mode nudge and the `/workspace` trust dialog are answered in both
+  files Claude may read.** The wrapper sets `hasSeenAutoDefaultNudge` and
   `projects["/workspace"].hasTrustDialogAccepted` in the session's `.claude.json`
-  on every launch, including a session dir that predates this. Init does not, so
-  without this recipe both dialogs return.
+  on every launch, including a session dir that predates this. The init hook
+  `10-claude` sets the same two in `~/.claude/.claude.json` on every boot, for an
+  image whose own launcher replaces the wrapper (`rip-cage-ps30`). It keeps the
+  folders already trusted there and drops the rest of the old file.
 
 ## Destructive-command guard
 

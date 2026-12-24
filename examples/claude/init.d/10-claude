@@ -375,7 +375,7 @@ fi
 # sufficient 2026-07-06: {"hasCompletedOnboarding": true, "theme": "dark"} makes
 # interactive claude skip the theme+login onboarding wall (the login screen needs
 # a browser OAuth flow; the secret-injected token already auths the API path).
-# R4b below adds the /workspace trust answer (rip-cage-7812).
+# R4b below adds the startup-dialog answers.
 #
 # Rewritten on EVERY boot, so a cage created while the host file was still
 # mounted (its seed copied from that file) holds the synthesised seed from its
@@ -393,13 +393,16 @@ fi
 # R4b: writable global config for claude (rip-cage-jimf.9). The image sets
 # CLAUDE_CONFIG_DIR=/home/agent/.claude, so claude reads ~/.claude/.claude.json,
 # a writable copy of the synthesised seed built here (the host ~/.claude.json is
-# never mounted, rip-cage-p4ss.8). Init answers NO startup dialog: the auto-mode
-# nudge and the /workspace trust dialog are the claude recipe's to answer
-# (examples/claude/claude-session-wrapper.sh, every launch; ADR-027 D3 evolved
-# 2026-12-09, rip-cage-n7kw.5), so a base image with no recipe shows them.
-# Rewritten on EVERY boot (create and resume), which also replaces any content a
-# pre-p4ss.8 cage held here. Must precede the first `claude` call below.
-# A cp or mktemp failure must not break boot: leave the file as it is.
+# never mounted, rip-cage-p4ss.8), plus the answers to two startup dialogs: the
+# auto-mode nudge and the /workspace trust dialog. The session wrapper answers them
+# in its own per-session dirs, but an image that declares its own
+# tools[claude].launch never runs that wrapper and reads THIS file (rip-cage-ps30).
+# Rewritten on EVERY boot (create and resume), before a multiplexer restores any
+# claude pane, which also replaces any content a pre-p4ss.8 cage held here. Of the
+# old file only the folders already trusted stay trusted: claude asks about a git
+# repo below /workspace separately, and would otherwise ask again after each boot.
+# Must precede the first `claude` call below. No failure here may break boot: an
+# old file jq cannot use is ignored (the /dev/null pass), else the file stays as is.
 if _rc_leave_mounted /home/agent/.claude/.claude.json; then
   # ~/.claude is the operator's own mount (or holds this file): init writes nothing
   # there (ADR-019 D3). The image points claude at this dir, so an absent
@@ -410,12 +413,29 @@ if _rc_leave_mounted /home/agent/.claude/.claude.json; then
   fi
 elif [ -s ~/.claude/.claude.json.seed ]; then
   if _rc_cj_tmp="$(mktemp ~/.claude/.claude.json.XXXXXX)"; then
-    if cp ~/.claude/.claude.json.seed "$_rc_cj_tmp" && mv -f "$_rc_cj_tmp" ~/.claude/.claude.json; then
-      echo "[rip-cage] Wrote ~/.claude/.claude.json from the seed (claude's config, rip-cage-jimf.9)"
+    _rc_cj_ok=""
+    for _rc_cj_old in ~/.claude/.claude.json /dev/null; do
+      # Regular files only: a FIFO left here would hang the boot.
+      [ -f "$_rc_cj_old" ] || [ "$_rc_cj_old" = /dev/null ] || continue
+      if jq --slurpfile old "$_rc_cj_old" '
+          (($old[0].projects // {})
+            | with_entries(select(.value.hasTrustDialogAccepted? == true)
+                           | .value = {hasTrustDialogAccepted: true})) as $kept
+          | .hasSeenAutoDefaultNudge = true
+          | .projects = $kept
+          | .projects["/workspace"].hasTrustDialogAccepted = true
+        ' ~/.claude/.claude.json.seed > "$_rc_cj_tmp" 2>/dev/null && [ -s "$_rc_cj_tmp" ]; then
+        _rc_cj_ok=1
+        break
+      fi
+    done
+    if [ -n "$_rc_cj_ok" ] && mv -f "$_rc_cj_tmp" ~/.claude/.claude.json; then
+      echo "[rip-cage] Wrote ~/.claude/.claude.json from the seed and the startup-dialog answers (claude's config, rip-cage-jimf.9, rip-cage-ps30)"
     else
       rm -f "$_rc_cj_tmp"
-      echo "[rip-cage] WARNING: could not copy the seed to ~/.claude/.claude.json; left as it was" >&2
+      echo "[rip-cage] WARNING: could not write ~/.claude/.claude.json from the seed; left as it was, so claude may stop at a startup dialog" >&2
     fi
+    unset _rc_cj_ok _rc_cj_old
   else
     echo "[rip-cage] WARNING: mktemp failed in ~/.claude; ~/.claude/.claude.json not rewritten this boot" >&2
   fi

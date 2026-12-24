@@ -150,9 +150,9 @@ fi
 #      an agent-start in a multiplexer pane reached the prompt unattended);
 #   3. the workspace-trust dialog for /workspace -- answered HERE too, by
 #      projects["/workspace"].hasTrustDialogAccepted:true (rip-cage-7812,
-#      rip-cage-ik49). This file is the ONE copy: init answers neither dialog
-#      (rip-cage-n7kw.5), so every `claude` launch, which the image's tool-launch
-#      wrapper routes here, answers both.
+#      rip-cage-ik49). This covers session dirs only: ~/.claude/.claude.json,
+#      which claude reads when an image declares its own tools[claude].launch,
+#      gets both answers from the recipe's init hook 10-claude (rip-cage-ps30).
 # Runs every invocation (OUTSIDE the seed-once block above) so an already-seeded
 # session dir that survives a resume is retrofitted too. Fully guarded: a
 # jq/write failure must never block the claude launch -- worst case degrades to
