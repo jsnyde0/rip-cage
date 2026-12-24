@@ -238,8 +238,9 @@ _doctor_bd_version_compare() {
 #                                healthy here) — a working mount is never a
 #                                fault.
 #   "DEAD <dst>"               — destination dead; host source IS a regular
-#                                file. The classic atomic-rename hazard,
-#                                actionable. (A seed-sibling class that keyed
+#                                file. Cause unknown: msb on Linux survives
+#                                a host rename-replace, macOS is not
+#                                measured. Actionable. (A seed-sibling class that keyed
 #                                on one agent's file naming was deleted,
 #                                rip-cage-n7kw.16.1: its only producer is a
 #                                file protected-paths refuses to mount.)
@@ -335,7 +336,7 @@ _doctor_format_dead_mounts() {
     local joined
     joined=$(printf '%s, ' "${dead_list[@]}")
     joined="${joined%, }"
-    echo "FAIL — dead handle(s): ${joined} (host file was replaced by atomic rename; the mount still points at the old inode; fix: rc up --replace ${src_path:-<path>} to re-bind)"
+    echo "FAIL — dead handle(s): ${joined} (cause unknown; on macOS possibly a host rename-replace, not measured; fix: rc up --replace ${src_path:-<path>} to re-bind)"
   elif [[ ${#dead_other_list[@]} -gt 0 ]]; then
     local ojoined
     ojoined=$(printf '%s, ' "${dead_other_list[@]}")
