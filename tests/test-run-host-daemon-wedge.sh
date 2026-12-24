@@ -11,8 +11,8 @@ set -uo pipefail
 #   2. the ledger-header stamp — `docker image inspect` (ledger configured).
 #
 # Strategy: a fake msb / docker on PATH that sleeps on exactly the call under
-# test and answers everything else at once. run-host.sh runs with an --only
-# that matches no test, so only the pre-test block executes. The per-call
+# test and answers everything else at once. run-host.sh runs with an
+# empty --batch slice, so only the pre-test block executes. The per-call
 # bound is lowered via RH_DAEMON_TIMEOUT so each case takes ~1s; an outer
 # bound (OUTER secs) turns a regression into a FAIL instead of a hung suite.
 
@@ -62,7 +62,7 @@ _run_case() {
     -u RC_TEST_STAMP_IMAGE_DIGEST -u RC_TEST_STAMP_MSB_IMAGE_DIGEST \
     PATH="${bin}:${PATH}" RH_DAEMON_TIMEOUT=1 RC_MSB_PREFLIGHT_TIMEOUT=1 \
     RC_TEST_CAGE_REGISTRY="${CASE_REG:-${WORK}/no-registry}" \
-    bash "$RUN_HOST" --only zz-no-such-test.sh "$@" \
+    bash "$RUN_HOST" --batch 99999/99999 "$@" \
       >"${out}.stdout" 2>"${out}.stderr" || CASE_RC=$?
   CASE_SECS=$(( SECONDS - t0 ))
 }

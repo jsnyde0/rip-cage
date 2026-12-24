@@ -15,7 +15,7 @@
 #     bash tests/test-run-host-lock.sh
 #
 # Every driver run here uses fake docker/msb PATH shims, a private lock path
-# (RC_RUN_HOST_LOCK), and an --only glob matching no registered test file, so
+# (RC_RUN_HOST_LOCK), and an empty --batch slice, so
 # zero real test bodies run. The "other run" holding the lock is a background
 # flock holder that writes a holder line in the driver's own format.
 #
@@ -85,7 +85,7 @@ _hold() {
 _drive() {
   RC=0
   OUT=$(PATH="${MOCK_BIN}:${PATH}" RC_RUN_HOST_LOCK="$LOCK" \
-    bash "$RUN_HOST" "$@" --only '__rip_cage_1as6_16_no_such_test_file__' 2>&1 </dev/null) || RC=$?
+    bash "$RUN_HOST" "$@" --batch 99999/99999 2>&1 </dev/null) || RC=$?
 }
 
 # K1

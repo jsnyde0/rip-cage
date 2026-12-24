@@ -47,8 +47,8 @@
 # (same idiom as tests/test-run-host-driver.sh) but with fake docker+msb on
 # PATH (same idiom as tests/test-build-msb-load.sh) so the mid-run tag
 # move is SIMULATED via a stateful fake `docker image inspect`, never a real
-# retag against the real docker daemon. `--only` is pointed at a basename
-# that matches no registered test file, so run-host.sh's real test-execution
+# retag against the real docker daemon. `--batch` asks for a slice
+# that holds no test, so run-host.sh's real test-execution
 # loop (_run_all_tests) attempts zero subprocesses -- fast, deterministic,
 # and it never runs `rc build`, never sets RC_E2E, and never touches a real
 # cage.
@@ -62,7 +62,7 @@
 #       RH_IMAGE_MOVED feeds the exit).
 #   T2  NEGATIVE CONTROL: fake docker returns the SAME image ID both times
 #       (no tag move) -> no MOVED line anywhere in stdout, exit 0
-#       (TOTALS: PASS=0 FAIL=0 SKIP=0, since --only matches nothing). Proves
+#       (TOTALS: PASS=0 FAIL=0 SKIP=0, since the --batch slice is empty). Proves
 #       T1's result is not vacuous -- the probe can tell the two cases apart.
 #
 # RED demonstration (rip-cage-or84 Verification target's Invalidation
@@ -168,7 +168,7 @@ _run_probe() {
     RC_TEST_IMAGE_ID_1="$id1" \
     RC_TEST_IMAGE_ID_2="$id2" \
     RC_TEST_DOCKER_CALL_COUNT_FILE="$COUNT_FILE" \
-    bash "$RUN_HOST" --only '__rip_cage_or84_no_such_test_file__' 2>&1) || rc=$?
+    bash "$RUN_HOST" --batch 99999/99999 2>&1) || rc=$?
   echo 0 > "$COUNT_FILE"
   printf '%s\nEXIT=%s\n' "$out" "$rc"
 }

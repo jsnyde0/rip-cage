@@ -15,6 +15,10 @@
 #                                                # matching basename ledgers FAIL instead -- declares "this probe
 #                                                # MUST run (not self-skip) under today's configuration"
 #
+# Every --only / --expect-no-skip pattern must match at least one listed test,
+# or the run exits 2 naming it, before any test runs. An empty --batch slice of
+# patterns that do match is not an error.
+#
 # rip-cage-7atw.13: --batch/--only/--ledger/--ledger-summary let a full-suite
 # run be split into resumable, unioned slices (mac-mini background-task
 # lifetime kills runs at ~1hr) while --ledger-summary's zero-row detection
@@ -1186,6 +1190,37 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-doctor-exit-contract.sh"   # rip-cage-1as6.12: rc doctor <cage> exits non-zero on any FAIL probe row (WARN/n/a stay 0), beads probe failed exec is FAIL — host-only, fake msb
 }
 
+# The full list, whatever --batch/--only select: for the pattern check below
+# and for --ledger-summary.
+_RH_MODE="enumerate"
+_run_all_tests
+_RH_CALL_INDEX=0
+
+# rip-cage-r69f.37: every --only / --expect-no-skip pattern must match a known
+# test, or a renamed file silently drops out of CI. Known means listed, not
+# selected: a --batch slice that holds no match is a legitimately empty run.
+_rh_check_patterns() {
+  local label="$1" list="$2" p base bad=0
+  local -a patterns
+  [[ -z "$list" ]] && return 0
+  IFS=',' read -ra patterns <<< "$list"
+  for p in "${patterns[@]}"; do
+    for base in "${_RH_FULL_ENUM[@]}"; do
+      # shellcheck disable=SC2254 # intentional glob match, mirrors _rh_matches_only
+      case "$base" in
+        $p) continue 2 ;;
+      esac
+    done
+    echo "ERROR: ${label} pattern matches no known test: '${p}'" >&2
+    bad=1
+  done
+  return "$bad"
+}
+_rh_pattern_rc=0
+_rh_check_patterns "--only" "$RH_ONLY_FILTER" || _rh_pattern_rc=2
+_rh_check_patterns "--expect-no-skip (RC_TEST_EXPECT_NO_SKIP)" "$RH_EXPECT_NO_SKIP_FILTER" || _rh_pattern_rc=2
+[[ "$_rh_pattern_rc" -eq 0 ]] || exit "$_rh_pattern_rc"
+
 if [[ "$RH_LIST_MODE" == "true" ]]; then
   # "list" mode: apply --batch/--only selection like a real run would, but
   # just echo the basename instead of executing (a selection preview).
@@ -1195,8 +1230,6 @@ if [[ "$RH_LIST_MODE" == "true" ]]; then
 fi
 
 if [[ "$RH_LEDGER_SUMMARY_MODE" == "true" ]]; then
-  _RH_MODE="enumerate"
-  _run_all_tests
   _rh_summary_rc=0
   _rh_ledger_summary "${RH_LEDGER_SUMMARY_FILES[@]}" || _rh_summary_rc=$?
   exit "$_rh_summary_rc"

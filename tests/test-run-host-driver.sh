@@ -55,6 +55,8 @@
 #       --ledger-summary flag that file as NEVER-RUN and exit non-zero
 #   H2  --host-only runs the two mixed suites' host checks and starts no
 #       sandbox (recording fake msb)
+#   N1-N4  an --only / --expect-no-skip pattern matching no known test exits
+#       non-zero and is named; an empty --batch slice of a known one exits 0
 #   F1  run_test's FAIL branch (same awk-extraction idiom as
 #       test-doctor-version-skew.sh/test-ls-mode-source.sh): extracts the
 #       REAL run_test/_rh_is_selected/_rh_ledger_row/_is_needs_container
@@ -472,6 +474,54 @@ for h2_file in test-multiplexer-composable.sh test-scratch-cage-cleanup.sh; do
   fi
 done
 
+# --- N1-N4: a pattern that matches no known test fails and is named
+# (rip-cage-r69f.37). N1/N2 drive a real (non-dry, non-list) run, so it gets the
+# D2 fake msb, its own cage registry and its own suite lock. ---
+_nrun() {
+  PATH="$WORKDIR/d2bin:$PATH" RC_TEST_CAGE_REGISTRY="$WORKDIR/n.registry" \
+    RC_RUN_HOST_LOCK="$WORKDIR/n.lock" bash "$RUN_HOST" --host-only "$@" 2>&1
+}
+n_known='test-rh-expected-skip-fixture.sh'
+
+n1_out="$(_nrun --only 'zz-n1-no-such-test.sh')"
+n1_rc=$?
+if [[ "$n1_rc" -ne 0 && "$n1_out" == *"--only"*"'zz-n1-no-such-test.sh'"* && "$n1_out" != *"TOTALS:"* ]]; then
+  pass "N1 --only matching no known test exits non-zero and names the pattern (rc=$n1_rc)"
+else
+  fail "N1 --only matching no known test exits non-zero and names the pattern" "rc=$n1_rc out=$(tail -5 <<<"$n1_out")"
+fi
+
+n2_out="$(_nrun --only "$n_known" --expect-no-skip 'zz-n2-no-such-test.sh')"
+n2_rc=$?
+if [[ "$n2_rc" -ne 0 && "$n2_out" == *"--expect-no-skip"*"'zz-n2-no-such-test.sh'"* && "$n2_out" != *"TOTALS:"* ]]; then
+  pass "N2 --expect-no-skip matching no known test exits non-zero and names the pattern (rc=$n2_rc)"
+else
+  fail "N2 --expect-no-skip matching no known test exits non-zero and names the pattern" "rc=$n2_rc out=$(tail -5 <<<"$n2_out")"
+fi
+
+# N3: every unmatched pattern is named, in both lists (the env spelling CI uses),
+# and a matched one is not.
+n3_out="$(RC_TEST_EXPECT_NO_SKIP="$n_known,zz-n3-env.sh" \
+  bash "$RUN_HOST" --only "zz-n3-a.sh,$n_known,zz-n3-b*" --list 2>&1)"
+n3_rc=$?
+if [[ "$n3_rc" -ne 0 && "$n3_out" == *"'zz-n3-a.sh'"* && "$n3_out" == *"'zz-n3-b*'"* \
+   && "$n3_out" == *"'zz-n3-env.sh'"* && "$n3_out" != *"'$n_known'"* ]]; then
+  pass "N3 each unmatched pattern is named, matched ones are not (rc=$n3_rc)"
+else
+  fail "N3 each unmatched pattern is named, matched ones are not" "rc=$n3_rc out=$n3_out"
+fi
+
+# N4: a known pattern whose test is outside this --batch slice leaves the slice
+# legitimately empty. The first listed test has ordinal 1, so slice 2/2 lacks it.
+n4_first="$(head -1 <<<"$list_out")"
+n4_out="$(bash "$RUN_HOST" --only "$n4_first" --expect-no-skip "$n4_first" --batch 2/2 --list 2>&1)"
+n4_rc=$?
+if [[ "$n4_rc" -eq 0 && -z "$n4_out" ]]; then
+  pass "N4 an empty --batch slice of a known pattern exits 0"
+else
+  fail "N4 an empty --batch slice of a known pattern exits 0" "rc=$n4_rc out=$n4_out"
+fi
+
 # --- F1: run_test's FAIL branch, exercised via the REAL extracted function
 # bodies (same idiom as test-doctor-version-skew.sh) against a genuine
 # throwaway always-fails fixture. Proves the FAIL row + FAILED_TESTS
@@ -493,6 +543,17 @@ eval "$(_extract_fn _rh_is_selected)"
 eval "$(_extract_fn _rh_ledger_row)"
 # shellcheck disable=SC1090
 eval "$(_extract_fn run_test)"
+# run_test runs the body through _rh_run_bounded (extracted under another name,
+# wrapped below). Leak reporting and driver cleanup are not under test.
+# shellcheck disable=SC1090
+eval "$(_extract_fn _rh_run_bounded | sed 's/^_rh_run_bounded()/_f1_run_bounded()/')"
+# shellcheck disable=SC1090
+eval "$(_extract_fn _rh_kill_group)"
+_rh_leak_snapshot() { :; }
+_rh_leak_report() { :; }
+_run_host_cleanup() { :; }
+# shellcheck disable=SC2034  # read by the extracted _rh_run_bounded
+RH_FILE_TIMEOUT=60
 
 if ! declare -F run_test >/dev/null 2>&1; then
   fail "F1 run_test FAIL branch writes a FAIL row + records FAILED_TESTS" "run_test not found after extraction -- awk pattern drifted from run-host.sh"
@@ -515,13 +576,21 @@ else
   _RH_CALL_INDEX=0
   printf '#!/usr/bin/env bash\nexit 1\n' > "$WORKDIR/always-fail.sh"
   chmod +x "$WORKDIR/always-fail.sh"
+  # The ledger row carries no exit status, so record the one run_test acts on:
+  # a 127 from a helper the extraction missed also writes a FAIL row.
+  f1_status=""
+  _rh_run_bounded() {
+    f1_status=0
+    _f1_run_bounded "$@" || f1_status=$?
+    return "$f1_status"
+  }
   run_test "$WORKDIR/always-fail.sh"
   fail_row="$(grep -v '^#' "$WORKDIR/fail.ledger" | grep '^always-fail.sh|')"
   recorded="${FAILED_TESTS[*]:-}"
-  if [[ "$fail_row" == always-fail.sh\|FAIL\|*  && "$recorded" == *"always-fail.sh"* ]]; then
-    pass "F1 run_test FAIL branch writes a FAIL row + records FAILED_TESTS (row=$fail_row)"
+  if [[ "$f1_status" == 1 && "$fail_row" == always-fail.sh\|FAIL\|*  && "$recorded" == *"always-fail.sh"* ]]; then
+    pass "F1 run_test FAIL branch writes a FAIL row + records FAILED_TESTS on exit 1 (row=$fail_row)"
   else
-    fail "F1 run_test FAIL branch writes a FAIL row + records FAILED_TESTS" "row=[$fail_row] FAILED_TESTS=[$recorded]"
+    fail "F1 run_test FAIL branch writes a FAIL row + records FAILED_TESTS on exit 1" "exit=[$f1_status] row=[$fail_row] FAILED_TESTS=[$recorded]"
   fi
 fi
 
