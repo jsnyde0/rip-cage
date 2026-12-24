@@ -81,30 +81,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Partition check (every NEEDS_CONTAINER file is in the subset or named above)
-        # A live file added to NEEDS_CONTAINER and forgotten here would run
-        # nowhere on a schedule -- the gap rip-cage-1as6.6 found. Fails before
-        # any build if a file is in neither LIVE_SUBSET nor this header's named
-        # exclusions, in both, or listed here but unknown: a subset file must be
-        # registered in the driver, an exclusion must be in NEEDS_CONTAINER.
-        run: |
-          nc="$(awk '/^NEEDS_CONTAINER=\(/{on=1; next} on && /^\)/{exit} on' tests/run-host.sh \
-                | grep -oE '^[[:space:]]*"[^"]+"' | tr -d ' "' | sort)"
-          sub="$(tr ',' '\n' <<<"$LIVE_SUBSET" | tr -d ' ' | grep -v '^$' | sort)"
-          exc="$(grep -oE '^#[[:space:]]+test-[A-Za-z0-9._-]+\.sh[[:space:]]' .github/workflows/live-cage-kvm.yml | awk '{print $2}' | sort)"
-          [ -n "$nc" ] && [ -n "$sub" ] && [ -n "$exc" ] || { echo "::error::a list parsed empty"; exit 1; }
-          bad=0
-          both="$(comm -12 <(echo "$sub") <(echo "$exc"))"
-          [ -z "$both" ] || { echo "::error::in both LIVE_SUBSET and the exclusions: $both"; bad=1; }
-          nowhere="$(comm -23 <(echo "$nc") <(sort -u <(echo "$sub"; echo "$exc")))"
-          [ -z "$nowhere" ] || { echo "::error::NEEDS_CONTAINER file in neither list: $nowhere"; bad=1; }
-          reg="$(bash tests/run-host.sh --list | sort -u)"
-          [ -n "$reg" ] || { echo "::error::run-host.sh --list came back empty"; exit 1; }
-          stray="$(comm -13 <(echo "$reg") <(echo "$sub"); comm -13 <(echo "$nc") <(echo "$exc"))"
-          [ -z "$stray" ] || { echo "::error::LIVE_SUBSET file the driver does not register, or exclusion not in NEEDS_CONTAINER: $stray"; bad=1; }
-          echo "NEEDS_CONTAINER=$(wc -l <<<"$nc") subset=$(wc -l <<<"$sub") excluded=$(wc -l <<<"$exc")"
-          exit "$bad"
-
       # KVM prelude, verbatim from linux-kvm-port-tight-proof.yml (itself from
       # libkrun's own hosted CI).
       - name: Enable KVM group perms
@@ -189,28 +165,5 @@ jobs:
           printf -- '---\nname: ci-fixture\ndescription: CI fixture skill.\n---\nFixture.\n' > ~/.claude/skills/ci-fixture/SKILL.md
           printf -- '---\nname: ci-fixture\ndescription: CI fixture agent.\n---\nFixture.\n' > ~/.claude/agents/ci-fixture.md
 
-      - name: Run the credential-free live-cage subset
-        env:
-          RC_E2E: '1'   # test-multiplexer-composable.sh E1 and test-mount-mode-e2e.sh run only under it
-          RC_TEST_EXPECT_NO_SKIP: ${{ env.LIVE_SUBSET }}
-        run: |
-          RC_IMAGE="$SCRATCH_IMAGE" bash tests/run-host.sh \
-            --only "$LIVE_SUBSET" \
-            --ledger "$RUNNER_TEMP/live-cage-ledger.txt"
-
-      - name: Ledger completeness (every subset file has a row)
-        if: always()
-        run: |
-          for f in ${LIVE_SUBSET//,/ }; do
-            grep -q "$f" "$RUNNER_TEMP/live-cage-ledger.txt" || { echo "::error::no ledger row for $f"; missing=1; }
-          done
-          exit "${missing:-0}"
-
-      - name: Upload the ledger
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: live-cage-ledger
-          path: ${{ runner.temp }}/live-cage-ledger.txt
-          if-no-files-found: warn
-          retention-days: 90
+      - name: THROWAWAY probe for rip-cage-0xm8.4 (never merged)
+        run: bash tests/probe-0xm84.sh "$SCRATCH_IMAGE"
