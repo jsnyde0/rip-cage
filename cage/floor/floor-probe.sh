@@ -763,6 +763,8 @@ null = os.makedev(1, 3)
 seen = {}
 class Missing(str):
     pass
+class Unreachable(Missing):
+    pass
 def devnull(st):  # a masked unit's target: writing it changes nothing
     return stat.S_ISCHR(st.st_mode) and st.st_rdev == null
 def node(p):
@@ -793,7 +795,7 @@ def reach(path, depth=0):
             st = os.lstat(nxt)
         except PermissionError:
             # agent cannot traverse cur, so it cannot change anything under it
-            return None, Missing(nxt + " cannot be reached by agent")
+            return None, Unreachable(nxt + " cannot be reached by agent")
         except OSError:
             # every dir down to here passed node()
             return None, Missing(nxt + " does not exist (dangling link: agent may create it)")
@@ -845,6 +847,17 @@ def words_of(path):
         bad.append(path + ": cannot be read (" + e.strerror + ")")
         return []
 
+def listable(d):
+    """glob reads an unlistable dir as empty, hiding the library dirs its files name."""
+    try:
+        os.listdir(d)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        why = d + ": cannot be read (" + e.strerror + ")"
+        if why not in bad:
+            bad.append(why)
+
 def ld_conf(conf, read):
     """Add to roots the config, its include dirs and the library dirs it names."""
     if conf in read or not os.path.exists(conf):
@@ -858,6 +871,7 @@ def ld_conf(conf, read):
             for pat in words[1:]:
                 pat = os.path.join(os.path.dirname(conf), pat)
                 roots.append(os.path.dirname(pat))
+                listable(os.path.dirname(pat))
                 for f in sorted(glob.glob(pat)):
                     ld_conf(f, read)
         else:
@@ -868,6 +882,7 @@ def ld_conf(conf, read):
 if mode == "loader":
     read = set()
     ld_conf("/etc/ld.so.conf", read)
+    listable("/etc/ld.so.conf.d")
     for f in sorted(glob.glob("/etc/ld.so.conf.d/*")):
         ld_conf(f, read)
     roots += ["/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ld.so.cache"]
@@ -881,10 +896,13 @@ if mode == "loader":
 def literal(p):  # find -path takes a glob
     return re.sub(r"([*?\[\]\\])", r"\\\1", p)
 
+unreachable = []
 walked, queue = [], []
 def add(path):
     real, err = reach(path)
-    if isinstance(err, Missing):
+    if isinstance(err, Unreachable):
+        unreachable.append(path)
+    elif isinstance(err, Missing):
         missing.append(path)
     elif err:
         bad.append(err if err.startswith(path + " ") else path + ": " + err)
@@ -930,8 +948,9 @@ while queue:
         else:
             bad.append(p + ": agent can enter but not list it, so it cannot be checked")
 head = "%d tree(s)" % len(walked)
-if mode == "tree" and missing:
-    head += " (not present: %s)" % " ".join(sorted(set(missing))[:3])
+for label, paths in (("not present", missing), ("not reachable by agent", unreachable)):
+    if mode == "tree" and paths:
+        head += " (%s: %s)" % (label, " ".join(sorted(set(paths))[:3]))
 done(head, bad)
 PY
   }

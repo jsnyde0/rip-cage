@@ -807,6 +807,31 @@ t_pass "exec-reach owner-paths" "0 tree(s)"
 mk_trees; printf '#!/bin/sh\nexit 1\n' > "$C/stubs/python"; run_reach
 t_fail "exec-reach python" "cannot read sys.path"
 
+# fail closed: what the walker cannot read or list is never a pass. Modes go back
+# after each run, so mk can remove the fixture.
+# A loader dir agent cannot list would hide the library dirs its files name.
+mk_trees; chmod 000 "$C/etc/ld.so.conf.d"; run_reach; chmod 755 "$C/etc/ld.so.conf.d"
+only loader "/etc/ld.so.conf.d: cannot be read"
+mk_trees; mkdir "$C/fixtures/incdir"; printf 'include /fixtures/incdir/*.conf\n' > "$C/etc/ld.so.conf"
+chmod 000 "$C/fixtures/incdir"; run_reach; chmod 755 "$C/fixtures/incdir"
+only loader "/fixtures/incdir: cannot be read"
+mk_trees; chmod 000 "$C/etc/ld.so.conf"; run_reach; chmod 644 "$C/etc/ld.so.conf"
+only loader "/etc/ld.so.conf: cannot be read"
+mk_trees; printf '#!/bin/sh\necho "find: boom" >&2\nexit 1\n' > "$C/stubs/find"; chmod +x "$C/stubs/find"
+run_reach --ro-bind "$C/stubs/find" /usr/bin/find
+for c in $CLASSES; do t_fail "exec-reach $c" "find could not walk the tree: find: boom"; done
+# enter but not list (0711 to agent; the fixture's agent is the owner, so 0111)
+mk_trees; chmod 111 "$C/fixtures/owner/bin"; run_reach; chmod 755 "$C/fixtures/owner/bin"
+only owner-paths "/fixtures/owner/bin: agent can enter but not list it"
+# a declared path behind a closed dir passes, and is not called absent
+mk_trees; mkdir "$C/fixtures/owner/closed"; users '[{"name":"owner","paths":["/fixtures/owner/closed/x"]}]'
+chmod 000 "$C/fixtures/owner/closed"; run_reach; chmod 755 "$C/fixtures/owner/closed"
+t_pass "exec-reach owner-paths" "0 tree(s) (not reachable by agent: /fixtures/owner/closed/x)"
+# users[] the probe cannot read, beside a user a daemon declares
+mk_trees; printf '{"tools":[],"users":[{"name":"owner","paths":"/a"}],"daemons":[{"name":"d","user":"owner","start":"true","health":"true"}]}\n' > "$(g /etc/rip-cage/boot.json)"
+run_reach
+only owner-paths "cannot read users[].paths"
+
 # owned by agent, not writable: the fixture's one foreign uid is the host's root
 # (65534 in the namespace), so this copy takes agent as 65534 and binds a
 # host-root file into a tree. /usr is that uid too, so rip-cage-lib moves.
