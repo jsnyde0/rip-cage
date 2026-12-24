@@ -238,8 +238,9 @@ _doctor_bd_version_compare() {
 #                                healthy here) — a working mount is never a
 #                                fault.
 #   "DEAD <dst>"               — destination dead; host source IS a regular
-#                                file. The classic atomic-rename hazard,
-#                                actionable. (A seed-sibling class that keyed
+#                                file. Cause unknown: msb on Linux survives
+#                                a host rename-replace, macOS is not
+#                                measured. Actionable. (A seed-sibling class that keyed
 #                                on one agent's file naming was deleted,
 #                                rip-cage-n7kw.16.1: its only producer is a
 #                                file protected-paths refuses to mount.)
@@ -335,7 +336,7 @@ _doctor_format_dead_mounts() {
     local joined
     joined=$(printf '%s, ' "${dead_list[@]}")
     joined="${joined%, }"
-    echo "FAIL — dead handle(s): ${joined} (host file was replaced by atomic rename; the mount still points at the old inode; fix: rc up --replace ${src_path:-<path>} to re-bind)"
+    echo "FAIL — dead handle(s): ${joined} (cause unknown; on macOS possibly a host rename-replace, not measured; fix: rc up --replace ${src_path:-<path>} to re-bind)"
   elif [[ ${#dead_other_list[@]} -gt 0 ]]; then
     local ojoined
     ojoined=$(printf '%s, ' "${dead_other_list[@]}")
@@ -511,9 +512,14 @@ _doctor_format_posture_probe() {
   local default_egress rule_count
   default_egress=$(jq -r '.config.network.policy.default_egress // "unknown"' <<<"$cfg_json" 2>/dev/null)
   rule_count=$(jq -r '.config.network.policy.rules // [] | length' <<<"$cfg_json" 2>/dev/null)
-  local denied
-  denied=$(_msb_denied_domains_from_trace_log "$name" 2>/dev/null)
+  # rip-cage-xnoq: each of the three reads of the log below sets log_unread when
+  # `msb logs` fails, so a log that was not read never reports as "no denial".
+  local denied log_unread=""
+  denied=$(_msb_denied_domains_from_trace_log "$name" 2>/dev/null) || log_unread=1
   local denied_summary="none observed"
+  if [[ -n "$log_unread" ]]; then
+    denied_summary="unknown — could not read the cage's log (msb logs failed)"
+  fi
   if [[ -n "$denied" ]]; then
     # THE FIX-HINT NAMES THE LINE TO ADD (ADR-031 D2/D3). It used to classify
     # each denied domain against a merged effective config, because a host
@@ -542,10 +548,10 @@ _doctor_format_posture_probe() {
   # already allowed), so it gets its own clause. The JSON log embeds the quotes
   # as \", hence the optional backslash.
   local strict_hosts strict_clause=""
-  strict_hosts=$(msb logs "$name" --source system --json 2>/dev/null \
+  strict_hosts=$(set -o pipefail; msb logs "$name" --source system --json 2>/dev/null \
     | { grep -oE 'TCP egress denied by strict hostname [a-z]+ sni=[^ ]*' || true; } \
     | sed -E 's/.*sni=\\?"?([^\\" ]*).*/\1/' \
-    | awk 'NF && !seen[$0]++' | paste -sd, - | sed 's/,/, /g')
+    | awk 'NF && !seen[$0]++' | paste -sd, - | sed 's/,/, /g') || log_unread=1
   if [[ -n "$strict_hosts" ]]; then
     strict_clause="; STRICT-HOSTNAME: msb cut TLS to already-allowed host(s) ${strict_hosts} (no secret is bound and network.strict is unset; the host needs no network.allow line) — fix: put \"strict: false\" under network: in the cage config, or bind a secret, then rc up --replace (docs/reference/egress.md#strict-hostname-checking-msb-073)"
   fi
@@ -564,9 +570,13 @@ _doctor_format_posture_probe() {
   # list msb inspect reports for the secret. Anything doctor cannot match
   # (no list, another secret's host) keeps the cautious label.
   local violations violation_clause="" tie_clause=""
-  violations=$(_msb_secret_violations_from_trace_log "$name" 2>/dev/null)
-  local status_prefix="OK"
+  violations=$(_msb_secret_violations_from_trace_log "$name" 2>/dev/null) || log_unread=1
+  local status_prefix="OK" unread_clause=""
   [[ -n "$strict_hosts" ]] && status_prefix="WARN"
+  if [[ -n "$log_unread" ]]; then
+    status_prefix="WARN"
+    unread_clause="; LOG-UNREAD: msb logs failed, so denied hosts, secret violations and strict-hostname cuts may be missing here (msb logs ${name} --source system shows the error)"
+  fi
   if [[ -n "$violations" ]]; then
     status_prefix="WARN"
     local _own_hosts
@@ -606,7 +616,7 @@ _doctor_format_posture_probe() {
   # two -- this list's absence is the remaining tell.
   local port_note="; NOTE: a port-scoped denial on an already-allowed domain will NOT appear above (msb logs nothing at the TCP-connect stage) — it still surfaces client-side as an immediate connection-refused, but so does a full host denial as of msb 0.6.18, so that alone no longer distinguishes the two; check the host's allowed port in the cage config's network.allow (default tcp:443)"
 
-  echo "${status_prefix} — net-default=${default_egress}, ${rule_count} allow-rule(s); recently denied: ${denied_summary}${violation_clause}${tie_clause}${strict_clause}${port_note}"
+  echo "${status_prefix} — net-default=${default_egress}, ${rule_count} allow-rule(s); recently denied: ${denied_summary}${violation_clause}${tie_clause}${strict_clause}${unread_clause}${port_note}"
 }
 
 
