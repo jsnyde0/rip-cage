@@ -193,10 +193,10 @@ fi
 mk_conf "$T/conf/b3.yaml"
 printf '  # - "%s/.claude/commands:/home/agent/.rc-context/commands:ro"\n' "$H" >> "$T/conf/b3.yaml"
 run_up up --dry-run --conf "$T/conf/b3.yaml" "$T/ws"
-if ! grep -qF ".rc-context/commands:ro\"" <<<"$ERR"; then
+if [[ "$EX" -eq 0 ]] && grep -qF ".rc-context/skills:ro\"" <<<"$ERR" && ! grep -qF ".rc-context/commands:ro\"" <<<"$ERR"; then
   pass "B5: a commented-out row counts as a decision, commands is not named"
 else
-  fail "B5: err=${ERR}"
+  fail "B5: exit=${EX} err=${ERR}"
 fi
 # a row that sources a SYMLINKED piece (pi's skills) is named with the resolved-path line
 mk_conf "$T/conf/b4.yaml" "$H/.pi/agent/skills:/home/agent/.rc-context/pi-skills:ro"
@@ -210,11 +210,11 @@ fi
 # the resolved-path row is accepted silently
 mk_conf "$T/conf/b5.yaml" "$H/code/dotpi/skills:/home/agent/.rc-context/pi-skills:ro"
 run_up up --dry-run --conf "$T/conf/b5.yaml" "$T/ws"
-if [[ "$ERR" != *"does not follow a host symlink"* ]]; then pass "B8: the resolved-path row draws no symlink warning"; else fail "B8: err=${ERR}"; fi
+if [[ "$EX" -eq 0 && "$ERR" == *"no longer adds"* && "$ERR" != *"does not follow a host symlink"* ]]; then pass "B8: the resolved-path row draws no symlink warning"; else fail "B8: exit=${EX} err=${ERR}"; fi
 # an empty HOME has nothing to project and nothing to say
 _h0="$T/home0"; mkdir -p "$_h0/.claude"
 HOME="$_h0" XDG_CONFIG_HOME="$_h0/.config" run_up up --dry-run --conf "$T/conf/a2.yaml" "$T/ws" 2>/dev/null
-if [[ "$ERR" != *"no longer adds"* ]]; then pass "B6: no host piece, no warning"; else fail "B6: err=${ERR}"; fi
+if [[ "$EX" -eq 0 && "$OUT" == *"Would mount $T/ws -> /workspace"* && "$ERR" != *"no longer adds"* ]]; then pass "B6: no host piece, no warning"; else fail "B6: exit=${EX} out=${OUT} err=${ERR}"; fi
 
 # ---------------------------------------------------------------------------
 echo "=== C: a host symlink no row reaches is warned, with the exact parent row ==="
@@ -263,7 +263,7 @@ mk_conf "$T/conf/c2.yaml" \
   "$H/code/agent-src:$H/code/agent-src:ro"
 run_up up --dry-run --conf "$T/conf/c2.yaml" "$T/ws"
 _err_inside=$(printf '%s\n' "$ERR" | grep -vF 'outside $HOME')
-if [[ "$_err_inside" != *"symlink skills/"* && "$_err_inside" != *"symlink agents/"* ]]; then pass "C4: with the printed rows added, no symlink is reported"; else fail "C4: err=${ERR}"; fi
+if [[ "$EX" -eq 0 && "$ERR" == *"symlink skills/outside-link"* && "$_err_inside" != *"symlink skills/"* && "$_err_inside" != *"symlink agents/"* ]]; then pass "C4: with the printed rows added, no symlink is reported"; else fail "C4: exit=${EX} err=${ERR}"; fi
 # a relative link covered by a row at the WRONG guest path is still reported
 mk_conf "$T/conf/c3.yaml" \
   "$H/.claude/skills:/home/agent/.rc-context/skills:ro" \
@@ -364,12 +364,12 @@ else
   if grep -qF "outside-skill" "$T/conf/e.yaml"; then fail "E7b: step 2 appended an outside-HOME target"; else pass "E7b: step 2 never appends a target outside HOME"; fi
   # a HOME with no piece at all leaves the config byte-identical (an empty map must not empty the file)
   _h2="$T/home-none"; mkdir -p "$_h2"; cp "$TEMPLATE" "$T/conf/e3.yaml"; cp "$T/conf/e3.yaml" "$T/conf/e3.before"
-  HOME="$_h2" CONF="$T/conf/e3.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" >/dev/null 2>&1
-  if cmp -s "$T/conf/e3.yaml" "$T/conf/e3.before"; then pass "E3b: step 1 on a HOME with no piece leaves the config byte-identical"; else fail "E3b: config changed or emptied ($(wc -l < "$T/conf/e3.yaml") lines)"; fi
+  _o3=$(HOME="$_h2" CONF="$T/conf/e3.yaml" RC="$RC" bash -c "set -euo pipefail; $STEP1" 2>&1); _s3=$?
+  if [[ "$_s3" == 0 && "$_o3" == *"pieces uncommented (0)"* ]] && cmp -s "$T/conf/e3.yaml" "$T/conf/e3.before"; then pass "E3b: step 1 on a HOME with no piece leaves the config byte-identical"; else fail "E3b: exit=${_s3} out=${_o3}, or config changed or emptied ($(wc -l < "$T/conf/e3.yaml") lines)"; fi
   # running step 2 again adds nothing
   cp "$T/conf/e.yaml" "$T/conf/e.before"; _before=$(wc -l < "$T/conf/e.yaml")
-  CONF="$T/conf/e.yaml" RC="$RC" PROJECT="$T/ws" bash -c "set -euo pipefail; $STEP2" >/dev/null 2>&1
-  [[ "$(wc -l < "$T/conf/e.yaml")" == "$_before" ]] && pass "E8: step 2 is idempotent" || fail "E8: step 2 grew the config on a second run: $(diff "$T/conf/e.before" "$T/conf/e.yaml")"
+  _o8=$(CONF="$T/conf/e.yaml" RC="$RC" PROJECT="$T/ws" bash -c "set -euo pipefail; $STEP2" 2>&1); _s8=$?
+  [[ "$_s8" == 0 && "$_o8" == *"symlink rows appended: 0"* && "$(wc -l < "$T/conf/e.yaml")" == "$_before" ]] && pass "E8: step 2 is idempotent" || fail "E8: second step 2 run: exit=${_s8} out=${_o8} diff=$(diff "$T/conf/e.before" "$T/conf/e.yaml")"
 fi
 
 # ---------------------------------------------------------------------------
@@ -519,7 +519,7 @@ if [[ "$EX" -eq 0 && "$_n" == 1 && "$ERR" == *"no skills"* ]]; then pass "L1: pr
 run_up --output json up --dry-run --conf "$T/conf/l.yaml" "$T/ws"
 if [[ "$ERR" == *"no skills"* ]] && printf '%s' "$OUT" | jq -e . >/dev/null 2>&1 && [[ "$OUT" != *"no skills"* ]]; then pass "L2: --output json: the note is on stderr, stdout stays one JSON document"; else fail "L2: out=${OUT} err=${ERR}"; fi
 run_up up --dry-run --conf "$T/conf/g.yaml" "$T/ws"
-[[ "$ERR" != *"no skills"* ]] && pass "L3: a config with live rows draws no note" || fail "L3: err=${ERR}"
+[[ "$EX" -eq 0 && "$ERR" == *"symlink skills/l-code"* && "$ERR" != *"no skills"* ]] && pass "L3: a config with live rows draws no note" || fail "L3: exit=${EX} err=${ERR}"
 
 echo "=== M: an absent source on a running cage warns, on a new or stopped cage refuses ==="
 mk_conf "$T/conf/m.yaml" "$T/nope/skills:/home/agent/.rc-context/skills:ro"

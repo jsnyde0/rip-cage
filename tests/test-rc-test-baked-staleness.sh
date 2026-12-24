@@ -121,11 +121,12 @@ cp -R "${REPO_ROOT}/cli" "${INSTALLED}/cli"
 # An install carries cage/ (rc build needs the Dockerfile), so the floor probe's
 # source exists beside it: only the no-tests/ rule keeps this case quiet.
 cp -R "${REPO_ROOT}/cage" "${INSTALLED}/cage"
-S3_OUT=$(RTC_STALE_SUITE="floor-probe.sh" _run "${INSTALLED}/rc" 2>&1) || true
-if ! grep -q '^WARN' <<<"$S3_OUT"; then
+S3_EXIT=0
+S3_OUT=$(RTC_STALE_SUITE="floor-probe.sh" _run "${INSTALLED}/rc" 2>&1) || S3_EXIT=$?
+if [[ "$S3_EXIT" -eq 0 ]] && grep -q '^PASS  \[1\] stub suite' <<<"$S3_OUT" && ! grep -q '^WARN' <<<"$S3_OUT"; then
   pass "S3 rc without tests/ beside it prints no staleness WARN"
 else
-  fail "S3 rc without tests/ beside it prints no staleness WARN" "output: $S3_OUT"
+  fail "S3 rc without tests/ beside it prints no staleness WARN" "exit $S3_EXIT; output: $S3_OUT"
 fi
 
 echo ""
