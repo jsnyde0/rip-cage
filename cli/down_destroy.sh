@@ -131,14 +131,32 @@ cmd_destroy() {
   # why it and --force were deleted. `rc destroy --dry-run` is what shows you
   # what would go, and it is not a prompt.)
 
+  # Named volumes the cage's config declares outlive it by design (docs/
+  # reference/config.md, Named volumes). Read them while the record still
+  # exists, so the dry run and the closing message can both name them.
+  local vol msb_err="" volumes_kept=()
+  if [[ "$sandbox_exists" -eq 1 ]]; then
+    while IFS= read -r vol; do
+      case "$vol" in
+        ""|"rc-state-${name}"|"rc-history-${name}"|"rc-mise-cache-${name}") ;;
+        *) volumes_kept+=("$vol") ;;
+      esac
+    done < <(_msb_inspect_json "$name" | jq -r '[.config.mounts[]? | select(.type == "Named") | .name // empty] | unique | .[]' 2>/dev/null || true)
+  fi
+
   if [[ "$DRY_RUN" == "true" ]]; then
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
       jq -nc --arg name "$name" --arg action "would_destroy" --argjson dry_run true \
         --arg vol1 "rc-state-$name" --arg vol2 "rc-history-$name" --arg vol3 "rc-mise-cache-$name" \
-        '{dry_run: $dry_run, name: $name, action: $action, volumes_removed: [$vol1, $vol2, $vol3]}'
+        --arg kept "$(printf '%s\n' ${volumes_kept[@]+"${volumes_kept[@]}"})" \
+        '{dry_run: $dry_run, name: $name, action: $action, volumes_removed: [$vol1, $vol2, $vol3],
+          volumes_kept: ($kept | split("\n") | map(select(length > 0)))}'
     else
       echo "Would remove container $name"
       echo "Would remove volumes: rc-state-$name, rc-history-$name, rc-mise-cache-$name"
+      if [[ ${#volumes_kept[@]} -gt 0 ]]; then
+        echo "Would keep volumes, because the cage's config names them: ${volumes_kept[*]}"
+      fi
     fi
     return 0
   fi
@@ -153,17 +171,7 @@ cmd_destroy() {
     echo "rc destroy: refusing; the host-tool gatekeeper could not be stopped safely (see above). The cage, its volumes and its state directory are untouched. To recover: stop the gatekeeper by hand (pid in ${ht_state_dir}/gatekeeper.pid), remove ${ht_state_dir} yourself, then rerun rc destroy." >&2
     exit 1
   fi
-  # Named volumes the cage's config declares outlive it by design (docs/
-  # reference/config.md, Named volumes). Read them while the record still
-  # exists, so the closing message can say they are still there.
-  local vol msb_err="" volumes_kept=()
   if [[ "$sandbox_exists" -eq 1 ]]; then
-    while IFS= read -r vol; do
-      case "$vol" in
-        ""|"rc-state-${name}"|"rc-history-${name}"|"rc-mise-cache-${name}") ;;
-        *) volumes_kept+=("$vol") ;;
-      esac
-    done < <(_msb_inspect_json "$name" | jq -r '[.config.mounts[]? | select(.type == "Named") | .name // empty] | unique | .[]' 2>/dev/null || true)
     # The sandbox was found above, so a failure here is msb's to explain.
     if ! msb_err=$(_msb_remove "$name" 2>&1 >/dev/null); then
       [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "msb could not remove $name: ${msb_err:-no message from msb}. Its volumes were not touched." "MSB_ERROR"
@@ -198,13 +206,17 @@ cmd_destroy() {
   done
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     # Each list is one newline-joined string; jq splits it and drops blanks.
+    # A volume msb refused also adds error and code: the exit is 1.
     jq -nc --arg name "$name" --arg action "destroyed" \
       --arg removed "$(printf '%s\n' ${volumes_removed[@]+"${volumes_removed[@]}"})" \
       --arg kept "$(printf '%s\n' ${volumes_kept[@]+"${volumes_kept[@]}"})" \
       --arg failed "$(printf '%s\n' ${volumes_failed[@]+"${volumes_failed[@]}"})" \
       'def names: split("\n") | map(select(length > 0));
        {name: $name, action: $action, volumes_removed: ($removed | names),
-        volumes_kept: ($kept | names), volumes_failed: ($failed | names)}'
+        volumes_kept: ($kept | names), volumes_failed: ($failed | names)}
+       | if (.volumes_failed | length) > 0 then . + {
+           error: "msb could not remove: \(.volumes_failed | join(", ")). See stderr for the reason.",
+           code: "VOLUME_REMOVE_FAILED"} else . end'
   else
     local gone_msg="Container $name destroyed."
     [[ "$sandbox_exists" -eq 1 ]] || gone_msg="Container $name was already gone."

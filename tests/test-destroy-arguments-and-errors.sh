@@ -12,9 +12,13 @@ set -uo pipefail
 #   E2  the same, --output json           -> code MSB_ERROR
 #   V1  a volume removal fails            -> msb's text, exit 1, and the closing
 #       line does not claim that volume
+#   V3  the same as V1, --output json     -> code VOLUME_REMOVE_FAILED and an
+#       error naming the volume; the lists are still there (rip-cage-r69f.46)
 #   V2  a volume that never existed       -> a warning only, exit 0
 #   K1  the cage has a config-named volume -> not removed, and named as kept
 #   K2  the same, --output json           -> volumes_removed / volumes_kept
+#   K3  --dry-run, text and json          -> the same volume is named as kept,
+#       and nothing is removed (rip-cage-r69f.46)
 #   G1  the cage is gone, its volumes are not -> the closing line does not claim
 #       to have destroyed the cage
 #
@@ -99,6 +103,8 @@ export VOL_ERR="error: device busy"
 _destroy -- cage-a
 if [[ $RCODE -eq 1 ]] && grep -qF "device busy" <<<"$ERR"; then pass "V1 a failed volume removal: exit 1 with msb's text"; else fail "V1 exit ${RCODE}: ${ERR}"; fi
 if ! grep -qF "rc-history-cage-a" <<<"$OUT" && ! grep -qF "and volumes destroyed" <<<"$OUT"; then pass "V1 stdout does not claim the volume went"; else fail "V1 stdout: ${OUT}"; fi
+_destroy --output json -- cage-a
+if [[ $RCODE -eq 1 ]] && jq -se 'length == 1 and (.[0] | .code == "VOLUME_REMOVE_FAILED" and (.error | contains("rc-history-cage-a")) and .volumes_failed == ["rc-history-cage-a"] and .volumes_removed == ["rc-state-cage-a"])' <<<"$OUT" >/dev/null 2>&1; then pass "V3 json: VOLUME_REMOVE_FAILED, naming the volume"; else fail "V3 exit ${RCODE}: ${OUT}"; fi
 unset VOL_ERR
 _destroy -- cage-a
 if [[ $RCODE -eq 0 ]] && grep -qF "volume rc-mise-cache-cage-a not found" <<<"$OUT"; then pass "V2 a volume that never existed is a warning, exit 0"; else fail "V2 exit ${RCODE}: ${OUT}${ERR}"; fi
@@ -107,7 +113,11 @@ echo "=== K: a volume the config names ==="
 if ! grep -q "volume remove desk-clones" "$CALLS"; then pass "K1 the config-named volume is not removed"; else fail "K1 removed desk-clones"; fi
 if grep -qE "kept.*desk-clones" <<<"$OUT" && grep -qE "removed: rc-state-cage-a rc-history-cage-a\.$" <<<"$OUT"; then pass "K1 the message names what went and what stayed"; else fail "K1 message: ${OUT}"; fi
 _destroy --output json -- cage-a
-if jq -e '.volumes_removed == ["rc-state-cage-a", "rc-history-cage-a"] and .volumes_kept == ["desk-clones"] and .volumes_failed == []' <<<"$OUT" >/dev/null 2>&1; then pass "K2 json lists removed, kept and failed volumes"; else fail "K2 ${OUT}"; fi
+if jq -e '.volumes_removed == ["rc-state-cage-a", "rc-history-cage-a"] and .volumes_kept == ["desk-clones"] and .volumes_failed == [] and (has("code") | not)' <<<"$OUT" >/dev/null 2>&1; then pass "K2 json lists removed, kept and failed volumes"; else fail "K2 ${OUT}"; fi
+_destroy --dry-run -- cage-a
+if [[ $RCODE -eq 0 && -z "$(_removals)" ]] && grep -qE "^Would keep volumes.*: desk-clones$" <<<"$OUT"; then pass "K3 the dry run names the kept volume and removes nothing"; else fail "K3 exit ${RCODE}: ${OUT}${ERR}"; fi
+_destroy --dry-run --output json -- cage-a
+if [[ $RCODE -eq 0 && -z "$(_removals)" ]] && jq -e '.volumes_kept == ["desk-clones"] and (.volumes_removed | index("desk-clones")) == null' <<<"$OUT" >/dev/null 2>&1; then pass "K3 json: volumes_kept lists it"; else fail "K3 json exit ${RCODE}: ${OUT}${ERR}"; fi
 
 echo "=== G: only the volumes are left ==="
 export GONE=1
