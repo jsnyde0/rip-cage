@@ -28,7 +28,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // Path to the cage-owned, root-owned (agent-unwritable) DCG guard wrapper.
 // Baked into the image; the agent cannot modify or delete it.
@@ -42,12 +42,13 @@ const DCG_GUARD = "/usr/local/lib/rip-cage/bin/dcg-guard";
  *     extension tools (ssh.ts, sandbox.ts) replace/override the built-in bash tool and use the
  *     same BashToolInput schema — field "command" covers all real exec-capable tools in the
  *     current pi install (PI_VERSION pin, ADR-019 D8).
- *   - pi has no MCP server bridge (no MCP packages found in pi-mono); CustomToolCallEvent
- *     (types.ts:799) carries input: Record<string, unknown> for any extension-registered tool.
+ *   - "powershell" (pi 1.x, off by default) shares bash's schema, so "command" covers it. A
+ *     command run through pi's codemode tool arrives here as its own bash call.
+ *   - An MCP tool (pi has an MCP client since 0.99) arrives with the server's own field names.
  *
- * Known acceptable gap: a custom extension that registers a NEW exec-capable tool (not
+ * Known acceptable gap: an MCP server or custom extension that registers a NEW exec-capable tool (not
  * replacing "bash") with a different field name (e.g. "script", "cmd") would pass through
- * unguarded here. This gap is bounded by the guard-parity re-verify check in
+ * unguarded here. For pi's own tools the gap is bounded by the guard-parity re-verify check in
  * examples/dcg/smoke.sh (the DCG-PI-PARITY-5a/5b/5c checks, rip-cage-9yg0), which fires FAIL in rc test when
  * a non-"command" exec field appears in the installed pi dist — catching drift before it
  * reaches a running cage. The live-fire proof (F2) uses the non-bash tool name path
