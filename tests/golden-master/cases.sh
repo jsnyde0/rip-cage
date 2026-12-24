@@ -79,8 +79,6 @@ _gm_up_dry_run_state() {
   ws=$(gm_ws_realpath)
   GM_DOCKER_STATE="$state" \
   GM_DOCKER_LABEL_SOURCE_PATH="$ws" \
-  GM_DOCKER_LABEL_EGRESS="on" \
-  GM_DOCKER_LABEL_FWD_SSH="off" \
   GM_DOCKER_IMAGE_VERSION="$(gm_read_version)" \
     gm_capture --dry-run --output json up "$ws"
 }

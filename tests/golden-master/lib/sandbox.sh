@@ -133,8 +133,7 @@ YAML
 
 # gm_capture VERB [ARGS...] — invoke the real `rc` under the sandbox env +
 # content-keyed docker/uname shims, writing stdout/stderr/exit into
-# GM_OUT/GM_ERR/GM_EXIT (globals, overwritten each call). stdin is /dev/null
-# unless GM_STDIN names a file.
+# GM_OUT/GM_ERR/GM_EXIT (globals, overwritten each call). stdin is /dev/null.
 GM_OUT="" GM_ERR="" GM_EXIT=0
 gm_capture() {
   local _outfile _errfile
@@ -180,7 +179,6 @@ gm_capture() {
   for _leak_var in $(compgen -e 2>/dev/null | grep -E '^(RC_|RIP_CAGE_)' || true); do
     _env_unset+=(-u "$_leak_var")
   done
-  [[ -n "${GM_SHELL_OVERRIDE+x}" ]] && _env+=("SHELL=${GM_SHELL_OVERRIDE}")
   # Forward every currently-set GM_DOCKER_*/GM_MSB_* configuration var to
   # the child (the fake docker/msb shims read these directly -- rip-cage-
   # 5iti, S10: fake-bin/msb reuses the GM_DOCKER_* vocabulary for inspect
@@ -196,7 +194,7 @@ gm_capture() {
   # ${_env_unset[@]+...}: expand to nothing when _env_unset is empty (clean
   # env, no ambient RC_*/RIP_CAGE_*) WITHOUT tripping `set -u` on bash 3.2
   # (macOS /bin/bash), where a bare "${empty[@]}" is an unbound-variable error.
-  env ${_env_unset[@]+"${_env_unset[@]}"} "${_env[@]}" "$RC" "$@" >"$_outfile" 2>"$_errfile" < "${GM_STDIN:-/dev/null}"
+  env ${_env_unset[@]+"${_env_unset[@]}"} "${_env[@]}" "$RC" "$@" >"$_outfile" 2>"$_errfile" < /dev/null
   # shellcheck disable=SC2034  # result channel, read by the sourcing script
   GM_EXIT=$?
   set -e 2>/dev/null || true

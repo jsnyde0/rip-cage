@@ -247,7 +247,6 @@ cp "$CANARY_REAL" "$CANARY_REAL_BACKUP"
 SC_STRESS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-gm-selfcheck-stress-XXXXXX")
 cleanup_sc_stress() {
   rm -rf "$SC_STRESS_DIR"
-  cp "$CANARY_REAL_BACKUP" "$CANARY_REAL"
   rm -f "$CANARY_REAL_BACKUP"
 }
 # Replaces the S2-installed trap with one that runs BOTH cleanups (a second
