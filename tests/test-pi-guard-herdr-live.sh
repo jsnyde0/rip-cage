@@ -219,7 +219,16 @@ if rc_up; then
 else fail "P5 resume" "$(tail -15 "$T/up.log")"; fi
 
 echo "=== P6 recreate ==="
-if rc_up --replace; then check_back P6; else fail "P6 rc up --replace" "$(tail -15 "$T/up.log")"; fi
+# rc up without a recreate would leave P5's pi on screen and pass; a file in the guest's
+# own disk survives a stop, and only a recreate drops it.
+gexec touch /home/agent/.p6-old-disk
+OLD_DISK=$(gexec sh -c 'test -e /home/agent/.p6-old-disk && echo there || echo gone')
+if rc_up --replace; then
+  NEW_DISK=$(gexec sh -c 'test -e /home/agent/.p6-old-disk && echo there || echo gone')
+  if [[ "$OLD_DISK" == there && "$NEW_DISK" == gone ]]; then pass "P6 the cage was recreated"
+  else fail "P6 the cage was not recreated" "marker: ${OLD_DISK:-?} -> ${NEW_DISK:-?}"; fi
+  check_back P6
+else fail "P6 rc up --replace" "$(tail -15 "$T/up.log")"; fi
 
 echo "=== P7 rc test ==="
 if timeout 600 "$RC" test "$NAME" >"$T/rctest.log" 2>&1 && [[ "$(grep -cE 'PASS.*PARITY-5[abc]' "$T/rctest.log")" -ge 3 ]]; then
