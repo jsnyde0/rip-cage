@@ -7,6 +7,7 @@
 # also guarantees COPY --chmod (rip-cage-z59s). Bump it
 # like the other pins below: by hand, digest from
 # `docker buildx imagetools inspect docker/dockerfile:<x.y>`.
+
 # The base of the floor and of the as-agent builder, pinned by digest (ADR-005 D3): a
 # rebuild gets the same Debian until someone bumps this line. Bump it at a release
 # (docs/reference/release-ceremony.md step 1b).
@@ -436,7 +437,8 @@ RUN command -v npm >/dev/null 2>&1 || { \
 # machine's linux_<arch> one loads, so the rest (~24 MB) go in the same RUN,
 # and the RUN fails if koffi then no longer loads (rip-cage-4bvb). An arch with
 # no matching directory keeps them all.
-ARG PI_VERSION=latest
+# Pinned (ADR-019 D8); bumped at a release (docs/reference/release-ceremony.md step 1b).
+ARG PI_VERSION=0.73.1
 RUN for i in 1 2 3; do \
       npm install -g @mariozechner/pi-coding-agent@${PI_VERSION} && break; \
       [ "$i" = 3 ] && exit 1; \

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The image pins Claude Code and its Debian base** (rip-cage-dsmm). Both floated, so two builds of one commit could differ. `CLAUDE_CODE_VERSION` is now an exact version and Debian is pinned by digest; both are bumped at each release. pi still installs `latest`. To take another Claude Code version sooner, install it in your own Dockerfile.
+- **The image pins Claude Code, pi and its Debian base** (rip-cage-dsmm). All three floated, so two builds of one commit could differ. `CLAUDE_CODE_VERSION` and `PI_VERSION` are now exact versions and Debian is pinned by digest; they are bumped at each release. To take another agent version sooner, install it in your own Dockerfile.
 - **The agent can no longer hard-link a file it does not own** (rip-cage-sk79.17). The cage's kernel boots with `fs.protected_hardlinks=0`; `rc up` now sets it to 1 as guest root on every create and resume, before any other boot step, and stops the boot if it cannot. The floor probe fails a cage where it is not 1. The probe half reaches a cage after `rc build`; a cage on the new image needs this `rc` to boot.
 
 ### Fixed
