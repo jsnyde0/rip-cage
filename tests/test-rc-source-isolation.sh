@@ -50,7 +50,10 @@ source_isolation_result=$(bash -c '
   # shellcheck disable=SC1090
   source "'"$RC"'" 2>/dev/null
   # Check whether the e option is present in the current shell options.
-  if [[ "$-" == *e* ]]; then
+  # An rc that never loaded leaks nothing either.
+  if ! declare -F cmd_up >/dev/null; then
+    echo "NOT-LOADED"
+  elif [[ "$-" == *e* ]]; then
     echo "LEAKED"
   else
     echo "CLEAN"
@@ -60,7 +63,7 @@ source_isolation_result=$(bash -c '
 if [[ "$source_isolation_result" == "CLEAN" ]]; then
   pass "(a)" "sourcing rc does not force set -e onto caller"
 else
-  fail "(a)" "sourcing rc forces set -e onto caller" "got: ${source_isolation_result}"
+  fail "(a)" "sourcing rc forces set -e onto caller, or did not load" "got: ${source_isolation_result}"
 fi
 
 echo ""

@@ -68,8 +68,8 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 0
 fi
 if [[ ! -f "$WRAPPER" ]]; then
-  echo "SKIP: wrapper not found at $WRAPPER"
-  exit 0
+  echo "FAIL: wrapper not found at $WRAPPER"
+  exit 1
 fi
 
 # Scratch HOME so the wrapper's ~/.claude-sessions / ~/.claude live in a sandbox.
