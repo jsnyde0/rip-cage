@@ -84,6 +84,8 @@ conf "$T/c6.yaml" "  - \"$T/x/a:b:ro\"";           refused "C6 relative guest" "
 
 # --- C7: every reader caller fails closed ----------------------------------
 for _fn in _protected_paths_conf_outside_mounts _protected_paths_conf_secrets_dir_mount _git_exec_covers _protected_paths_conf_bind_mounts; do
+  # A missing function also returns non-zero.
+  declare -F "$_fn" >/dev/null || { fail "C7 ${_fn} is not defined"; continue; }
   _o=$("$_fn" "$T/c2.yaml" 2>/dev/null); _r=$?
   if [[ $_r -ne 0 ]]; then pass "C7 ${_fn} fails closed on a ':' mount"; else fail "C7 ${_fn} returned 0 (out: $_o)"; fi
 done

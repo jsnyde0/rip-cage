@@ -32,7 +32,7 @@ fail() { TOTAL=$((TOTAL + 1)); FAILURES=$((FAILURES + 1)); echo "FAIL  [$TOTAL] 
 
 echo "=== test-claude-dialog-answers-recipe-only.sh ==="
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not available"; exit 0; }
-[[ -f "$WRAPPER" ]] || { echo "SKIP: wrapper not found at $WRAPPER"; exit 0; }
+[[ -f "$WRAPPER" ]] || { echo "FAIL: wrapper not found at $WRAPPER"; exit 1; }
 
 KEYS='hasSeenAutoDefaultNudge|hasTrustDialogAccepted'
 
@@ -43,10 +43,10 @@ else
   fail "G0 the recipe wrapper lacks a key -- G1 would be vacuous"
 fi
 _hits=$(grep -rnE "$KEYS" "${ROOT}/cage" "${ROOT}/cli" 2>/dev/null)
-if [[ -z "$_hits" ]]; then
+if [[ -z "$_hits" && -d "${ROOT}/cage" && -d "${ROOT}/cli" ]]; then
   pass "G1 grep cage/ cli/ for the dialog-answer keys is empty"
 else
-  fail "G1 init or rc still names a dialog-answer key" "$(printf '%s' "$_hits" | head -3 | tr '\n' ' ')"
+  fail "G1 init or rc still names a dialog-answer key, or cage/ or cli/ is missing" "$(printf '%s' "$_hits" | head -3 | tr '\n' ' ')"
 fi
 _files=$(grep -rlE "$KEYS" --exclude="*.md" "${ROOT}/examples" 2>/dev/null | sed "s#^${ROOT}/##" | tr '\n' ' ')
 if [[ "$_files" == "examples/claude/claude-session-wrapper.sh " ]]; then
@@ -65,6 +65,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB"; chmod +x "$STUB"
 W="$WORK/wrapper.sh"
 cp "$WRAPPER" "$W"
 sed -i.bak "s#^REAL_CLAUDE=.*#REAL_CLAUDE=${STUB}#" "$W"; chmod +x "$W"
+grep -q "^REAL_CLAUDE=${STUB}$" "$W" || { echo "FAIL: REAL_CLAUDE line not found in the wrapper"; exit 1; }
 echo '{"hasCompletedOnboarding": true, "theme": "dark"}' > "$WORK/.claude/.claude.json.seed"
 
 launch() { # launch [RC_SESSION_NAME]

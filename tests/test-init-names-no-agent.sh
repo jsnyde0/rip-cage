@@ -9,6 +9,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INIT="${SCRIPT_DIR}/../cage/init/init-rip-cage.sh"
 # EXCEPTIONS (extended-regex of whole matching lines, empty = none):
 EXCEPT_RE=''
+# A missing or empty init would grep clean.
+[[ -s "$INIT" ]] || { echo "FAIL  subject missing or empty: $INIT"; echo "--- Results: 1 failure(s) ---"; exit 1; }
 hits="$(grep -n -i -E 'claude|\bpi\b|codex|anthropic|CCTOK|PI_CODING|dcg' "$INIT")"
 [[ -n "$EXCEPT_RE" ]] && hits="$(grep -v -E "$EXCEPT_RE" <<<"$hits")"
 if [[ -z "$hits" ]]; then
