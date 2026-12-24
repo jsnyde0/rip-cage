@@ -1,0 +1,22 @@
+# herdr's config for the herdr-owner recipe, installed root-owned at
+# /etc/rip-cage/herdr-owner/config.toml and named by HERDR_CONFIG_PATH in the
+# herdr-owner wrapper. herdr cannot save its settings screen into it: edit this
+# file and rebuild.
+onboarding = false
+
+[terminal]
+# Every pane shell becomes `agent` through the floor's pane helper. Another
+# value here opens panes as the owner.
+default_shell = "/usr/local/lib/rip-cage/as-agent"
+shell_mode = "non_login"
+
+[update]
+# The cage's egress is default-deny; herdr is bumped by a rebuild.
+version_check = false
+manifest_check = false
+
+[keys]
+# Both run a program as the owner on agent-controlled content (README, "What
+# runs as the owner").
+edit_scrollback = ""
+new_worktree = ""

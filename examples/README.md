@@ -61,6 +61,7 @@ entry (`start`/`attach`, plus optional `exec`/`new_session`/`teardown`).
 | Recipe | What it provides |
 |---|---|
 | [examples/herdr/](herdr/) | herdr agent-supervisor: unix-socket headless supervisor with a TUI client. Installs herdr integrations for pi and claude at boot. See [herdr/README.md](herdr/README.md). |
+| [examples/herdr-owner/](herdr-owner/) | herdr as its own user: the server runs as `owner`, every pane as `agent`, and agents cannot open its socket. For a cage holding something its agents must not reach. No agent-driven herdr and no integrations. See [herdr-owner/README.md](herdr-owner/README.md). |
 | [examples/tmux/](tmux/) | tmux session persistence: creates a background `rip-cage` session, attaches on `rc up`. See [tmux/README.md](tmux/README.md). |
 
 ---

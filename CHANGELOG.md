@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **New recipe: herdr as its own user** (rip-cage-sk79.6). `examples/herdr-owner` runs the herdr server as a separate user, `owner`, with no capabilities; every pane shell is `agent`, and agents cannot open herdr's socket. `examples/herdr` is unchanged and stays the pick when agents should drive herdr.
+
 ### Fixed
 
 - **`rc --help` and the parser agree** (rip-cage-r69f.21). `rc --help` and `rc -h` now exit 0. `--port`, `--env-file`, `--cpus` and `--memory` only apply when a cage is created; on a cage that is attached to or resumed, `rc up` now warns that it ignores them, where it said nothing. `rc test` and `rc doctor` refuse an argument they used to drop (exit 2). Under `--output json`, a flag without its value (`FLAG_VALUE_MISSING`), two flags that exclude each other (`FLAGS_CONFLICT`) and `rc test --host`, `--e2e` or `--e2e-security` (`JSON_UNSUPPORTED`) now give `{error, code}`. The help text also states the real `--conf` default, what `--replace` covers and which verbs take `--dry-run`.

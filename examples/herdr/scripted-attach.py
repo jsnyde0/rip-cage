@@ -31,7 +31,8 @@ What it does:
      that triggered the restore.
 
 Usage:
-  scripted-attach.py [--wait-seconds N] [-- herdr-args...]
+  scripted-attach.py [--wait-seconds N] [--client PROGRAM] [-- herdr-args...]
+  (--client: run PROGRAM instead of `herdr`; examples/herdr-owner's wrapper)
 
 Exit status: 0 once the client has been attached, waited on, and detached, or
 if it exited 0 on its own. Non-zero (the client's own status) if the client
@@ -69,9 +70,14 @@ def _parse_args(argv):
         idx = args.index("--wait-seconds")
         wait_seconds = int(args[idx + 1])
         del args[idx : idx + 2]
+    herdr_args = []
     if "--" in args:
         idx = args.index("--")
-        client_args = ["herdr"] + args[idx + 1 :]
+        herdr_args = args[idx + 1 :]
+        args = args[:idx]
+    if "--client" in args:
+        client_args = [args[args.index("--client") + 1]]
+    client_args += herdr_args
 
     return wait_seconds, client_args
 

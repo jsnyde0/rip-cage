@@ -9,6 +9,9 @@ Not floor, never on by default (ADR-005 D12 FIRM). rip-cage's own code names no
 multiplexer; this directory is a recipe you compose, and nothing in `rc` knows
 it exists.
 
+Here herdr and the agents are the same user, so any agent can drive or stop herdr.
+[`examples/herdr-owner/`](../herdr-owner/) runs herdr as a separate user instead.
+
 ## What is in here
 
 | file | what it is |

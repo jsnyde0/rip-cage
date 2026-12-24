@@ -1,0 +1,17 @@
+{
+  "_readme": [
+    "herdr runs as the declared user `owner` (created by Dockerfile.snippet); rc up starts it after init and attaches as owner.",
+    "Both hooks go through /usr/local/bin/herdr-owner, which fixes herdr's environment. See README.md."
+  ],
+  "multiplexers": [
+    {
+      "name": "herdr",
+      "user": "owner",
+      "start": "exec /etc/rip-cage/herdr-owner/start",
+      "attach": "exec /usr/local/bin/herdr-owner"
+    }
+  ],
+  "owned_dirs": [
+    { "user": "owner", "path": "/home/owner/.config/herdr", "recursive": true }
+  ]
+}

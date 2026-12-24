@@ -1,0 +1,37 @@
+# herdr as a declared user — paste into your own Dockerfile, between FROM and
+# USER agent. Use it INSTEAD of examples/herdr/Dockerfile.snippet: both declare
+# a multiplexer named herdr. README.md says when to pick which.
+#
+# Needs a base with the pane helper (/usr/local/lib/rip-cage/as-agent, 0.16.0+).
+# Copy ../herdr/scripted-attach.py next to this directory's files first.
+# The herdr pin below is examples/herdr's; tests/test-herdr-owner-recipe.sh
+# keeps the two equal.
+
+USER root
+RUN test -u /usr/local/lib/rip-cage/as-agent
+RUN ARCH=$(uname -m) \
+    && if [ "$ARCH" = "aarch64" ]; then TARGET=aarch64; EXPECTED_SHA=9c8db20fb7e7427b138d5367113f1621ffd319f2f65d6f009e2594029115f0d2; \
+       else TARGET=x86_64; EXPECTED_SHA=4fa1a01158dd8043da92d31b270780b0dcc10603038d9b61cac4d81ab63fb71f; fi \
+    && curl -fsSL "https://github.com/ogulcancelik/herdr/releases/download/v0.9.0/herdr-linux-${TARGET}" -o /tmp/herdr \
+    && echo "${EXPECTED_SHA}  /tmp/herdr" | sha256sum -c - \
+    && install -m 755 /tmp/herdr /usr/local/bin/herdr \
+    && rm -f /tmp/herdr
+
+# The declared user: its own primary group, a 0700 home, a locked password
+# (useradd's default). herdr's state dir is made here so that a mount on it
+# finds its parents already owned by the user.
+RUN useradd --create-home --user-group --shell /bin/bash owner \
+    && chmod 0700 /home/owner \
+    && install -d -o owner -g owner -m 0700 /home/owner/.config /home/owner/.config/herdr
+
+COPY --chmod=0755 scripted-attach.py /usr/local/bin/herdr-scripted-attach.py
+COPY --chmod=0755 herdr-owner.sh /usr/local/bin/herdr-owner
+COPY --chmod=0755 start.sh /etc/rip-cage/herdr-owner/start
+COPY --chmod=0444 config.toml /etc/rip-cage/herdr-owner/config.toml
+COPY --chmod=0444 pane-login.zsh /etc/rip-cage/herdr-owner/pane-login.zsh
+RUN chmod 0755 /etc/rip-cage/herdr-owner \
+    && echo '. /etc/rip-cage/herdr-owner/pane-login.zsh' >> /etc/zsh/zprofile
+
+COPY boot-fragment.json /tmp/herdr-owner-boot.json
+RUN rc-boot-merge /tmp/herdr-owner-boot.json && rm -f /tmp/herdr-owner-boot.json
+USER agent
