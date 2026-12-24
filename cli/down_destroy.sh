@@ -191,14 +191,15 @@ cmd_destroy() {
   # this file's own header comment). Explicitly delete this cage's three
   # named volumes via the distinct `msb volume remove` primitive, mirroring
   # the pre-migration docker destroy policy this replaces. A cage whose config
-  # still names the old shared rc-mise-cache just warns that its own
-  # rc-mise-cache-<name> was not found; the shared volume is never touched.
+  # names no mise volume (the row belongs to examples/mise), or still names the old
+  # shared rc-mise-cache, gets a note that rc-mise-cache-<name> was not found; the
+  # shared volume is never touched.
   local volumes_removed=() volumes_failed=()
   for vol in "rc-state-${name}" "rc-history-${name}" "rc-mise-cache-${name}"; do
     if msb_err=$(_msb_volume_remove "$vol" 2>&1 >/dev/null); then
       volumes_removed+=("$vol")
     elif [[ "$msb_err" == *"volume not found"* ]]; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] || echo "Warning: volume $vol not found"
+      [[ "$OUTPUT_FORMAT" == "json" ]] || echo "Note: volume $vol not found, nothing to remove"
     else
       volumes_failed+=("$vol")
       echo "Error: volume $vol was NOT removed: ${msb_err:-no message from msb}" >&2

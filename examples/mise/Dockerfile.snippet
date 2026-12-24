@@ -1,0 +1,43 @@
+# mise, the project toolchain provisioner (ADR-015) — paste into your own
+# Dockerfile, between FROM and the end. Works FROM the default rip-cage image or
+# the floor. Copy boot-fragment.json, smoke.sh and init.d/ next to it.
+#
+# Installs the mise binary, trusts /workspace tool files, turns on .nvmrc and
+# packageManager detection, activates mise in the agent's zsh, and adds an init
+# hook that runs `mise install` at boot when the project declares a toolchain.
+# The cache volume and the hosts to allow live in the cage config: see README.md.
+#
+# USER root is required for the root-owned files. The snippet ends on USER agent:
+# an image that ends on root boots a root shell with every mount stranded
+# (measured, rip-cage-ely4.16).
+
+USER root
+
+ARG MISE_VERSION=2026.4.5
+RUN curl -fsSL https://mise.run | MISE_VERSION=v${MISE_VERSION} MISE_INSTALL_PATH=/usr/local/bin/mise sh \
+    && chmod 0755 /usr/local/bin/mise \
+    && /usr/local/bin/mise --version
+
+# Trust tool files under /workspace and nowhere else, so no trust prompt blocks the
+# agent (ADR-015 D4). Do not widen it; smoke.sh checks it in `rc test`.
+ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
+
+# The boot step, root-owned 0555 so the agent cannot edit it (the floor probe
+# checks the folder). 05 puts it before the agent hooks, the order init had.
+# Remove this line and nothing is installed at boot.
+COPY --chmod=0555 init.d/05-mise /etc/rip-cage/init.d/05-mise
+
+# `rc test` runs every script in recipe-tests/.
+COPY --chmod=0755 smoke.sh /usr/local/lib/rip-cage/recipe-tests/mise-smoke.sh
+
+# owned_dirs: msb creates the cache volume root-owned; rc hands it to agent before init.
+COPY boot-fragment.json /tmp/mise-boot.json
+RUN rc-boot-merge /tmp/mise-boot.json && rm -f /tmp/mise-boot.json
+
+USER agent
+# mise's core backends read .nvmrc (node) and package.json's packageManager (yarn)
+# only for the tools listed here (ADR-015 D3).
+RUN mkdir -p /home/agent/.local/share/mise /home/agent/.config/mise \
+    && printf '[settings]\nidiomatic_version_file_enable_tools = ["node", "yarn"]\n' \
+       > /home/agent/.config/mise/config.toml \
+    && printf '\n%s\n' 'eval "$(/usr/local/bin/mise activate zsh)"' >> /home/agent/.zshrc

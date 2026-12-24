@@ -19,13 +19,15 @@ Answer 1 is what we have de facto for a handful of tools and is the status quo b
 
 ## Decisions
 
-### D1: Mise is blessed plumbing; the user never interacts with it
+### D1: Mise is the toolchain recipe; once composed, the user never interacts with it
 
 **Firmness: FIRM**
 
-Mise (formerly `rtx`) is installed into the base image as a single binary at `/usr/local/bin/mise`. It is activated by the agent's `~/.zshrc` via `eval "$(mise activate zsh)"`. From the user's perspective, the mechanism is invisible: they run `rc up`, and the toolchain declared by the project (via `.nvmrc`, `package.json` `packageManager`, `rust-toolchain.toml`, `.python-version`, `.tool-versions`, `.mise.toml`, `go.mod`, etc.) is on PATH before the agent's first prompt. The user does not install mise on their host, does not learn mise commands, and does not write rip-cage-specific files to get toolchain support.
+> **Evolved 2026-12-24 (human ruling 2026-12-24, rip-cage-0xm8.4).** Mise used to be installed into the base image. It is now the `examples/mise` recipe, because an optional tool does not belong in the base (ADR-005 D12) and `uv`, which stays, covers Python projects. D2, D3 and D4 below moved with it. Accepted cost: a project that declares tool versions gets them only when its image carries the recipe. Measured the same day (mise 2026.4.5, settings unchanged by the move): of the files D1 and D3 list, mise reads `.tool-versions`, `.mise.toml`, `.nvmrc`, `.node-version` and a yarn `packageManager`. It ignores `go.mod`, `rust-toolchain.toml`, `.ruby-version` and `.python-version`, plus `engines.node` and a pnpm `packageManager`; the hook now warns there instead of reporting an install.
 
-**Rationale:** The failure we're solving is "the toolchain I need isn't available." The cleanest solve is a mechanism that reads files projects already have and fetches the declared versions. Mise is a mature, single-binary, multi-language incarnation of that pattern, with a shared data dir that composes well with Docker volumes. Making it plumbing (rather than a user-facing tool) keeps rip-cage's surface area small: one more thing in the image, zero more things for the user to learn.
+Mise (formerly `rtx`) is installed by the `examples/mise` recipe, not by the base image, as a single binary at `/usr/local/bin/mise`. The recipe activates it in the agent's `~/.zshrc` via `eval "$(mise activate zsh)"`. Once the recipe is in the image, the mechanism is invisible: the user runs `rc up`, and the toolchain declared by the project (via `.nvmrc`, `package.json` `packageManager`, `rust-toolchain.toml`, `.python-version`, `.tool-versions`, `.mise.toml`, `go.mod`, etc.) is on PATH before the agent's first prompt. The user does not install mise on their host, does not learn mise commands, and does not write rip-cage-specific files to get toolchain support.
+
+**Rationale:** The failure we're solving is "the toolchain I need isn't available." The cleanest solve is a mechanism that reads files projects already have and fetches the declared versions. Mise is a mature, single-binary, multi-language incarnation of that pattern, with a shared data dir that composes well with Docker volumes. Making it plumbing (rather than a user-facing tool) keeps rip-cage's surface area small: one recipe to add, zero mise commands to learn.
 
 **Alternatives considered:**
 
@@ -49,7 +51,7 @@ Mise (formerly `rtx`) is installed into the base image as a single binary at `/u
 
 Each cage gets its own mise data volume, `rc-mise-cache-<cage>`, mounted at `/home/agent/.local/share/mise`. No writable tool cache is shared between cages.
 
-- Declared in the cage config (`share/rip-cage/cage.yaml.template`), keyed on the cage name exactly like `rc-state-<cage>` and `rc-history-<cage>`: the operator substitutes `<CAGE-NAME>` once for all three.
+- Declared in the cage config (`share/rip-cage/cage.yaml.template`, commented out: the row belongs to a cage whose image carries the recipe), keyed on the cage name exactly like `rc-state-<cage>` and `rc-history-<cage>`: the operator substitutes `<CAGE-NAME>` once for all three.
 - Populated by mise on first use in that cage. It survives stop, resume and `rc up --replace`, so a download is paid once per (cage, tool, version).
 - **Deleted by `rc destroy`** with the cage's other two volumes. A config still naming the old shared `rc-mise-cache` keeps booting; `rc destroy` never touches that shared volume. After renaming the line, remove it with `msb volume remove rc-mise-cache`.
 
@@ -67,15 +69,15 @@ Each cage gets its own mise data volume, `rc-mise-cache-<cage>`, mounted at `/ho
 
 **What would invalidate this:** Per-cage download time or disk use becoming a sustained complaint. The next step then is the read-only, build-time-populated shared cache — never a writable share.
 
-### D3: `init-rip-cage.sh` runs `mise install` when workspace declares a toolchain
+### D3: The recipe's init hook runs `mise install` when workspace declares a toolchain
 
 **Firmness: FIRM**
 
-A new step in `init-rip-cage.sh` (between git-identity and Claude-Code-verify) detects whether `/workspace` contains any of a small set of recognized tool-declaration files (`.mise.toml`, `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version`, `rust-toolchain.toml`, `go.mod`). If yes, it runs `mise install` in the workspace, logging output. If no, it skips silently.
+The recipe's init hook, `/etc/rip-cage/init.d/05-mise` (it runs before the agent hooks; contract: ADR-027 D3), detects whether `/workspace` contains any of a small set of recognized tool-declaration files (`.mise.toml`, `mise.toml`, `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version`, `rust-toolchain.toml`, `go.mod`). If yes, it runs `mise install` in the workspace, logging output. If no, it skips silently.
 
 Install failures log a WARNING to stderr but do **not** abort container startup.
 
-**Rationale:** Provisioning has to happen before the agent's first prompt, otherwise the agent keeps hitting "command not found." `init-rip-cage.sh` is the only point in the lifecycle where the workspace is known-available and the agent has not yet run. Fail-loud (WARNING visible in init output + log file path named) preserves ADR-001's spirit; non-fatal (no `exit 1`) avoids the failure mode where a malformed `.tool-versions` bricks the container. A broken declaration is a thing the agent can observe and repair from inside; an un-startable container is not.
+**Rationale:** Provisioning has to happen before the agent's first prompt, otherwise the agent keeps hitting "command not found." Init is the only point in the lifecycle where the workspace is known-available and the agent has not yet run. Fail-loud (WARNING visible in init output + log file path named) preserves ADR-001's spirit; non-fatal (no `exit 1`) avoids the failure mode where a malformed `.tool-versions` bricks the container. A broken declaration is a thing the agent can observe and repair from inside; an un-startable container is not.
 
 **Alternatives considered:**
 
@@ -92,7 +94,7 @@ Install failures log a WARNING to stderr but do **not** abort container startup.
 
 **Firmness: FIRM**
 
-The Dockerfile sets `ENV MISE_TRUSTED_CONFIG_PATHS=/workspace`, which causes mise to treat `/workspace/**/.mise.toml` and `/workspace/**/.tool-versions` as pre-trusted. No `mise trust` prompt is issued; no hidden trust database entries are written.
+The recipe's `Dockerfile.snippet` sets `ENV MISE_TRUSTED_CONFIG_PATHS=/workspace`, which causes mise to treat `/workspace/**/.mise.toml` and `/workspace/**/.tool-versions` as pre-trusted. No `mise trust` prompt is issued; no hidden trust database entries are written. The recipe's `smoke.sh` checks the value in `rc test`.
 
 **Rationale:** Mise's trust model targets users running mise on their host machine, where `.mise.toml` can contain arbitrary `[hooks]` shell code. Inside the cage, the trust boundary already happened at `rc up` — you trusted the workspace enough to mount it into a `bypassPermissions` container. A second trust layer at the mise level adds only agent-unfriendliness (the agent can't answer an interactive trust prompt), not security. Scoping the trust to `/workspace` (as opposed to `MISE_YES=1` globally) is the narrower form and sufficient.
 

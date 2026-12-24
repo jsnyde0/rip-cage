@@ -37,8 +37,8 @@ Host (macOS/Linux)
 ├── cage/floor/floor-probe.sh   Fail-closed containment check ON THE BUILT IMAGE
 ├── cage/boot/boot.json         Boot descriptor — daemons + multiplexers; schema in its _readme key
 ├── cage/init/init-rip-cage.sh  Runs in the sandbox at start: floor probe first, then generic steps
-│                               (git identity, beads, mise), then the hook folder; names no agent
-├── examples/<recipe>/init.d/   A recipe's boot step (10-claude, 20-pi, 50-codex, 80-dcg-guard),
+│                               (git identity, beads), then the hook folder; names no agent
+├── examples/<recipe>/init.d/   A recipe's boot step (05-mise, 10-claude, 20-pi, 50-codex, 80-dcg-guard),
 │                               installed to /etc/rip-cage/init.d; runs as agent, exit 100 refuses boot
 ├── cage/agent/settings.json    Claude Code config — bypassPermissions, deny rules
 ├── cage/substrate/host-tool    In-cage client: one JSON line over AF_VSOCK CID 2 port 7700;

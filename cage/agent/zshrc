@@ -56,9 +56,6 @@ extract() {
 # Terminal type fallback (containers sometimes lack terminfo)
 [[ -z "$TERM" || "$TERM" == "dumb" ]] && export TERM=xterm-256color
 
-# mise (project toolchain). No-op when no tool files are declared.
-command -v /usr/local/bin/mise >/dev/null 2>&1 && eval "$(/usr/local/bin/mise activate zsh)"
-
 # ssh-agent forwarding status banner (ADR-017 D4) and github.com identity
 # routing banner (ADR-020 D5) retired at the msb cutover — the sentinels they
 # read are no longer written; git in cages authenticates over HTTPS + msb

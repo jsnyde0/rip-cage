@@ -77,6 +77,17 @@ boot-descriptor entry: `start`, `health`, optional `state_dir`.
 
 ---
 
+## Toolchain recipes
+
+Language runtimes and package managers the base image does not carry.
+
+| Recipe | What it provides |
+|---|---|
+| [examples/mise/](mise/) | The tool versions a project declares (`.tool-versions`, `.mise.toml`, `.nvmrc`, yarn in `packageManager`), installed at boot. See [mise/README.md](mise/README.md). |
+| [examples/bun/](bun/) | bun, for projects that use it. See [bun/README.md](bun/README.md). |
+
+---
+
 ## Workflow recipes
 
 Config-only recipes: no Dockerfile, no image change.

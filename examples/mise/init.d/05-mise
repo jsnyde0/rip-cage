@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# 05-mise -- the mise recipe's init hook (ADR-015 D3; hook contract: ADR-027 D3).
+# Runs `mise install` at every boot when the project declares a toolchain, so the
+# declared versions are there before the agent's first prompt. No-op otherwise.
+#
+# Never refuses the boot: a broken tool file is something the agent can repair from
+# inside, a cage that does not start is not. A failed install is a WARNING.
+set -uo pipefail
+
+ws="${RC_WORKSPACE:-/workspace}"
+log=/tmp/mise-install.log
+
+found=""
+for f in .mise.toml mise.toml .tool-versions .nvmrc .node-version .python-version .ruby-version rust-toolchain.toml go.mod; do
+  if [ -f "${ws}/${f}" ]; then found="$f"; break; fi
+done
+# package.json counts only when it pins something: most Node projects do not.
+if [ -z "$found" ] && [ -f "${ws}/package.json" ] \
+  && jq -e '.packageManager or .engines.node' "${ws}/package.json" >/dev/null 2>&1; then
+  found="package.json (packageManager/engines.node)"
+fi
+
+if [ -z "$found" ]; then
+  echo "[rip-cage] Toolchain: no tool-version files detected — skipping"
+  exit 0
+fi
+
+# mise ignores some of these files (go.mod among them) unless its config turns that
+# tool on, and `mise install` then exits 0 having installed nothing. Say so. A file
+# mise cannot parse makes `mise ls` fail: fall through, so the install reports it.
+if current=$(cd "$ws" && mise ls --current 2>/dev/null) && [ -z "$current" ]; then
+  echo "[rip-cage] WARNING: mise reads no tool version from ${ws}/${found}; nothing installed. Declare the version in .tool-versions (examples/mise/README.md)." >&2
+  exit 0
+fi
+
+echo "[rip-cage] Toolchain: detected ${ws}/${found} — running mise install"
+if (cd "$ws" && mise install 2>&1 | tee "$log"); then
+  echo "[rip-cage] Toolchain: mise install complete"
+else
+  echo "[rip-cage] WARNING: mise install failed (see ${log}). Toolchain may be unavailable." >&2
+fi
+exit 0

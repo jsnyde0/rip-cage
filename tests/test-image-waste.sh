@@ -4,9 +4,7 @@
 # base's install steps left ~800 MB nothing at runtime reads:
 #
 #   W1  /root/.npm               npm's download cache (every `npm install -g`)
-#   W2  bun's @oven/* packages   npm installs every CPU build of bun; bun's own
-#                                postinstall copies the one it picked into
-#                                bun/bin, and the packages stay behind
+#   (W2, bun's @oven/* packages, left with bun: examples/bun, rip-cage-0xm8.4.)
 #   W3  /root/.local/bin/uv(x)   uv's installer default; the image copied the
 #                                binaries to /usr/local/bin and kept both
 #
@@ -51,10 +49,9 @@ fi
 # One root shell reads every path, so the answer is the image's, not the agent's view.
 _root() { docker run --rm --user root --entrypoint sh "$IMAGE" -c "$1" 2>&1; }
 
-echo "=== W1-W3: no install leftovers in $IMAGE ==="
+echo "=== W1, W3: no install leftovers in $IMAGE ==="
 for spec in \
   "W1:/root/.npm" \
-  "W2:/usr/lib/node_modules/bun/node_modules/@oven" \
   "W3:/root/.local/bin/uv" \
   "W3:/root/.local/bin/uvx"; do
   id="${spec%%:*}"; path="${spec#*:}"
@@ -104,11 +101,11 @@ else
 fi
 
 echo "=== L1: each removal rides its install layer ==="
-# A RUN that removes the npm cache or bun's @oven packages must also be the
+# A RUN that removes the npm cache or koffi's spare builds must also be the
 # RUN that installs with npm; otherwise the bytes sit in an earlier layer.
 hist_rc=0
 hist=$(docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" 2>&1) || hist_rc=$?
-stray=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*(/root/\.npm|@oven|koffi)' | grep -v 'npm install' || true)
+stray=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*(/root/\.npm|koffi)' | grep -v 'npm install' || true)
 # Docs, man pages and translations leave by dpkg config, never by a later rm.
 stray+=$(printf '%s\n' "$hist" | grep -E 'rm -rf[^|]*/usr/share/(doc|man|locale|info)' || true)
 if [[ $hist_rc -ne 0 || "$hist" != *"npm install"* ]]; then
@@ -119,11 +116,10 @@ else
   fail "L1 no layer removes npm leftovers apart from its install" "$(printf '%s' "$stray" | cut -c1-200)"
 fi
 
-# The default image's tool set (rip-cage-n7kw Q2 ruling, 2026-12-15): the floor plus the
-# claude and pi recipes, with bd/Dolt, mise and bun kept. Nothing the single-stage image
-# carried is lost in the floor/default split (rip-cage-n7kw.11.2).
+# The default image's tool set: the floor (bd/Dolt included) plus the claude and pi
+# recipes. mise and bun are recipes, so T3 checks they are gone (rip-cage-0xm8.4).
 echo "=== T1: every default-image tool still answers ==="
-for tool in claude pi bun uv uvx bd mise node gh; do
+for tool in claude pi uv uvx bd node gh; do
   if out=$(docker run --rm --entrypoint "$tool" "$IMAGE" --version 2>&1) && [[ -n "$out" ]]; then
     pass "T1 $tool --version: $(printf '%s' "$out" | head -1)"
   else
@@ -135,6 +131,15 @@ if out=$(docker run --rm --entrypoint dolt "$IMAGE" version 2>&1) && [[ -n "$out
   pass "T1 dolt version: $(printf '%s' "$out" | head -1)"
 else
   fail "T1 dolt version exits 0" "$out"
+fi
+
+echo "=== T3: no mise or bun in the default image ==="
+# uv is the known-present tool: a dead `docker run` is not absence.
+out=$(docker run --rm --entrypoint sh "$IMAGE" -c 'command -v uv; command -v mise; command -v bun; echo PROBED' 2>&1)
+if [[ "$out" == /usr/local/bin/uv$'\n'PROBED ]]; then
+  pass "T3 mise and bun are absent"
+else
+  fail "T3 mise and bun are absent" "$out"
 fi
 
 echo "=== T2: koffi still loads the way pi loads it ==="

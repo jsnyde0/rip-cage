@@ -19,7 +19,7 @@
 # PATH must not be able to shadow the real binary out from under the wrapper.
 #
 # The descriptor path is FIXED, never read from the caller's environment
-# (rip-cage-5ndd). The agent's shell auto-trusts a workspace .mise.toml, whose
+# (rip-cage-5ndd). In a cage with the mise recipe the shell trusts a workspace .mise.toml, whose
 # [env] can set RC_BOOT_DESCRIPTOR to a missing or hostile file and so launch the
 # tool without its guard -- the ADR-024 workspace-file channel. A caller-set
 # value is ignored with one stderr note. rc's own boot-time readers (init, the
