@@ -123,7 +123,7 @@ done
 unset _pi_substrate _pi_stage _pi_dest _pi_mount
 
 # pi verify. pi is npm-installed in the base image, so a missing binary is a broken
-# image: refuse the boot. `pi --version` writes the version to stderr (pi 0.73.x), so
+# image: refuse the boot. `pi --version` writes to stdout (1.x) or stderr (0.73.x), so
 # capture with 2>&1 (rip-cage-igm).
 if command -v pi >/dev/null 2>&1; then
   echo "[rip-cage] pi $(pi --version 2>&1) ready"
