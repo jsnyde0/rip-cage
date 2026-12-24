@@ -38,13 +38,24 @@ EOF
 }
 
 run_rc_up_dry() {
-  # Run `rc up --dry-run` and capture stderr. The scratch project needs a
-  # native cage config or rc refuses before it ever reaches the LFS check
-  # (ADR-031 D2). Tolerate non-zero exit (image-build path); we only want stderr.
+  # Run `rc up --dry-run`, capture both streams, return rc's status. The scratch
+  # project needs a native cage config or rc refuses before it ever reaches the
+  # LFS check (ADR-031 D2).
   local dir="$1"
   local conf
   conf=$(cage_conf_for "$dir")
-  { RC_CAGE_CONF="$conf" "$RC" --dry-run up "$dir" >/dev/null; } 2>&1 || true
+  RC_CAGE_CONF="$conf" "$RC" --dry-run up "$dir" 2>&1
+}
+
+# An absent warning counts only if the same run got through the dry run.
+assert_no_lfs_warning() { # DIR PASS-TEXT FAIL-TEXT
+  local out status
+  out=$(run_rc_up_dry "$1"); status=$?
+  if [[ $status -eq 0 ]] && grep -q '^Would mount .* -> /workspace$' <<<"$out" && ! grep -q "LFS pointer stubs detected" <<<"$out"; then
+    pass "$2"
+  else
+    fail "$3, or dry run did not complete (exit $status); output: $out"
+  fi
 }
 
 # --- Test 1: LFS repo with stub file → warning fires ---
@@ -79,12 +90,7 @@ cat > "$TEST_DIR/.gitattributes" <<'EOF'
 EOF
 # Non-stub file: >200 bytes and no LFS pointer header
 head -c 1024 /dev/urandom > "$TEST_DIR/fixture.parquet"
-out=$(run_rc_up_dry "$TEST_DIR")
-if grep -q "LFS pointer stubs detected" <<<"$out"; then
-  fail "warning fired for materialized repo; output: $out"
-else
-  pass "no warning for materialized blob"
-fi
+assert_no_lfs_warning "$TEST_DIR" "no warning for materialized blob" "warning fired for materialized repo"
 rm -rf "$TEST_DIR"
 
 # --- Test 3: non-LFS repo (no .gitattributes filter=lfs) → no warning ---
@@ -93,12 +99,7 @@ echo "=== Test 3: non-LFS repo emits no warning ==="
 TEST_DIR=$(mktemp -d)
 mkdir -p "$TEST_DIR"
 echo "hello" > "$TEST_DIR/readme.md"
-out=$(run_rc_up_dry "$TEST_DIR")
-if grep -q "LFS pointer stubs detected" <<<"$out"; then
-  fail "warning fired for non-LFS repo; output: $out"
-else
-  pass "no warning for non-LFS repo"
-fi
+assert_no_lfs_warning "$TEST_DIR" "no warning for non-LFS repo" "warning fired for non-LFS repo"
 rm -rf "$TEST_DIR"
 
 # --- Test 4: small non-LFS files in repo without filter=lfs → no false positive ---
@@ -108,12 +109,7 @@ TEST_DIR=$(mktemp -d)
 mkdir -p "$TEST_DIR"
 echo "not-an-lfs-pointer" > "$TEST_DIR/small1.txt"
 echo "also-not-lfs" > "$TEST_DIR/small2.txt"
-out=$(run_rc_up_dry "$TEST_DIR")
-if grep -q "LFS pointer stubs detected" <<<"$out"; then
-  fail "false positive on small non-LFS files; output: $out"
-else
-  pass "no false positive on small non-LFS files"
-fi
+assert_no_lfs_warning "$TEST_DIR" "no false positive on small non-LFS files" "false positive on small non-LFS files"
 rm -rf "$TEST_DIR"
 
 # --- Test 5: regression — LFS gitattributes + no stubs must NOT kill rc up ---

@@ -873,10 +873,13 @@ if [[ $rc_j2 -ne 0 && -z "$argv_line_j2" ]] && grep -q "host source does not exi
 else
   fail "(j2) expected the absent-source refusal (exit=$rc_j2): $out_j2"
 fi
-if grep -q "SECRETS_DIR_INSIDE_MOUNT" <<<"$out_j2"; then
-  fail "(j2) the secrets-dir refusal fired despite the directory not existing: $out_j2"
-else
+# The refusal codes are printed only in JSON mode, so the absence is read from a JSON run.
+json_j2=$(HOME="$HOME_J2" XDG_CONFIG_HOME="${HOME_J2}/.config" RC_CAGE_CONF="$CONF_J2" PATH="${FAKE_BIN_J2}:${PATH}" bash "$RC" --output json up --dry-run "$PROJ_J2" 2>&1)
+json_rc_j2=$?
+if [[ $json_rc_j2 -eq 1 ]] && grep -q '"code":"MOUNT_SOURCE_ABSENT"' <<<"$json_j2" && ! grep -q "SECRETS_DIR_INSIDE_MOUNT" <<<"$json_j2"; then
   pass "(j2) no secrets-dir refusal when the directory does not exist"
+else
+  fail "(j2) secrets-dir refusal despite no directory, or no MOUNT_SOURCE_ABSENT refusal (exit=$json_rc_j2): $json_j2"
 fi
 if [[ -s "$CALL_LOG_J2" ]] && grep -Eq '^(docker (pull|tag|save)|msb (load|create))\b' "$CALL_LOG_J2"; then
   fail "(j2) the call log shows a provisioning call from --dry-run: $(cat "$CALL_LOG_J2")"

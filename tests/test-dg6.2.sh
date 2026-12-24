@@ -150,13 +150,16 @@ test_dir=$(mktemp -d)
 t8_home=$(mktemp -d)
 mkdir -p "$t8_home/.claude/skills"
 [[ "${T8_HOME_PLANT:-}" == dangling ]] && ln -s /nonexistent-fjz6-target "$t8_home/.claude/skills/dangling"
-valid_err=$(HOME="$t8_home" RC_CAGE_CONF="$(cage_conf_for "$test_dir")" "$RC" --dry-run up "${T8_PATH:-$test_dir}" 2>&1) || true
+valid_rc=0
+valid_err=$(HOME="$t8_home" RC_CAGE_CONF="$(cage_conf_for "$test_dir")" "$RC" --dry-run up "${T8_PATH:-$test_dir}" 2>&1) || valid_rc=$?
 rm -f "$t8_home/.claude/skills/dangling"
 rm -rf "$t8_home"
 # Anchored to validate_path's own refusal text (cli/lib/path.sh), not any line
 # that merely mentions "does not exist".
 if grep -Eq "^Error: (path contains control characters|.* does not exist\.|.* is not a directory)" <<<"$valid_err"; then
   fail "rc up rejected valid path. Got: $valid_err"
+elif [[ "$valid_rc" -ne 0 ]] || ! grep -q '^Would mount .* -> /workspace$' <<<"$valid_err"; then
+  fail "rc up did not reach the dry run on a valid path (exit=$valid_rc). Got: $valid_err"
 else
   pass "rc up accepted valid path (dry-run previews action without Docker)"
 fi
@@ -214,11 +217,13 @@ rmdir "$dryrun_dir2" 2>/dev/null || true
 # --- Test 12: rc destroy --dry-run with non-existent container fails ---
 echo ""
 echo "=== Test 12: rc destroy --dry-run with non-existent container errors ==="
-destroy_err=$("$RC" --dry-run destroy nonexistent-container-xyz 2>&1) || true
-if grep -qi "not found\|error" <<<"$destroy_err"; then
+# The default fake answers every inspect with 0; these two make the cage and its volumes absent.
+destroy_rc=0
+destroy_err=$(FAKE_MSB_INSPECT_FILE="$_FAKE_RT/no-such-cage" FAKE_MSB_NO_VOLUMES=1 "$RC" --dry-run destroy nonexistent-container-xyz 2>&1) || destroy_rc=$?
+if [[ "$destroy_rc" -eq 2 ]] && grep -qF "Error: container nonexistent-container-xyz not found." <<<"$destroy_err"; then
   pass "--dry-run destroy errors on non-existent container"
 else
-  fail "--dry-run destroy did not error on non-existent. Got: $destroy_err"
+  fail "--dry-run destroy did not report not-found (exit=$destroy_rc). Got: $destroy_err"
 fi
 
 # =============================================
@@ -253,11 +258,12 @@ fi
 # --- Test 16: rc init is removed — verify it returns unknown-command (rip-cage-kt25) ---
 echo ""
 echo "=== Test 16: rc init returns unknown-command (removed in rip-cage-kt25) ==="
-init_err=$("$RC" init /tmp 2>&1) || true
-if grep -q "build" <<<"$init_err"; then
+init_rc=0
+init_err=$("$RC" init /tmp 2>&1) || init_rc=$?
+if [[ "$init_rc" -eq 1 ]] && grep -q '^Usage: rc ' <<<"$init_err"; then
   pass "rc init falls through to usage (unknown command)"
 else
-  fail "rc init did not produce usage output: $init_err"
+  fail "rc init did not produce usage output (exit=$init_rc): $init_err"
 fi
 
 # --- Test 17: RETIRED with the allowed-roots warning (rip-cage-ely4.9) ---

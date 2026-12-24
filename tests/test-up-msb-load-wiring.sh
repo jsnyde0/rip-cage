@@ -197,7 +197,7 @@ extract_absent_block() {
 # -- so a REMOVED or SUBSHELL-WRAPPED call site in the source file changes
 # what actually runs, not just what this test happens to assert.
 run_absent_block() {
-  local _block _script
+  local _block _script _ec=0
   _block=$(extract_absent_block "$1")
   _script=$(mktemp)
   {
@@ -212,8 +212,9 @@ run_absent_block() {
     # expanded by this outer echo.
     echo 'echo "RC_TEST_FLAG_AFTER=${_RC_MSB_LOAD_SUCCEEDED:-unset}"'
   } > "$_script"
-  PATH="$FAKE_BIN:$PATH" RC_TEST_CALL_LOG="$CALL_LOG" bash "$_script" 2>&1
+  PATH="$FAKE_BIN:$PATH" RC_TEST_CALL_LOG="$CALL_LOG" bash "$_script" 2>&1 || _ec=$?
   rm -f "$_script"
+  return "$_ec"
 }
 
 # ---------------------------------------------------------------------------
@@ -259,14 +260,16 @@ if grep -q '^\s*_build_msb_load\b' <(extract_absent_block "$R1_FILE"); then
   fail "R1 setup: mutation did not remove the call site" "$(extract_absent_block "$R1_FILE")"
 else
   : > "$CALL_LOG"
-  _r1_out=$(run_absent_block "$R1_FILE")
+  _r1_exit=0
+  _r1_out=$(run_absent_block "$R1_FILE") || _r1_exit=$?
   echo "--- R1 captured output (expected to show the RED: no warning) ---"
   echo "$_r1_out"
   echo "--- end R1 captured output ---"
-  if ! grep -q "could not be verified after 'msb load' reported success" <<<"$_r1_out"; then
+  if [[ "$_r1_exit" -eq 0 ]] && grep -qx "RC_TEST_FLAG_AFTER=unset" <<<"$_r1_out" \
+     && ! grep -q "could not be verified after 'msb load' reported success" <<<"$_r1_out"; then
     pass "R1: removing the call site goes RED as expected -- no warning fires even though this scratch file is otherwise byte-identical to the fixed cli/up.sh"
   else
-    fail "R1: expected NO warning once the call site is removed, but one fired anyway" "$_r1_out"
+    fail "R1: expected exit 0, flag unset and NO warning once the call site is removed" "exit=$_r1_exit $_r1_out"
   fi
 fi
 
