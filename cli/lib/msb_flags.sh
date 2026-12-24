@@ -190,8 +190,7 @@ _msb_flags_generate() {
   done
 
   # --- Emission pass. Fixed section order for determinism (bead criterion
-  # 7): net rules, then secrets. Later sections (mounts, tls) are added as
-  # their own behaviors land. Within each section, input order is preserved
+  # 7), numbered below. Within each section, input order is preserved
   # verbatim (no sorting) -- jq array iteration and bash for-loops over an
   # index range are both deterministic for identical input.
 

@@ -3,17 +3,10 @@
 # NOTE: sourced by the rc shim; must NOT set -euo pipefail (shim owns strict mode once).
 
 
-# cmd_completions() removed — the fast-path at the top of the script is the
-# host-only guard. It intercepts every invocation before
-# reaching this dispatch table (and before the container guard), so this
-# function was unreachable dead code.
-
 # _doctor_host — daemon/runtime-level diagnostic (no container required).
 #
-# rip-cage-rj68 (S6): reports BOTH docker (still needed for `rc build`/`rc
-# destroy`/`rc test`, out of this
-# bead's scope) AND msb (the lifecycle-verb runtime as of this bead)
-# reachability, with the same bounded-timeout discipline the preflights
+# rip-cage-rj68 (S6): reports BOTH docker (needed for `rc build`) AND msb
+# (every other cage verb) reachability, with the same bounded-timeout discipline the preflights
 # use. Intentionally bypasses check_docker/check_msb (the dispatcher skips
 # both for `rc doctor --host`), because the whole point of this mode is to
 # tell the user *why* everything else is failing — exiting silently from
@@ -825,7 +818,8 @@ _doctor_format_bd_version_skew_probe() {
 # carryover, ADR-029 D3 — the ssh cluster is retired).
 # Labels are readable whether the container is running or stopped; live probes
 # report "not running, no live probe" when the container is stopped.
-# Resolves via resolve_name (CWD convention — same as rc up/destroy).
+# Resolves via resolve_name (CWD convention); rc destroy deliberately does not
+# (resolve_name_for_destroy), and rc up takes a path.
 #
 # `rc doctor --host` is a separate mode (no container, daemon liveness only)
 # and is dispatched here so the existing JSON/help wiring is shared.

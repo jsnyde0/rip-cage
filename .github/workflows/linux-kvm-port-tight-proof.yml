@@ -22,8 +22,7 @@ name: Linux/KVM port-tight egress proof
 #
 # Permanent regression guard (post rip-cage-4fxg): path-filtered to the
 # surfaces whose change could regress port-tight-on-KVM -- the Dockerfile,
-# the net-rule generator, the spike test itself, the egress config, and this
-# workflow file.
+# the net-rule generator, the spike test itself, and this workflow file.
 
 on:
   workflow_dispatch: {}

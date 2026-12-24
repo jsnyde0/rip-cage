@@ -18,9 +18,9 @@
 #     alike. There is no exempt shape; an earlier revision of this header claimed agent_mail's
 #     simple command was exempt, and that is wrong (measured, rip-cage-6zlo).
 #   - THE PREFIX IS NOT A LIVENESS FIX. A SIGKILLed daemon becomes an unreaped zombie under
-#     msb's PID 1, its PID still passes `kill -0`, and a re-run of init in the same boot skips
-#     it as "already running" while the cluster is down — identically with and without exec.
-#     That defect is rip-cage-893l and is init-side; nothing written here closes it. Full
+#     msb's PID 1 and its PID still passes `kill -0`, identically with and without exec. Init
+#     therefore asks the entry's `health` command before it skips a daemon as running, and
+#     restarts one that fails it (rip-cage-893l, cage/init/daemon-lib.sh). Full
 #     measurement: docs/reference/in-cage-daemon.md "The exec prefix on start".
 #   - state_dir is pre-created at build as root then chown'd agent:agent. It arrives mode
 #     0755; initdb sets it to 0700 itself, so no chmod is needed here (verified on

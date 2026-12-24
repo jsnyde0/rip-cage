@@ -8,7 +8,8 @@
 #   2. Pinning DCG_CONFIG to the cage-owned baked config, which suppresses
 #      the agent-writable user-layer ~/.config/dcg/config.toml entirely
 #      (upstream config.rs — user layer loads only if explicit_layer.is_none()).
-#   3. Stripping DCG_* override env vars that could weaken policy.
+#   3. Stripping DCG_PACKS, DCG_DISABLE, DCG_POLICY_DEFAULT_MODE and
+#      DCG_CUSTOM_PATHS, override env vars that could weaken policy.
 #   4. Denying oversize hook input itself (rip-cage-rsh9.5). dcg ALLOWS any
 #      input over its own limits (fail-open: max_hook_input_bytes 256 KiB and
 #      max_command_bytes 64 KiB, src/main.rs "exceeds limit ...; allowing

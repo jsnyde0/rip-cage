@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# cli/lib/host_tools.sh -- the host-tool declaration loader (ADR-032 D2/D3).
+# cli/lib/host_tools.sh -- the host-tool declaration loader (ADR-032 D2/D3),
+# and the gatekeeper's lifecycle: state dir, lock, start, stop, drift.
 #
 # A project's host tools are declared in a host-side sibling file,
 # <config-stem>.tools.yaml, beside the cage's resolved config. This lib finds
 # that file and loads it: schema, typed slots, argv[0] and path-carrying
-# literal checks against the mount list the caller supplies. It is pure
-# host-side text processing: it creates nothing and runs no tool. Everything
+# literal checks against the mount list the caller supplies. Everything
 # downstream (the gatekeeper, rc up) reads the declaration through
-# _host_tools_load.
+# _host_tools_load. No function here runs a declared tool; the gatekeeper does.
 #
 # Sourced by rc (explicit lib list); needs cli/lib/protected_paths.sh (the
 # path walker and the yq/jq prerequisite check) and, for the inspect reader,
 # cli/lib/msb_runtime.sh. Bash 3.2 only (ADR-008 D5): no bash-4 builtins or arrays.
 
 # The vsock port the line listens on (ADR-032 D6).
-# shellcheck disable=SC2034  # consumed by the gatekeeper and rc up wiring (rip-cage-jdl2.2/.3)
+# shellcheck disable=SC2034  # read by cli/up.sh (--vsock route) and cli/test.sh; the gatekeeper serves a unix socket
 RC_HOST_TOOL_PORT=7700
 
 # _host_tools_file CAGE RESOLVED_CONF -- the declaration path. Beside the
@@ -299,8 +299,8 @@ _host_tools_scan_literal() {
   return 0
 }
 
-# _host_tools_fail FILE LOCATION MESSAGE -- the one Error: line. Control
-# characters (newlines included) never reach the terminal.
+# _host_tools_fail FILE LOCATION MESSAGE -- the one Error: line. C0 control
+# bytes (newlines included) and DEL are dropped; UTF-8 C1 controls are not.
 _host_tools_fail() {
   local _f _l _m
   _f="$(printf '%s' "${1//$'\n'/ }" | tr -d '[:cntrl:]')"
