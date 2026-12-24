@@ -26,6 +26,7 @@ the flag failed.
 | `--output json` | Machine-readable JSON on stdout; human messages go to stderr. Errors carry `error` and `code`. |
 | `--dry-run` | Print what would happen instead of doing it (`up`) |
 | `--version` / `-V` | Print the version |
+| `rc <verb> --help` / `-h` | Print that verb's usage and exit 0. Needs neither Docker nor msb. Always plain text. |
 
 ---
 

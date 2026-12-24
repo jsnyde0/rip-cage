@@ -174,6 +174,53 @@ else
   pass "a surviving verb does not fall through to usage (Test 1b is not vacuous)"
 fi
 
+# --- Test 1c: rc <verb> --help (rip-cage-tww5) ---
+# PATH holds no docker, msb or jq: help must come before the prerequisite
+# checks. Each verb's output may name `rc <that verb>` lines and no other's.
+echo ""
+echo "=== Test 1c: rc <verb> --help and -h print that verb's usage and exit 0 ==="
+_vh_bin=$(mktemp -d "${_RC_CMDS_CONF_ROOT}/help-bin-XXXXXX")
+for _vh_tool in bash env cat awk dirname readlink sed grep uname basename; do
+  _vh_real=$(type -P "$_vh_tool") && ln -s "$_vh_real" "${_vh_bin}/${_vh_tool}"
+done
+for _vh_verb in build up destroy test doctor auth; do
+  for _vh_flag in --help -h; do
+    _vh_out=$(PATH="$_vh_bin" "$RC" "$_vh_verb" "$_vh_flag" 2>&1)
+    _vh_exit=$?
+    _vh_verbs=$(sed -nE 's/^  rc ([a-z]+).*/\1/p' <<<"$_vh_out" | sort -u)
+    if [[ "$_vh_exit" -eq 0 && "$_vh_verbs" == "$_vh_verb" ]]; then
+      pass "rc ${_vh_verb} ${_vh_flag} -> its own usage, exit 0, no docker or msb needed"
+    else
+      fail "rc ${_vh_verb} ${_vh_flag} -> exit ${_vh_exit}, verbs shown '${_vh_verbs}': ${_vh_out%%$'\n'*}"
+    fi
+  done
+done
+# Every line rc --help has for a verb is in that verb's help: nothing is cut.
+_vh_missing=""
+while IFS= read -r _vh_line; do
+  case "$_vh_line" in
+    "  "[a-z]*) _vh_verb="${_vh_line#  }"; _vh_verb="${_vh_verb%% *}"; _vh_line="  rc ${_vh_line#  }"
+      _vh_out=$("$RC" "$_vh_verb" --help 2>&1) ;;
+  esac
+  [[ -z "$_vh_line" || "$_vh_line" == "Commands:" ]] || grep -qxF -- "$_vh_line" <<<"$_vh_out" || _vh_missing="$_vh_line"
+done < <(sed -n '/^Commands:/,/^$/p' <<<"$usage_output")
+if [[ -z "$_vh_missing" ]]; then
+  pass "verb help carries every line rc --help has for that verb"
+else
+  fail "verb help drops a usage line: ${_vh_missing}"
+fi
+# After other arguments too, where running the verb would cost most.
+for _vh_args in "test --e2e --help" "destroy some-cage --help" "--output json up . -h"; do
+  read -ra _vh_argv <<<"$_vh_args"
+  _vh_out=$(PATH="$_vh_bin" "$RC" "${_vh_argv[@]}" 2>&1)
+  _vh_exit=$?
+  if [[ "$_vh_exit" -eq 0 && "${_vh_out%%$'\n'*}" == "Usage:" ]]; then
+    pass "rc ${_vh_args} -> help, exit 0"
+  else
+    fail "rc ${_vh_args} -> exit ${_vh_exit}: ${_vh_out%%$'\n'*}"
+  fi
+done
+
 # --- Test 7: rc build uses SCRIPT_DIR to find Dockerfile ---
 echo ""
 echo "=== Test 7: rc build finds Dockerfile via SCRIPT_DIR ==="

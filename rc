@@ -127,6 +127,25 @@ done
 set -- "${_remaining[@]+"${_remaining[@]}"}"
 unset _remaining
 
+# rc <verb> --help (or -h) anywhere after the verb: that verb's own lines, cut
+# from the one usage text, exit 0 (rip-cage-tww5). Before every check below, so
+# it needs neither docker nor msb, and `rc test --e2e --help` starts nothing.
+case "${1:-}" in
+  build|up|destroy|test|doctor|auth)
+    for _arg in "${@:2}"; do
+      [[ "$_arg" == "--help" || "$_arg" == "-h" ]] || continue
+      echo "Usage:"
+      # usage exits 1 by contract; here it only feeds the filter.
+      { (usage) || true; } | awk -v verb="$1" '
+        /^  [a-z]/  { on = ($1 == verb); if (on) sub(/^  /, "  rc ") }
+        /^[^ ]|^$/  { on = 0 }
+        on'
+      printf '\nGlobal flags and the other verbs: rc --help\n'
+      exit 0
+    done
+    ;;
+esac
+
 # Reject --dry-run on commands that don't support it
 if [[ "$DRY_RUN" == "true" ]]; then
   case "${1:-}" in
