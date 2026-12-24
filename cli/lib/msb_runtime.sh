@@ -703,30 +703,29 @@ _msb_denied_domains_from_trace_log() {
 # ALLOWED ONE. Consumer (cli/doctor.sh's posture probe) MUST present this list as a
 # WARNING and MUST NEVER emit an allowlist suggestion for any host it contains.
 #
-# Echoes the disallowed destination host (the line's `host=` field), one
-# per line, deduplicated, in first-seen order. Empty (never errors) when
+# Echoes "<host><TAB><secret_env_var>" (the line's `host=` field and the secret
+# it carried), one per distinct pair, in first-seen order. Empty (never errors) when
 # no violations occurred -- same pipefail-safety discipline as the DNS
 # miner above (rip-cage-5iti R7's regression class: the `|| true` guard
 # absorbs grep's exit-1-on-zero-matches so an unguarded
 # `x=$(_msb_secret_violations_from_trace_log ...)` assignment under a
 # caller's `set -euo pipefail` does not abort).
 #
-# With a second argument `records` it echoes "<host><TAB><secret_env_var>"
-# per distinct pair instead (rip-cage-l176): the doctor needs the secret's name
-# to check the host against that secret's own allow list, because a block
+# The secret's name is there (rip-cage-l176) because the doctor checks
+# the host against that secret's own allow list: a block
 # toward the secret's own host is msb's DNS-tie lapse (microsandbox#2311), not
 # a misdirection. A line with no secret_env_var= field gives an empty name.
 _msb_secret_violations_from_trace_log() {
-  local name="$1" mode="${2:-hosts}"
+  local name="$1"
   msb logs "$name" --source system --json 2>/dev/null \
     | { grep -oE 'secret violation: placeholder detected [^\\"]*action=block-and-log[^\\"]*' || true; } \
-    | awk -v mode="$mode" '{
+    | awk '{
         host = ""; sec = ""
         for (i = 1; i <= NF; i++) {
           if ($i ~ /^host=/) host = substr($i, 6)
           else if ($i ~ /^secret_env_var=/) sec = substr($i, 16)
         }
-        out = (mode == "records") ? host "\t" sec : host
+        out = host "\t" sec
         if (!seen[out]++) print out
       }'
 }

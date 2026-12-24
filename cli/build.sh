@@ -560,7 +560,7 @@ _build_msb_load() {
     # rip-cage-14j4: msb 0.7.13 refuses a group/world-writable storage root.
     local _msb_root="${HOME}/.microsandbox" _msb_mode
     if [[ -d "$_msb_root" ]]; then
-      _msb_mode=$(stat -c '%a' "$_msb_root" 2>/dev/null || stat -f '%Lp' "$_msb_root" 2>/dev/null)
+      _msb_mode=$(_auth_file_mode "$_msb_root") || _msb_mode=""
       if [[ "${_msb_mode: -2}" =~ [2367] ]]; then
         _root_hint=" ${_msb_root} is group/world-writable (mode ${_msb_mode}); run 'chmod go-w ${_msb_root}'."
       fi

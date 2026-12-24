@@ -128,10 +128,10 @@ M2_OUT=$(PATH="${MIXED_STUB_DIR}:$PATH" bash -c "
   source '$MSB_LIB'
   _msb_secret_violations_from_trace_log 'dv-cage'
 ")
-if [[ "$M2_OUT" == "secret-violated.example.invalid" ]]; then
-  pass "M2a: secret-violation miner returns exactly the violation host"
+if [[ "$M2_OUT" == $'secret-violated.example.invalid\tSPIKE_TOKEN' ]]; then
+  pass "M2a: secret-violation miner returns exactly the violation host and its secret"
 else
-  fail "M2a: secret-violation miner returns exactly the violation host" "got: '$M2_OUT'"
+  fail "M2a: secret-violation miner returns exactly the violation host and its secret" "got: '$M2_OUT'"
 fi
 if [[ "$M2_OUT" != *"denied-dns"* ]]; then
   pass "M2b: secret-violation miner does NOT leak the DNS-denied domain"
@@ -172,7 +172,7 @@ else
   fail "M5a: DNS miner reads 0.8.4's engine::dns line, and only it" "got: '$M5_DNS'"
 fi
 M5_SV=$(PATH="${V084_STUB_DIR}:$PATH" bash -c "source '$MSB_LIB'; _msb_secret_violations_from_trace_log 'dv-cage'")
-if [[ "$M5_SV" == "secret-violated.example.invalid" ]]; then
+if [[ "$M5_SV" == $'secret-violated.example.invalid\tCCTOK' ]]; then
   pass "M5b: secret-violation miner reads 0.8.4's WARN phrasing, skips the host-less DEBUG line"
 else
   fail "M5b: secret-violation miner reads 0.8.4's WARN phrasing, skips the host-less DEBUG line" "got: '$M5_SV'"
@@ -324,11 +324,11 @@ STUB
 mk_tie_stub "${DV_TMP}/tie-stub" "$TIE_INSPECT_OK"
 mk_tie_stub "${DV_TMP}/tie-nosecrets-stub" "$TIE_INSPECT_NOSECRETS"
 
-T0_OUT=$(PATH="${DV_TMP}/tie-stub:$PATH" bash -c "source '$MSB_LIB'; _msb_secret_violations_from_trace_log 'dv-cage' records")
+T0_OUT=$(PATH="${DV_TMP}/tie-stub:$PATH" bash -c "source '$MSB_LIB'; _msb_secret_violations_from_trace_log 'dv-cage'")
 if [[ "$T0_OUT" == $'api.anthropic.com\tCCTOK\nsecret-violated.example.invalid\tCCTOK' ]]; then
-  pass "T0: the miner's records mode pairs each blocked host with its secret"
+  pass "T0: the miner pairs each blocked host with its secret"
 else
-  fail "T0: the miner's records mode pairs each blocked host with its secret" "got: '$T0_OUT'"
+  fail "T0: the miner pairs each blocked host with its secret" "got: '$T0_OUT'"
 fi
 
 T1_OUT=$(PATH="${DV_TMP}/tie-stub:$PATH" bash -c "
