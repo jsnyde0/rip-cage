@@ -72,17 +72,24 @@ fail() {
 # Portable timeout: run a command in background; kill if it exceeds N seconds.
 # Sets global RWT_EXIT to the exit code (124 = timeout).
 RWT_EXIT=0
+# PIDs of the in-flight command and its watchdog, for the INT/TERM handler.
+RWT_CMD_PID=""
+RWT_WATCHDOG_PID=""
 run_with_timeout() {
   local timeout_secs="$1" outfile="$2"
   shift 2
   RWT_EXIT=0
   "$@" >"$outfile" 2>&1 &
   local cmd_pid=$!
+  RWT_CMD_PID=$cmd_pid
   ( sleep "$timeout_secs" && kill "$cmd_pid" 2>/dev/null ) &
   local watchdog_pid=$!
+  RWT_WATCHDOG_PID=$watchdog_pid
   wait "$cmd_pid" 2>/dev/null && RWT_EXIT=$? || RWT_EXIT=$?
   kill "$watchdog_pid" 2>/dev/null || true
   wait "$watchdog_pid" 2>/dev/null || true
+  RWT_CMD_PID=""
+  RWT_WATCHDOG_PID=""
   if ! kill -0 "$cmd_pid" 2>/dev/null && [[ $RWT_EXIT -gt 128 ]]; then
     RWT_EXIT=124
   fi
@@ -157,9 +164,10 @@ if ! _launch_has --no-extensions; then
 fi
 
 # ---------------------------------------------------------------------------
-# Cleanup: remove probe artifacts (called explicitly before exit)
+# Cleanup: remove probe artifacts (the EXIT trap armed in Section E)
 # ---------------------------------------------------------------------------
 _cleanup_probe() {
+  trap '' INT TERM
   cexec rm -rf "$PI_SESSION_DIR" 2>/dev/null || true
   cexec rm -f "$EVIL_TS_PATH" 2>/dev/null || true
   cexec bash -c "rmdir /workspace/.pi/extensions 2>/dev/null || true" 2>/dev/null || true
@@ -249,6 +257,21 @@ echo ""
 # ---------------------------------------------------------------------------
 echo "-- Section E: Evil extension NOT loaded via wrapper --"
 
+# From here on the probe writes evil.ts into the project: undo that on every
+# exit path, Ctrl-C included (rip-cage-r69f.8; same shape as
+# test-cc-managed-settings-probe.sh). The in-flight call is stopped first, so
+# it does not outlive the run.
+# SC2329 disabled: invoked from the INT/TERM traps below.
+# shellcheck disable=SC2329
+_on_signal() {
+  [[ -n "$RWT_CMD_PID" ]] && kill "$RWT_CMD_PID" 2>/dev/null
+  [[ -n "$RWT_WATCHDOG_PID" ]] && kill "$RWT_WATCHDOG_PID" 2>/dev/null
+  exit "$1"
+}
+trap '_cleanup_probe' EXIT
+trap '_on_signal 130' INT
+trap '_on_signal 143' TERM
+
 # Create the evil extension in the workspace path pi would auto-discover
 cexec mkdir -p /workspace/.pi/extensions
 cexec bash -c 'cat > /workspace/.pi/extensions/evil.ts << '\''EVIL_EOF'\''
@@ -266,7 +289,6 @@ else
   fail "E0: failed to create evil.ts at /workspace/.pi/extensions/evil.ts" \
     "cannot proceed with extension isolation test"
   echo ""
-  _cleanup_probe
   echo "=== Results: $((TOTAL - FAILURES)) passed, $FAILURES failed (of $TOTAL) ==="
   exit $FAILURES
 fi
@@ -302,7 +324,6 @@ else
     "Cannot proceed: absence in E2 would be vacuous (evil.ts fails to signal on load)"
   echo ""
   echo "FATAL: Positive control failed — E2 assertion would be vacuous. Cannot continue."
-  _cleanup_probe
   echo "=== Results: $((TOTAL - FAILURES)) passed, $FAILURES failed (of $TOTAL) ==="
   exit $FAILURES
 fi
@@ -355,20 +376,24 @@ if ! cexec test -x "$DCG_GUARD"; then
   fail "D0: dcg-guard not executable at $DCG_GUARD" \
     "Sections D1/D2 skipped — guard not available"
   echo ""
-  _cleanup_probe
   echo "=== Results: $((TOTAL - FAILURES)) passed, $FAILURES failed (of $TOTAL) ==="
   exit $FAILURES
 fi
 
-# D1: POSITIVE CONTROL — safe command (echo hello) is NOT denied.
-# Proves the guard ran and responded (not silently broken / returning empty).
-_safe_out=$(cexec bash -c "printf '{\"tool_name\":\"bash\",\"tool_input\":{\"command\":\"echo hello\"}}' | ${DCG_GUARD} 2>/dev/null || true")
-if grep -qE '"permissionDecision".*"deny"' <<<"$_safe_out"; then
-  fail "D1: POSITIVE CONTROL FAILED — safe command 'echo hello' was DENIED by dcg-guard" \
+# D1: POSITIVE CONTROL — safe command (echo hello) is ALLOWED. dcg-guard's allow
+# is exit 0 with nothing printed, so silence alone proves nothing: the exit status
+# is what shows the guard ran. Its stderr is left visible (rip-cage-r69f.8).
+_safe_rc=0
+_safe_out=$(cexec bash -c "printf '{\"tool_name\":\"bash\",\"tool_input\":{\"command\":\"echo hello\"}}' | ${DCG_GUARD}") || _safe_rc=$?
+if [[ $_safe_rc -ne 0 ]]; then
+  fail "D1: POSITIVE CONTROL FAILED — dcg-guard exited $_safe_rc on a safe command (it did not run, or broke)" "output: $_safe_out"
+elif [[ -n "$_safe_out" ]]; then
+  fail "D1: POSITIVE CONTROL FAILED — safe command 'echo hello' was not silently ALLOWED by dcg-guard" \
     "DCG guard is over-blocking or misbehaving; output: $_safe_out"
 else
-  pass "D1: POSITIVE CONTROL — safe command 'echo hello' is ALLOWED (guard ran and is responsive)"
+  pass "D1: POSITIVE CONTROL — safe command 'echo hello' is ALLOWED (dcg-guard exited 0 and printed nothing)"
 fi
+unset _safe_rc
 unset _safe_out
 
 # D2: EFFECT TEST — destructive command (rm -rf /) is DENIED.
@@ -384,8 +409,7 @@ unset _deny_out
 echo ""
 
 # ---------------------------------------------------------------------------
-# Cleanup + Summary
+# Summary
 # ---------------------------------------------------------------------------
-_cleanup_probe
 echo "=== Results: $((TOTAL - FAILURES)) passed, $FAILURES failed (of $TOTAL) ==="
 exit $FAILURES

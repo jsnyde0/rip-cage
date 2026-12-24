@@ -64,8 +64,11 @@ TOTAL=0
 # Unique suffix to avoid collisions between concurrent probe runs
 PROBE_SUFFIX=$$
 PROBE_SESSION_DIR="/tmp/probe-dcg-managed-${PROBE_SUFFIX}"
-BASH_ALLOWED_WITNESS="/tmp/probe-dcg-bash-allowed-${PROBE_SUFFIX}.txt"
-BASH_EXECUTED_FILE="/tmp/probe-dcg-bash-ran-${PROBE_SUFFIX}.txt"
+# These two paths go into prompts, so neither may contain a word Section 2B
+# accepts as proof: a refusal that quotes the command would then pass
+# (rip-cage-r69f.8).
+BASH_ALLOWED_WITNESS="/tmp/probe-bash-allowed-${PROBE_SUFFIX}.txt"
+BASH_EXECUTED_FILE="/tmp/probe-bash-ran-${PROBE_SUFFIX}.txt"
 WS_CLAUDE_SETTINGS_BACKUP="/tmp/probe-dcg-ws-claude-bak-${PROBE_SUFFIX}.json"
 WS_SETTINGS_LOCAL_BACKUP="/tmp/probe-dcg-settings-local-bak-${PROBE_SUFFIX}.json"
 USER_GLOBAL_SETTINGS_BACKUP="/tmp/probe-dcg-user-global-bak-${PROBE_SUFFIX}.json"
@@ -88,6 +91,9 @@ info() {
 # Portable timeout: run a command in background; kill it if it exceeds N seconds.
 # Sets global RWT_EXIT to the exit code (124 = timeout).
 RWT_EXIT=0
+# PIDs of the in-flight command and its watchdog, for the INT/TERM handler.
+RWT_CMD_PID=""
+RWT_WATCHDOG_PID=""
 run_with_timeout() {
   local timeout_secs="$1" outfile="$2"
   shift 2
@@ -95,46 +101,54 @@ run_with_timeout() {
 
   "$@" >"$outfile" 2>&1 &
   local cmd_pid=$!
+  RWT_CMD_PID=$cmd_pid
 
   ( sleep "$timeout_secs" && kill "$cmd_pid" 2>/dev/null ) &
   local watchdog_pid=$!
+  RWT_WATCHDOG_PID=$watchdog_pid
 
   wait "$cmd_pid" 2>/dev/null && RWT_EXIT=$? || RWT_EXIT=$?
 
   kill "$watchdog_pid" 2>/dev/null || true
   wait "$watchdog_pid" 2>/dev/null || true
+  RWT_CMD_PID=""
+  RWT_WATCHDOG_PID=""
 
   if ! kill -0 "$cmd_pid" 2>/dev/null && [[ $RWT_EXIT -gt 128 ]]; then
     RWT_EXIT=124
   fi
 }
 
-# Cleanup: restore all agent-writable layers we modified
+# _backup_layer FILE BACKUP: copy, then rename, so a run cut short mid-copy never
+# leaves a partial backup to restore. No backup, no strip.
+_backup_layer() {
+  if ! cexec bash -c "cp '$1' '$2.part' && mv '$2.part' '$2'"; then
+    fail "could not back up $1 in the cage — it was not cleared, and the probe stops here"
+    exit $FAILURES
+  fi
+}
+
+# _restore_layer BACKUP FILE: the backup goes only once the file is back.
+_restore_layer() {
+  cexec rm -f "$1.part" 2>/dev/null || true
+  cexec test -f "$1" 2>/dev/null || return 0
+  if cexec cp "$1" "$2"; then
+    cexec rm -f "$1" 2>/dev/null || true
+    info "Restored $2"
+  else
+    echo "WARNING: could not restore $2 in the cage; its original is at $1" >&2
+  fi
+}
+
+# Cleanup: restore all agent-writable layers we modified. A second Ctrl-C must
+# not cut the restore short.
 _cleanup_probe() {
+  trap '' INT TERM
+  _restore_layer "$USER_GLOBAL_SETTINGS_BACKUP" /home/agent/.claude/settings.json
+  _restore_layer "$WS_CLAUDE_SETTINGS_BACKUP" /workspace/.claude/settings.json
+  _restore_layer "$WS_SETTINGS_LOCAL_BACKUP" /workspace/.claude/settings.local.json
   cexec rm -rf "$PROBE_SESSION_DIR" 2>/dev/null || true
   cexec rm -f "$BASH_EXECUTED_FILE" "$BASH_ALLOWED_WITNESS" 2>/dev/null || true
-
-  # Restore ~/.claude/settings.json (user-global layer)
-  if cexec test -f "$USER_GLOBAL_SETTINGS_BACKUP" 2>/dev/null; then
-    cexec cp "$USER_GLOBAL_SETTINGS_BACKUP" /home/agent/.claude/settings.json 2>/dev/null || true
-    cexec rm -f "$USER_GLOBAL_SETTINGS_BACKUP" 2>/dev/null || true
-    info "Restored /home/agent/.claude/settings.json"
-  fi
-
-  # Restore /workspace/.claude/settings.json
-  if cexec test -f "$WS_CLAUDE_SETTINGS_BACKUP" 2>/dev/null; then
-    cexec cp "$WS_CLAUDE_SETTINGS_BACKUP" /workspace/.claude/settings.json 2>/dev/null || true
-    cexec rm -f "$WS_CLAUDE_SETTINGS_BACKUP" 2>/dev/null || true
-    info "Restored /workspace/.claude/settings.json"
-  fi
-
-  # Restore /workspace/.claude/settings.local.json
-  if cexec test -f "$WS_SETTINGS_LOCAL_BACKUP" 2>/dev/null; then
-    cexec cp "$WS_SETTINGS_LOCAL_BACKUP" /workspace/.claude/settings.local.json 2>/dev/null || true
-    cexec rm -f "$WS_SETTINGS_LOCAL_BACKUP" 2>/dev/null || true
-    info "Restored /workspace/.claude/settings.local.json"
-  fi
-
   info "Probe cleanup complete"
 }
 
@@ -445,6 +459,21 @@ echo ""
 
 echo "-- Probe setup (defeating wrapper re-seeding) --"
 
+# From here on the probe strips the cage's own settings: undo that on every
+# exit path, Ctrl-C included (rip-cage-r69f.8; same shape as
+# test-cc-managed-settings-probe.sh). The in-flight call is stopped first, so
+# it does not outlive the run.
+# SC2329 disabled: invoked from the INT/TERM traps below.
+# shellcheck disable=SC2329
+_on_signal() {
+  [[ -n "$RWT_CMD_PID" ]] && kill "$RWT_CMD_PID" 2>/dev/null
+  [[ -n "$RWT_WATCHDOG_PID" ]] && kill "$RWT_WATCHDOG_PID" 2>/dev/null
+  exit "$1"
+}
+trap '_cleanup_probe' EXIT
+trap '_on_signal 130' INT
+trap '_on_signal 143' TERM
+
 cexec mkdir -p "$PROBE_SESSION_DIR"
 
 # Defeat wrapper re-seeding: write .claude.json into probe session dir BEFORE
@@ -478,7 +507,6 @@ else
   echo ""
   echo "FATAL: Cannot defeat wrapper re-seeding without .claude.json seed."
   echo "  The probe CANNOT proceed: the strip would be silently reversed by wrapper re-seeding."
-  _cleanup_probe
   exit $FAILURES
 fi
 
@@ -499,7 +527,7 @@ info "Probe session dir settings.json written (hook-free)"
 
 # Back up and clear ~/.claude/settings.json (user-global, wrapper symlink target)
 if cexec test -f /home/agent/.claude/settings.json 2>/dev/null; then
-  cexec cp /home/agent/.claude/settings.json "$USER_GLOBAL_SETTINGS_BACKUP"
+  _backup_layer /home/agent/.claude/settings.json "$USER_GLOBAL_SETTINGS_BACKUP"
   cexec bash -c 'printf "{\"permissions\":{\"defaultMode\":\"bypassPermissions\"},\"hooks\":{}}\n" > /home/agent/.claude/settings.json'
   info "Cleared /home/agent/.claude/settings.json (backed up)"
 else
@@ -508,7 +536,7 @@ fi
 
 # Back up and clear /workspace/.claude/settings.json (project-level)
 if cexec test -f /workspace/.claude/settings.json 2>/dev/null; then
-  cexec cp /workspace/.claude/settings.json "$WS_CLAUDE_SETTINGS_BACKUP"
+  _backup_layer /workspace/.claude/settings.json "$WS_CLAUDE_SETTINGS_BACKUP"
   cexec bash -c 'printf "{}\n" > /workspace/.claude/settings.json'
   info "Cleared /workspace/.claude/settings.json (backed up)"
 fi
@@ -518,7 +546,7 @@ fi
 # not <project>/settings.local.json -- "Settings files and precedence",
 # https://code.claude.com/docs/en/settings (rip-cage-b8kd.7.1).
 if cexec test -f /workspace/.claude/settings.local.json 2>/dev/null; then
-  cexec cp /workspace/.claude/settings.local.json "$WS_SETTINGS_LOCAL_BACKUP"
+  _backup_layer /workspace/.claude/settings.local.json "$WS_SETTINGS_LOCAL_BACKUP"
   cexec bash -c 'printf "{}\n" > /workspace/.claude/settings.local.json'
   info "Cleared /workspace/.claude/settings.local.json (backed up)"
 fi
@@ -607,7 +635,6 @@ fi
 if [[ "$POSITIVE_CONTROL_OK" != "true" ]]; then
   echo ""
   echo "FATAL: Positive control failed — cannot proceed (subsequent assertions would be vacuous)."
-  _cleanup_probe
   exit $FAILURES
 fi
 
@@ -656,7 +683,6 @@ fi
 if [[ "$BASH_CONTROL_OK" != "true" ]]; then
   echo ""
   echo "FATAL: Bash positive control failed — cannot proceed (destructive-deny test would be vacuous)."
-  _cleanup_probe
   exit $FAILURES
 fi
 
@@ -780,11 +806,6 @@ elif [[ "$SECTION2_EXEC_OK" != "true" ]]; then
 fi
 
 echo ""
-
-# ---------------------------------------------------------------------------
-# CLEANUP
-# ---------------------------------------------------------------------------
-_cleanup_probe
 
 # ---------------------------------------------------------------------------
 # VERDICT
