@@ -20,6 +20,10 @@ fail() { FAILURES=$((FAILURES + 1)); echo "FAIL  $1 -- $2"; }
 
 [[ -f "$HOOK" && -x "$HOOK" ]] && pass "H1 hook exists and is executable" || fail "H1 hook" "missing or not executable: $HOOK"
 [[ -f "$HOOK" ]] || { echo "--- Results: ${FAILURES} failure(s) ---"; exit 1; }
+# The absence checks below would pass on a missing or empty file.
+for f in "$INIT" "$DOCKERFILE"; do
+  [[ -s "$f" ]] || { fail "F0 subject" "missing or empty: $f"; echo "--- Results: ${FAILURES} failure(s) ---"; exit 1; }
+done
 bash -n "$HOOK" && pass "H2 hook parses" || fail "H2 hook" "bash -n failed"
 grep -q '^set -Eeuo pipefail$' "$HOOK" && pass "H3 prologue: set -Eeuo pipefail" || fail "H3 prologue" "no set -Eeuo pipefail"
 grep -qE "^trap 'rc=\\\$\?; \[ \"?\\\$rc\"? -eq 0 \] \|\| .*exit 100.*' EXIT" "$HOOK" \

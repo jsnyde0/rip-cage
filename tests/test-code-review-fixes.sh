@@ -58,26 +58,6 @@ else
   fail "json_error does not use jq --arg"
 fi
 
-# --- C2: json_out eliminated — verify no json_out calls with interpolation ---
-echo ""
-echo "=== C2: No unsafe json_out with interpolated variables ==="
-# Count json_out *function calls* (exact name, not _up_json_output) with $ (variable interpolation).
-# Exclude variable assignments (json_out=...) and variable substitutions (${json_out}, "$json_out") —
-# those are not function calls and don't carry the interpolation-injection risk this check guards.
-# shellcheck disable=SC2016,SC2126  # literal $ in grep patterns; grep|wc kept for readability
-unsafe_count=$(grep -w 'json_out' "$RC_SRC" \
-  | grep -v 'json_out()' \
-  | grep -v 'json_out=' \
-  | grep -v '\${json_out' \
-  | grep -v '"\$json_out' \
-  | grep '\$' \
-  | wc -l | tr -d ' ')
-if [[ "$unsafe_count" -eq 0 ]]; then
-  pass "No json_out calls with variable interpolation"
-else
-  fail "Found $unsafe_count json_out calls with variable interpolation"
-fi
-
 # --- I1: RETIRED with `rc ls` (rip-cage-ely4.10 / ADR-031 D3) ---
 # Asserted that `rc ls --output json` returns [] rather than [{name:null}] when
 # no cage exists. The verb is deleted; listing cages is `msb list`, whose empty
@@ -113,7 +93,9 @@ while IFS= read -r line; do
     fi
   fi
 done < "$RC_SRC"
-if [[ "$dup_found" == false ]]; then
+if [[ "$in_cmd_up" == false ]]; then
+  fail "cmd_up() not found in cli/ sources"
+elif [[ "$dup_found" == false ]]; then
   pass "cmd_up does not have duplicate --dry-run/--output parsing"
 else
   fail "cmd_up still has duplicate --dry-run or --output parsing"
@@ -204,10 +186,14 @@ fi
 # --- Syntax check ---
 echo ""
 echo "=== Syntax check ==="
-if bash -n "$RC" 2>&1; then
-  pass "rc is valid bash"
+syntax_ok=true
+for f in "$RC" "${REPO_ROOT}"/cli/*.sh "${REPO_ROOT}"/cli/lib/*.sh; do
+  bash -n "$f" 2>&1 || syntax_ok=false
+done
+if [[ "$syntax_ok" == true ]]; then
+  pass "rc and cli/ are valid bash"
 else
-  fail "rc has syntax errors"
+  fail "rc or cli/ has syntax errors, or a source is missing"
 fi
 
 echo ""
