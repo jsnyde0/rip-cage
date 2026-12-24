@@ -189,6 +189,30 @@ expect_calls "pull fails: pull first, then build" "pull build rc=0" "$(provision
 expect_calls "retag fails: build after the pull" "pull tag build rc=0" "$(provision example.invalid/rc tag)"
 expect_calls "empty registry: build, never pull" "build rc=0" "$(provision "" "")"
 
+# rip-cage-xnoq: this branch runs only for the variable SET to the empty string
+# (unset takes the default registry), so the message must not say "unset".
+opt_out_message() { # OUTPUT_FORMAT
+  PATH="$FAKE_BIN/logging:$PATH" CALLS="$CALLS" RIP_CAGE_IMAGE_REGISTRY="" \
+    bash -c 'source "$1" || exit 99
+      OUTPUT_FORMAT="$2"
+      _pull_or_build_local() { :; }
+      _pull_or_build' _ "$RC" "$1" 2>&1
+}
+msg=$(opt_out_message "")
+if [[ "$msg" == *"RIP_CAGE_IMAGE_REGISTRY is set to the empty string"* && "$msg" != *unset* ]]; then
+  pass "empty registry, human message: says set to the empty string"
+else
+  fail "empty registry, human message: expected 'set to the empty string'" "$msg"
+fi
+msg=$(opt_out_message json)
+if jq -e '.status == "building" and .reason == "registry_opt_out"
+    and (.message | contains("RIP_CAGE_IMAGE_REGISTRY is set to the empty string"))
+    and (.message | contains("unset") | not)' <<<"$msg" >/dev/null 2>&1; then
+  pass "empty registry, JSON message: says set to the empty string, other fields kept"
+else
+  fail "empty registry, JSON message: expected 'set to the empty string'" "$msg"
+fi
+
 # -----------------------------------------------------------------------------
 # Results
 # -----------------------------------------------------------------------------

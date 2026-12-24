@@ -18,13 +18,27 @@
 # first and return a legible FAIL line naming the fix. Prints nothing and returns
 # 1 when the probe IS present.
 #
+# A cage that is not running is reported first: `msb exec` on a stopped sandbox
+# boots a throwaway guest and exits 0 (msb 0.8.5), so the probe would answer for a
+# guest init never set up. After that a failed `test -x` can still be msb itself
+# failing, so a second exec of /usr/bin/true tells "the guest answered no" from
+# "the exec failed" (rip-cage-xnoq).
+#
 # An image with no probe is an image whose floor is unverified, so this is a FAIL
-# and not a skip -- same posture init takes at boot. Any failing exec takes this
-# path, a stopped cage or an msb error too: the line then names the wrong cause.
+# and not a skip -- same posture init takes at boot.
 _test_floor_probe_missing_line() {
-  local _name="$1"
+  local _name="$1" _state
+  _state=$(_msb_sandbox_state "$_name" || true)
+  if [[ "$_state" != "running" ]]; then
+    echo "FAIL  [0] floor: probe-present — the cage is not running (state: ${_state:-unreadable}), so its containment floor is unverified (ADR-031 D5b). Run 'rc up <project>' to start it, then 'rc test' again."
+    return 0
+  fi
   if _msb_exec "$_name" -- /usr/bin/test -x /usr/local/lib/rip-cage/floor-probe.sh >/dev/null 2>&1; then
     return 1
+  fi
+  if ! _msb_exec "$_name" -- /usr/bin/true >/dev/null 2>&1; then
+    echo "FAIL  [0] floor: probe-present — the cage could not be reached (msb exec failed), so its containment floor is unverified (ADR-031 D5b). Run 'rc up <project>' to start it, then 'rc test' again."
+    return 0
   fi
   echo "FAIL  [0] floor: probe-present — this cage's image has no /usr/local/lib/rip-cage/floor-probe.sh, so its containment floor is unverified (ADR-031 D5b). Rebuild the image with 'rc build' and recreate the cage."
   return 0
