@@ -43,12 +43,13 @@ const DCG_GUARD = "/usr/local/lib/rip-cage/bin/dcg-guard";
  *     same BashToolInput schema — field "command" covers all real exec-capable tools in the
  *     current pi install (PI_VERSION pin, ADR-019 D8).
  *   - "powershell" (pi 1.x, off by default) shares bash's schema, so "command" covers it. A
- *     command run through pi's codemode tool arrives here as its own bash call.
+ *     command run through pi's codemode tool arrives here as its own bash call
+ *     (tests/test-pi-guard-herdr-live.sh drives it).
  *   - An MCP tool (pi has an MCP client since 0.99) arrives with the server's own field names.
  *
  * Known acceptable gap: an MCP server or custom extension that registers a NEW exec-capable tool (not
  * replacing "bash") with a different field name (e.g. "script", "cmd") would pass through
- * unguarded here. For pi's own tools the gap is bounded by the guard-parity re-verify check in
+ * unguarded here. For the tools in pi's allToolNames the gap is bounded by the guard-parity check in
  * examples/dcg/smoke.sh (the DCG-PI-PARITY-5a/5b/5c checks, rip-cage-9yg0), which fires FAIL in rc test when
  * a non-"command" exec field appears in the installed pi dist — catching drift before it
  * reaches a running cage. The live-fire proof (F2) uses the non-bash tool name path

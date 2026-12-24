@@ -144,6 +144,16 @@ _trust "a cleared (null) /workspace answer stays" '{"/workspace":null}' '{"/work
 _trust "an explicit defaultProjectTrust setting wins" absent - '{"defaultProjectTrust":"never"}'
 _trust "settings without that key do not block it" '{"/workspace":true}' - '{"theme":"dark"}'
 _trust "an operator mount is never written" absent - - /home/agent/.pi/agent
+_trust "a no saved for / covers /workspace and stays" '{"/":false}' '{"/":false}' -
+_trust "an unreadable settings.json is not taken as no opinion" absent - '{"defaultProjectTrust":"never",}'
+_trust "an empty trust.json is left alone, with a warning" '' '' -
+grep -q 'WARNING: could not write project trust' "${_t}/out" && pass "T the empty file warns" || fail "T the empty file warns" "$(cat "${_t}/out")"
+# The agent dir is a symlink into a mount: only its resolved path names the mount.
+mkdir -p "${_t}/hostdir"; ln -s "${_t}/hostdir" "${_t}/link"
+{ cat "$PRO"; printf '_rc_mount_holding() { case "$1" in "%s"/*) echo mount;; *) return 1;; esac; }\n' "$(cd "${_t}/hostdir" && pwd -P)"; cat "${_t}/block.sh"; } > "${_t}/run.sh"
+if PI_CODING_AGENT_DIR="${_t}/link" bash "${_t}/run.sh" >"${_t}/out" 2>&1 </dev/null && [[ ! -e "${_t}/hostdir/trust.json" ]]; then
+  pass "T an agent dir symlinked into a mount is never written"
+else fail "T an agent dir symlinked into a mount is never written" "$(cat "${_t}/out")"; fi
 _trust "an unreadable trust.json is left alone and the boot goes on" 'not json' 'not json' -
 rm -rf "$_t"
 

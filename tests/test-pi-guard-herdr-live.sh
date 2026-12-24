@@ -4,7 +4,8 @@
 # Re-run on every PI_VERSION or herdr bump: these are the pi behaviours a bump
 # can take away without any other test noticing.
 #
-#   P1 the image carries @earendil-works/pi-coding-agent and no retired package
+#   P1 the image carries @earendil-works/pi-coding-agent at the recipe's pin, and no
+#      @mariozechner package
 #   P2 pi in a herdr pane reaches its prompt in a project with .pi files, with no
 #      trust question, and loads the project's extension; with the hook's saved
 #      answer removed, the question does appear (the control)
@@ -125,8 +126,9 @@ pi_pane() {
 if rc_up; then pass "rc up created the cage"; else fail "rc up" "$(tail -15 "$T/up.log")"; exit 1; fi
 
 echo "=== P1 the package ==="
-_o=$(gexec sh -c 'npm ls -g --depth=0 2>&1; command pi --version 2>&1')
-if grep -qE '@earendil-works/pi-coding-agent@1\.' <<<"$_o" && ! grep -q '@mariozechner' <<<"$_o"; then
+PIN=$(sed -n 's/^ARG PI_VERSION=//p' "${REPO_ROOT}/examples/pi/Dockerfile.snippet")
+_o=$(gexec sh -c 'npm ls -g --depth=0 2>&1')
+if grep -qF "@earendil-works/pi-coding-agent@${PIN}" <<<"$_o" && ! grep -q '@mariozechner' <<<"$_o"; then
   pass "P1 $(grep -oE '@earendil-works/pi-coding-agent@[0-9.]+' <<<"$_o"), no @mariozechner package"
 else fail "P1 installed packages" "$_o"; fi
 
@@ -198,8 +200,16 @@ check_back() {
 }
 
 echo "=== P5 stop and start ==="
+# A stop that did not happen would leave the old pi on screen and pass; the guest's
+# boot id proves a new boot.
+BOOT1=$(gexec cat /proc/sys/kernel/random/boot_id)
 timeout 120 msb stop "$NAME" >/dev/null 2>&1
-if rc_up; then check_back P5; else fail "P5 resume" "$(tail -15 "$T/up.log")"; fi
+if rc_up; then
+  BOOT2=$(gexec cat /proc/sys/kernel/random/boot_id)
+  if [[ -n "$BOOT1" && -n "$BOOT2" && "$BOOT1" != "$BOOT2" ]]; then pass "P5 the cage booted again"
+  else fail "P5 no new boot" "${BOOT1} -> ${BOOT2}"; fi
+  check_back P5
+else fail "P5 resume" "$(tail -15 "$T/up.log")"; fi
 
 echo "=== P6 recreate ==="
 if rc_up --replace; then check_back P6; else fail "P6 rc up --replace" "$(tail -15 "$T/up.log")"; fi

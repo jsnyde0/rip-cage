@@ -356,9 +356,14 @@ if [[ "$SENTINEL_OK" == "true" ]]; then
     check "DCG-PI-PARITY-5c allToolNames index.js exists" "fail" \
       "missing: $PI_DIST_INDEX"
   else
-    # powershell is built from bash's own schema (field `command`), so dcg-gate reads it.
+    # powershell is known only while it is built from bash's own schema (field `command`),
+    # which 5a and 5b read; with a schema of its own it counts as unexpected.
     KNOWN_TOOLS="read bash powershell edit write grep find ls"
     UNEXPECTED=""
+    PI_DIST_PWSH="${PI_DIST_BASH%/*}/powershell.js"
+    if [[ -f "$PI_DIST_PWSH" ]] && { ! grep -q 'createShellToolDefinition' "$PI_DIST_PWSH" || grep -qE 'Type\.(Object|String)' "$PI_DIST_PWSH"; }; then
+      KNOWN_TOOLS="${KNOWN_TOOLS/powershell /}"
+    fi
     # The Set literal spans lines in pi 1.x: join the file, then cut the literal out.
     TOOLNAMES_LINE=$(tr '\n' ' ' < "$PI_DIST_INDEX" 2>/dev/null | grep -oE 'allToolNames = new Set\(\[[^]]*\]' | head -1)
     if [[ -z "$TOOLNAMES_LINE" ]]; then

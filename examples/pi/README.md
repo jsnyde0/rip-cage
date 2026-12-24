@@ -92,8 +92,10 @@ pre-removal failing, and pi missing from the image.
 pi asks "Trust project folder?" before it loads a project's `.pi` files, and `pi -p`
 skips them without asking. So that an unattended pi never stops there, the hook saves a
 yes for `/workspace` in the cage's own `~/.pi/agent/trust.json` at each boot, unless
-that file already answers for `/workspace`, `settings.json` sets `defaultProjectTrust`,
-or the file is a symlink or inside a mount.
+that file already answers for `/workspace` or `/`, `settings.json` sets
+`defaultProjectTrust` or is not valid JSON, or the file is a symlink or inside a mount.
+A "no" you pick in pi's own menu lasts until `rc up --replace`, which starts from a fresh
+`~/.pi/agent`; to keep it, use one of the two ways below.
 
 The cost: a hostile repo's `.pi/extensions` and `.pi/mcp.json` servers run as soon as
 pi starts, unasked. The cage's mounts and egress rules still bound them. The claude
