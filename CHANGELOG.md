@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **A recipe can declare a user that no boot entry runs as** (rip-cage-sk79.19). The boot descriptor takes a top-level `users[]` (`{name, paths}`), for a user that exists only as a setuid helper's target. The floor probe's `declared-user` and `exec-reach` checks now run for it, and `rc test` checks its locked password; its process checks print `SKIP` when nothing runs as it. `rc-boot-merge` refuses a malformed entry, or one name with two different path lists. Before, such a user got none of these checks. Run `rc build` to get it.
+- **The floor checks what a declared user loads, not only its PATH** (rip-cage-sk79.18). In an image that declares a user, the floor probe prints four more lines: `exec-reach python`, `rip-cage-lib`, `loader` and `owner-paths` (your `users[].paths`). Each fails the boot on a file or folder `agent` owns or can write, parents and link targets included; `loader` also fails on any `/etc/ld.so.preload`. A recipe that puts such a file in one of those trees now refuses to boot. Run `rc build` to get it.
 - **New recipe: herdr as its own user** (rip-cage-sk79.6). `examples/herdr-owner` runs the herdr server as a separate user, `owner`, with no capabilities; every pane shell is `agent`, and agents cannot open herdr's socket. `examples/herdr` is unchanged and stays the pick when agents should drive herdr.
 
 ### Changed

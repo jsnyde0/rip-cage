@@ -632,15 +632,26 @@ t_has "=== Floor:" "the probe still completes with a planted inherited PATH"
 # stub root as is (every fixture file belongs to the uid the probe runs as, and
 # the host's /usr/bin links where the root has nothing), so these cases run a
 # copy that takes agent's uid as 1000 and walks only /usr/local/{sbin,bin}, over
-# a read-only root. The full PATH is the live `rc test`'s to prove.
+# a read-only root. The tree walks (rip-cage-sk79.18) would likewise read the
+# host's python and /usr/lib, so the copy points them at /fixtures. The full PATH
+# and the real trees are the live `rc test`'s to prove.
 echo "--- users[]: a declared user with no boot entry (rip-cage-sk79.19)"
 REACH_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-sed -e "s#/usr/bin/python3 -I - ${REACH_PATH} #/usr/bin/python3 -I - /usr/local/sbin:/usr/local/bin #" \
-  -e 's#^me = os\.getuid()$#me = 1000#' "${S}/probe.sh" > "${S}/probe-reach.sh"
-if grep -qF '/usr/bin/python3 -I - /usr/local/sbin:/usr/local/bin ' "${S}/probe-reach.sh" \
-   && grep -qx 'me = 1000' "${S}/probe-reach.sh"; then
-  pass "the probe copy walks the fixture PATH as uid 1000"
-else fail "the probe's exec-reach invocation or 'me = os.getuid()' line moved"; fi
+# reach_copy OUT UID: the probe copy that takes agent's uid as UID.
+reach_copy() {
+  sed -e "s#path ${REACH_PATH}\$#path /usr/local/sbin:/usr/local/bin#" \
+    -e "s#^me = os\.getuid()\$#me = $2#" \
+    -e "s#/usr/bin/python3 -I -c 'import sys#/stubs/python -I -c 'import sys#" \
+    -e "s#^  _rc_floor_libdirs=.*#  _rc_floor_libdirs='/fixtures/lib /fixtures/lib64'#" \
+    "${S}/probe.sh" > "$1"
+}
+reach_copy "${S}/probe-reach.sh" 1000
+if grep -qF 'path /usr/local/sbin:/usr/local/bin' "${S}/probe-reach.sh" \
+   && grep -qx 'me = 1000' "${S}/probe-reach.sh" \
+   && grep -qF "/stubs/python -I -c 'import sys" "${S}/probe-reach.sh" \
+   && grep -qx "  _rc_floor_libdirs='/fixtures/lib /fixtures/lib64'" "${S}/probe-reach.sh"; then
+  pass "the probe copy walks the fixture trees as uid 1000"
+else fail "an exec-reach line the fixture copy rewrites moved"; fi
 
 # mk_owner UID HOME: a passwd user 'owner' with a 0700 home it owns.
 mk_owner() {
@@ -655,8 +666,21 @@ mk_owner() {
     'if [ "$2" = "%u" ]; then while read -r p u; do [ "$p" = "$3" ] && { echo "$u"; exit 0; }; done < /stubs/uids; fi' \
     'if [ "$2" = "%U:%G" ]; then o=$(while read -r p w; do [ "$p" = "$3" ] && echo "$w"; done < /stubs/owners); [ -n "$o" ] && { echo "$o"; exit 0; }; fi' \
     'exec /usr/bin/stat "$@"' > "$C/stubs/stat"
+  # a sys.path of one fixture dir and a zip that is not there, a library dir, one
+  # more named by ld.so.conf.d, a rip-cage lib file and an owner tree
+  mkdir -p "$C/fixtures/pylib/pkg" "$C/fixtures/lib/sub" "$C/fixtures/confdir" \
+    "$C/fixtures/owner/bin" "$C/etc/ld.so.conf.d"
+  : > "$C/fixtures/pylib/pkg/mod.py"; : > "$C/fixtures/lib/sub/libx.so"
+  : > "$C/fixtures/confdir/liby.so"; : > "$C/fixtures/owner/bin/door"
+  : > "$C/usrlocal/lib/rip-cage/helper.py"
+  printf 'include /etc/ld.so.conf.d/*.conf\n' > "$C/etc/ld.so.conf"
+  printf '# a comment\n/fixtures/confdir\n' > "$C/etc/ld.so.conf.d/x.conf"
+  printf '%s\n' '#!/bin/sh' 'printf "%s\n" /fixtures/python313.zip /fixtures/pylib' > "$C/stubs/python"
+  chmod +x "$C/stubs/python"
 }
 users() { printf '{"tools":[],"users":%s}\n' "$1" > "$(g /etc/rip-cage/boot.json)"; }
+# run_reach [bwrap args...]: extra binds come after the read-only ones (a rw bind
+# is how a fixture node becomes agent-writable). REACH picks another copy.
 run_reach() {
   OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
     --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
@@ -664,7 +688,7 @@ run_reach() {
     --ro-bind "${C}/etc" /etc --ro-bind "${C}/usrlocal" /usr/local --ro-bind "${C}/run" /run \
     --ro-bind "${C}/home" /home --bind "${C}/workspace" /workspace \
     --ro-bind "${C}/stubs" /stubs --ro-bind "${C}/tools" /tools --ro-bind "${C}/fixtures" /fixtures \
-    --ro-bind "${S}/probe-reach.sh" /probe.sh --proc /proc --dev /dev --tmpfs /tmp --remount-ro / \
+    --ro-bind "${REACH:-${S}/probe-reach.sh}" /probe.sh --proc /proc --dev /dev --tmpfs /tmp "$@" --remount-ro / --remount-ro /dev \
     --setenv HOME /home/agent --setenv MISE_TRUSTED_CONFIG_PATHS /workspace \
     --setenv PATH /stubs:/usr/local/bin:/tools /usr/bin/bash /probe.sh 2>"${S}/err")
   RC=$?
@@ -717,6 +741,88 @@ for d in '"owner"' 'null' '{"name":"owner"}' '["owner"]' '[{}]' '[{"name":7}]' '
   mk_owner 4242 /home/owner; users "$d"; run_probe
   t_fail "declared-user users[]" "users[]"
 done
+
+echo "--- exec-reach trees (rip-cage-sk79.18)"
+CLASSES="python rip-cage-lib loader owner-paths"
+mk_trees() {
+  mk_owner 4242 /home/owner; users '[{"name":"owner","paths":["/fixtures/owner"]}]'
+  : > "$C/workspace/plant"; mkdir -p "$C/workspace/plantdir"
+}
+# only CLASS DETAIL: that class's line fails naming DETAIL; the other three pass.
+only() {
+  local _c
+  for _c in $CLASSES; do
+    if [ "$_c" = "$1" ]; then t_fail "exec-reach $_c" "$2"; else t_pass "exec-reach $_c"; fi
+  done
+}
+
+mk_trees; run_reach
+for c in $CLASSES; do t_pass "exec-reach $c" "no agent-controlled node"; done
+t_rc 0 "clean trees"
+
+# one writable node per class
+plant() { mk_trees; run_reach --bind "$C/workspace/plant" "$1"; }
+plant /fixtures/pylib/pkg/mod.py; only python "/fixtures/pylib/pkg/mod.py: is writable by agent"
+t_rc 1 "a planted sys.path file"
+mk_trees; run_reach --bind "$C/workspace/plantdir" /fixtures/pylib/pkg
+only python "/fixtures/pylib/pkg: is writable by agent"
+plant /usr/local/lib/rip-cage/helper.py; only rip-cage-lib "/usr/local/lib/rip-cage/helper.py: is writable by agent"
+plant /fixtures/lib/sub/libx.so; only loader "/fixtures/lib/sub/libx.so: is writable by agent"
+plant /fixtures/confdir/liby.so; only loader "/fixtures/confdir/liby.so: is writable by agent"
+plant /etc/ld.so.conf.d/x.conf; only loader "/etc/ld.so.conf.d/x.conf: is writable by agent"
+plant /etc/ld.so.conf; only loader "/etc/ld.so.conf is writable by agent"
+mk_trees; : > "$C/etc/ld.so.cache"; run_reach --bind "$C/workspace/plant" /etc/ld.so.cache
+only loader "/etc/ld.so.cache is writable by agent"
+plant /fixtures/owner/bin/door; only owner-paths "/fixtures/owner/bin/door: is writable by agent"
+# the parent of a tree counts
+mk_trees; run_reach --bind "$C/fixtures" /fixtures
+t_fail "exec-reach python" "/fixtures is writable by agent"; t_pass "exec-reach rip-cage-lib"
+
+# ld.so.preload: present at all fails, and its targets are walked
+mk_trees; : > "$C/etc/ld.so.preload"; run_reach; only loader "/etc/ld.so.preload: exists"
+mk_trees; printf '/workspace/plant\n' > "$C/etc/ld.so.preload"; run_reach
+t_fail "exec-reach loader" "/workspace is writable by agent"
+# a config that names a dir agent can create
+mk_trees; printf '/workspace/notyet\n' > "$C/etc/ld.so.conf.d/x.conf"; run_reach
+only loader "/workspace is writable by agent"
+
+# symlinks: the target is judged and a linked dir is walked; a masked unit
+# (/dev/null), a loop and a link to nothing agent can create are fine
+mk_trees; ln -s /workspace/plant "$C/fixtures/pylib/sitecustomize.py"; run_reach
+only python "/fixtures/pylib/sitecustomize.py: /workspace is writable by agent"
+mk_trees; mkdir -p "$C/fixtures/shared"; : > "$C/fixtures/shared/a.py"; ln -s ../shared "$C/fixtures/pylib/linked"
+run_reach --bind "$C/workspace/plant" /fixtures/shared/a.py
+only python "/fixtures/shared/a.py: is writable by agent"
+mk_trees; ln -s /dev/null "$C/fixtures/lib/masked.service"; ln -s /fixtures/nothing "$C/fixtures/pylib/dangling"
+ln -s .. "$C/fixtures/lib/sub/up"; run_reach
+for c in $CLASSES; do t_pass "exec-reach $c"; done
+mk_trees; ln -s /workspace/plant "$C/fixtures/owner/bin/link"; run_reach
+only owner-paths "/fixtures/owner/bin/link: /workspace is writable by agent"
+# a declared path that is not there is named; a user with no paths passes
+mk_trees; users '[{"name":"owner","paths":["/fixtures/owner/none"]}]'; run_reach
+t_pass "exec-reach owner-paths" "not present: /fixtures/owner/none"
+mk_trees; users '[{"name":"owner"}]'; run_reach
+t_pass "exec-reach owner-paths" "0 tree(s)"
+# an interpreter that will not name its sys.path is not a pass
+mk_trees; printf '#!/bin/sh\nexit 1\n' > "$C/stubs/python"; run_reach
+t_fail "exec-reach python" "cannot read sys.path"
+
+# owned by agent, not writable: the fixture's one foreign uid is the host's root
+# (65534 in the namespace), so this copy takes agent as 65534 and binds a
+# host-root file into a tree. /usr is that uid too, so rip-cage-lib moves.
+reach_copy "${S}/probe-owned.sh" 65534
+sed -i 's#^  _rc_floor_rclib=.*#  _rc_floor_rclib=/fixtures/rclib#' "${S}/probe-owned.sh"
+for pair in python:/fixtures/pylib/pkg/mod.py rip-cage-lib:/fixtures/rclib/helper.py \
+  loader:/fixtures/lib/sub/libx.so owner-paths:/fixtures/owner/bin/door; do
+  mk_trees; mkdir -p "$C/fixtures/rclib"; : > "$C/fixtures/rclib/helper.py"
+  REACH="${S}/probe-owned.sh" run_reach --ro-bind /usr/bin/true "${pair#*:}"
+  only "${pair%%:*}" "${pair#*:}: is owned by agent"
+done
+
+# no declared user: none of the new lines, whatever the trees hold
+mk_trees; printf '{"tools":[]}\n' > "$(g /etc/rip-cage/boot.json)"; : > "$C/etc/ld.so.preload"; run_reach
+for c in $CLASSES; do t_absent "exec-reach $c"; done
+t_rc 0 "no declared user with a preload file"
 
 echo ""
 if [ "$FAILURES" -eq 0 ]; then echo "=== all floor-probe-source cases PASS ==="; exit 0; fi
