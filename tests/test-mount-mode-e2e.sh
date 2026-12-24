@@ -185,17 +185,19 @@ _spin_up_cage() {
 }
 
 # ---------------------------------------------------------------------------
-# RE1 — ro mount: agent write inside cage returns EACCES/EROFS
+# RE1 — ro mount: agent write inside cage returns EROFS
 #
 # An asset declared mode: ro is mounted read-only. A write attempt by the agent
-# (non-root) user must fail with a permission error (EACCES or EROFS), NOT succeed.
+# (non-root) user must fail with "Read-only file system" (EROFS), NOT succeed.
 # ---------------------------------------------------------------------------
-echo "--- RE1: ro mount — write attempt by agent → EACCES/EROFS ---"
+echo "--- RE1: ro mount — write attempt by agent → EROFS ---"
 
 _re1_tmpdir=$(_host_scratch_mktemp_d re1)
 _re1_ro_dir="${_re1_tmpdir}/ro-asset"
 mkdir -p "$_re1_ro_dir"
 echo "ro-sentinel" > "${_re1_ro_dir}/sentinel.txt"
+# Writable by anyone on the host, so only the mount mode can refuse the write.
+chmod 777 "$_re1_ro_dir"
 # RESOLVE the asset dir before it becomes a mount source. msb does not follow a
 # host-side symlink in a bind source, and on macOS $TMPDIR lives under /var,
 # itself a symlink to /private/var -- an unresolved path boots to
@@ -225,13 +227,15 @@ if [[ "$_re1_ready" -eq 0 ]]; then
   fail "RE1 cage '${_re1_cage}' is not running — cannot probe ro write"
 else
   # Probe: attempt to write a file to the ro-mounted path as the agent user.
-  # The write must fail (non-zero exit from rc exec).
+  # The write must fail, and say why: any other failure proves nothing about :ro.
   _re1_write_rc=0
   _re1_write_out=$(msb exec "$_re1_cage" -- \
-    sh -c "echo hostile > /home/agent/ro-asset/hostile.txt 2>&1") || _re1_write_rc=$?
+    sh -c "echo hostile > /home/agent/ro-asset/hostile.txt" 2>&1) || _re1_write_rc=$?
 
-  if [[ "$_re1_write_rc" -ne 0 ]]; then
-    pass "RE1 ro mount: write attempt by agent FAILS (exit=${_re1_write_rc}) — EACCES/EROFS enforced"
+  if [[ "$_re1_write_rc" -ne 0 ]] && grep -qi 'Read-only file system' <<<"$_re1_write_out"; then
+    pass "RE1 ro mount: write attempt by agent FAILS (exit=${_re1_write_rc}) with 'Read-only file system'"
+  elif [[ "$_re1_write_rc" -ne 0 ]]; then
+    fail "RE1 ro mount: write failed (exit=${_re1_write_rc}) but not with 'Read-only file system'. out='${_re1_write_out}'"
   else
     fail "RE1 ro mount: write attempt SUCCEEDED (exit=0) — ro mount did NOT enforce read-only. out='${_re1_write_out}'"
   fi
@@ -319,7 +323,7 @@ rm -rf "$_re2_tmpdir"
 # A single cage runs an ro guard mount (dest: /home/agent/ro-guard) and an rw
 # skill mount (dest: /home/agent/rw-skill) on SEPARATE paths. Both behaviors
 # hold simultaneously:
-#   (a) ro guard: write → EACCES
+#   (a) ro guard: write → EROFS
 #   (b) rw skill: write → writes through to host
 # ---------------------------------------------------------------------------
 echo ""
@@ -330,7 +334,8 @@ _re3_ro_dir="${_re3_tmpdir}/guard-asset"
 _re3_rw_dir="${_re3_tmpdir}/skill-asset"
 mkdir -p "$_re3_ro_dir" "$_re3_rw_dir"
 echo "guard-sentinel" > "${_re3_ro_dir}/guard.txt"
-chmod 777 "$_re3_rw_dir"
+# Both writable by anyone on the host, so only the mount mode can refuse a write.
+chmod 777 "$_re3_ro_dir" "$_re3_rw_dir"
 # RESOLVE the asset dir before it becomes a mount source. msb does not follow a
 # host-side symlink in a bind source, and on macOS $TMPDIR lives under /var,
 # itself a symlink to /private/var -- an unresolved path boots to
@@ -364,10 +369,12 @@ if [[ "$_re3_ready" -eq 0 ]]; then
 else
   # (a) ro guard: write must FAIL
   _re3_guard_write_rc=0
-  msb exec "$_re3_cage" -- \
-    sh -c "echo hostile > /home/agent/ro-guard/hostile.txt 2>&1" || _re3_guard_write_rc=$?
-  if [[ "$_re3_guard_write_rc" -ne 0 ]]; then
-    pass "RE3(a) ro guard: write attempt FAILS (exit=${_re3_guard_write_rc}) — floor-lock holds"
+  _re3_guard_write_out=$(msb exec "$_re3_cage" -- \
+    sh -c "echo hostile > /home/agent/ro-guard/hostile.txt" 2>&1) || _re3_guard_write_rc=$?
+  if [[ "$_re3_guard_write_rc" -ne 0 ]] && grep -qi 'Read-only file system' <<<"$_re3_guard_write_out"; then
+    pass "RE3(a) ro guard: write attempt FAILS (exit=${_re3_guard_write_rc}) with 'Read-only file system'"
+  elif [[ "$_re3_guard_write_rc" -ne 0 ]]; then
+    fail "RE3(a) ro guard: write failed (exit=${_re3_guard_write_rc}) but not with 'Read-only file system'. out='${_re3_guard_write_out}'"
   else
     fail "RE3(a) ro guard: write SUCCEEDED — ro mount did NOT enforce read-only on guard path"
   fi
