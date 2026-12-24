@@ -16,6 +16,11 @@ set -uo pipefail
 #       and a chain whose middle link sits in the tree (rip-cage-r69f.12)
 #                                                 -> refused before docker builds
 #   B2  the same with $RC_CAGE_CONF naming another cage's config      -> refused
+#   B3  rc build --file goes through a symlinked FOLDER that sits in a mounted
+#       tree and points out of it: absolute, relative, and behind a safe link
+#       (rip-cage-r69f.45)                                          -> refused
+#   B4  link/../Dockerfile is judged where the kernel opens it      -> refused
+#   B5  control: a symlinked folder outside every mount             -> built
 #   C   control: every list sits outside every mount                  -> exit 0
 #
 # Not covered here (blocked on a design call, see rip-cage-rsh9.8): the SHIPPED
@@ -171,6 +176,22 @@ for _link in abs rel chain; do _expect_build_refuse B1 "$_link"; done
 echo "=== B2: the same, with RC_CAGE_CONF naming another cage's config ==="
 _expect_build_refuse B2 abs RC_CAGE_CONF="$T/cfg/elsewhere.yaml"
 _expect_build_refuse B2 ../proj/Dockerfile RC_CAGE_CONF="$T/cfg/elsewhere.yaml"
+
+echo "=== B3: a symlinked folder inside a mounted tree that points out ==="
+mkdir -p "$T/proj/sub"
+ln -s "$T/safe" "$T/proj/dabs"
+ln -s ../safe "$T/proj/drel"
+ln -s "$T/proj/dabs" "$T/safe/hop"
+for _link in ../proj/dabs/Real ../proj/drel/Real hop/Real; do _expect_build_refuse B3 "$_link"; done
+echo "=== B4: link/.. is the target's parent, not the link's ==="
+ln -s "$T/proj/sub" "$T/safe/up"
+_expect_build_refuse B4 up/../Dockerfile
+echo "=== B5: a symlinked folder outside every mount builds ==="
+ln -s "$T/safe" "$T/other/dir"
+: > "$T/docker.log"
+OUT=$(env -u RC_CAGE_CONF HOME="$H" XDG_CONFIG_HOME="${H}/.config" PATH="$T/dbin:${BIN}:${PATH}" \
+      bash "$RC" build --file "$T/other/dir/Real" 2>&1 </dev/null)
+if grep -q "^docker build -f $T/safe/Real " "$T/docker.log"; then pass "B5 docker is asked to build the real file"; else fail "B5 not built; docker: $(tail -1 "$T/docker.log"); $(tail -1 <<<"$OUT")"; fi
 rm -f "$H/.config/rip-cage/projects/proj.yaml"
 
 echo "=== C: list outside every mount ==="

@@ -451,11 +451,15 @@ _PP_RES=''
 # whoever can write its parent, so the authority predicate compares this path
 # as well as the lexical target. Empty when no dangling link was met.
 _PP_LINKLOC=''
+# Where each symlink the walk followed sits, in order: directories and the final
+# component alike. Whoever can write one of these places can redirect the path.
+_PP_LINKS=()
 
 _protected_paths_walk_path() {
   _PP_HOPS=0
   _PP_RES=''
   _PP_LINKLOC=''
+  _PP_LINKS=()
   local _rc=0
   _protected_paths_walk_inner "$1" || _rc=$?
   printf '%s\n' "${_PP_RES:-/}"
@@ -476,6 +480,7 @@ _protected_paths_walk_inner() {
     esac
     _cand="${_prefix}/${_comp}"
     if [[ -L "${_cand}" ]]; then
+      _PP_LINKS+=("${_cand}")
       _PP_HOPS=$((_PP_HOPS + 1))
       if [[ "${_PP_HOPS}" -gt 40 ]]; then
         # symlink loop or chain too long

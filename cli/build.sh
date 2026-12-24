@@ -37,7 +37,9 @@ _build_cage_config_paths() {
 }
 
 
-# _build_dockerfile_outside_cage_mounts <resolved_dockerfile_path>
+# _build_dockerfile_outside_cage_mounts <resolved_path> [WHAT]
+#
+# WHAT names the path in the refusal; default "the Dockerfile".
 #
 # ADR-031 D5(a)/D5(c), FIRM: the Dockerfile is a composition input, so it is
 # authored where the caged agent cannot reach it. Refuse -- non-zero, before any
@@ -54,7 +56,7 @@ _build_cage_config_paths() {
 # parsed leaves the question unanswered, and an unanswered containment question
 # is a refusal, not a pass.
 _build_dockerfile_outside_cage_mounts() {
-  local _df_real="$1"
+  local _df_real="$1" _what="${2:-the Dockerfile}"
   local _conf _mounts _host _guest _mode _host_real
 
   while IFS= read -r _conf; do
@@ -68,7 +70,7 @@ _build_dockerfile_outside_cage_mounts() {
       [[ -z "$_host" ]] && continue
       _host_real="$(_protected_paths_walk_path "$_host")" || continue  # full realpath, files included (rip-cage-rsh9.8)
       if [[ "$_df_real" == "$_host_real" || "$_df_real" == "$_host_real"/* ]]; then
-        _build_reject_arg "rc build: the Dockerfile '${_df_real}' sits inside ${_host}, which the cage config ${_conf} mounts into a cage. Refusing before any docker call: an agent inside that cage could write the Dockerfile its own next image is built from (ADR-031 D5(a)). There is no opt-out flag -- move the Dockerfile outside every cage mount, for example to ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/images/." "BUILD_FILE_INSIDE_CAGE_MOUNT"
+        _build_reject_arg "rc build: ${_what} '${_df_real}' sits inside ${_host}, which the cage config ${_conf} mounts into a cage. Refusing before any docker call: an agent inside that cage could write the Dockerfile its own next image is built from (ADR-031 D5(a)). There is no opt-out flag -- move the Dockerfile outside every cage mount, for example to ${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/images/." "BUILD_FILE_INSIDE_CAGE_MOUNT"
         return 1
       fi
     done <<< "$_mounts"
@@ -158,7 +160,9 @@ cmd_build() {
   # not by how it was spelled (the realpath-first rule ADR-023 D6 already
   # applies to mount sources).
   local _bf_dir _bf_real
-  if ! _bf_dir="$(cd "$(dirname "$_bf_file")" 2>/dev/null && pwd -P)"; then
+  # cd -P: plain cd drops "link/.." as text, and docker would get another file
+  # than the one tested above and checked below.
+  if ! _bf_dir="$(cd -P "$(dirname "$_bf_file")" 2>/dev/null && pwd -P)"; then
     _build_reject_arg "rc build: could not resolve the directory of '${_bf_file}'." "BUILD_FILE_UNRESOLVABLE"
     return 1
   fi
@@ -178,21 +182,19 @@ cmd_build() {
   fi
 
   # FAIL-CLOSED, before any docker call, no opt-out (ADR-031 D5(a)).
-  # Check every link on the way to the real file, not only the last target: an
-  # agent that can write any one of them can point the build elsewhere. The -f
-  # test above already followed the chain, so it ends.
-  local _bf_hop="$_bf_real" _bf_target
-  while true; do
-    _build_dockerfile_outside_cage_mounts "$_bf_hop" || return 1
-    [[ -L "$_bf_hop" ]] || break
-    _bf_target="$(readlink "$_bf_hop")"
-    [[ "$_bf_target" == /* ]] || _bf_target="$(dirname "$_bf_hop")/${_bf_target}"
-    if ! _bf_hop="$(cd "$(dirname "$_bf_target")" 2>/dev/null && pwd -P)"; then
-      _build_reject_arg "rc build: could not resolve the symlink '${_bf_file}'." "BUILD_FILE_UNRESOLVABLE"
-      return 1
-    fi
-    _bf_hop="${_bf_hop}/$(basename "$_bf_target")"
+  # Check every link on the way to the real file, folders included, not only the
+  # last target: an agent that can write any one of them can point the build
+  # elsewhere (rip-cage-r69f.12, .45). Called without $( ), so _PP_* survive.
+  if ! _protected_paths_walk_path "$_bf_file" >/dev/null; then
+    _build_reject_arg "rc build: could not resolve '${_bf_file}'." "BUILD_FILE_UNRESOLVABLE"
+    return 1
+  fi
+  local _bf_target="$_PP_RES" _bf_link
+  local _bf_links=(${_PP_LINKS[@]+"${_PP_LINKS[@]}"})
+  for _bf_link in ${_bf_links[@]+"${_bf_links[@]}"}; do
+    _build_dockerfile_outside_cage_mounts "$_bf_link" "a symlink on the way to the Dockerfile," || return 1
   done
+  _build_dockerfile_outside_cage_mounts "$_bf_target" || return 1
 
   log "Building $IMAGE from ${_bf_real}..."
   local _build_ok=0
