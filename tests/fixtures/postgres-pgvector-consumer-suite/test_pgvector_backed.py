@@ -53,7 +53,7 @@ def schema(conn):
     with conn.cursor() as cur:
         # Bare CREATE EXTENSION, exactly as a real migration ships it. This fails if the
         # recipe pre-loaded the extension into template1 — which is why it must not.
-        cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+        cur.execute("CREATE EXTENSION vector;")
         cur.execute(f"CREATE TABLE {table} (id int primary key, embedding vector(3));")
         cur.execute(
             f"INSERT INTO {table} VALUES (1, '[1,2,3]'), (2, '[9,9,9]'), (3, '[1,2,4]');"
@@ -61,6 +61,8 @@ def schema(conn):
     yield table
     with conn.cursor() as cur:
         cur.execute(f"DROP TABLE IF EXISTS {table};")
+        # Ours: the bare CREATE above succeeded. Dropped so that a second run can create it again.
+        cur.execute("DROP EXTENSION vector;")
 
 
 def test_no_docker_inside_the_cage():

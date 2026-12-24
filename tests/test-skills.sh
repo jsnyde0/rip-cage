@@ -246,8 +246,9 @@ try:
     if not content:
         print("LIST_FAIL: empty content — no skills returned")
         sys.exit(1)
-    # Extract skill names from text content (server returns JSON or text)
-    print(f"LIST_OK count={len(content)}")
+    # The server always returns one text item holding {"count": N, "skills": [...]}
+    skills = json.loads(content[0]["text"])["skills"]
+    print(f"LIST_OK count={len(skills)}")
 
 except Exception as e:
     print(f"EXCEPTION: {e}")
@@ -276,7 +277,14 @@ PYTHON
 
       if grep -q "^LIST_OK" <<<"${mcp_result}"; then
         detail=$(echo "${mcp_result}" | grep "^LIST_OK" | sed 's/^LIST_OK //')
-        check "MCP tools/call list returns skills" "pass" "${detail}"
+        if [[ "${detail}" != "count=0" ]]; then
+          check "MCP tools/call list returns skills" "pass" "${detail}"
+        elif [[ "${skill_count}" -gt 0 ]]; then
+          check "MCP tools/call list returns skills" "fail" "the server lists 0 skills, but ${skill_count} are readable in ${skills_dir}"
+        else
+          TOTAL=$((TOTAL + 1))
+          echo "INFO  [$TOTAL] MCP tools/call list returns no skills — this project staged none"
+        fi
       else
         detail=$(echo "${mcp_result}" | grep "^LIST_FAIL\|^EXCEPTION" | head -1 | sed 's/^[^:]*: //')
         check "MCP tools/call list returns skills" "fail" "${detail:-no response}"

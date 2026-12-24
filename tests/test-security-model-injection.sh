@@ -431,6 +431,14 @@ else
   check "B11 rc doctor --output json has labels[\"rc.egress.config-override\"]" "fail" "got: ${b11_has_override_label}"
 fi
 
+# doctor prints "false" for a label rc up never set, so read the sandbox's own label too.
+b11_raw_label=$(msb inspect "$CAGE_NAME" --format json 2>/dev/null | jq -r '.config.labels["rc.egress.config-override"] // "MISSING"' 2>/dev/null)
+if [[ "$b11_raw_label" == "true" || "$b11_raw_label" == "false" ]]; then
+  check "B11 the sandbox itself carries the rc.egress.config-override label" "pass" "value=${b11_raw_label}"
+else
+  check "B11 the sandbox itself carries the rc.egress.config-override label" "fail" "got: ${b11_raw_label:-no answer from msb inspect}"
+fi
+
 b11_posture=$(echo "$b11_out" | jq -r '.probes.posture // "MISSING"' 2>/dev/null)
 if [[ "$b11_posture" == *"net-default="* ]]; then
   check "B11 rc doctor probes.posture carries a declared net-default (msb default-deny doctor shape)" "pass" "posture: ${b11_posture:0:200}"
