@@ -121,12 +121,12 @@ D1_OUT=$(run_rc doctor d1-cage 2>&1)
 D1_RC=$?
 unset FAKE_MSB_STATE FAKE_MSB_SOURCE_PATH
 
-if echo "$D1_OUT" | grep -qF "Fix-hint: workspace source deleted — '${MISSING_SOURCE}' no longer exists on the host"; then
+if grep -qF "Fix-hint: workspace source deleted — '${MISSING_SOURCE}' no longer exists on the host" <<<"$D1_OUT"; then
   pass "D1a rc doctor names the missing source path"
 else
   fail "D1a rc doctor names the missing source path" "got: $D1_OUT"
 fi
-if echo "$D1_OUT" | grep -qF "rc destroy d1-cage"; then
+if grep -qF "rc destroy d1-cage" <<<"$D1_OUT"; then
   pass "D1b rc doctor names the destroy remedy"
 else
   fail "D1b rc doctor names the destroy remedy" "got: $D1_OUT"
@@ -147,7 +147,7 @@ D2_OUT=$(run_rc doctor d2-cage 2>&1)
 D2_RC=$?
 unset FAKE_MSB_STATE FAKE_MSB_SOURCE_PATH
 
-if ! echo "$D2_OUT" | grep -qF "Fix-hint"; then
+if ! grep -qF "Fix-hint" <<<"$D2_OUT"; then
   pass "D2a rc doctor prints no Fix-hint for a healthy workspace source"
 else
   fail "D2a rc doctor prints no Fix-hint for a healthy workspace source" "got: $D2_OUT"

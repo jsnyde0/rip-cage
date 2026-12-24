@@ -64,7 +64,7 @@ SUDOERS_LINE=$(grep 'sudoers.d/agent' "$DOCKERFILE")
 GRANT=$(echo "$SUDOERS_LINE" \
   | sed -n 's/.*NOPASSWD:[[:space:]]*\(.*\)" > \/etc\/sudoers.d\/agent.*/\1/p' \
   | tr ',' '\n' | sed 's/\\//g; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$')
-if ! echo "$GRANT" | grep -qxF "$DROP" || ! echo "$GRANT" | grep -qxF "$COMPACT"; then
+if ! grep -qxF "$DROP" <<<"$GRANT" || ! grep -qxF "$COMPACT" <<<"$GRANT"; then
   fail R3 "sudoers lacks the exact '${DROP}' and '${COMPACT}' grants"
 elif [[ -f "$STEP_SRC" ]] && { ! grep -qF "sudo -n ${DROP}" "$STEP_SRC" || ! grep -qF "sudo -n ${COMPACT}" "$STEP_SRC"; }; then
   fail R3 "the step does not call the two pinned argvs via sudo -n"
@@ -97,7 +97,7 @@ else
     fail R4 "unexpected order/exit: $(echo "$_ok" | tr '\n' '|')"
   fi
   _bad=$(run_step 1)
-  if echo "$_bad" | grep -qx 'exit=0' && echo "$_bad" | grep -q 'WARN' && [[ $(echo "$_bad" | grep -c 'WARN') -eq 1 ]]; then
+  if grep -qx 'exit=0' <<<"$_bad" && grep -q 'WARN' <<<"$_bad" && [[ $(echo "$_bad" | grep -c 'WARN') -eq 1 ]]; then
     pass R5 "a refused sudo is one WARN line, exit 0 — never fails init"
   else
     fail R5 "a refused sudo must exit 0 with one WARN line: $(echo "$_bad" | tr '\n' '|')"

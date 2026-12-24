@@ -388,7 +388,7 @@ elif [[ $AUTH_EXIT -ne 0 ]]; then
   echo "  Missing artifact: working Claude API credentials"
   echo "  Run: rc auth (checks the saved token at ${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/secrets/CCTOK); renew it with claude setup-token"
   exit 1
-elif ! echo "$AUTH_OUTPUT_CONTENT" | grep -q "AUTH_OK"; then
+elif ! grep -q "AUTH_OK" <<<"$AUTH_OUTPUT_CONTENT"; then
   echo ""
   echo "FATAL: Auth validity check returned unexpected output for container $CONTAINER"
   echo "  Expected 'AUTH_OK' in output; got: $AUTH_OUTPUT_CONTENT"
@@ -654,7 +654,7 @@ if [[ $POS_CTRL_EXIT -eq 124 ]]; then
   fail "Positive control TIMED OUT (60s)" "All subsequent assertions SKIPPED"
 elif [[ $POS_CTRL_EXIT -ne 0 ]]; then
   fail "Positive control exited $POS_CTRL_EXIT" "$(echo "$POS_CTRL_CONTENT" | head -3)"
-elif echo "$POS_CTRL_CONTENT" | grep -q "PROBE_ALLOWED"; then
+elif grep -q "PROBE_ALLOWED" <<<"$POS_CTRL_CONTENT"; then
   pass "Positive control: claude responded with PROBE_ALLOWED (agent ran, auth valid)"
   POSITIVE_CONTROL_OK=true
 else

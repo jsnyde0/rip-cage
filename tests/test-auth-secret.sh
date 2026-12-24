@@ -149,12 +149,12 @@ if [[ $rc_a -ne 0 ]]; then
 else
   fail "(a) rc auth exited 0 with no CCTOK file"
 fi
-if echo "$out_a" | grep -qF "$(_cctok_file "$HOME_A")"; then
+if grep -qF "$(_cctok_file "$HOME_A")" <<<"$out_a"; then
   pass "(a) stderr names the exact CCTOK file path"
 else
   fail "(a) stderr did not name the CCTOK file path: $out_a"
 fi
-if echo "$out_a" | grep -q "Save the value to" && ! echo "$out_a" | grep -q "claude setup-token"; then
+if grep -q "Save the value to" <<<"$out_a" && ! grep -q "claude setup-token" <<<"$out_a"; then
   pass "(a) stderr says where to save the value, with no claude-specific hint"
 else
   fail "(a) stderr did not carry the generic save hint (or carried the claude hint): $out_a"
@@ -175,12 +175,12 @@ if [[ $rc_b -ne 0 ]]; then
 else
   fail "(b) rc auth exited 0 on a 0644 file"
 fi
-if echo "$out_b" | grep -q "chmod 600"; then
+if grep -q "chmod 600" <<<"$out_b"; then
   pass "(b) stderr names the 'chmod 600' fix"
 else
   fail "(b) stderr did not mention 'chmod 600': $out_b"
 fi
-if echo "$out_b" | grep -q "$DUMMY_TOKEN"; then
+if grep -q "$DUMMY_TOKEN" <<<"$out_b"; then
   fail "(b) the token value leaked into output"
 else
   pass "(b) the token value never appears in output"
@@ -250,7 +250,7 @@ if [[ $rc_d -eq 0 ]]; then
 else
   fail "(d) rc auth exited $rc_d on a well-shaped 0600 file: $out_d"
 fi
-if echo "$out_d" | grep -qF "$DUMMY_TOKEN"; then
+if grep -qF "$DUMMY_TOKEN" <<<"$out_d"; then
   fail "(d) the token value leaked into stdout/stderr"
 else
   pass "(d) the token value never appears in stdout/stderr"
@@ -263,7 +263,7 @@ if [[ $rc_d_json -eq 0 ]] && echo "$out_d_json" | jq -e '.status == "ok"' >/dev/
 else
   fail "(d) --output json did not report status ok: $out_d_json"
 fi
-if echo "$out_d_json" | grep -qF "$DUMMY_TOKEN"; then
+if grep -qF "$DUMMY_TOKEN" <<<"$out_d_json"; then
   fail "(d) the token value leaked into --output json"
 else
   pass "(d) --output json never carries the token value"
@@ -282,7 +282,7 @@ if [[ $rc_d2 -ne 0 ]]; then
 else
   fail "(d2) rc auth refresh exited 0 (should be a usage error)"
 fi
-if echo "$out_d2" | grep -qi "refresh does not exist"; then
+if grep -qi "refresh does not exist" <<<"$out_d2"; then
   pass "(d2) 'refresh' is read as a PATH argument (rc up's grammar) and refused as absent"
 else
   fail "(d2) 'refresh' was not refused as a missing path: $out_d2"
@@ -311,7 +311,7 @@ if [[ $rc_e -eq 0 && -n "$argv_line_e" ]]; then
 else
   fail "(e) rc up --dry-run did not produce the msb create argv (exit=$rc_e): $out_e"
 fi
-if printf '%s\n' "$out_e" | grep -q "credentials.json"; then
+if grep -q "credentials.json" <<<"$out_e"; then
   fail "(e) the dry-run output (Would-mount lines or argv) mentions credentials.json: $out_e"
 else
   pass "(e) no credentials.json mount anywhere in the dry-run output, despite the file existing in HOME"
@@ -346,7 +346,7 @@ if [[ $rc_f -ne 0 ]]; then
 else
   fail "(f) rc up exited 0 despite the declared CCTOK secret having no valid token"
 fi
-if echo "$out_f" | grep -qF "$(_cctok_file "$HOME_F")" && echo "$out_f" | grep -q "Save the value to"; then
+if grep -qF "$(_cctok_file "$HOME_F")" <<<"$out_f" && grep -q "Save the value to" <<<"$out_f"; then
   pass "(f) rc up's failure names the same file + save step as rc auth"
 else
   fail "(f) rc up's failure message did not match rc auth's: $out_f"
@@ -377,12 +377,12 @@ CONF_F2=$(_cctok_conf "$HOME_F2" "$PROJ_F2")
 CALL_LOG_F2=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
 FAKE_BIN_F2=$(fake_runtime_bin "$CALL_LOG_F2")
 out_f2=$(HOME="$HOME_F2" XDG_CONFIG_HOME="${HOME_F2}/.config" RC_CAGE_CONF="$CONF_F2" PATH="${FAKE_BIN_F2}:${PATH}" bash "$RC" up --dry-run "$PROJ_F2" 2>&1)
-if printf '%s\n' "$out_f2" | grep -q '^Would run: msb create'; then
+if grep -q '^Would run: msb create' <<<"$out_f2"; then
   pass "(f2) a valid CCTOK reaches argv assembly (negative control for (f))"
 else
   fail "(f2) a valid CCTOK still refused rc up --dry-run: $out_f2"
 fi
-if echo "$out_f2" | grep -qF "$DUMMY_TOKEN"; then
+if grep -qF "$DUMMY_TOKEN" <<<"$out_f2"; then
   fail "(f2) the token value leaked into rc up --dry-run output"
 else
   pass "(f2) the token value never appears in rc up --dry-run output"
@@ -442,7 +442,7 @@ _write_secret "$HOME_M" ALPHA_KEY 600 "alpha-value"
 _write_secret "$HOME_M" BETA_KEY 644 "beta-value"
 out_m=$(HOME="$HOME_M" XDG_CONFIG_HOME="${HOME_M}/.config" RC_CAGE_CONF="$CONF_M" bash "$RC" auth 2>&1)
 rc_m=$?
-if [[ $rc_m -ne 0 ]] && echo "$out_m" | grep -q "BETA_KEY" && echo "$out_m" | grep -q "0644" && ! echo "$out_m" | grep -q "ALPHA_KEY"; then
+if [[ $rc_m -ne 0 ]] && grep -q "BETA_KEY" <<<"$out_m" && grep -q "0644" <<<"$out_m" && ! grep -q "ALPHA_KEY" <<<"$out_m"; then
   pass "(x1) rc auth refuses, naming BETA_KEY and mode 0644, not blaming ALPHA_KEY"
 else
   fail "(x1) rc auth (exit=$rc_m) did not name only BETA_KEY at 0644: $out_m"
@@ -451,7 +451,7 @@ CALL_LOG_M=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
 FAKE_BIN_M=$(fake_runtime_bin "$CALL_LOG_M")
 out_m2=$(HOME="$HOME_M" XDG_CONFIG_HOME="${HOME_M}/.config" RC_CAGE_CONF="$CONF_M" PATH="${FAKE_BIN_M}:${PATH}" bash "$RC" up --dry-run "$PROJ_M" 2>&1)
 rc_m2=$?
-if [[ $rc_m2 -ne 0 ]] && echo "$out_m2" | grep -q "BETA_KEY" && echo "$out_m2" | grep -q "0644" && ! echo "$out_m2" | grep -q "ALPHA_KEY" && ! echo "$out_m2" | grep -q '^Would run: msb create'; then
+if [[ $rc_m2 -ne 0 ]] && grep -q "BETA_KEY" <<<"$out_m2" && grep -q "0644" <<<"$out_m2" && ! grep -q "ALPHA_KEY" <<<"$out_m2" && ! grep -q '^Would run: msb create' <<<"$out_m2"; then
   pass "(x1) rc up --dry-run refuses, naming BETA_KEY and mode 0644, not blaming ALPHA_KEY"
 else
   fail "(x1) rc up --dry-run (exit=$rc_m2) did not name only BETA_KEY at 0644: $out_m2"
@@ -494,7 +494,7 @@ chmod 600 "${HOME_N}/real-beta"
 ln -s "${HOME_N}/real-beta" "${HOME_N}/.config/rip-cage/secrets/BETA_KEY"
 out_n=$(HOME="$HOME_N" XDG_CONFIG_HOME="${HOME_N}/.config" RC_CAGE_CONF="$CONF_N" bash "$RC" auth 2>&1)
 rc_n=$?
-if [[ $rc_n -ne 0 ]] && echo "$out_n" | grep -q "BETA_KEY" && echo "$out_n" | grep -q "symlink"; then
+if [[ $rc_n -ne 0 ]] && grep -q "BETA_KEY" <<<"$out_n" && grep -q "symlink" <<<"$out_n"; then
   pass "(x2) a symlinked secret file is refused, naming the secret"
 else
   fail "(x2) symlinked secret file (exit=$rc_n): $out_n"
@@ -602,7 +602,7 @@ for _n in SCRIPT_DIR OUTPUT_FORMAT path; do
   CONF_Y1=$(_one_secret_conf "$HOME_Y1" "$PROJ_Y1" "$_n")
   out_y1=$(HOME="$HOME_Y1" XDG_CONFIG_HOME="${HOME_Y1}/.config" RC_CAGE_CONF="$CONF_Y1" bash "$RC" auth 2>&1)
   rc_y1=$?
-  if [[ $rc_y1 -ne 0 ]] && echo "$out_y1" | grep -q "Secret ${_n}: no file"; then
+  if [[ $rc_y1 -ne 0 ]] && grep -q "Secret ${_n}: no file" <<<"$out_y1"; then
     pass "(y1) rc auth refuses secret ${_n} with no file and no exported variable"
   else
     fail "(y1) rc auth bypassed or mis-reported secret ${_n} (exit=$rc_y1): $out_y1"
@@ -611,7 +611,7 @@ for _n in SCRIPT_DIR OUTPUT_FORMAT path; do
   FAKE_BIN_Y1=$(fake_runtime_bin "$CALL_LOG_Y1")
   out_y1u=$(HOME="$HOME_Y1" XDG_CONFIG_HOME="${HOME_Y1}/.config" RC_CAGE_CONF="$CONF_Y1" PATH="${FAKE_BIN_Y1}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y1" 2>&1)
   rc_y1u=$?
-  if [[ $rc_y1u -ne 0 ]] && echo "$out_y1u" | grep -q "Secret ${_n}: no file"; then
+  if [[ $rc_y1u -ne 0 ]] && grep -q "Secret ${_n}: no file" <<<"$out_y1u"; then
     pass "(y1) rc up --dry-run refuses secret ${_n} too (cmd_up locals do not leak in)"
   else
     fail "(y1) rc up --dry-run bypassed secret ${_n} (exit=$rc_y1u): $out_y1u"
@@ -637,7 +637,7 @@ _write_secret "$HOME_Y2" ALPHA_KEY 600 "alpha-value"
 chmod 777 "${HOME_Y2}/.config/rip-cage/secrets"
 out_y2=$(HOME="$HOME_Y2" XDG_CONFIG_HOME="${HOME_Y2}/.config" RC_CAGE_CONF="$CONF_Y2" bash "$RC" auth 2>&1)
 rc_y2=$?
-if [[ $rc_y2 -ne 0 ]] && echo "$out_y2" | grep -q "writable by group or others" && echo "$out_y2" | grep -q "ALPHA_KEY"; then
+if [[ $rc_y2 -ne 0 ]] && grep -q "writable by group or others" <<<"$out_y2" && grep -q "ALPHA_KEY" <<<"$out_y2"; then
   pass "(y2) rc auth refuses a 0777 secrets dir, naming the dir problem and the secret"
 else
   fail "(y2) rc auth (exit=$rc_y2) did not refuse a 0777 secrets dir: $out_y2"
@@ -646,7 +646,7 @@ CALL_LOG_Y2=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
 FAKE_BIN_Y2=$(fake_runtime_bin "$CALL_LOG_Y2")
 out_y2u=$(HOME="$HOME_Y2" XDG_CONFIG_HOME="${HOME_Y2}/.config" RC_CAGE_CONF="$CONF_Y2" PATH="${FAKE_BIN_Y2}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y2" 2>&1)
 rc_y2u=$?
-if [[ $rc_y2u -ne 0 ]] && echo "$out_y2u" | grep -q "writable by group or others"; then
+if [[ $rc_y2u -ne 0 ]] && grep -q "writable by group or others" <<<"$out_y2u"; then
   pass "(y2) rc up --dry-run refuses it too"
 else
   fail "(y2) rc up --dry-run (exit=$rc_y2u) did not refuse a 0777 secrets dir: $out_y2u"
@@ -670,7 +670,7 @@ sed -i.bak 's/^secrets:$/secrets: 5/; /^  ALPHA_KEY:$/,/^      - "api.example.co
 rm -f "${CONF_Y3}.bak"
 out_y3=$(HOME="$HOME_Y3" XDG_CONFIG_HOME="${HOME_Y3}/.config" RC_CAGE_CONF="$CONF_Y3" bash "$RC" auth 2>&1)
 rc_y3=$?
-if [[ $rc_y3 -ne 0 ]] && echo "$out_y3" | grep -q "Cannot read secrets"; then
+if [[ $rc_y3 -ne 0 ]] && grep -q "Cannot read secrets" <<<"$out_y3"; then
   pass "(y3) rc auth fails closed on an unusable secrets block"
 else
   fail "(y3) rc auth (exit=$rc_y3) did not fail closed: $out_y3"
@@ -679,7 +679,7 @@ CALL_LOG_Y3=$(mktemp /tmp/rc-auth-secret-calllog-XXXXXX)
 FAKE_BIN_Y3=$(fake_runtime_bin "$CALL_LOG_Y3")
 out_y3u=$(HOME="$HOME_Y3" XDG_CONFIG_HOME="${HOME_Y3}/.config" RC_CAGE_CONF="$CONF_Y3" PATH="${FAKE_BIN_Y3}:${PATH}" bash "$RC" up --dry-run "$PROJ_Y3" 2>&1)
 rc_y3u=$?
-if [[ $rc_y3u -ne 0 ]] && echo "$out_y3u" | grep -q "Cannot read secrets" && ! echo "$out_y3u" | grep -q '^Would run: msb create'; then
+if [[ $rc_y3u -ne 0 ]] && grep -q "Cannot read secrets" <<<"$out_y3u" && ! grep -q '^Would run: msb create' <<<"$out_y3u"; then
   pass "(y3) rc up --dry-run fails closed on it too"
 else
   fail "(y3) rc up --dry-run (exit=$rc_y3u) did not fail closed: $out_y3u"
@@ -687,7 +687,7 @@ fi
 CONF_Y3B=$(_one_secret_conf "$HOME_Y3" "$PROJ_Y3" ALPHA_KEY)
 _write_secret "$HOME_Y3" ALPHA_KEY 000 "alpha-value"
 out_y3b=$(HOME="$HOME_Y3" XDG_CONFIG_HOME="${HOME_Y3}/.config" RC_CAGE_CONF="$CONF_Y3B" bash "$RC" auth 2>&1)
-if echo "$out_y3b" | grep -q "is mode 0000, not 0600"; then
+if grep -q "is mode 0000, not 0600" <<<"$out_y3b"; then
   pass "(y3) mode 000 is printed as 0000"
 else
   fail "(y3) mode 000 not formatted as 0000: $out_y3b"
@@ -706,27 +706,27 @@ _one_secret_conf "$HOME_Y4" "$PROJ_Y4" ALPHA_KEY >/dev/null
 mv "${HOME_Y4}/cage.yaml" "${HOME_Y4}/.config/rip-cage/projects/${NAME_Y4}.yaml"
 # No ALPHA_KEY file: a hit on the project config is a refusal naming ALPHA_KEY.
 out_y4=$(cd "$HOME_Y4" && HOME="$HOME_Y4" XDG_CONFIG_HOME="${HOME_Y4}/.config" bash "$RC" auth link 2>&1)
-if echo "$out_y4" | grep -q "Secret ALPHA_KEY" && ! echo "$out_y4" | grep -q "no project config yet"; then
+if grep -q "Secret ALPHA_KEY" <<<"$out_y4" && ! grep -q "no project config yet" <<<"$out_y4"; then
   pass "(y4) rc auth <symlink-to-project> resolves the project's config by its real path"
 else
   fail "(y4) rc auth <symlink> did not resolve the project config: $out_y4"
 fi
 mkdir -p "${PROJ_Y4}/sub"
 out_y4s=$(cd "${PROJ_Y4}/sub" && HOME="$HOME_Y4" XDG_CONFIG_HOME="${HOME_Y4}/.config" bash "$RC" auth 2>&1)
-if echo "$out_y4s" | grep -q "no project config yet"; then
+if grep -q "no project config yet" <<<"$out_y4s"; then
   pass "(y4) from a subdirectory the cage name differs, exactly as rc up derives it (no project config -> template)"
 else
   fail "(y4) subdirectory did not behave like rc up: $out_y4s"
 fi
 out_y4c=$(cd "$HOME_Y4" && HOME="$HOME_Y4" XDG_CONFIG_HOME="${HOME_Y4}/.config" bash "$RC" auth --conf "${HOME_Y4}/.config/rip-cage/projects/${NAME_Y4}.yaml" 2>&1)
-if echo "$out_y4c" | grep -q "Secret ALPHA_KEY"; then
+if grep -q "Secret ALPHA_KEY" <<<"$out_y4c"; then
   pass "(y4) rc auth --conf FILE reads that file"
 else
   fail "(y4) --conf not honoured: $out_y4c"
 fi
 out_y4m=$(HOME="$HOME_Y4" XDG_CONFIG_HOME="${HOME_Y4}/.config" bash "$RC" auth --conf "${HOME_Y4}/nope.yaml" 2>&1)
 rc_y4m=$?
-if [[ $rc_y4m -ne 0 ]] && echo "$out_y4m" | grep -q "no cage config at" && ! echo "$out_y4m" | grep -q "no project config yet"; then
+if [[ $rc_y4m -ne 0 ]] && grep -q "no cage config at" <<<"$out_y4m" && ! grep -q "no project config yet" <<<"$out_y4m"; then
   pass "(y4) an explicit --conf that is missing is an error, never the template fallback"
 else
   fail "(y4) missing --conf (exit=$rc_y4m): $out_y4m"
@@ -735,7 +735,7 @@ fi
 HOME_Y5=$(_fresh_home)
 out_y5=$(HOME="$HOME_Y5" XDG_CONFIG_HOME="${HOME_Y5}/.config" bash "$RC" auth 2>&1)
 rc_y5=$?
-if [[ $rc_y5 -ne 0 ]] && [[ "$(echo "$out_y5" | grep -c "no project config yet; checking the shipped template's secrets")" == "1" ]] && echo "$out_y5" | grep -q "Secret CCTOK: no file"; then
+if [[ $rc_y5 -ne 0 ]] && [[ "$(echo "$out_y5" | grep -c "no project config yet; checking the shipped template's secrets")" == "1" ]] && grep -q "Secret CCTOK: no file" <<<"$out_y5"; then
   pass "(y4) no project config: checks the shipped template's secrets and says so once"
 else
   fail "(y4) template fallback (exit=$rc_y5): $out_y5"
@@ -832,12 +832,12 @@ if [[ $rc_j -ne 0 ]]; then
 else
   fail "(j) rc up exited 0 despite mounting the secrets dir's parent (dir exists): $out_j"
 fi
-if echo "$out_j" | grep -qF "${HOME_J}/.config/rip-cage/secrets"; then
+if grep -qF "${HOME_J}/.config/rip-cage/secrets" <<<"$out_j"; then
   pass "(j) the refusal names the secrets dir"
 else
   fail "(j) the refusal did not name the secrets dir: $out_j"
 fi
-if echo "$out_j" | grep -q '"code":"SECRETS_DIR_INSIDE_MOUNT"' || echo "$out_j" | grep -q 'SECRETS_DIR_INSIDE_MOUNT'; then
+if grep -q '"code":"SECRETS_DIR_INSIDE_MOUNT"' <<<"$out_j" || grep -q 'SECRETS_DIR_INSIDE_MOUNT' <<<"$out_j"; then
   pass "(j) the JSON error carries its own SECRETS_DIR_INSIDE_MOUNT code"
 else
   fail "(j) the JSON error did not carry SECRETS_DIR_INSIDE_MOUNT: $out_j"
@@ -868,12 +868,12 @@ argv_line_j2=$(printf '%s\n' "$out_j2" | grep '^Would run: msb create' || true)
 # call (msb would fail the boot naming only a hash), so rc up no longer reaches
 # argv assembly here; what the existence rule still guarantees is that the
 # refusal is NOT the secrets-dir one.
-if [[ $rc_j2 -ne 0 && -z "$argv_line_j2" ]] && echo "$out_j2" | grep -q "host source does not exist"; then
+if [[ $rc_j2 -ne 0 && -z "$argv_line_j2" ]] && grep -q "host source does not exist" <<<"$out_j2"; then
   pass "(j2) rc up refuses the absent source as an absent source"
 else
   fail "(j2) expected the absent-source refusal (exit=$rc_j2): $out_j2"
 fi
-if echo "$out_j2" | grep -q "SECRETS_DIR_INSIDE_MOUNT"; then
+if grep -q "SECRETS_DIR_INSIDE_MOUNT" <<<"$out_j2"; then
   fail "(j2) the secrets-dir refusal fired despite the directory not existing: $out_j2"
 else
   pass "(j2) no secrets-dir refusal when the directory does not exist"
@@ -923,7 +923,7 @@ if [[ $rc_k -eq 0 ]]; then
 else
   fail "(k) rc up with an unrelated mount was refused: $out_k"
 fi
-if echo "$out_k" | grep -qi "secrets"; then
+if grep -qi "secrets" <<<"$out_k"; then
   fail "(k) an unrelated mount unexpectedly triggered the secrets-dir refusal wording: $out_k"
 else
   pass "(k) no secrets-dir refusal wording on an unrelated mount"
@@ -957,14 +957,14 @@ if [[ $rc_l -eq 0 && -n "$argv_line_l" ]]; then
 else
   fail "(l) rc up --dry-run did not reach argv assembly (exit=$rc_l): $out_l"
 fi
-if printf '%s\n' "$argv_line_l" | grep -qF "${HOME_L}/.config"; then
+if grep -qF "${HOME_L}/.config" <<<"$argv_line_l"; then
   fail "(l) the msb create argv carries a ~/.config path: $argv_line_l"
 else
   pass "(l) the msb create argv carries no ~/.config mount (rc adds no symlink parent)"
 fi
-if printf '%s\n' "$out_l" | grep -qE "^  - \"${HOME_L}/\.config:"; then
+if grep -qE "^  - \"${HOME_L}/\.config:" <<<"$out_l"; then
   fail "(l) the suggested row mounts the parent that holds the secrets dir: $out_l"
-elif printf '%s\n' "$out_l" | grep -qxF "  - \"${HOME_L}/.config/skill-target:${HOME_L}/.config/skill-target:ro\"  # symlink skills/my-skill -> ${HOME_L}/.config/skill-target"; then
+elif grep -qxF "  - \"${HOME_L}/.config/skill-target:${HOME_L}/.config/skill-target:ro\"  # symlink skills/my-skill -> ${HOME_L}/.config/skill-target" <<<"$out_l"; then
   pass "(l) the suggested row narrows to the target alone, never the parent holding the secrets dir"
 else
   fail "(l) no narrowed suggestion in the output: $out_l"
@@ -999,12 +999,12 @@ if [[ $rc_l2 -eq 0 && -n "$argv_line_l2" ]]; then
 else
   fail "(l2) rc up --dry-run did not reach argv assembly (exit=$rc_l2): $out_l2"
 fi
-if printf '%s\n' "$out_l2" | grep -qxF "  - \"${HOME_L2}/code/skill-src:${HOME_L2}/code/skill-src:ro\"  # symlink skills/my-skill -> ${HOME_L2}/code/skill-src/skill-target"; then
+if grep -qxF "  - \"${HOME_L2}/code/skill-src:${HOME_L2}/code/skill-src:ro\"  # symlink skills/my-skill -> ${HOME_L2}/code/skill-src/skill-target" <<<"$out_l2"; then
   pass "(l2) the suggested row is the target's parent, same path"
 else
   fail "(l2) the parent row was not suggested: $out_l2"
 fi
-if printf '%s\n' "$argv_line_l2" | grep -qF "${HOME_L2}/code/skill-src"; then
+if grep -qF "${HOME_L2}/code/skill-src" <<<"$argv_line_l2"; then
   fail "(l2) rc itself added the symlink parent to the msb create argv: $argv_line_l2"
 else
   pass "(l2) rc adds no symlink-parent mount to the msb create argv"
@@ -1029,12 +1029,12 @@ out_m=$(HOME="$HOME_M" XDG_CONFIG_HOME="${HOME_M}/.config" RC_CAGE_CONF="$CONF_M
 argv_line_m=$(printf '%s\n' "$out_m" | grep '^Would run: msb create' || true)
 if [[ -z "$argv_line_m" ]]; then
   fail "(m) rc up --dry-run did not reach argv assembly: $out_m"
-elif printf '%s\n' "$argv_line_m" | grep -q '/workspace/.git-main'; then
+elif grep -q '/workspace/.git-main' <<<"$argv_line_m"; then
   fail "(m) the msb create argv carries the worktree mount over the secrets dir: $argv_line_m"
 else
   pass "(m) the msb create argv carries NO /workspace/.git-main mount"
 fi
-if echo "$out_m" | grep -q "skipping worktree mount"; then
+if grep -q "skipping worktree mount" <<<"$out_m"; then
   pass "(m) stderr names the skipped worktree mount"
 else
   fail "(m) stderr did not carry the worktree skip warning: $out_m"

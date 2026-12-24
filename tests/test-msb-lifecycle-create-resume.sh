@@ -116,7 +116,7 @@ echo "=== PF: unset credential source_env -> rc up fails loud, no sandbox create
 unset RJ68_LIFECYCLE_TOKEN 2>/dev/null || true
 PF_OUT=$(run_rc_up 2>&1)
 PF_RC=$?
-if [[ "$PF_RC" -ne 0 ]] && echo "$PF_OUT" | grep -q "RJ68_LIFECYCLE_TOKEN"; then
+if [[ "$PF_RC" -ne 0 ]] && grep -q "RJ68_LIFECYCLE_TOKEN" <<<"$PF_OUT"; then
   pass "PF: rc up fails non-zero, naming RJ68_LIFECYCLE_TOKEN"
 else
   fail "PF: expected non-zero exit naming the var" "rc=$PF_RC out='$PF_OUT'"
@@ -210,7 +210,7 @@ fi
 # The real effect: commit INSIDE the resumed cage, read the author back.
 msb exec -w /workspace "$CAGE_NAME" -- git commit --allow-empty -m "post-resume commit" >/dev/null 2>&1
 RES_AUTHOR=$(msb exec -w /workspace "$CAGE_NAME" -- git log -1 --format='%an <%ae>' 2>/dev/null)
-if echo "$RES_AUTHOR" | grep -qF "Lifecycle Test Host" && echo "$RES_AUTHOR" | grep -qF "lifecycle-test-host@example.invalid"; then
+if grep -qF "Lifecycle Test Host" <<<"$RES_AUTHOR" && grep -qF "lifecycle-test-host@example.invalid" <<<"$RES_AUTHOR"; then
   pass "RES: post-resume in-guest commit carries the correct re-established identity: '${RES_AUTHOR}'"
 else
   fail "RES: post-resume commit author does not match the expected re-established identity" "got '${RES_AUTHOR}'"

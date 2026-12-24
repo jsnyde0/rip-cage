@@ -662,7 +662,7 @@ _git_commit_out=$(msb exec \
   zsh -ic "cd $GIT_TEST_DIR && git commit -m 'test-commit-from-agent'; echo GIT_COMMIT_DONE_$$" 2>&1)
 
 _commit_landed=false
-if echo "$_git_commit_out" | grep -q "GIT_COMMIT_DONE_$$"; then
+if grep -q "GIT_COMMIT_DONE_$$" <<<"$_git_commit_out"; then
   _commit_landed=true
 fi
 
@@ -965,7 +965,7 @@ _mux_herdr_live_out=$(msb exec \
   "$CONTAINER" -- \
   zsh -ic "${CLAUDE_BIN} --version > /dev/null 2>&1; echo MUX_HERDR_LIVE_DONE_$$" 2>&1)
 
-if ! echo "$_mux_herdr_live_out" | grep -q "MUX_HERDR_LIVE_DONE_$$"; then
+if ! grep -q "MUX_HERDR_LIVE_DONE_$$" <<<"$_mux_herdr_live_out"; then
   fail "Step 7b: sentinel not detected — zsh -ic (zshrc sourcing) failed" "$(echo "$_mux_herdr_live_out" | head -5)"
 elif cexec test -f "${MUX_TEST_BASE}/${MUX_HERDR_LIVE_SESSION}/.claude.json"; then
   pass "Step 7b: zsh -ic with RC_SESSION_NAME injected → CLAUDE_CONFIG_DIR=~/.claude-sessions/${MUX_HERDR_LIVE_SESSION} (wrapper-derived from RC_SESSION_NAME)"

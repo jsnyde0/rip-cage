@@ -183,13 +183,13 @@ ID_B="sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 t1_out="$(_run_probe "$ID_A" "$ID_B")"
 t1_exit="$(printf '%s\n' "$t1_out" | grep -E '^EXIT=' | tail -1 | cut -d= -f2)"
 
-if printf '%s\n' "$t1_out" | grep -q '^MOVED: rip-cage:latest'; then
+if grep -q '^MOVED: rip-cage:latest' <<<"$t1_out"; then
   pass "T1a run-host.sh prints the MOVED line when the image digest moves mid-run"
 else
   fail "T1a run-host.sh prints the MOVED line when the image digest moves mid-run" "$t1_out"
 fi
 
-if printf '%s\n' "$t1_out" | grep -q "$ID_A" && printf '%s\n' "$t1_out" | grep -q "$ID_B"; then
+if grep -q "$ID_A" <<<"$t1_out" && grep -q "$ID_B" <<<"$t1_out"; then
   pass "T1b MOVED line names both the start and end image digests"
 else
   fail "T1b MOVED line names both the start and end image digests" "$t1_out"
@@ -210,7 +210,7 @@ ID_SAME="sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 t2_out="$(_run_probe "$ID_SAME" "$ID_SAME")"
 t2_exit="$(printf '%s\n' "$t2_out" | grep -E '^EXIT=' | tail -1 | cut -d= -f2)"
 
-if printf '%s\n' "$t2_out" | grep -q '^MOVED: rip-cage:latest'; then
+if grep -q '^MOVED: rip-cage:latest' <<<"$t2_out"; then
   fail "T2a negative control: no MOVED line when the image digest does not move" "$t2_out"
 else
   pass "T2a negative control: no MOVED line when the image digest does not move"

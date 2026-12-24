@@ -124,7 +124,7 @@ NOENGINE_PATTERNS=(
 )
 NOENGINE_CLEAN=1
 for pat in "${NOENGINE_PATTERNS[@]}"; do
-  if echo "$DOCTOR_OUT" | grep -qiF "$pat"; then
+  if grep -qiF "$pat" <<<"$DOCTOR_OUT"; then
     NOENGINE_CLEAN=0
     fail "NOENGINE: doctor output references retired surface '${pat}'" "$DOCTOR_OUT"
   fi
@@ -136,7 +136,7 @@ fi
 echo ""
 echo "=== POSTURE: the new posture probe reports real, non-placeholder content ==="
 POSTURE_TEXT=$(echo "$DOCTOR_OUT" | jq -r '.probes.posture' 2>/dev/null)
-if echo "$POSTURE_TEXT" | grep -q "net-default=deny"; then
+if grep -q "net-default=deny" <<<"$POSTURE_TEXT"; then
   pass "POSTURE: posture probe reports net-default=deny"
 else
   fail "POSTURE: expected net-default=deny in the posture summary" "$POSTURE_TEXT"
@@ -150,7 +150,7 @@ if [[ "$OBSERVED_ALLOW_RULES" == "$EXPECTED_ALLOW_RULES" ]]; then
 else
   fail "POSTURE: expected exactly ${EXPECTED_ALLOW_RULES} allow-rule(s) (the fixture declares ${#CONF_HOSTS[@]} hosts), observed '${OBSERVED_ALLOW_RULES}'" "$POSTURE_TEXT"
 fi
-if echo "$POSTURE_TEXT" | grep -q "denied-doctor-probe.example.invalid"; then
+if grep -q "denied-doctor-probe.example.invalid" <<<"$POSTURE_TEXT"; then
   pass "POSTURE: the real triggered denial's domain appears in the doctor posture probe"
 else
   fail "POSTURE: expected the triggered denial's domain in the posture probe" "$POSTURE_TEXT"

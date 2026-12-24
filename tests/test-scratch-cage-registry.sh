@@ -269,7 +269,7 @@ t5_out=$(
   bash "${PI_ROOT}/tests/test-pi-install.sh" 2>&1
 ) || t5_rc=$?
 
-if echo "$t5_out" | grep -q "SKIP: no harness-created running cage"; then
+if grep -q "SKIP: no harness-created running cage" <<<"$t5_out"; then
   pass "T5: Tests 3/4 SKIP rather than assert against a cage the suite did not create"
 else
   fail "T5: expected the scoped SKIP line" "$t5_out"
@@ -305,7 +305,7 @@ t6_out=$(
   bash "${PI_ROOT}/tests/test-pi-install.sh" 2>&1
 ) || t6_rc=$?
 
-if echo "$t6_out" | grep -q "SKIP: no harness-created running cage"; then
+if grep -q "SKIP: no harness-created running cage" <<<"$t6_out"; then
   fail "T6: a registered running cage must NOT be skipped — T5 would be vacuous" "$t6_out"
 else
   pass "T6: a registered running cage is selected (so T5's SKIP is a real discrimination)"
@@ -386,7 +386,7 @@ if grep -qxF "T-tmp.stranded" "$REG7"; then
 else
   pass "T7b: the destroyed name is gone from the registry"
 fi
-if echo "$t7_out" | grep -q "T-tmp.stranded"; then
+if grep -q "T-tmp.stranded" <<<"$t7_out"; then
   pass "T7c: the sweep names what it destroyed"
 else
   fail "T7c: the sweep destroyed a cage without saying so" "$t7_out"
@@ -404,7 +404,7 @@ if grep -qF "destroy" "$LOG8"; then
 else
   pass "T8: no destroy call of any kind was made"
 fi
-if echo "$t8_out" | grep -qi "refus" && echo "$t8_out" | grep -q "code-personal"; then
+if grep -qi "refus" <<<"$t8_out" && grep -q "code-personal" <<<"$t8_out"; then
   pass "T8b: the refusal is logged and names the offending entry"
 else
   fail "T8b: expected a logged refusal naming code-personal" "$t8_out"
@@ -432,7 +432,7 @@ if [[ -s "$REG9" ]]; then
 else
   pass "T9b: the stale entry is dropped"
 fi
-if echo "$t9_out" | grep -q "T-tmp.gone"; then
+if grep -q "T-tmp.gone" <<<"$t9_out"; then
   fail "T9c: dropping a stale entry must be SILENT — every run would cry wolf" "$t9_out"
 else
   pass "T9c: the drop is silent"
@@ -467,7 +467,7 @@ fi
 # The pass that DID destroy two cages must still have said no to the third.
 # This is what makes T8 a control rather than a coincidence: same code path,
 # same run, one name destroyed and one refused.
-if echo "$t10_out" | grep -qi "refus" && echo "$t10_out" | grep -q "code-personal"; then
+if grep -qi "refus" <<<"$t10_out" && grep -q "code-personal" <<<"$t10_out"; then
   pass "T10c: the same pass that destroyed two cages refused the foreign one out loud"
 else
   fail "T10c: expected a refusal naming code-personal in the mixed pass" "$t10_out"
@@ -493,7 +493,7 @@ fi
 # T11a/T11b above are "nothing happened" assertions, which a missing sweep
 # would also satisfy. This one is not: it requires the sweep to have run and
 # to have said NO to each name by name.
-if echo "$t11_out" | grep -q "evil-T-tmp.x" && echo "$t11_out" | grep -q "not-rc-t-y"; then
+if grep -q "evil-T-tmp.x" <<<"$t11_out" && grep -q "not-rc-t-y" <<<"$t11_out"; then
   pass "T11c: the sweep actually ran and refused each name out loud"
 else
   fail "T11c: expected a refusal naming each entry" "$t11_out"
@@ -531,12 +531,12 @@ t13_out=$(
     echo "CALLER-SURVIVED"
   ' 2>&1
 ) || t13_rc=$?
-if echo "$t13_out" | grep -q "CALLER-SURVIVED" && [[ "$t13_rc" -eq 0 ]]; then
+if grep -q "CALLER-SURVIVED" <<<"$t13_out" && [[ "$t13_rc" -eq 0 ]]; then
   pass "T13: a failed destroy never aborts the strict-mode caller"
 else
   fail "T13: the set -e caller died on a failed destroy (exit ${t13_rc})" "$t13_out"
 fi
-if echo "$t13_out" | grep -q "T-tmp.wontdie"; then
+if grep -q "T-tmp.wontdie" <<<"$t13_out"; then
   pass "T13b: the failure is named out loud"
 else
   fail "T13b: a cage leaked without a word on stderr" "$t13_out"

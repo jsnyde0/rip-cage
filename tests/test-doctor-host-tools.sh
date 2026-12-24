@@ -332,9 +332,9 @@ printf '%s\n' '{"ok":true,"result":{"tools":{"demo":{"go":{"timeout":30,"slots":
 run_rc test "$NAME"
 has "T2 list differs from tools.json: FAIL, count-only" "FAIL  [0] host-tools: list does not match the running gatekeeper's declaration — list has 1 tool(s)/2 verb(s), loaded has 1 tool(s)/2 verb(s) (names withheld"
 if [[ "$EX" -ne 0 ]]; then pass "T2 exit non-zero"; else fail "T2 exit was 0"; fi
-if printf '%s\n' "$OUT" | grep -Eqw 'demo|go|peek|extra'; then fail "T2 a declared name leaked into rc test's output"; echo "$OUT"; else pass "T2 no declared name in rc test's output"; fi
+if grep -Eqw 'demo|go|peek|extra' <<<"$OUT"; then fail "T2 a declared name leaked into rc test's output"; echo "$OUT"; else pass "T2 no declared name in rc test's output"; fi
 run_rc --output json test "$NAME"
-if printf '%s\n' "$OUT" | grep -Eqw 'demo|go|peek|extra'; then fail "T2 a declared name leaked into rc test's JSON"; else pass "T2 no declared name in rc test's JSON"; fi
+if grep -Eqw 'demo|go|peek|extra' <<<"$OUT"; then fail "T2 a declared name leaked into rc test's JSON"; else pass "T2 no declared name in rc test's JSON"; fi
 jeq "T2 json: the comparison is a failing parsed check" '[.checks[] | select(.name | startswith("host-tools: list does not match")) | .status]' '["fail"]'
 printf '%s\n' "$LIST_OK" > "$FAKE_LIST_FILE"
 

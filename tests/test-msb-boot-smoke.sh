@@ -196,7 +196,7 @@ if [[ -z "$B3_OUT" ]]; then
 else
   fail "B3b: expected empty stdout (no in-guest effect), got real output" "'${B3_OUT}'"
 fi
-if echo "$B3_ERR" | grep -qi "not cached"; then
+if grep -qi "not cached" <<<"$B3_ERR"; then
   pass "B3c: stderr names LOCAL image-cache absence ('not cached'), not a registry/pull artifact: '${B3_ERR}'"
 else
   fail "B3c: expected stderr to name local image-cache absence ('not cached')" "$B3_ERR"
@@ -208,7 +208,7 @@ fi
 # failure mode (confirmed live, side-by-side) are "registry error" and "not
 # authorized" -- neither appears in the "image not cached" local-absence
 # message.
-if echo "$B3_ERR" | grep -qiE "registry error|not authorized"; then
+if grep -qiE "registry error|not authorized" <<<"$B3_ERR"; then
   fail "B3d: stderr references a registry-pull-attempt outcome ('registry error'/'not authorized') -- proves the wrong proposition, the exact defect this control was fixed to avoid" "$B3_ERR"
 else
   pass "B3d: stderr shows no registry-pull-attempt signature ('registry error'/'not authorized') -- the failure is local-cache-absence, not a namespace-collision-fragile registry artifact"

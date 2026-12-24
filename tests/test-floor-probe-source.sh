@@ -159,13 +159,13 @@ t_pass() {
   else fail "$1 should pass${2:+ ($2)}: $(printf '%s' "$OUT" | grep -F "floor: $1")"; fi
 }
 t_fail() {
-  if has FAIL "$1" "${2:-}" && printf '%s\n' "$OUT" | grep -qF "FAIL: floor: $1" && [ "$RC" -eq 1 ]; then
+  if has FAIL "$1" "${2:-}" && grep -qF "FAIL: floor: $1" <<<"$OUT" && [ "$RC" -eq 1 ]; then
     pass "$1 fails${2:+ ($2)}"
   else fail "$1 should fail, exit 1${2:+ ($2)}; rc=$RC: $(printf '%s' "$OUT" | grep -F "floor: $1")"; fi
 }
-t_absent() { if printf '%s\n' "$OUT" | grep -qF "floor: $1"; then fail "$1 should produce no line"; else pass "$1 produces no line"; fi; }
+t_absent() { if grep -qF "floor: $1" <<<"$OUT"; then fail "$1 should produce no line"; else pass "$1 produces no line"; fi; }
 t_rc() { if [ "$RC" -eq "$1" ]; then pass "$2: exit $1"; else fail "$2: exit $RC, expected $1"; fi; }
-t_has() { if printf '%s\n' "$OUT" | grep -qF -- "$1"; then pass "$2"; else fail "$2 (missing: $1)"; fi; }
+t_has() { if grep -qF -- "$1" <<<"$OUT"; then pass "$2"; else fail "$2 (missing: $1)"; fi; }
 
 # --- preflight: can the stub root be built here at all? ---------------------
 mk; run_probe

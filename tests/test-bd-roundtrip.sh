@@ -69,7 +69,7 @@ fi
 
 # 4. bd show reflects in_progress status (matches 'in_progress' text or ◐ symbol)
 show_out=$(bd show "$issue_id" 2>&1 || true)
-if echo "$show_out" | grep -qiE 'in[_ -]?progress'; then
+if grep -qiE 'in[_ -]?progress' <<<"$show_out"; then
     check "bd show reflects in_progress" "pass"
 else
     check "bd show reflects in_progress" "fail" "status line: $(echo "$show_out" | head -1)"

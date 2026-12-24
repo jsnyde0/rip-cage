@@ -27,7 +27,7 @@ fi
 echo ""
 echo "=== Test 2: Usage text documents --output json ==="
 usage_output=$("$RC" 2>&1 || true)
-if echo "$usage_output" | grep -q "\-\-output"; then
+if grep -q "\-\-output" <<<"$usage_output"; then
   pass "usage mentions --output"
 else
   fail "usage does not mention --output"
@@ -45,7 +45,7 @@ fi
 echo ""
 echo "=== Test 5: --output without json argument errors ==="
 bad_output=$("$RC" --output foo doctor 2>&1) || true
-if echo "$bad_output" | grep -qi "error\|requires"; then
+if grep -qi "error\|requires" <<<"$bad_output"; then
   pass "--output foo produces error"
 else
   fail "--output foo did not produce error. Got: $bad_output"
@@ -140,7 +140,7 @@ FAKEEOF
 chmod +x "$_T9_FAKE_BIN/docker"
 build_stderr=$(PATH="$_T9_FAKE_BIN:$PATH" "$RC" --output json build 2>&1 1>/dev/null) || true
 # In JSON mode, "Building..." should appear on stderr
-if echo "$build_stderr" | grep -q "Building"; then
+if grep -q "Building" <<<"$build_stderr"; then
   pass "log message goes to stderr in JSON mode"
 else
   # Docker may not be running, so build may fail, but the log should still appear

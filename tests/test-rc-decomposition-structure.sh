@@ -823,7 +823,7 @@ _symlink_up_out=$(cd "$_unrelated_cwd" \
      XDG_CONFIG_HOME="${_unrelated_cwd}/.config" \
      RC_CAGE_CONF="${_unrelated_cwd}/cage.yaml" \
      "${_scratch_bin}/rc" up --dry-run "$_g2_proj" 2>&1)
-if printf '%s\n' "$_symlink_up_out" | grep -q '^Would run: msb create'; then
+if grep -q '^Would run: msb create' <<<"$_symlink_up_out"; then
   pass "(g2)" "rc up --dry-run (reads share/rip-cage/protected-paths + cage/ + manifest/ via SCRIPT_DIR) works through a libexec symlink from an unrelated cwd"
 else
   fail "(g2)" "rc up --dry-run failed through the libexec symlink from an unrelated cwd" "output=${_symlink_up_out}"
@@ -1272,7 +1272,7 @@ for _l_file in "${_l_files[@]}"; do
     [[ -n "$_l_lineno" ]] || continue
     _l_body=$(sed -n "${_l_lineno},$(( _l_lineno + _l_window ))p" "$_l_file")
     # A bare `read` call, not a `... | read` pipe-loop header.
-    if printf '%s\n' "$_l_body" | grep -qE "$_L_READ_RE"; then
+    if grep -qE "$_L_READ_RE" <<<"$_l_body"; then
       _l_offenders="${_l_offenders} $(basename "$_l_file"):${_l_lineno}"
     fi
   done < <(grep -nE '\[\[[^]]*-t[[:space:]]+[01]' "$_l_file" || true)
@@ -1302,7 +1302,7 @@ _l_canary_hit=0
 while IFS=: read -r _l_lineno _l_text; do
   [[ -n "$_l_lineno" ]] || continue
   _l_body=$(sed -n "${_l_lineno},$(( _l_lineno + _l_window ))p" "${_l_canary_dir}/canary.sh")
-  if printf '%s\n' "$_l_body" | grep -qE "$_L_READ_RE"; then
+  if grep -qE "$_L_READ_RE" <<<"$_l_body"; then
     _l_canary_hit=1
   fi
 done < <(grep -nE '\[\[[^]]*-t[[:space:]]+[01]' "${_l_canary_dir}/canary.sh" || true)
@@ -1330,7 +1330,7 @@ _l_pipe_hit=0
 while IFS=: read -r _l_lineno _l_text; do
   [[ -n "$_l_lineno" ]] || continue
   _l_body=$(sed -n "${_l_lineno},$(( _l_lineno + _l_window ))p" "${_l_pipe_dir}/pipe.sh")
-  if printf '%s\n' "$_l_body" | grep -qE "$_L_READ_RE"; then
+  if grep -qE "$_L_READ_RE" <<<"$_l_body"; then
     _l_pipe_hit=1
   fi
 done < <(grep -nE '\[\[[^]]*-t[[:space:]]+[01]' "${_l_pipe_dir}/pipe.sh" || true)
@@ -1361,7 +1361,7 @@ _m_offenders=""
 while IFS=: read -r _m_file _m_lineno _m_text; do
   [[ -n "$_m_lineno" ]] || continue
   [[ "$(basename "$_m_file")" == test-rc-decomposition-structure.sh ]] && continue
-  if printf '%s\n' "${_m_text%%#*}" | grep -qE "$_M_RE"; then
+  if grep -qE "$_M_RE" <<<"${_m_text%%#*}"; then
     _m_offenders="${_m_offenders}$(basename "$_m_file"):${_m_lineno} "
   fi
 done < <(grep -nE "$_M_RE" "$RC" "${REPO_ROOT}"/cli/*.sh "${REPO_ROOT}"/cli/lib/*.sh \
@@ -1375,7 +1375,7 @@ fi
 
 # NEGATIVE CONTROL: the matcher must fire on the shape that broke CI.
 # shellcheck disable=SC2016 # literal fixture text: the single quotes must not expand
-if printf '%s\n' 'T=$(mktemp -d /private/tmp/rc-x-XXXXXX)' | grep -qE "$_M_RE"; then
+if grep -qE "$_M_RE" <<<'T=$(mktemp -d /private/tmp/rc-x-XXXXXX)'; then
   pass "(m2)" "the matcher fires on a planted /private/tmp template -- (m) is not vacuous"
 else
   fail "(m2)" "the matcher did NOT fire on a planted /private/tmp template -- (m) proves nothing" "canary missed"

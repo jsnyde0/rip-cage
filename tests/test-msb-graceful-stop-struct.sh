@@ -90,11 +90,11 @@ else
     # stopping the cage's host-tool gatekeeper. It can only exit before the
     # remove, never skip the stop. Exactly this text; anything else counts.
     # shellcheck disable=SC2016  # the pattern matches a literal "$name"
-    while [[ "$_r12_prev_lineno" -gt 1 ]] && echo "$_r12_prev_line" | grep -qxE '[[:space:]]*_up_host_tools_stop "\$name" \|\| exit 1'; do
+    while [[ "$_r12_prev_lineno" -gt 1 ]] && grep -qxE '[[:space:]]*_up_host_tools_stop "\$name" \|\| exit 1' <<<"$_r12_prev_line"; do
       _r12_prev_lineno=$((_r12_prev_lineno - 1))
       _r12_prev_line=$(echo "$_R12_UP_CODE_LINES" | sed -n "${_r12_prev_lineno}p")
     done
-    if ! echo "$_r12_prev_line" | grep -qE '^[[:space:]]*_msb_stop_graceful([[:space:]]|$)'; then
+    if ! grep -qE '^[[:space:]]*_msb_stop_graceful([[:space:]]|$)' <<<"$_r12_prev_line"; then
       _r12_ok=false
       _r12_bad_lines="${_r12_bad_lines} line${_r12_lineno}(prev='${_r12_prev_line}')"
     fi

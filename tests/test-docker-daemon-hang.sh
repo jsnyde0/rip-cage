@@ -87,12 +87,12 @@ start=$(date +%s)
 output=$(PATH="$MSB_HANG_BIN:$PATH" "$RC" --output json destroy 2>&1 || true)
 elapsed=$(( $(date +%s) - start ))
 
-if echo "$output" | grep -q '"code":"MSB_UNREACHABLE"'; then
+if grep -q '"code":"MSB_UNREACHABLE"' <<<"$output"; then
   pass "wedged msb: JSON error code is MSB_UNREACHABLE"
 else
   fail "wedged msb: expected MSB_UNREACHABLE in JSON" "$output"
 fi
-if echo "$output" | grep -qi "unresponsive\|wedged"; then
+if grep -qi "unresponsive\|wedged" <<<"$output"; then
   pass "wedged msb: human message names the failure mode"
 else
   fail "wedged msb: message should explain wedge/unresponsive" "$output"
@@ -109,7 +109,7 @@ fi
 echo ""
 echo "=== Test 2: rc test --output json against wedged msb ==="
 output=$(PATH="$MSB_HANG_BIN:$PATH" "$RC" --output json test 2>&1 || true)
-if echo "$output" | grep -q '"code":"MSB_UNREACHABLE"'; then
+if grep -q '"code":"MSB_UNREACHABLE"' <<<"$output"; then
   pass "wedged msb (test): JSON error code is MSB_UNREACHABLE"
 else
   fail "wedged msb (test): expected MSB_UNREACHABLE" "$output"
@@ -131,7 +131,7 @@ if [[ "$daemon_line" == "Daemon:       FAIL — daemon unresponsive (no reply wi
 else
   fail "doctor --host: Daemon line should be the wedged-daemon FAIL status" "$daemon_line"
 fi
-if echo "$output" | grep -qxF "Remedy: 'orb restart' (OrbStack) or restart Docker Desktop, then retry."; then
+if grep -qxF "Remedy: 'orb restart' (OrbStack) or restart Docker Desktop, then retry." <<<"$output"; then
   pass "doctor --host: includes the docker-daemon Remedy line (cli/doctor.sh:137)"
 else
   fail "doctor --host: should include the docker-daemon Remedy line" "$output"
@@ -180,7 +180,7 @@ fi
 echo ""
 echo "=== Test 6: rc doctor --host emits diagnostic (not preflight error) ==="
 output=$(PATH="$HANG_BIN:$PATH" "$RC" doctor --host 2>&1 || true)
-if echo "$output" | grep -q "Scope:"; then
+if grep -q "Scope:" <<<"$output"; then
   pass "doctor --host: bypasses preflight, prints Scope: line"
 else
   fail "doctor --host: should bypass preflight" "$output"

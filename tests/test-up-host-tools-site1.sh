@@ -196,9 +196,9 @@ OUT=$(cd "$T/cwd" && "$RC" up --dry-run --conf "$T/link/x.yaml" "$T/ws" 2>&1); E
 if [[ "$EX" -ne 0 && "$OUT" == *"$T/real/x.tools.yaml"* ]]; then pass "D: symlinked --conf finds the sibling beside the real file"; else fail "D: symlink: ${OUT}"; fi
 rm -f "$T/real/x.tools.yaml"
 OUT=$(cd "$T/real" && "$RC" up --dry-run --conf ./x.yaml "$T/ws" 2>&1)
-if printf '%s\n' "$OUT" | grep -q -- "--conf $T/real/x.yaml"; then pass "D: relative --conf reaches the argv as the real path"; else fail "D: relative argv: ${OUT}"; fi
+if grep -q -- "--conf $T/real/x.yaml" <<<"$OUT"; then pass "D: relative --conf reaches the argv as the real path"; else fail "D: relative argv: ${OUT}"; fi
 OUT=$(cd "$T/cwd" && "$RC" up --dry-run --conf "$T/link/x.yaml" "$T/ws" 2>&1)
-if printf '%s\n' "$OUT" | grep -q -- "--conf $T/real/x.yaml"; then pass "D: symlinked --conf reaches the argv as the real path"; else fail "D: symlink argv: ${OUT}"; fi
+if grep -q -- "--conf $T/real/x.yaml" <<<"$OUT"; then pass "D: symlinked --conf reaches the argv as the real path"; else fail "D: symlink argv: ${OUT}"; fi
 # the conf-dir the predicate sees is the REAL directory
 mk_conf "$T/real/y.yaml" "$T/ws" "$T/real:/s"
 ln -sf "$T/real/y.yaml" "$T/link/y.yaml"

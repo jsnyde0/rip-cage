@@ -101,7 +101,7 @@ else
   fail "G5 cage-config has no 'Declaring host tools' section"
 fi
 for term in 'tools:' 'argv' 'slots' 'string' 'int' 'enum' 'allow_dash' 'allow_slash' 'timeout' 'returns_secret' 'HOME' '--replace' '.tools.yaml' '--conf' 'outside every mount' '32 KiB' 'allowlist'; do
-  if printf '%s\n' "$CFG_SEC" | grep -qF -- "$term"; then
+  if grep -qF -- "$term" <<<"$CFG_SEC"; then
     pass "G5 cage-config section mentions: $term"
   else
     fail "G5 cage-config section lacks: $term"
@@ -109,7 +109,7 @@ for term in 'tools:' 'argv' 'slots' 'string' 'int' 'enum' 'allow_dash' 'allow_sl
 done
 OPS_SEC="$(section "$OPS" "The host-tool line: repairs")"
 for code in 2 3 4 5; do
-  if printf '%s\n' "$OPS_SEC" | grep -qE "^\|[^|]*exit ${code}[^0-9]"; then
+  if grep -qE "^\|[^|]*exit ${code}[^0-9]" <<<"$OPS_SEC"; then
     pass "G5 cage-ops repair table has a row for exit ${code}"
   else
     fail "G5 cage-ops repair table has no row for exit ${code}"

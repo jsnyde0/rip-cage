@@ -84,12 +84,12 @@ echo "=== Test 1: Missing jq gives helpful error for --output json ==="
 # thinning (rip-cage-ely4.10). `rc doctor` sits behind the same check_jq
 # preflight arm, so the assertion is unchanged.
 output=$(PATH="$NOJQ_BIN" "$RC" doctor --output json 2>&1 || true)
-if echo "$output" | grep -qi "jq"; then
+if grep -qi "jq" <<<"$output"; then
   pass "missing jq: error mentions 'jq'"
 else
   fail "missing jq: error should mention 'jq'" "$output"
 fi
-if echo "$output" | grep -qi "install"; then
+if grep -qi "install" <<<"$output"; then
   pass "missing jq: error mentions 'install'"
 else
   fail "missing jq: error should give install instructions" "$output"
@@ -184,12 +184,12 @@ if [[ "$t2_exit" -ne 0 ]]; then
 else
   fail "2a: rc up exited 0 with RC_MULTIPLEXER naming a multiplexer no image carries" "$t2_out"
 fi
-if printf '%s\n' "$t2_out" | grep -q "rc-ely472-nosuchmux"; then
+if grep -q "rc-ely472-nosuchmux" <<<"$t2_out"; then
   pass "2a: the refusal names the requested multiplexer"
 else
   fail "2a: the refusal does not name the requested multiplexer" "$t2_out"
 fi
-if printf '%s\n' "$t2_out" | grep -q "rc build"; then
+if grep -q "rc build" <<<"$t2_out"; then
   pass "2a: the refusal names 'rc build' as the fix"
 else
   fail "2a: the refusal does not name 'rc build' as the fix" "$t2_out"
@@ -259,12 +259,12 @@ echo "=== Test 3: Docker daemon not running gives helpful error ==="
 # info` and exits loud on that failure BEFORE cmd_build ever reaches a real
 # `docker build`. This is Test 3's whole point.
 output=$(PATH="$FAKE_BIN:$PATH" "$RC" build 2>&1 || true)
-if echo "$output" | grep -qi "docker"; then
+if grep -qi "docker" <<<"$output"; then
   pass "docker not running: error mentions 'docker'"
 else
   fail "docker not running: error should mention 'docker'" "$output"
 fi
-if echo "$output" | grep -qi "running\|daemon\|start"; then
+if grep -qi "running\|daemon\|start" <<<"$output"; then
   pass "docker not running: error mentions daemon/running/start"
 else
   fail "docker not running: error should mention daemon status" "$output"
@@ -287,12 +287,12 @@ FAKEMSB
 chmod +x "$FAKE_MSB_BIN/msb"
 
 output=$(PATH="$FAKE_MSB_BIN:$PATH" "$RC" destroy 2>&1 || true)
-if echo "$output" | grep -qi "msb"; then
+if grep -qi "msb" <<<"$output"; then
   pass "msb not reachable: error mentions 'msb'"
 else
   fail "msb not reachable: error should mention 'msb'" "$output"
 fi
-if echo "$output" | grep -qi "reachable\|unresponsive"; then
+if grep -qi "reachable\|unresponsive" <<<"$output"; then
   pass "msb not reachable: error mentions reachability status"
 else
   fail "msb not reachable: error should mention reachability status" "$output"
@@ -312,7 +312,7 @@ echo "=== Test 4: Docker check runs for build; msb check runs for the msb-rewire
 # -- `docker info` exits 1, check_docker (rc:195) exits loud on that BEFORE
 # cmd_build ever reaches a real `docker build`.
 output=$(PATH="$FAKE_BIN:$PATH" "$RC" build 2>&1 || true)
-if echo "$output" | grep -qi "docker"; then
+if grep -qi "docker" <<<"$output"; then
   pass "docker check for 'rc build'"
 else
   fail "docker check for 'rc build'" "$output"
@@ -332,7 +332,7 @@ for cmd in destroy test; do
   # Exact check_msb message for a reachable-but-failing msb
   # (cli/lib/msb_runtime.sh:43; fake msb above exits 1). A bare "msb" grep also
   # matched cli/lib/container.sh's later "(is msb running?)" error.
-  if echo "$output" | grep -qF "Error: msb is not reachable (msb --version exited 1)."; then
+  if grep -qF "Error: msb is not reachable (msb --version exited 1)." <<<"$output"; then
     pass "msb check for 'rc $cmd'"
   else
     fail "msb check for 'rc $cmd'" "$output"
@@ -355,7 +355,7 @@ echo ""
 echo "=== Test 5: a verb needing neither runtime does not require docker ==="
 
 output=$(PATH="$FAKE_BIN:$PATH" "$RC" --version 2>&1 || true)
-if echo "$output" | grep -q '^rc version '; then
+if grep -q '^rc version ' <<<"$output"; then
   pass "rc --version works without docker daemon"
 else
   fail "rc --version should work without docker daemon" "$output"

@@ -168,7 +168,7 @@ done
 # NEGATIVE CONTROL: a surviving verb must NOT print usage, or the loop above
 # would pass against an `rc` that had become usage-only.
 _surv_out=$("$RC" --output json doctor --host 2>&1 || true)
-if printf '%s\n' "$_surv_out" | grep -q "^Usage: rc "; then
+if grep -q "^Usage: rc " <<<"$_surv_out"; then
   fail "a surviving verb (doctor --host) fell through to usage — Test 1b proves nothing"
 else
   pass "a surviving verb does not fall through to usage (Test 1b is not vacuous)"
@@ -216,7 +216,7 @@ chmod +x "$FAKE_DOCKER_DIR/docker"
 # build. Untagged is deliberate here — the whole point is that rc surfaces
 # docker's own failure, and no image is produced.
 docker_err_output=$(PATH="$FAKE_DOCKER_DIR:$PATH" "$RC" build 2>&1 || true)
-if echo "$docker_err_output" | grep -qi "docker"; then
+if grep -qi "docker" <<<"$docker_err_output"; then
   pass "check_docker surfaces docker error message"
 else
   fail "check_docker did not surface docker failure: $docker_err_output"
@@ -240,7 +240,7 @@ chmod +x "$FAKE_MSB_DIR/msb"
 # thinning (rip-cage-ely4.10), so the assertion moves onto destroy, which sits
 # behind the same check_msb preflight arm.
 msb_err_output=$(PATH="$FAKE_MSB_DIR:$PATH" "$RC" destroy 2>&1 || true)
-if echo "$msb_err_output" | grep -qi "msb"; then
+if grep -qi "msb" <<<"$msb_err_output"; then
   pass "check_msb surfaces msb error message for rc destroy"
 else
   fail "check_msb did not surface msb failure: $msb_err_output"
@@ -341,12 +341,12 @@ STALE_BEADS=$(mktemp -d)
 mkdir -p "${STALE_BEADS}/.beads"
 printf '65000\n' > "${STALE_BEADS}/.beads/dolt-server.port"
 stale_out=$("$RC" __bd-preflight-test "${STALE_BEADS}/.beads" "server" 2>/dev/null || true)
-if echo "$stale_out" | grep -q "FAIL \[0\] beads-host-dolt"; then
+if grep -q "FAIL \[0\] beads-host-dolt" <<<"$stale_out"; then
   pass "__bd-preflight-test stale port produces FAIL beads-host-dolt"
 else
   fail "__bd-preflight-test stale port: expected FAIL [0] beads-host-dolt, got: ${stale_out}"
 fi
-if echo "$stale_out" | grep -q "stale port"; then
+if grep -q "stale port" <<<"$stale_out"; then
   pass "__bd-preflight-test stale port detail mentions 'stale port'"
 else
   fail "__bd-preflight-test stale port: detail missing 'stale port' (got: ${stale_out})"
@@ -360,12 +360,12 @@ CORRUPT_BEADS=$(mktemp -d)
 mkdir -p "${CORRUPT_BEADS}/.beads"
 printf 'not-a-number\n' > "${CORRUPT_BEADS}/.beads/dolt-server.port"
 corrupt_out=$("$RC" __bd-preflight-test "${CORRUPT_BEADS}/.beads" "server" 2>/dev/null || true)
-if echo "$corrupt_out" | grep -q "FAIL \[0\] beads-host-dolt"; then
+if grep -q "FAIL \[0\] beads-host-dolt" <<<"$corrupt_out"; then
   pass "__bd-preflight-test corrupt port produces FAIL beads-host-dolt"
 else
   fail "__bd-preflight-test corrupt port: expected FAIL [0] beads-host-dolt, got: ${corrupt_out}"
 fi
-if echo "$corrupt_out" | grep -q "corrupt port file"; then
+if grep -q "corrupt port file" <<<"$corrupt_out"; then
   pass "__bd-preflight-test corrupt port detail mentions 'corrupt port file'"
 else
   fail "__bd-preflight-test corrupt port: detail missing 'corrupt port file' (got: ${corrupt_out})"
@@ -379,12 +379,12 @@ MISSING_BEADS=$(mktemp -d)
 mkdir -p "${MISSING_BEADS}/.beads"
 # No port file created
 missing_out=$("$RC" __bd-preflight-test "${MISSING_BEADS}/.beads" "server" 2>/dev/null || true)
-if echo "$missing_out" | grep -q "FAIL \[0\] beads-host-dolt"; then
+if grep -q "FAIL \[0\] beads-host-dolt" <<<"$missing_out"; then
   pass "__bd-preflight-test missing port produces FAIL beads-host-dolt"
 else
   fail "__bd-preflight-test missing port: expected FAIL [0] beads-host-dolt, got: ${missing_out}"
 fi
-if echo "$missing_out" | grep -q "port file missing"; then
+if grep -q "port file missing" <<<"$missing_out"; then
   pass "__bd-preflight-test missing port detail mentions 'port file missing'"
 else
   fail "__bd-preflight-test missing port: detail missing 'port file missing' (got: ${missing_out})"
@@ -437,7 +437,7 @@ else
 
   # POSITIVE ASSERTION: a stale image must route through _pull_or_build.
   # With RIP_CAGE_IMAGE_REGISTRY="" the dry-run message is "would build".
-  if echo "$stale_dry_run_output" | grep -qi "would build\|would pull"; then
+  if grep -qi "would build\|would pull" <<<"$stale_dry_run_output"; then
     pass "stale image (mismatched version label) triggers re-provisioning (sentinel: installed=${T19_INSTALLED_LABEL}, rc=${T19_CURRENT_RC_VERSION})"
   else
     fail "stale image did NOT trigger re-provisioning (output: $stale_dry_run_output)"
@@ -509,13 +509,13 @@ trap - EXIT INT TERM
 
 # When RC_VERSION is "unknown", staleness check must be skipped — dry-run
 # should NOT show "would build" / "would pull" (re-provisioning messages).
-if echo "$unknown_dry_run_output" | grep -qi "would build\|would pull"; then
+if grep -qi "would build\|would pull" <<<"$unknown_dry_run_output"; then
   fail "RC_VERSION=unknown should skip stale check but triggered re-provisioning (output: $unknown_dry_run_output)"
 else
   # POSITIVE-BRANCH SENTINEL: the ELSE branch must be REACHED (not vacuously green from a
   # swap failure). Confirm the output contains normal dry-run lines — "Would create" or
   # "Would mount" — which only appear when the staleness skip path was actually taken.
-  if echo "$unknown_dry_run_output" | grep -qi "Would create\|Would mount\|Would start"; then
+  if grep -qi "Would create\|Would mount\|Would start" <<<"$unknown_dry_run_output"; then
     pass "RC_VERSION=unknown skips staleness check — normal dry-run lines observed (branch confirmed reached)"
   else
     fail "RC_VERSION=unknown ELSE branch reached but normal dry-run output missing — swap may have silently no-oped or dry-run path broken (output: $unknown_dry_run_output)"
@@ -531,7 +531,7 @@ _next_session_slot() {
   local existing_names="$1"
   local n=2
   while true; do
-    echo "$existing_names" | grep -qxF "rip-cage-${n}" || break
+    grep -qxF "rip-cage-${n}" <<<"$existing_names" || break
     n=$((n + 1))
   done
   echo "rip-cage-${n}"
@@ -558,31 +558,31 @@ result=$(_next_session_slot "$(printf "rip-cage\nrip-cage-2")")
 echo "user-named:${result}"
 ')
 
-if echo "$next_slot_output" | grep -q "no-sessions:rip-cage-2"; then
+if grep -q "no-sessions:rip-cage-2" <<<"$next_slot_output"; then
   pass "_next_session_slot: no sessions → rip-cage-2"
 else
   fail "_next_session_slot: no sessions should give rip-cage-2 (got: $next_slot_output)"
 fi
 
-if echo "$next_slot_output" | grep -q "two-taken:rip-cage-3"; then
+if grep -q "two-taken:rip-cage-3" <<<"$next_slot_output"; then
   pass "_next_session_slot: rip-cage-2 taken → rip-cage-3"
 else
   fail "_next_session_slot: rip-cage-2 taken should give rip-cage-3 (got: $next_slot_output)"
 fi
 
-if echo "$next_slot_output" | grep -q "three-taken:rip-cage-4"; then
+if grep -q "three-taken:rip-cage-4" <<<"$next_slot_output"; then
   pass "_next_session_slot: rip-cage-2,3 taken → rip-cage-4"
 else
   fail "_next_session_slot: rip-cage-2,3 taken should give rip-cage-4 (got: $next_slot_output)"
 fi
 
-if echo "$next_slot_output" | grep -q "non-numeric:rip-cage-2"; then
+if grep -q "non-numeric:rip-cage-2" <<<"$next_slot_output"; then
   pass "_next_session_slot: non-numeric suffix does not occupy slot (rip-cage-foo)"
 else
   fail "_next_session_slot: rip-cage-foo should not block rip-cage-2 (got: $next_slot_output)"
 fi
 
-if echo "$next_slot_output" | grep -q "user-named:rip-cage-3"; then
+if grep -q "user-named:rip-cage-3" <<<"$next_slot_output"; then
   pass "_next_session_slot: user-named rip-cage-2 occupies slot → next is rip-cage-3"
 else
   fail "_next_session_slot: user-named rip-cage-2 should block slot 2 (got: $next_slot_output)"
@@ -598,7 +598,7 @@ echo "=== Test 22: rc up --new --session exits 2 with usage message ==="
 TEST_DIR_T22=$(_host_scratch_mktemp_d rc-t)
 mkdir -p "${TEST_DIR_T22}/.git"
 mutex_output=$(PATH="${_FLAGS_FAKE_RT}:${PATH}" "$RC" up --dry-run --new --session "myname" "$TEST_DIR_T22" 2>&1 || true)
-if echo "$mutex_output" | grep -qi "mutually exclusive\|cannot use.*together\|--new.*--session\|--session.*--new"; then
+if grep -qi "mutually exclusive\|cannot use.*together\|--new.*--session\|--session.*--new" <<<"$mutex_output"; then
   pass "rc up --new --session shows mutually exclusive usage message"
 else
   fail "rc up --new --session should show mutually exclusive error (got: $mutex_output)"
@@ -673,7 +673,7 @@ echo "=== Test 32: rc up --new flag recognized ==="
 TEST_DIR_T32=$(_host_scratch_mktemp_d rc-t)
 mkdir -p "${TEST_DIR_T32}/.git"
 new_flag_out=$(PATH="${_FLAGS_FAKE_RT}:${PATH}" "$RC" up --dry-run --new "$TEST_DIR_T32" 2>&1 </dev/null || true)
-if echo "$new_flag_out" | grep -qi "unknown.*flag\|invalid.*option\|unrecognized"; then
+if grep -qi "unknown.*flag\|invalid.*option\|unrecognized" <<<"$new_flag_out"; then
   fail "rc up --new flag not recognized (got: $new_flag_out)"
 else
   pass "rc up --new flag recognized (no unrecognized flag error)"
@@ -686,7 +686,7 @@ echo "=== Test 33: rc up --session flag recognized ==="
 TEST_DIR_T33=$(_host_scratch_mktemp_d rc-t)
 mkdir -p "${TEST_DIR_T33}/.git"
 session_flag_out=$(PATH="${_FLAGS_FAKE_RT}:${PATH}" "$RC" up --dry-run --session "rip-cage" "$TEST_DIR_T33" 2>&1 </dev/null || true)
-if echo "$session_flag_out" | grep -qi "unknown.*flag\|invalid.*option\|unrecognized"; then
+if grep -qi "unknown.*flag\|invalid.*option\|unrecognized" <<<"$session_flag_out"; then
   fail "rc up --session flag not recognized (got: $session_flag_out)"
 else
   pass "rc up --session flag recognized (no unrecognized flag error)"
@@ -734,12 +734,12 @@ _tmux_picker() {
 _tmux_picker "fake-cage" "attach"
 echo "exit:$?"
 ' 2>&1)
-if echo "$t35_out" | grep -q "exit:1"; then
+if grep -q "exit:1" <<<"$t35_out"; then
   pass "_tmux_picker attach N=0: exits 1"
 else
   fail "_tmux_picker attach N=0: expected exit 1 (got: $t35_out)"
 fi
-if echo "$t35_out" | grep -qi "rc up"; then
+if grep -qi "rc up" <<<"$t35_out"; then
   pass "_tmux_picker attach N=0: stderr points to rc up"
 else
   fail "_tmux_picker attach N=0: stderr should mention 'rc up' (got: $t35_out)"
@@ -881,7 +881,7 @@ if [[ "$t46_exit" -ne 0 ]]; then
 else
   fail "picker EOF: expected non-zero exit, got 0 (stderr: $t46_stderr)"
 fi
-if echo "$t46_stderr" | grep -q "EOF on stdin\|refusing to auto-select"; then
+if grep -q "EOF on stdin\|refusing to auto-select" <<<"$t46_stderr"; then
   pass "picker EOF: stderr contains expected message"
 else
   fail "picker EOF: stderr missing expected message (got: $t46_stderr)"
@@ -923,7 +923,7 @@ while true; do
 done
 ' < <(printf '   \n')
 )
-if echo "$t47_result" | grep -q "selected:rip-cage$"; then
+if grep -q "selected:rip-cage$" <<<"$t47_result"; then
   pass "picker whitespace-only input: selects entry 1 (rip-cage)"
 else
   fail "picker whitespace-only input: expected 'selected:rip-cage', got: $t47_result"
@@ -955,10 +955,10 @@ echo "=== Test 52: multiplexer prereq checks delegated to baked provider hooks =
 t52_gate_section=$(awk '/^# Prerequisite checks/,/^# Main dispatch/' "$RC")
 t52_no_check_tmux=false
 t52_has_hooks_comment=false
-if ! echo "$t52_gate_section" | grep -q 'check_tmux'; then
+if ! grep -q 'check_tmux' <<<"$t52_gate_section"; then
   t52_no_check_tmux=true
 fi
-if echo "$t52_gate_section" | grep -qi 'baked\|hook\|provider\|registry'; then
+if grep -qi 'baked\|hook\|provider\|registry' <<<"$t52_gate_section"; then
   t52_has_hooks_comment=true
 fi
 if [[ "$t52_no_check_tmux" == "true" ]]; then
@@ -998,7 +998,7 @@ else
 fi
 # NEGATIVE CONTROL: reverting the fix reintroduces the "Nh" form on an
 # offset host, so this case cannot pass vacuously.
-if echo "$t53_result" | grep -q "h"; then
+if grep -q "h" <<<"$t53_result"; then
   fail "_rc_uptime_from_state: result contains 'h' -- offset leaked into uptime (got: $t53_result)"
 else
   pass "_rc_uptime_from_state: result does not contain 'h' (got: $t53_result)"
@@ -1098,12 +1098,12 @@ if [[ -n "$t60a_argv" ]]; then
 else
   fail "60a: rc up --dry-run printed no msb create argv (output: ${t60a_out})"
 fi
-if printf '%s\n' "$t60a_argv" | grep -q -- "--conf ${E49_ROOT}/ok.yaml"; then
+if grep -q -- "--conf ${E49_ROOT}/ok.yaml" <<<"$t60a_argv"; then
   pass "60a: argv contains --conf pointing at the cage config"
 else
   fail "60a: argv is missing '--conf ${E49_ROOT}/ok.yaml' (argv: ${t60a_argv})"
 fi
-if printf '%s\n' "$t60a_argv" | grep -q -- "--log-level trace"; then
+if grep -q -- "--log-level trace" <<<"$t60a_argv"; then
   pass "60a: argv contains --log-level trace (the deny-trace the repair loop mines)"
 else
   fail "60a: argv is missing '--log-level trace' (argv: ${t60a_argv})"
@@ -1111,7 +1111,7 @@ fi
 # The image positional retired with ADR-031 D2 — the config's image: key
 # selects the image. An argv ending in a bare image ref would mean rc is still
 # overriding it.
-if printf '%s\n' "$t60a_argv" | grep -qE 'rip-cage:latest$'; then
+if grep -qE 'rip-cage:latest$' <<<"$t60a_argv"; then
   fail "60a: argv still ends with an image positional — the config's image: key should select the image (argv: ${t60a_argv})"
 else
   pass "60a: argv carries no image positional"
@@ -1120,12 +1120,12 @@ fi
 # --- (c) covers for a protected file and a protected directory -------------
 # This is the half a refuse-only check would miss: the credential sitting
 # INSIDE a tree you legitimately mount gets covered, not refused.
-if printf '%s\n' "$t60a_argv" | grep -q -- "--mount-file .*:/workspace/.env:ro"; then
+if grep -q -- "--mount-file .*:/workspace/.env:ro" <<<"$t60a_argv"; then
   pass "60c: a protected FILE inside the mounted tree gets an empty read-only file cover"
 else
   fail "60c: no read-only file cover for /workspace/.env in the argv (argv: ${t60a_argv})"
 fi
-if printf '%s\n' "$t60a_argv" | grep -q -- "--tmpfs /workspace/.ssh"; then
+if grep -q -- "--tmpfs /workspace/.ssh" <<<"$t60a_argv"; then
   pass "60c: a protected DIRECTORY inside the mounted tree gets an empty tmpfs cover"
 else
   fail "60c: no tmpfs cover for /workspace/.ssh in the argv (argv: ${t60a_argv})"
@@ -1133,7 +1133,7 @@ fi
 # NEGATIVE CONTROL: a cover nested under a directory cover would try to mount
 # INTO a tmpfs msb just created, which aborts the boot. The id_ed25519 under
 # the covered .ssh/ must NOT get its own cover.
-if printf '%s\n' "$t60a_argv" | grep -q "/workspace/.ssh/id_ed25519"; then
+if grep -q "/workspace/.ssh/id_ed25519" <<<"$t60a_argv"; then
   fail "60c: emitted a nested cover under an already-tmpfs-covered directory (argv: ${t60a_argv})"
 else
   pass "60c: no nested cover under the tmpfs-covered directory"
@@ -1176,7 +1176,7 @@ if [[ -n "$t60f_list" && -f "$t60f_list" ]]; then
 else
   fail "60f: the refusal named no readable protected-paths list (named: '${t60f_list}'; message: ${t60b_out})"
 fi
-if printf '%s\n' "$t60b_out" | grep -q 'allow_risky'; then
+if grep -q 'allow_risky' <<<"$t60b_out"; then
   fail "60f: the refusal still prints the retired mounts.allow_risky override (message: ${t60b_out})"
 else
   pass "60f: the refusal prints no retired-schema override key"
@@ -1212,7 +1212,7 @@ fi
 rm -f "$E49_SENTINEL" "$E49_LOG"
 t60e_out=$(e49_run_rc env RC_CAGE_CONF="${E49_ROOT}/ok.yaml" RC_PROTECTED_PATHS="$E49_UNREADABLE" \
   "$RC" up --dry-run "$E49_PROJ")
-if printf '%s\n' "$t60e_out" | grep -q '^Would run: msb create'; then
+if grep -q '^Would run: msb create' <<<"$t60e_out"; then
   pass "60e: the same config with a READABLE list reaches the launch — 60b/60d are not vacuous"
 else
   fail "60e: rc refused even with a readable list — 60b and 60d prove nothing (output: ${t60e_out})"
@@ -1302,17 +1302,17 @@ t61_run_rc() {
 : > "$T61_LOG"
 t61_out=$(t61_run_rc up --replace --dry-run "$T61_PROJ")
 
-if printf '%s\n' "$t61_out" | grep -q "recreate stopped cage"; then
+if grep -q "recreate stopped cage" <<<"$t61_out"; then
   pass "61a: --replace announces the recreate for a STOPPED cage"
 else
   fail "61a: --replace did not announce a recreate for a stopped cage (output: ${t61_out})"
 fi
-if printf '%s\n' "$t61_out" | grep -q "^Would create container"; then
+if grep -q "^Would create container" <<<"$t61_out"; then
   pass "61b: --replace reaches the create path (the unrecognized-state fail-loud is gone)"
 else
   fail "61b: --replace did not reach the create path — the cage would be removed and not recreated (output: ${t61_out})"
 fi
-if printf '%s\n' "$t61_out" | grep -qi "unrecognized state"; then
+if grep -qi "unrecognized state" <<<"$t61_out"; then
   fail "61b: --replace fell into the unrecognized-state fail-loud (output: ${t61_out})"
 else
   pass "61b: no unrecognized-state error"
@@ -1331,7 +1331,7 @@ done
 # which is exactly what ADR-029 D4's stopped-only rule exists to bound.
 : > "$T61_LOG"
 t61_plain=$(t61_run_rc up --dry-run "$T61_PROJ")
-if printf '%s\n' "$t61_plain" | grep -q "^Would resume container"; then
+if grep -q "^Would resume container" <<<"$t61_plain"; then
   pass "61d: a plain rc up on the same stopped cage resumes — 61a/61b are not vacuous"
 else
   fail "61d: a plain rc up on the same stopped cage did not resume (output: ${t61_plain})"
@@ -1544,14 +1544,14 @@ if [[ -n "$t63a_argv" ]]; then
 else
   fail "63a: rc up --dry-run printed no msb create argv (output: ${t63a_out})"
 fi
-if printf '%s\n' "$t63a_argv" | grep -q -- "--net-default"; then
+if grep -q -- "--net-default" <<<"$t63a_argv"; then
   fail "63a: the argv still carries --net-default — it REPLACES the config's own allow list (argv: ${t63a_argv})"
 else
   pass "63a: the argv carries no --net-default token"
 fi
 # The --conf the deny now comes from must still be there, or 63a passes for the
 # wrong reason (an argv with neither flag nor config denies by accident).
-if printf '%s\n' "$t63a_argv" | grep -q -- "--conf ${T63_ROOT}/ok.yaml"; then
+if grep -q -- "--conf ${T63_ROOT}/ok.yaml" <<<"$t63a_argv"; then
   pass "63a: the argv still points msb at the cage config that carries the policy"
 else
   fail "63a: argv is missing '--conf ${T63_ROOT}/ok.yaml' (argv: ${t63a_argv})"
@@ -1742,7 +1742,7 @@ fi
 # DG5: the refusal names the cages it left alone, so an operator can act on it.
 # shellcheck disable=SC2031  # reads the parent's own value; the subshell edits are scoped on purpose
 DG5_OUT=$( cd "$DG_ELSEWHERE" && PATH="${DG_DIR}:$PATH" "$RC" destroy "" 2>&1 >/dev/null )
-if echo "$DG5_OUT" | grep -q "$DG_CAGE" && echo "$DG5_OUT" | grep -qi 'untouched'; then
+if grep -q "$DG_CAGE" <<<"$DG5_OUT" && grep -qi 'untouched' <<<"$DG5_OUT"; then
   pass "DG5: the refusal lists the registered cage as untouched"
 else
   fail "DG5: the refusal must name the cages it did not touch"

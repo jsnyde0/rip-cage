@@ -307,13 +307,13 @@ _rc_out=$(msb exec -u agent "$STOCK_CAGE" -- sh -c 'export HOME=/home/agent
   /usr/local/lib/rip-cage/floor-probe.sh; echo "PROBE_RC=$?"
   ls ~/zshrc-ran ~/zshenv-ran 2>/dev/null | sed "s/^/RAN: /"
   rm -f ~/.local/bin/bd ~/.zshenv ~/zshrc-ran ~/zshenv-ran; mv ~/.zshrc.ozx7-orig ~/.zshrc' </dev/null 2>&1)
-if printf '%s\n' "$_rc_out" | grep -q '^RAN: '; then
+if grep -q '^RAN: ' <<<"$_rc_out"; then
   fail "F1-rc: an agent rc file ran during the probe: $(printf '%s\n' "$_rc_out" | grep '^RAN: ' | tr '\n' ' ')"
 else
   pass "F1-rc: no agent rc file ran during the probe"
 fi
-if printf '%s\n' "$_rc_out" | grep -qF "remove or rename /home/agent/.local/bin/bd" \
-   && printf '%s\n' "$_rc_out" | grep -q '^PROBE_RC=1$'; then
+if grep -qF "remove or rename /home/agent/.local/bin/bd" <<<"$_rc_out" \
+   && grep -q '^PROBE_RC=1$' <<<"$_rc_out"; then
   pass "F1-rc: the lying rc did not hide the shadow; the refusal names /home/agent/.local/bin/bd"
 else
   fail "F1-rc: expected a path-resolution bd refusal naming ~/.local/bin/bd: $(printf '%s\n' "$_rc_out" | grep -E 'path-resolution bd|PROBE_RC' | tr '\n' ' ')"

@@ -150,7 +150,7 @@ T1_EXIT=0
 T1_OUT=$(_run_rc_test 2>&1) || T1_EXIT=$?
 
 for hdr in "floor-probe.sh" "test-safety-stack.sh" "test-skills.sh" "test-bd-roundtrip.sh" "run-recipe-smokes.sh"; do
-  if echo "$T1_OUT" | grep -q "STUB HEADER: ${hdr}"; then
+  if grep -q "STUB HEADER: ${hdr}" <<<"$T1_OUT"; then
     pass "T1 suite header present despite earlier red: ${hdr}"
   else
     fail "T1 suite header present despite earlier red: ${hdr}" "missing from output: $T1_OUT"
@@ -190,7 +190,7 @@ T3_EXIT=0
 T3_OUT=$(_run_rc_test 2>&1) || T3_EXIT=$?
 
 for hdr in "floor-probe.sh" "test-safety-stack.sh" "test-skills.sh" "test-bd-roundtrip.sh" "run-recipe-smokes.sh"; do
-  if echo "$T3_OUT" | grep -q "STUB HEADER: ${hdr}"; then
+  if grep -q "STUB HEADER: ${hdr}" <<<"$T3_OUT"; then
     pass "T3 suite header present when a later suite is red: ${hdr}"
   else
     fail "T3 suite header present when a later suite is red: ${hdr}" "missing from output: $T3_OUT"
@@ -238,7 +238,7 @@ echo "-- T4: sixth suite (test-host-tool.sh) forced red --"
 _reset_suites; RTC_SUITE5_EXIT=1; export RTC_SUITE5_EXIT
 T4_EXIT=0
 T4_OUT=$(_run_rc_test 2>&1) || T4_EXIT=$?
-if echo "$T4_OUT" | grep -q "STUB HEADER: test-host-tool.sh" && [[ "$T4_EXIT" -ne 0 ]]; then
+if grep -q "STUB HEADER: test-host-tool.sh" <<<"$T4_OUT" && [[ "$T4_EXIT" -ne 0 ]]; then
   pass "T4 rc test runs the sixth suite and exits non-zero when it failed"
 else
   fail "T4 rc test runs the sixth suite and exits non-zero when it failed" "exit $T4_EXIT; output: $T4_OUT"
@@ -274,7 +274,7 @@ echo "-- T6: zero-check suite (test-skills.sh prints only its header) --"
 _reset_suites; RTC_SUITE2_SILENT=1; export RTC_SUITE2_SILENT
 T6A_EXIT=0
 T6A_OUT=$(_run_rc_test 2>&1) || T6A_EXIT=$?
-if [[ "$T6A_EXIT" -ne 0 ]] && echo "$T6A_OUT" | grep -Eq '^FAIL .*test-skills: .*no PASS, FAIL or SKIP line'; then
+if [[ "$T6A_EXIT" -ne 0 ]] && grep -Eq '^FAIL .*test-skills: .*no PASS, FAIL or SKIP line' <<<"$T6A_OUT"; then
   pass "T6a human arm: zero-check suite -> FAIL line naming it, exit non-zero"
 else
   fail "T6a human arm: zero-check suite -> FAIL line naming it, exit non-zero" "exit $T6A_EXIT; output: $T6A_OUT"
@@ -291,7 +291,7 @@ fi
 _reset_suites; RTC_SUITE3_SKIPONLY=1; export RTC_SUITE3_SKIPONLY
 T6C_EXIT=0
 T6C_OUT=$(_run_rc_test 2>&1) || T6C_EXIT=$?
-if [[ "$T6C_EXIT" -eq 0 ]] && ! echo "$T6C_OUT" | grep -q 'test-bd-roundtrip: suite exited 0'; then
+if [[ "$T6C_EXIT" -eq 0 ]] && ! grep -q 'test-bd-roundtrip: suite exited 0' <<<"$T6C_OUT"; then
   pass "T6c a suite that reports only a SKIP line is not failed (skip status is rip-cage-ig22's)"
 else
   fail "T6c a suite that reports only a SKIP line is not failed" "exit $T6C_EXIT; output: $T6C_OUT"
@@ -305,7 +305,7 @@ echo "-- T7: crashed host beads preflight --"
 _reset_suites
 T7A_EXIT=0
 T7A_OUT=$(_run_rc_test_preflight_crash human 2>&1) || T7A_EXIT=$?
-if [[ "$T7A_EXIT" -ne 0 ]] && echo "$T7A_OUT" | grep -Eq '^FAIL .*beads-host-dolt .*no result line'; then
+if [[ "$T7A_EXIT" -ne 0 ]] && grep -Eq '^FAIL .*beads-host-dolt .*no result line' <<<"$T7A_OUT"; then
   pass "T7a human arm: crashed preflight -> FAIL beads-host-dolt line, exit non-zero"
 else
   fail "T7a human arm: crashed preflight -> FAIL beads-host-dolt line, exit non-zero" "exit $T7A_EXIT; output: $T7A_OUT"

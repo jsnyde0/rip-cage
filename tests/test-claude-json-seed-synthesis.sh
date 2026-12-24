@@ -176,7 +176,7 @@ else
   NP_LOG=$(cat "$NP_UP_OUT" 2>/dev/null || true)
   # Gate on the init sentinel so an absence assertion below can't pass
   # vacuously against an empty capture (rip-cage-igm discipline).
-  if printf '%s\n' "$NP_LOG" | grep -q '\[rip-cage\] pi '; then
+  if grep -q '\[rip-cage\] pi ' <<<"$NP_LOG"; then
     NP_LIVE=true
     pass "NP cage booted (init sentinel present)"
   else
@@ -234,7 +234,7 @@ if [[ "$NP_LIVE" == "true" ]]; then
     RIP_CAGE_EGRESS=off \
     "$RC" up "$NP_WS" </dev/null >"$NP_RESUME_OUT" 2>&1 || true
   NP_RESUME_LOG=$(cat "$NP_RESUME_OUT" 2>/dev/null || true)
-  if ! printf '%s\n' "$NP_RESUME_LOG" | grep -q '\[rip-cage\] pi '; then
+  if ! grep -q '\[rip-cage\] pi ' <<<"$NP_RESUME_LOG"; then
     fail "V2: resume init sentinel absent -- cannot trust post-resume seed state" "(see $NP_RESUME_OUT)"
   else
     NP_SEED_AFTER=$(msb exec "$NP_NAME" -- cat /home/agent/.claude/.claude.json.seed 2>/dev/null || true)
@@ -271,7 +271,7 @@ if [[ "$NP_LIVE" == "true" ]]; then
     V4_EXIT=$?
     if [[ $V4_EXIT -ne 0 ]]; then
       fail "V4: patched wrapper invocation failed (exit $V4_EXIT)" "$V4_OUT"
-    elif echo "$V4_OUT" | grep -q 'no ~/.claude/.claude.json.seed found'; then
+    elif grep -q 'no ~/.claude/.claude.json.seed found' <<<"$V4_OUT"; then
       fail "V4: WARNING fired despite a seed being present" "$V4_OUT"
     else
       pass "V4: no 'no seed' WARNING when a seed is present"
@@ -285,7 +285,7 @@ if [[ "$NP_LIVE" == "true" ]]; then
     V5_EXIT=$?
     if [[ $V5_EXIT -ne 0 ]]; then
       fail "V5: patched wrapper invocation failed (exit $V5_EXIT)" "$V5_OUT"
-    elif echo "$V5_OUT" | grep -q 'no ~/.claude/.claude.json.seed found'; then
+    elif grep -q 'no ~/.claude/.claude.json.seed found' <<<"$V5_OUT"; then
       pass "V5: WARNING still fires when no seed exists (genuinely-broken case preserved)"
     else
       fail "V5: WARNING did not fire despite no seed existing" "$V5_OUT"

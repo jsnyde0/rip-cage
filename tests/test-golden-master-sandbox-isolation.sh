@@ -185,7 +185,7 @@ S3_OUT=$(RC_CAGE_CONF=/tmp/bogus-leak-9odv/cage.yaml \
   bash "$CAPTURE_SH" --check 2>&1)
 S3_SUMMARY=$(printf '%s\n' "$S3_OUT" | grep -E '^=== capture\.sh \(check\):' || true)
 
-if printf '%s' "$S3_SUMMARY" | grep -q ', 0 failure(s)'; then
+if grep -q ', 0 failure(s)' <<<"$S3_SUMMARY"; then
   pass "S3: ambient RC_CAGE_CONF/RC_IMAGE does not leak into sandboxed rc (${S3_SUMMARY})"
 else
   fail "S3 ambient env-leak isolation" "capture.sh --check with ambient RC_CAGE_CONF/RC_IMAGE set did not report 0 failure(s): ${S3_SUMMARY:-<no summary line found>}"
@@ -220,7 +220,7 @@ S4_OUT=$(
   printf '%s' "$GM_OUT"
 )
 
-if printf '%s' "$S4_OUT" | grep -q '^PROBE_LC_ALL=C$'; then
+if grep -q '^PROBE_LC_ALL=C$' <<<"$S4_OUT"; then
   pass "S4: gm_capture pins LC_ALL=C in the child regardless of ambient LC_ALL (collation determinism)"
 else
   fail "S4 LC_ALL collation pin" "with ambient LC_ALL=en_US.UTF-8 exported, the sandboxed child saw '${S4_OUT:-<no output>}' -- expected 'PROBE_LC_ALL=C' (rip-cage-qt4k pin not applied / not winning over the inherited locale)"

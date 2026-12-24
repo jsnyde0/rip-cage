@@ -135,7 +135,7 @@ else
 fi
 
 _cat=$(gexec -- cat "/mnt/ro/${S}"); _bytes=$(gexec -- sh -c "wc -c < /mnt/ro/${S}")
-if printf '%s' "$_cat" | grep -qF "$MARKER"; then
+if grep -qF "$MARKER" <<<"$_cat"; then
   fail "C2 the protected file reads empty in the guest" "the marker is readable"
 elif [[ "${_bytes//[[:space:]]/}" == "0" ]]; then
   pass "C2 the protected file reads empty in the guest (0 bytes)"
@@ -172,7 +172,7 @@ if grep -q "floor: file-covers" "$UP_LOG"; then
   _um=$(gexec -u root -- umount "/mnt/ro/${S}")
   _probe=$(gexec -- /usr/local/lib/rip-cage/floor-probe.sh)
   if gexec -- cat "/mnt/ro/${S}" | grep -qF "$MARKER" \
-     && printf '%s\n' "$_probe" | grep -qE "^FAIL .*floor: file-covers"; then
+     && grep -qE "^FAIL .*floor: file-covers" <<<"$_probe"; then
     pass "C7 after guest root umounts the cover, the content shows and the floor probe's file-covers check FAILs"
   else
     fail "C7 undo + probe" "umount: '${_um}'; probe: $(printf '%s\n' "$_probe" | grep file-covers)"
@@ -241,7 +241,7 @@ while IFS= read -r _entry; do
   printf '%s\n' "$MARKER" > "${_src}/${_entry}"
   write_conf "${T}/p.yaml" "$_src"
   _out=$(run_rc "${T}/p.yaml" "$SHIPPED_LIST" --dry-run "$WS" </dev/null 2>&1); _rc=$?
-  if [[ "$_rc" -eq 0 ]] && printf '%s' "$_out" | grep -qF "Would cover /mnt/ro/${_entry} in-guest"; then
+  if [[ "$_rc" -eq 0 ]] && grep -qF "Would cover /mnt/ro/${_entry} in-guest" <<<"$_out"; then
     pass "P '${_entry}' as a file in an ro mount is accepted and named as an in-guest cover"
   else
     fail "P '${_entry}' as a file in an ro mount" "exit ${_rc}: $(printf '%s' "$_out" | tail -2)"

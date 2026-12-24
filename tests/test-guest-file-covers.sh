@@ -72,7 +72,7 @@ if grep -q -- "--bind -o ro" "$T/log"; then pass "G1 uses mount --bind -o ro"; e
 if [[ "$(cat "$REC" 2>/dev/null)" == "$T/mnt/p/rc-dummy-secret"$'\n'"$T/mnt/p/pkg/rc-dummy-secret" ]]; then pass "G1 the record lists both covered files"; else fail "G1 record: $(cat "$REC" 2>&1)"; fi
 _perm=$(stat -c '%a' "$REC" 2>/dev/null)
 if [[ -n "$_perm" && $(( 8#$_perm & 8#022 )) -eq 0 ]]; then pass "G1 the record is not group/other writable (0$_perm)"; else fail "G1 record mode 0$_perm"; fi
-if printf '%s' "$_out" | grep -qF MARKER; then fail "G1 output echoed content"; else pass "G1 output never echoes content"; fi
+if grep -qF MARKER <<<"$_out"; then fail "G1 output echoed content"; else pass "G1 output never echoes content"; fi
 
 # --- G2 --------------------------------------------------------------------
 fixture
@@ -84,19 +84,19 @@ if [[ $_rc -eq 0 && -f "$REC" && ! -s "$REC" ]]; then pass "G2 zero targets: exi
 fixture
 run fail "$T/mnt/p/rc-dummy-secret"
 if [[ $_rc -ne 0 ]]; then pass "G3 a failed mount exits non-zero ($_rc)"; else fail "G3 exited 0: $_out"; fi
-if printf '%s' "$_out" | grep -qF "$T/mnt/p/rc-dummy-secret"; then pass "G3 the error names the file"; else fail "G3 error does not name the file: $_out"; fi
-if printf '%s' "$_out" | grep -qF MARKER; then fail "G3 output echoed content"; else pass "G3 output never echoes content"; fi
+if grep -qF "$T/mnt/p/rc-dummy-secret" <<<"$_out"; then pass "G3 the error names the file"; else fail "G3 error does not name the file: $_out"; fi
+if grep -qF MARKER <<<"$_out"; then fail "G3 output echoed content"; else pass "G3 output never echoes content"; fi
 if grep -qF "$T/mnt/p/rc-dummy-secret" "$REC" 2>/dev/null; then fail "G3 the record lists an uncovered file"; else pass "G3 no record lists the uncovered file"; fi
 
 # --- G4 --------------------------------------------------------------------
 fixture
 run noop "$T/mnt/p/rc-dummy-secret"
-if [[ $_rc -ne 0 ]] && printf '%s' "$_out" | grep -qF "$T/mnt/p/rc-dummy-secret"; then pass "G4 a cover that leaves content readable fails closed, named"; else fail "G4 rc $_rc: $_out"; fi
+if [[ $_rc -ne 0 ]] && grep -qF "$T/mnt/p/rc-dummy-secret" <<<"$_out"; then pass "G4 a cover that leaves content readable fails closed, named"; else fail "G4 rc $_rc: $_out"; fi
 
 # --- G5 --------------------------------------------------------------------
 fixture
 run ok "$T/mnt/p/not-there"
-if [[ $_rc -ne 0 ]] && printf '%s' "$_out" | grep -qF "$T/mnt/p/not-there"; then pass "G5 an absent target fails closed, named"; else fail "G5 rc $_rc: $_out"; fi
+if [[ $_rc -ne 0 ]] && grep -qF "$T/mnt/p/not-there" <<<"$_out"; then pass "G5 an absent target fails closed, named"; else fail "G5 rc $_rc: $_out"; fi
 
 # --- G6 --------------------------------------------------------------------
 # The floor probe reads this record; a listed file gone by probe time fails it

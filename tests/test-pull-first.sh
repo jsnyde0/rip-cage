@@ -79,17 +79,17 @@ echo "=== Test 1: --dry-run with default registry → would_pull ==="
 output=$(PATH="$FAKE_BIN:$PATH" RC_CAGE_CONF="$(cage_conf_for "$TARGET")" \
   "$RC" --output json --dry-run up "$TARGET" 2>&1 || true)
 
-if echo "$output" | grep -q '"would_pull":true'; then
+if grep -q '"would_pull":true' <<<"$output"; then
   pass "default registry: would_pull is true"
 else
   fail "default registry: expected would_pull:true" "$output"
 fi
-if echo "$output" | grep -q '"would_build_on_fail":true'; then
+if grep -q '"would_build_on_fail":true' <<<"$output"; then
   pass "default registry: would_build_on_fail is true (fallback documented)"
 else
   fail "default registry: expected would_build_on_fail:true" "$output"
 fi
-if echo "$output" | grep -q 'ghcr.io/jsnyde0/rip-cage'; then
+if grep -q 'ghcr.io/jsnyde0/rip-cage' <<<"$output"; then
   pass "default registry: pull ref names ghcr.io/jsnyde0/rip-cage"
 else
   fail "default registry: expected ghcr.io/jsnyde0/rip-cage in image field" "$output"
@@ -104,12 +104,12 @@ output=$(PATH="$FAKE_BIN:$PATH" RC_CAGE_CONF="$(cage_conf_for "$TARGET")" \
   RIP_CAGE_IMAGE_REGISTRY="" \
   "$RC" --output json --dry-run up "$TARGET" 2>&1 || true)
 
-if echo "$output" | grep -q '"would_build":true'; then
+if grep -q '"would_build":true' <<<"$output"; then
   pass "empty registry: would_build is true (opt-out honored)"
 else
   fail "empty registry: expected would_build:true" "$output"
 fi
-if echo "$output" | grep -q '"would_pull"'; then
+if grep -q '"would_pull"' <<<"$output"; then
   fail "empty registry: should NOT mention would_pull" "$output"
 else
   pass "empty registry: dry-run does not mention would_pull"
@@ -123,12 +123,12 @@ echo "=== Test 3: --dry-run human-mode with default registry ==="
 output=$(PATH="$FAKE_BIN:$PATH" RC_CAGE_CONF="$(cage_conf_for "$TARGET")" \
   "$RC" --dry-run up "$TARGET" 2>&1 || true)
 
-if echo "$output" | grep -qi "would pull"; then
+if grep -qi "would pull" <<<"$output"; then
   pass "human dry-run: names the pull"
 else
   fail "human dry-run: expected 'would pull' in output" "$output"
 fi
-if echo "$output" | grep -qi "local-build fallback"; then
+if grep -qi "local-build fallback" <<<"$output"; then
   pass "human dry-run: names the local-build fallback"
 else
   fail "human dry-run: expected 'local-build fallback' in output" "$output"
@@ -143,12 +143,12 @@ output=$(PATH="$FAKE_BIN:$PATH" RC_CAGE_CONF="$(cage_conf_for "$TARGET")" \
   RIP_CAGE_IMAGE_REGISTRY="" \
   "$RC" --dry-run up "$TARGET" 2>&1 || true)
 
-if echo "$output" | grep -qi "would build"; then
+if grep -qi "would build" <<<"$output"; then
   pass "human dry-run, opt-out: names the build"
 else
   fail "human dry-run, opt-out: expected 'would build' in output" "$output"
 fi
-if echo "$output" | grep -qi "would pull"; then
+if grep -qi "would pull" <<<"$output"; then
   fail "human dry-run, opt-out: should NOT mention 'would pull'" "$output"
 else
   pass "human dry-run, opt-out: does not mention pull"

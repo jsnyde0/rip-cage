@@ -125,7 +125,7 @@ for n in 002 003 005 009 010 011 021 023 025 027 029 030; do
   row="$(grep "^| \[${n}\](" "${INDEX_FILE}")"
   if [ -z "${row}" ]; then
     fail "INDEX.md has no row for ADR-${n}"
-  elif printf '%s\n' "${row}" | grep -q "${NEW_ADR_NUM}"; then
+  elif grep -q "${NEW_ADR_NUM}" <<<"${row}"; then
     pass "INDEX.md row for ADR-${n} states its ${NEW_ADR_NUM} disposition"
   else
     fail "INDEX.md row for ADR-${n} does not mention ${NEW_ADR_NUM} [reader sees retired/evolved canon as live]"

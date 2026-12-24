@@ -79,7 +79,7 @@ check_backup_version_file_unique() {
   local assign_line
   assign_line=$(grep -n 'BACKUP_VERSION_FILE=' "$f" 2>/dev/null | head -1)
   [[ -z "$assign_line" ]] && return 0
-  echo "$assign_line" | grep -qF '$$'
+  grep -qF '$$' <<<"$assign_line"
 }
 
 # require_subject <file> -- returns 0 if the named subject file exists, 1 if

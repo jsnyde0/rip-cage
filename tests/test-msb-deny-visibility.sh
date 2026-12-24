@@ -94,12 +94,12 @@ HINT_OUT=$(_msb_denied_domains_from_trace_log "$NAME")
 echo "--- fix-hint output ---"
 echo "$HINT_OUT"
 echo "-----------------------"
-if echo "$HINT_OUT" | grep -q "www.a-denied-domain-example.org"; then
+if grep -q "www.a-denied-domain-example.org" <<<"$HINT_OUT"; then
   pass "HINT: the first denied domain appears in the readable fix-hint output"
 else
   fail "HINT: expected www.a-denied-domain-example.org in the fix-hint output" "$HINT_OUT"
 fi
-if echo "$HINT_OUT" | grep -q "another-denied-domain.example.net"; then
+if grep -q "another-denied-domain.example.net" <<<"$HINT_OUT"; then
   pass "HINT: the second denied domain appears in the readable fix-hint output"
 else
   fail "HINT: expected another-denied-domain.example.net in the fix-hint output" "$HINT_OUT"
@@ -116,7 +116,7 @@ fi
 
 echo ""
 echo "=== CLEAN: the allowed host never appears in the denied-domains output ==="
-if ! echo "$HINT_OUT" | grep -q "example.com"; then
+if ! grep -q "example.com" <<<"$HINT_OUT"; then
   pass "CLEAN: the allowed host (example.com) is absent from the denied-domains fix-hint"
 else
   fail "CLEAN: allowed host leaked into denied-domains output" "$HINT_OUT"

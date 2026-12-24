@@ -121,7 +121,7 @@ if [ -z "$ERR" ]; then pass "no stderr note"; else fail "W1 stderr: '${ERR}'"; f
 echo "W2 RC_BOOT_DESCRIPTOR=/nonexistent"
 run_wrapper "RC_BOOT_DESCRIPTOR=/nonexistent"
 if [ "$OUT" = "GUARD --help a b" ]; then pass "launch line still runs"; else fail "W2 stdout: '${OUT}' (guard dropped)"; fi
-if printf '%s' "$ERR" | grep -qF "/nonexistent" && [ "$(printf '%s\n' "$ERR" | wc -l | tr -d ' ')" = "1" ]; then
+if grep -qF "/nonexistent" <<<"$ERR" && [ "$(printf '%s\n' "$ERR" | wc -l | tr -d ' ')" = "1" ]; then
   pass "one stderr note names the ignored value"
 else
   fail "W2 stderr: '${ERR}'"
@@ -130,7 +130,7 @@ fi
 echo "W3 RC_BOOT_DESCRIPTOR=<agent-writable hostile descriptor>"
 run_wrapper "RC_BOOT_DESCRIPTOR=${TMP}/ws/boot.json"
 if [ "$OUT" = "GUARD --help a b" ]; then pass "fixed launch line runs, hostile one does not"; else fail "W3 stdout: '${OUT}'"; fi
-if printf '%s' "$ERR" | grep -qF "${TMP}/ws/boot.json"; then pass "stderr note names the ignored value"; else fail "W3 stderr: '${ERR}'"; fi
+if grep -qF "${TMP}/ws/boot.json" <<<"$ERR"; then pass "stderr note names the ignored value"; else fail "W3 stderr: '${ERR}'"; fi
 
 echo "W4 RC_BOOT_DESCRIPTOR equal to the fixed path"
 run_wrapper "RC_BOOT_DESCRIPTOR=${FIXED_DESC}"
@@ -168,7 +168,7 @@ if [ -n "$_esc_sh" ]; then
   _val='/x\tz'   # the backslash is the payload
   env RC_BOOT_DESCRIPTOR="$_val" "$_esc_sh" "${TMP}/bin/pi" --help >"${TMP}/out" 2>"${TMP}/err"
   ERR=$(cat "${TMP}/err")
-  if printf '%s' "$ERR" | grep -qF "RC_BOOT_DESCRIPTOR=${_val} "; then pass "value verbatim under ${_esc_sh}"; else fail "W9 (${_esc_sh}) stderr: '${ERR}'"; fi
+  if grep -qF "RC_BOOT_DESCRIPTOR=${_val} " <<<"$ERR"; then pass "value verbatim under ${_esc_sh}"; else fail "W9 (${_esc_sh}) stderr: '${ERR}'"; fi
 else
   echo "  NOTE: W9 not run -- neither dash nor zsh on this host"
 fi

@@ -358,7 +358,7 @@ echo ""
 echo "=== Test 6: init log line mentions cage-pi.md when PI_CODING_AGENT_DIR=/home/agent/.pi/agent ==="
 
 init_log_output=$(msb exec "$CONTAINER" -- bash -c "PI_CODING_AGENT_DIR=/home/agent/.pi/agent /usr/local/bin/init-rip-cage.sh 2>&1" || true)
-if echo "$init_log_output" | grep -q '/etc/rip-cage/cage-pi.md'; then
+if grep -q '/etc/rip-cage/cage-pi.md' <<<"$init_log_output"; then
   pass "Test 6: init log line mentions /etc/rip-cage/cage-pi.md when PI_CODING_AGENT_DIR=/home/agent/.pi/agent"
 else
   fail "Test 6: init log line missing cage-pi.md reference" "$init_log_output"
@@ -443,7 +443,7 @@ else
   # 7d: Negative case — init log line must NOT be emitted when PI_CODING_AGENT_DIR is unset
   # (PI_CODING_AGENT_DIR unset means pi support is not active)
   init_log_output2=$(msb exec "$CONTAINER2" -- bash -c "unset PI_CODING_AGENT_DIR; /usr/local/bin/init-rip-cage.sh 2>&1" || true)
-  if echo "$init_log_output2" | grep -q '/etc/rip-cage/cage-pi.md'; then
+  if grep -q '/etc/rip-cage/cage-pi.md' <<<"$init_log_output2"; then
     fail "Test 7d: init log line emitted on no-pi-mount container (guard should suppress it)" "$init_log_output2"
   else
     pass "Test 7d: init log line correctly absent on no-pi-mount container"

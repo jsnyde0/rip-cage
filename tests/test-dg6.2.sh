@@ -56,7 +56,7 @@ fi
 echo ""
 echo "=== Test 5: rc up rejects non-existent path ==="
 nonexist_err=$("$RC" up /tmp/does-not-exist-xyz123 2>&1) || true
-if echo "$nonexist_err" | grep -q "does not exist"; then
+if grep -q "does not exist" <<<"$nonexist_err"; then
   pass "rc up rejects non-existent path"
 else
   fail "rc up did not reject non-existent path. Got: $nonexist_err"
@@ -68,9 +68,9 @@ fi
 # "no such cage". The hint must survive on BOTH branches: the -e miss, and
 # the realpath miss (forced here with a failing realpath shim on PATH).
 _i23v_hint_ok() {
-  printf '%s' "$1" | grep -q "takes a project directory" \
-    && printf '%s' "$1" | grep -q "no argument for the current directory" \
-    && printf '%s' "$1" | grep -q "cage name is derived from the directory"
+  grep -q "takes a project directory" <<<"$1" \
+    && grep -q "no argument for the current directory" <<<"$1" \
+    && grep -q "cage name is derived from the directory" <<<"$1"
 }
 echo ""
 echo "=== Test 5b: -e miss names the project-directory form and the no-arg default ==="
@@ -88,7 +88,7 @@ _t5c_dir=$(mktemp -d)
 printf '#!/bin/sh\nexit 1\n' > "$_t5c_shim/realpath"
 chmod +x "$_t5c_shim/realpath"
 _t5c_err=$(PATH="$_t5c_shim:$PATH" "$RC" up "$_t5c_dir" 2>&1) || true
-if printf '%s' "$_t5c_err" | grep -q "does not exist" && _i23v_hint_ok "$_t5c_err"; then
+if grep -q "does not exist" <<<"$_t5c_err" && _i23v_hint_ok "$_t5c_err"; then
   pass "realpath miss hints rc up takes a project directory (rip-cage-i23v)"
 else
   fail "realpath miss lacks the project-directory hint. Got: $_t5c_err"
@@ -116,7 +116,7 @@ echo ""
 echo "=== Test 6: rc up rejects non-directory path ==="
 temp_file=$(mktemp)
 file_err=$("$RC" up "$temp_file" 2>&1) || true
-if echo "$file_err" | grep -q "not a directory"; then
+if grep -q "not a directory" <<<"$file_err"; then
   pass "rc up rejects non-directory path"
 else
   fail "rc up did not reject non-directory path. Got: $file_err"
@@ -128,7 +128,7 @@ echo ""
 echo "=== Test 7: rc up rejects control characters in path ==="
 # Use printf to embed a control char in the argument
 ctrl_err=$("$RC" up $'/tmp/bad\x01dir' 2>&1) || true
-if echo "$ctrl_err" | grep -q "control characters"; then
+if grep -q "control characters" <<<"$ctrl_err"; then
   pass "rc up rejects control characters"
 else
   fail "rc up did not reject control characters. Got: $ctrl_err"
@@ -155,7 +155,7 @@ rm -f "$t8_home/.claude/skills/dangling"
 rm -rf "$t8_home"
 # Anchored to validate_path's own refusal text (cli/lib/path.sh), not any line
 # that merely mentions "does not exist".
-if echo "$valid_err" | grep -Eq "^Error: (path contains control characters|.* does not exist\.|.* is not a directory)"; then
+if grep -Eq "^Error: (path contains control characters|.* does not exist\.|.* is not a directory)" <<<"$valid_err"; then
   fail "rc up rejected valid path. Got: $valid_err"
 else
   pass "rc up accepted valid path (dry-run previews action without Docker)"
@@ -188,7 +188,7 @@ echo ""
 echo "=== Test 10: rc up --dry-run prints what would happen ==="
 dryrun_dir=$(mktemp -d)
 dryrun_out=$(RC_CAGE_CONF="$(cage_conf_for "$dryrun_dir")" "$RC" --dry-run up "$dryrun_dir" 2>&1) || true
-if echo "$dryrun_out" | grep -q "Would create\|would_create\|Would build"; then
+if grep -q "Would create\|would_create\|Would build" <<<"$dryrun_out"; then
   pass "--dry-run reports what would happen"
 else
   fail "--dry-run did not report action. Got: $dryrun_out"
@@ -215,7 +215,7 @@ rmdir "$dryrun_dir2" 2>/dev/null || true
 echo ""
 echo "=== Test 12: rc destroy --dry-run with non-existent container errors ==="
 destroy_err=$("$RC" --dry-run destroy nonexistent-container-xyz 2>&1) || true
-if echo "$destroy_err" | grep -qi "not found\|error"; then
+if grep -qi "not found\|error" <<<"$destroy_err"; then
   pass "--dry-run destroy errors on non-existent container"
 else
   fail "--dry-run destroy did not error on non-existent. Got: $destroy_err"
@@ -254,7 +254,7 @@ fi
 echo ""
 echo "=== Test 16: rc init returns unknown-command (removed in rip-cage-kt25) ==="
 init_err=$("$RC" init /tmp 2>&1) || true
-if echo "$init_err" | grep -q "build"; then
+if grep -q "build" <<<"$init_err"; then
   pass "rc init falls through to usage (unknown command)"
 else
   fail "rc init did not produce usage output: $init_err"
@@ -282,7 +282,7 @@ printf "TEST_VAR=hello\n" > "$env_file_path"
 env_conf=$(cage_conf_for "$env_ws_dir")
 env_missing_rc=0
 env_missing_out=$(RC_CAGE_CONF="$env_conf" "$RC" --dry-run --output json up "$env_ws_dir" --env-file "${env_file_dir}/missing.env" 2>&1) || env_missing_rc=$?
-if [[ "$env_missing_rc" -ne 0 ]] && echo "$env_missing_out" | grep -q "env file not found"; then
+if [[ "$env_missing_rc" -ne 0 ]] && grep -q "env file not found" <<<"$env_missing_out"; then
   pass "rc up refuses a missing --env-file with 'env file not found'"
 else
   fail "rc up did not refuse a missing --env-file (exit=$env_missing_rc). Got: $env_missing_out"
@@ -291,7 +291,7 @@ env_file_rc=0
 # stdout only: the JSON document is the contract; rc's stderr warnings (this runs under the
 # real HOME, so rip-cage-1spv's missing-projection-row warning can appear) are not part of it.
 env_file_out=$(RC_CAGE_CONF="$env_conf" "$RC" --dry-run --output json up "$env_ws_dir" --env-file "$env_file_path" 2>/dev/null) || env_file_rc=$?
-if [[ "$env_file_rc" -eq 0 ]] && ! echo "$env_file_out" | grep -q "env file not found" \
+if [[ "$env_file_rc" -eq 0 ]] && ! grep -q "env file not found" <<<"$env_file_out" \
    && echo "$env_file_out" | jq -e '.dry_run == true' >/dev/null 2>&1; then
   pass "rc up --env-file outside workspace passes validation and reaches the dry run"
 else

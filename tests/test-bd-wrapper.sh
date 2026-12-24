@@ -33,7 +33,7 @@ output=$(BEADS_DOLT_SERVER_MODE=1 bash "$WRAPPER" dolt start 2>&1 || true)
 if BEADS_DOLT_SERVER_MODE=1 bash "$WRAPPER" dolt start 2>/dev/null; then
   check "dolt start blocked (BEADS_DOLT_SERVER_MODE=1)" "fail" "expected exit 1"
 else
-  if echo "$output" | grep -q "BLOCKED"; then
+  if grep -q "BLOCKED" <<<"$output"; then
     check "dolt start blocked (BEADS_DOLT_SERVER_MODE=1)" "pass" "exited non-zero with BLOCKED message"
   else
     check "dolt start blocked (BEADS_DOLT_SERVER_MODE=1)" "fail" "exited non-zero but no BLOCKED in output: $output"
@@ -45,7 +45,7 @@ output2=$(BEADS_DOLT_SERVER_MODE=1 bash "$WRAPPER" --verbose dolt start 2>&1 || 
 if BEADS_DOLT_SERVER_MODE=1 bash "$WRAPPER" --verbose dolt start 2>/dev/null; then
   check "--verbose dolt start blocked" "fail" "expected exit 1"
 else
-  if echo "$output2" | grep -q "BLOCKED"; then
+  if grep -q "BLOCKED" <<<"$output2"; then
     check "--verbose dolt start blocked" "pass"
   else
     check "--verbose dolt start blocked" "fail" "no BLOCKED in output: $output2"
@@ -56,7 +56,7 @@ fi
 # Since bd-real doesn't exist on host, it will fail with "not found" — but it
 # must NOT fail with "BLOCKED". We check that the exit is NOT due to BLOCKED.
 output3=$(BEADS_DOLT_SERVER_MODE=1 bash "$WRAPPER" dolt stop 2>&1 || true)
-if echo "$output3" | grep -q "BLOCKED"; then
+if grep -q "BLOCKED" <<<"$output3"; then
   check "dolt stop NOT blocked" "fail" "got BLOCKED: $output3"
 else
   check "dolt stop NOT blocked" "pass" "passed through (no BLOCKED)"
@@ -64,7 +64,7 @@ fi
 
 # 5. Without BEADS_DOLT_SERVER_MODE, dolt start passes through
 output4=$(bash "$WRAPPER" dolt start 2>&1 || true)
-if echo "$output4" | grep -q "BLOCKED"; then
+if grep -q "BLOCKED" <<<"$output4"; then
   check "dolt start not blocked without env var" "fail" "got BLOCKED unexpectedly"
 else
   check "dolt start not blocked without env var" "pass" "passed through (no BLOCKED)"
@@ -107,7 +107,7 @@ fi
 
 # 8. ADR-007 D7: server mode + missing port → diagnostic emitted to stderr
 diag_output=$(BEADS_DOLT_SERVER_MODE=1 bash "$WRAPPER" ready 2>&1 1>/dev/null || true)
-if echo "$diag_output" | grep -q "BEADS_DOLT_SERVER_MODE=1 but no Dolt port is available"; then
+if grep -q "BEADS_DOLT_SERVER_MODE=1 but no Dolt port is available" <<<"$diag_output"; then
   check "D7: diagnostic on missing port in server mode" "pass"
 else
   check "D7: diagnostic on missing port in server mode" "fail" "no diagnostic in stderr: $diag_output"
@@ -115,7 +115,7 @@ fi
 
 # 9. ADR-007 D7: no diagnostic when port is valid
 diag_ok=$(BEADS_DOLT_SERVER_MODE=1 BEADS_DOLT_SERVER_PORT=54321 bash "$WRAPPER" ready 2>&1 1>/dev/null || true)
-if echo "$diag_ok" | grep -q "no Dolt port is available"; then
+if grep -q "no Dolt port is available" <<<"$diag_ok"; then
   check "D7: no diagnostic when port valid" "fail" "got diagnostic: $diag_ok"
 else
   check "D7: no diagnostic when port valid" "pass"
@@ -123,7 +123,7 @@ fi
 
 # 10. ADR-007 D7: no diagnostic for --version (skip safe commands)
 diag_ver=$(BEADS_DOLT_SERVER_MODE=1 bash "$WRAPPER" --version 2>&1 1>/dev/null || true)
-if echo "$diag_ver" | grep -q "no Dolt port is available"; then
+if grep -q "no Dolt port is available" <<<"$diag_ver"; then
   check "D7: no diagnostic for --version" "fail" "got diagnostic: $diag_ver"
 else
   check "D7: no diagnostic for --version" "pass"

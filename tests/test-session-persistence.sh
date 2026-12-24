@@ -94,13 +94,13 @@ EXPECTED_DRY_KEY=$(printf '%s' "$DRY_PROJECT_RESOLVED" | tr -c 'A-Za-z0-9' '-')
 # warning here means the fixture config carries both.
 # The "Would run:" argv line is required too, so an rc that errored out before
 # the plan (DRY_OUT is captured with || true) cannot pass by printing nothing.
-if echo "$DRY_OUT" | grep -q "^Would run: msb create" \
-    && ! echo "$DRY_OUT" | grep -q "mounts nothing there from the host"; then
+if grep -q "^Would run: msb create" <<<"$DRY_OUT" \
+    && ! grep -q "mounts nothing there from the host" <<<"$DRY_OUT"; then
   check "dry-run: plan printed, fixture config carries the projects/sessions mounts (no warning)" pass
 else
   check "dry-run: plan printed, fixture config carries the projects/sessions mounts (no warning)" fail
 fi
-if echo "$DRY_OUT" | grep -qF "RC_HOST_WORKSPACE=$DRY_PROJECT_RESOLVED"; then
+if grep -qF "RC_HOST_WORKSPACE=$DRY_PROJECT_RESOLVED" <<<"$DRY_OUT"; then
   check "dry-run sets RC_HOST_WORKSPACE=$DRY_PROJECT_RESOLVED (hook key: $EXPECTED_DRY_KEY)" pass
 else
   check "dry-run sets RC_HOST_WORKSPACE" fail "(actual output below)\n$DRY_OUT"

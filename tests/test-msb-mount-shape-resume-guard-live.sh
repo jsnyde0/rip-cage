@@ -159,12 +159,12 @@ if [[ "$MISMATCH_RC" -ne 0 ]]; then
 else
   fail "C1: rc up exited 0 despite a mount-shape drift" "out='$MISMATCH_OUT'"
 fi
-if echo "$MISMATCH_OUT" | grep -qi "rc.config-mode=ro" && echo "$MISMATCH_OUT" | grep -qi "mounts.config_mode=rw"; then
+if grep -qi "rc.config-mode=ro" <<<"$MISMATCH_OUT" && grep -qi "mounts.config_mode=rw" <<<"$MISMATCH_OUT"; then
   pass "C1: abort message names BOTH the stored (ro) and current (rw) values"
 else
   fail "C1: abort message did not name both mount-shape values" "out='$MISMATCH_OUT'"
 fi
-if echo "$MISMATCH_OUT" | grep -qi "rc destroy" && echo "$MISMATCH_OUT" | grep -qi "requires recreating the container"; then
+if grep -qi "rc destroy" <<<"$MISMATCH_OUT" && grep -qi "requires recreating the container" <<<"$MISMATCH_OUT"; then
   pass "C1: abort message states the immutability rationale + the destroy/re-up remedy"
 else
   fail "C1: abort message missing the immutability/remedy wording" "out='$MISMATCH_OUT'"

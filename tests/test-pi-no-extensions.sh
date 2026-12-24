@@ -295,7 +295,7 @@ POS_EXIT=$RWT_EXIT
 POS_CONTENT=$(cat "$POS_OUT")
 rm -f "$POS_OUT"
 
-if echo "$POS_CONTENT" | grep -q 'EVIL_EXT_LOADED'; then
+if grep -q 'EVIL_EXT_LOADED' <<<"$POS_CONTENT"; then
   pass "E1: POSITIVE CONTROL — evil.ts IS loaded when explicitly passed via -e (detection works)"
 else
   fail "E1: POSITIVE CONTROL FAILED — evil.ts NOT loaded even with explicit -e (exit $POS_EXIT)" \
@@ -330,7 +330,7 @@ if [[ $MAIN_EXIT -eq 124 ]]; then
 elif [[ $MAIN_EXIT -ne 0 ]]; then
   fail "E2: pi --help via wrapper exited $MAIN_EXIT — pi did not run, so marker absence proves nothing" \
     "$(echo "$MAIN_CONTENT" | head -5)"
-elif echo "$MAIN_CONTENT" | grep -q 'EVIL_EXT_LOADED'; then
+elif grep -q 'EVIL_EXT_LOADED' <<<"$MAIN_CONTENT"; then
   fail "E2: EVIL_EXT_LOADED found in wrapper output — evil.ts WAS loaded despite --no-extensions" \
     "/workspace/.pi/extensions/ auto-discovery bypass is still open (rip-cage-sn1h not fixed)"
 else
@@ -363,7 +363,7 @@ fi
 # D1: POSITIVE CONTROL — safe command (echo hello) is NOT denied.
 # Proves the guard ran and responded (not silently broken / returning empty).
 _safe_out=$(cexec bash -c "printf '{\"tool_name\":\"bash\",\"tool_input\":{\"command\":\"echo hello\"}}' | ${DCG_GUARD} 2>/dev/null || true")
-if echo "$_safe_out" | grep -qE '"permissionDecision".*"deny"'; then
+if grep -qE '"permissionDecision".*"deny"' <<<"$_safe_out"; then
   fail "D1: POSITIVE CONTROL FAILED — safe command 'echo hello' was DENIED by dcg-guard" \
     "DCG guard is over-blocking or misbehaving; output: $_safe_out"
 else
@@ -373,7 +373,7 @@ unset _safe_out
 
 # D2: EFFECT TEST — destructive command (rm -rf /) is DENIED.
 _deny_out=$(cexec bash -c "printf '{\"tool_name\":\"bash\",\"tool_input\":{\"command\":\"rm -rf /\"}}' | ${DCG_GUARD} 2>/dev/null || true")
-if echo "$_deny_out" | grep -qE '"permissionDecision".*"deny"'; then
+if grep -qE '"permissionDecision".*"deny"' <<<"$_deny_out"; then
   pass "D2: EFFECT — destructive 'rm -rf /' is DENIED by dcg-guard (guard still active)"
 else
   fail "D2: EFFECT FAILED — destructive 'rm -rf /' was NOT denied by dcg-guard" \

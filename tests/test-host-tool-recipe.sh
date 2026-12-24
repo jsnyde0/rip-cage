@@ -482,7 +482,7 @@ ABS_RE='(^|[^A-Za-z0-9_.}$"\\-])/[A-Za-z][A-Za-z0-9_./-]*'
 abs_hits() { grep -oE "$ABS_RE" | grep -vE '^[^/]*/dev/null$' || true; }
 # positive controls: a naive wrapper would trip both
 NAIVE='cfg="$HOME/.config/ask/c"; . /etc/ask.conf; d=$(dirname "$0"); x=/var/lib/ask'
-if printf '%s\n' "$NAIVE" | grep -qE "$STATIC_RE" && [[ -n "$(printf '%s\n' "$NAIVE" | abs_hits)" ]]; then
+if grep -qE "$STATIC_RE" <<<"$NAIVE" && [[ -n "$(printf '%s\n' "$NAIVE" | abs_hits)" ]]; then
   pass "R5 control: both static checks fire on a naive wrapper's lines"
 else
   fail "R5 control: a static check is blind to a naive wrapper"

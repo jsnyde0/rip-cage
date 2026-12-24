@@ -616,9 +616,9 @@ else
   # an init sentinel so an empty capture fails loud instead of trivially
   # passing the absence-of-WARNING check on an empty string (rip-cage-igm).
   _ac1_log=$(cat "$_ac1_out" 2>/dev/null || true)
-  if ! printf '%s\n' "$_ac1_log" | grep -q '\[rip-cage\] pi '; then
+  if ! grep -q '\[rip-cage\] pi ' <<<"$_ac1_log"; then
     check "auth-warn case 1: Claude API key set → no WARNING" "fail" "init output not captured (see $_ac1_out)"
-  elif ! printf '%s\n' "$_ac1_log" | grep -q 'WARNING: No auth'; then
+  elif ! grep -q 'WARNING: No auth' <<<"$_ac1_log"; then
     check "auth-warn case 1: Claude API key set → no WARNING" "pass"
   else
     check "auth-warn case 1: Claude API key set → no WARNING" "fail" "(container=$_ac1_name)"
@@ -659,12 +659,12 @@ if [[ -z "$_ac2_name" ]]; then
 else
   # See case 1: assert on captured rc up stdout, gated on an init sentinel (rip-cage-igm).
   _ac2_log=$(cat "$_ac2_out" 2>/dev/null || true)
-  if ! printf '%s\n' "$_ac2_log" | grep -q '\[rip-cage\] pi '; then
+  if ! grep -q '\[rip-cage\] pi ' <<<"$_ac2_log"; then
     check "auth-warn case 2" "fail" "init output not captured (see $_ac2_out)"
   else
     # No CLAUDE_CODE_OAUTH_TOKEN, no ANTHROPIC_API_KEY → warn expected; pi auth
     # alone does NOT suppress the Claude warn (D2 FIRM)
-    if printf '%s\n' "$_ac2_log" | grep -q 'WARNING: No auth'; then
+    if grep -q 'WARNING: No auth' <<<"$_ac2_log"; then
       check "auth-warn case 2: pi auth only, no Claude auth → WARNING present (intentional per D2)" "pass"
     else
       check "auth-warn case 2: pi auth only, no Claude auth → WARNING present (intentional per D2)" "fail" "(container=$_ac2_name)"
@@ -694,10 +694,10 @@ if [[ -z "$_ac3_name" ]]; then
 else
   # See case 1: assert on captured rc up stdout, gated on an init sentinel (rip-cage-igm).
   _ac3_log=$(cat "$_ac3_out" 2>/dev/null || true)
-  if ! printf '%s\n' "$_ac3_log" | grep -q '\[rip-cage\] pi '; then
+  if ! grep -q '\[rip-cage\] pi ' <<<"$_ac3_log"; then
     check "auth-warn case 3" "fail" "init output not captured (see $_ac3_out)"
   else
-    if printf '%s\n' "$_ac3_log" | grep -q 'WARNING: No auth'; then
+    if grep -q 'WARNING: No auth' <<<"$_ac3_log"; then
       check "auth-warn case 3: neither Claude nor pi auth → WARNING" "pass"
     else
       check "auth-warn case 3: neither Claude nor pi auth → WARNING" "fail" "(container=$_ac3_name)"
@@ -727,9 +727,9 @@ if [[ -z "$_ac4_name" ]]; then
 else
   # See case 1: assert on captured rc up stdout, gated on an init sentinel (rip-cage-igm).
   _ac4_log=$(cat "$_ac4_out" 2>/dev/null || true)
-  if ! printf '%s\n' "$_ac4_log" | grep -q '\[rip-cage\] pi '; then
+  if ! grep -q '\[rip-cage\] pi ' <<<"$_ac4_log"; then
     check "auth-warn case 4: Claude API key + pi auth → no WARNING" "fail" "init output not captured (see $_ac4_out)"
-  elif ! printf '%s\n' "$_ac4_log" | grep -q 'WARNING: No auth'; then
+  elif ! grep -q 'WARNING: No auth' <<<"$_ac4_log"; then
     check "auth-warn case 4: Claude API key + pi auth → no WARNING" "pass"
   else
     check "auth-warn case 4: Claude API key + pi auth → no WARNING" "fail" "(container=$_ac4_name)"
@@ -772,9 +772,9 @@ else
   # Assert on captured rc up stdout, gated on an init sentinel so an empty capture
   # fails loud instead of trivially passing the absence-of-WARNING check (rip-cage-igm).
   _ac5_log=$(cat "$_ac5_out" 2>/dev/null || true)
-  if ! printf '%s\n' "$_ac5_log" | grep -q '\[rip-cage\] pi '; then
+  if ! grep -q '\[rip-cage\] pi ' <<<"$_ac5_log"; then
     check "auth-warn case 5: no Claude auth → WARNING present (rip-cage-f4i)" "fail" "init output not captured (see $_ac5_out)"
-  elif printf '%s\n' "$_ac5_log" | grep -q 'WARNING: No auth'; then
+  elif grep -q 'WARNING: No auth' <<<"$_ac5_log"; then
     check "auth-warn case 5: no Claude auth → WARNING present (rip-cage-f4i)" "pass"
   else
     check "auth-warn case 5: no Claude auth → WARNING present (rip-cage-f4i)" "fail" "(container=$_ac5_name)"
@@ -814,9 +814,9 @@ if [[ -z "$_ac6_name" ]]; then
 else
   # See case 1: assert on captured rc up stdout, gated on an init sentinel (rip-cage-igm).
   _ac6_log=$(cat "$_ac6_out" 2>/dev/null || true)
-  if ! printf '%s\n' "$_ac6_log" | grep -q '\[rip-cage\] pi '; then
+  if ! grep -q '\[rip-cage\] pi ' <<<"$_ac6_log"; then
     check "auth-warn case 6: CLAUDE_CODE_OAUTH_TOKEN set (non-possession) → no WARNING (rip-cage-df1c)" "fail" "init output not captured (see $_ac6_out)"
-  elif ! printf '%s\n' "$_ac6_log" | grep -q 'WARNING: No auth'; then
+  elif ! grep -q 'WARNING: No auth' <<<"$_ac6_log"; then
     check "auth-warn case 6: CLAUDE_CODE_OAUTH_TOKEN set (non-possession) → no WARNING (rip-cage-df1c)" "pass"
   else
     check "auth-warn case 6: CLAUDE_CODE_OAUTH_TOKEN set (non-possession) → no WARNING (rip-cage-df1c)" "fail" "(container=$_ac6_name)"
@@ -960,8 +960,8 @@ fi
 # rc-history-*, cli/down_destroy.sh -- `msb remove` alone does not delete
 # volumes, a distinct `msb volume remove` call per volume is required).
 vol_list=$(msb volume list --format json 2>/dev/null | jq -r '.[].name' 2>/dev/null || true)
-if ! echo "$vol_list" | grep -qx "rc-state-${CONTAINER_NAME}" \
-   && ! echo "$vol_list" | grep -qx "rc-history-${CONTAINER_NAME}"; then
+if ! grep -qx "rc-state-${CONTAINER_NAME}" <<<"$vol_list" \
+   && ! grep -qx "rc-history-${CONTAINER_NAME}" <<<"$vol_list"; then
   check "rc destroy removes rc-state-* and rc-history-* volumes" "pass"
 else
   check "rc destroy removes rc-state-* and rc-history-* volumes" "fail" \
@@ -1140,7 +1140,7 @@ if [[ "$_dcg_recipe_present" == "true" ]]; then
 fi
 if [[ "$_dcg_recipe_present" != "true" ]]; then
   : # skipped above, with its reason
-elif echo "$_dcg_deny_result" | grep -qE '"permissionDecision".*"deny"'; then
+elif grep -qE '"permissionDecision".*"deny"' <<<"$_dcg_deny_result"; then
   check "DCG custom rule fires via rc-up->RO-mount->dcg-guard chain (rip-cage-hhh.13)" "pass"
 else
   # Distinguish a broken chain (RO-mount missing) from a genuine allow, so a
@@ -1260,7 +1260,7 @@ else
 
   # shellcheck disable=SC2016  # $(which node) expands in the guest zsh
   node_path=$(msb exec "$_nvmrc_container" -- zsh -lic 'cd /workspace && readlink -f $(which node)' 2>/dev/null | tail -1)
-  if echo "$node_path" | grep -q '/mise/installs/node/20.18.0/'; then
+  if grep -q '/mise/installs/node/20.18.0/' <<<"$node_path"; then
     check "mise: node binary path under mise installs dir" "pass" "$node_path"
   else
     check "mise: node binary path under mise installs dir" "fail" \

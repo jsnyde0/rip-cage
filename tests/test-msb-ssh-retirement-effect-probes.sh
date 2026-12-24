@@ -236,7 +236,7 @@ else
 fi
 
 # shellcheck disable=SC2016  # literal $-prefixed placeholder text we're grepping for, not host expansion
-if echo "$PUSH_OUT" | grep -q 'x-access-token:\$MSB_GH_TOKEN\|x-access-token:\$GH_TOKEN__1_GITHUB_COM'; then
+if grep -q 'x-access-token:\$MSB_GH_TOKEN\|x-access-token:\$GH_TOKEN__1_GITHUB_COM' <<<"$PUSH_OUT"; then
   pass "PUSH: persisted git remote URL holds the msb PLACEHOLDER, never the real token (non-possession proven in-guest)"
 else
   fail "PUSH: could not confirm the persisted remote URL holds a placeholder (possible real-token leak or unexpected format)" "$PUSH_OUT"
@@ -255,7 +255,7 @@ else
 fi
 
 AFTER_CONTENT=$(gh api "repos/${REPO_FULL}/contents/PROBE.md" --jq '.content' 2>/dev/null | base64 -d 2>/dev/null || echo "")
-if echo "$AFTER_CONTENT" | grep -qF "run_id=${RUN_ID}"; then
+if grep -qF "run_id=${RUN_ID}" <<<"$AFTER_CONTENT"; then
   pass "PUSH: real file content independently readable from GitHub (host-side gh api), matches what was pushed"
 else
   fail "PUSH: pushed file content not independently readable/matching via gh api" "got: '${AFTER_CONTENT}'"

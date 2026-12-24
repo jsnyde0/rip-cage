@@ -47,8 +47,8 @@ run() { _out=$(_protected_paths_enforce "$1" 2>"$T/err"); _rc=$?; _err=$(cat "$T
 # --- S1 / S2 -----------------------------------------------------------------
 conf "$T/c0.yaml" "  - \"$T/proj:/w\""
 run "$T/c0.yaml"; _base="$_out"; _base_rc=$_rc
-if [[ $_base_rc -eq 0 ]] && printf '%s\n' "$_base" | grep -qxF -- "/w/.ssh" \
-   && printf '%s\n' "$_base" | grep -qF -- ":/w/.env:ro"; then
+if [[ $_base_rc -eq 0 ]] && grep -qxF -- "/w/.ssh" <<<"$_base" \
+   && grep -qF -- ":/w/.env:ro" <<<"$_base"; then
   pass "S2 plain mount covers /w/.ssh and /w/.env"
 else
   fail "S2 plain mount did not cover both (rc $_base_rc, out: $_base, err: $_err)"

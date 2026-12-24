@@ -172,19 +172,19 @@ for _line in \
   "  - \"$H/.pi/agent/AGENTS.md:/home/agent/.rc-context/pi-AGENTS.md:ro\"" \
   "  - \"$H/.pi/agent/SYSTEM.md:/home/agent/.rc-context/pi-SYSTEM.md:ro\"" \
   "  - \"$H/.pi/agent/APPEND_SYSTEM.md:/home/agent/.rc-context/pi-APPEND_SYSTEM.md:ro\""; do
-  printf '%s\n' "$ERR" | grep -qxF -- "$_line" || { _b_ok=0; echo "  missing line: $_line"; }
+  grep -qxF -- "$_line" <<<"$ERR" || { _b_ok=0; echo "  missing line: $_line"; }
 done
 if [[ "$EX" -eq 0 && "$_b_ok" == 1 && "$ERR" == *"no longer adds"* && "$ERR" == *"rip-cage-1spv"* ]]; then
   pass "B1: a config with no rows is warned (exit 0), every piece named with its exact line, the change named"
 else
   fail "B1: exit=${EX} ok=${_b_ok} err=${ERR}"
 fi
-printf '%s\n' "$ERR" | grep -q "settings.json" && fail "B2: pi's cage-config leaf settings.json is named" || pass "B2: pi's cage-config leaf settings.json is never offered"
-printf '%s\n' "$ERR" | grep -q "auth.json" && fail "B3: auth.json is named" || pass "B3: auth.json is never offered"
+grep -q "settings.json" <<<"$ERR" && fail "B2: pi's cage-config leaf settings.json is named" || pass "B2: pi's cage-config leaf settings.json is never offered"
+grep -q "auth.json" <<<"$ERR" && fail "B3: auth.json is named" || pass "B3: auth.json is never offered"
 # a row (any source that exists) at a piece's guest path silences exactly that piece
 mk_conf "$T/conf/b2.yaml" "$H/.claude/skills:/home/agent/.rc-context/skills:ro"
 run_up up --dry-run --conf "$T/conf/b2.yaml" "$T/ws"
-if ! printf '%s\n' "$ERR" | grep -qF ".rc-context/skills:ro\"" && printf '%s\n' "$ERR" | grep -qF ".rc-context/commands:ro\""; then
+if ! grep -qF ".rc-context/skills:ro\"" <<<"$ERR" && grep -qF ".rc-context/commands:ro\"" <<<"$ERR"; then
   pass "B4: a skills row silences skills only; commands is still named"
 else
   fail "B4: err=${ERR}"
@@ -193,7 +193,7 @@ fi
 mk_conf "$T/conf/b3.yaml"
 printf '  # - "%s/.claude/commands:/home/agent/.rc-context/commands:ro"\n' "$H" >> "$T/conf/b3.yaml"
 run_up up --dry-run --conf "$T/conf/b3.yaml" "$T/ws"
-if ! printf '%s\n' "$ERR" | grep -qF ".rc-context/commands:ro\""; then
+if ! grep -qF ".rc-context/commands:ro\"" <<<"$ERR"; then
   pass "B5: a commented-out row counts as a decision, commands is not named"
 else
   fail "B5: err=${ERR}"
@@ -202,7 +202,7 @@ fi
 mk_conf "$T/conf/b4.yaml" "$H/.pi/agent/skills:/home/agent/.rc-context/pi-skills:ro"
 run_up up --dry-run --conf "$T/conf/b4.yaml" "$T/ws"
 if [[ "$ERR" == *"does not follow a host symlink"* ]] \
-   && printf '%s\n' "$ERR" | grep -qF "  - \"$H/code/dotpi/skills:/home/agent/.rc-context/pi-skills:ro\"  # replaces the row sourcing the symlink $H/.pi/agent/skills"; then
+   && grep -qF "  - \"$H/code/dotpi/skills:/home/agent/.rc-context/pi-skills:ro\"  # replaces the row sourcing the symlink $H/.pi/agent/skills" <<<"$ERR"; then
   pass "B7: a row sourcing a symlinked pi piece is named with the line at its resolved path"
 else
   fail "B7: err=${ERR}"
@@ -228,14 +228,14 @@ _loose="  - \"$H/loose-skill:$H/loose-skill:ro\"  # symlink skills/loose-link ->
 _agent="  - \"$H/code/agent-src:$H/code/agent-src:ro\"  # symlink agents/linked.md -> $H/code/agent-src/linked.md"
 _c_ok=1
 for _line in "$_abs" "$_rel" "$_loose" "$_agent"; do
-  printf '%s\n' "$ERR" | grep -qxF -- "$_line" || { _c_ok=0; echo "  missing line: $_line"; }
+  grep -qxF -- "$_line" <<<"$ERR" || { _c_ok=0; echo "  missing line: $_line"; }
 done
 if [[ "$EX" -eq 0 && "$_c_ok" == 1 ]]; then
   pass "C1: absolute (same-path parent), relative (.rc-context resolution path), HOME-wide (target itself) and agent links each get the exact line; exit 0"
 else
   fail "C1: exit=${EX} ok=${_c_ok} err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -qE "^  - \"$H:"; then fail "C2: a row mounts HOME wholesale"; else pass "C2: no suggested row mounts HOME itself"; fi
+if grep -qE "^  - \"$H:" <<<"$ERR"; then fail "C2: a row mounts HOME wholesale"; else pass "C2: no suggested row mounts HOME itself"; fi
 run_up --output json up --dry-run --conf "$T/conf/c.yaml" "$T/ws"
 if [[ "$EX" -eq 0 && "$ERR" == *"$_rel"* ]] && printf '%s' "$OUT" | jq -e '.dry_run == true' >/dev/null 2>&1; then
   pass "C3: --output json: stdout stays one valid JSON document, the lines are on stderr, exit 0"
@@ -248,7 +248,7 @@ if [[ "$(printf '%s\n' "$ERR" | grep -cF "  - \"$H/code/skill-src:$H/code/skill-
 else
   fail "C7: err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -qF "symlink skills/outside-link -> $T/outside-skill (outside \$HOME: add it only if you mean to)"; then
+if grep -qF "symlink skills/outside-link -> $T/outside-skill (outside \$HOME: add it only if you mean to)" <<<"$ERR"; then
   pass "C8: a target outside HOME is named and flagged, never silently dropped"
 else
   fail "C8: err=${ERR}"
@@ -411,15 +411,15 @@ echo "=== G: QA fold-in -- a suggested row never exposes more than the piece ===
 run_up up --dry-run --conf "$T/conf/g.yaml" "$T/ws"
 _g_ok=1
 for _t in "$Q/.pi/agent/pisk" "$Q/.claude/myskill" "$Q/code/p" "$Q/.config/x"; do
-  printf '%s\n' "$ERR" | grep -qF "  - \"${_t}:${_t}:ro\"  # symlink skills/" || { _g_ok=0; echo "  missing narrowed row for $_t"; }
+  grep -qF "  - \"${_t}:${_t}:ro\"  # symlink skills/" <<<"$ERR" || { _g_ok=0; echo "  missing narrowed row for $_t"; }
 done
 for _w in "$Q/.pi/agent" "$Q/.claude" "$Q/code" "$Q/.config"; do
-  printf '%s\n' "$ERR" | grep -qE "^  - \"${_w}:" && { _g_ok=0; echo "  a row mounts the whole $_w"; }
+  grep -qE "^  - \"${_w}:" <<<"$ERR" && { _g_ok=0; echo "  a row mounts the whole $_w"; }
 done
 [[ "$_g_ok" == 1 ]] && pass "G1: a link under HOME's direct child, ~/.pi/agent, ~/.claude or ~/.config gets the target-only row" || fail "G1: err=${ERR}"
 _g_ok=1
 for _w in auth.json "projects/otherkey" "secrets/CCTOK"; do
-  printf '%s\n' "$ERR" | grep -qE "^  - \".*${_w}[:\"]" && { _g_ok=0; echo "  a row suggests $_w"; }
+  grep -qE "^  - \".*${_w}[:\"]" <<<"$ERR" && { _g_ok=0; echo "  a row suggests $_w"; }
 done
 if [[ "$_g_ok" == 1 && "$ERR" == *"l-auth"* && "$ERR" == *"l-proj"* && "$ERR" == *"l-tok"* ]]; then
   pass "G2: pi auth.json, another project's transcripts and the CCTOK file are named with a reason and get no row"
@@ -439,29 +439,29 @@ fi
 echo "=== H: a symlink chain, an unmountable path, a hidden-repo source ==="
 if printf '%s\n' "$ERR" | grep -F "l-chain" | grep -qiE "chain|itself a symlink" \
    && printf '%s\n' "$ERR" | grep -F "l-chain" | grep -qF "$Q/ext/chain2/final" \
-   && ! printf '%s\n' "$ERR" | grep -qE '^  - ".*ext/(chain2|hop1)'; then
+   && ! grep -qE '^  - ".*ext/(chain2|hop1)' <<<"$ERR"; then
   pass "H1: a link to a link is named unsupported, the fix names the final target, no row printed"
 else
   fail "H1: err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -F "l-colon" | grep -qi "unmountable" && ! printf '%s\n' "$ERR" | grep -qE '^  - ".*co:lon'; then
+if printf '%s\n' "$ERR" | grep -F "l-colon" | grep -qi "unmountable" && ! grep -qE '^  - ".*co:lon' <<<"$ERR"; then
   pass "H2: a target with ':' is named unmountable, no row"
 else
   fail "H2: err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -F "l-hid" | grep -qi "hidden repo" && ! printf '%s\n' "$ERR" | grep -qE '^  - ".*ws/nested'; then
+if printf '%s\n' "$ERR" | grep -F "l-hid" | grep -qi "hidden repo" && ! grep -qE '^  - ".*ws/nested' <<<"$ERR"; then
   pass "H3: a target inside a hidden repo is named, no row, though its guest path lands outside /workspace"
 else
   fail "H3: err=${ERR}"
 fi
 echo "=== I: pi inner links, --replace hints ==="
-if printf '%s\n' "$ERR" | grep -qF "  - \"$Q/code/pi-src:$Q/code/pi-src:ro\"  # symlink pi-skills/pi-inner" \
-   || { printf '%s\n' "$ERR" | grep -qF "symlink pi-skills/pi-inner" && printf '%s\n' "$ERR" | grep -qF "symlink pi-prompts/pi-pp.md"; }; then
+if grep -qF "  - \"$Q/code/pi-src:$Q/code/pi-src:ro\"  # symlink pi-skills/pi-inner" <<<"$ERR" \
+   || { grep -qF "symlink pi-skills/pi-inner" <<<"$ERR" && grep -qF "symlink pi-prompts/pi-pp.md" <<<"$ERR"; }; then
   pass "I1: a link inside the pi skills and prompts dirs is named with its row"
 else
   fail "I1: err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -qF "rc up --replace"; then pass "I2: the symlink warning says a running cage needs rc up --replace"; else fail "I2: err=${ERR}"; fi
+if grep -qF "rc up --replace" <<<"$ERR"; then pass "I2: the symlink warning says a running cage needs rc up --replace"; else fail "I2: err=${ERR}"; fi
 mk_conf "$T/conf/g3.yaml"
 run_up up --dry-run --conf "$T/conf/g3.yaml" "$T/ws"
 if [[ "$ERR" == *"declares no row for"* && "$ERR" == *"rc up --replace"* ]]; then pass "I3: the missing-row warning says a running cage needs rc up --replace"; else fail "I3: err=${ERR}"; fi
@@ -544,20 +544,20 @@ ln -sfn "$HOME/code/mytool-src/linked" "$HOME/.mytool/notes/linked"
 ln -sfn "$HOME/.mytool/vault/k" "$HOME/.claude/skills/l-vault"
 { cat "$SHIPPED_ROWS"; printf 'offer mytool-notes dir ~/.mytool/notes\nnever ~/.mytool/vault  mytool keeps its keys here\n'; } > "$T/rows-plus"
 RC_PROJECTION_ROWS="$T/rows-plus" run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
-if [[ "$EX" -eq 0 ]] && printf '%s\n' "$ERR" | grep -qxF "  - \"$H/.mytool/notes:/home/agent/.rc-context/mytool-notes:ro\"" \
-   && printf '%s\n' "$ERR" | grep -qxF "  - \"$H/.claude/skills:/home/agent/.rc-context/skills:ro\""; then
+if [[ "$EX" -eq 0 ]] && grep -qxF "  - \"$H/.mytool/notes:/home/agent/.rc-context/mytool-notes:ro\"" <<<"$ERR" \
+   && grep -qxF "  - \"$H/.claude/skills:/home/agent/.rc-context/skills:ro\"" <<<"$ERR"; then
   pass "N1: a made-up tool's offer line in the data file is offered with no code edit, beside the shipped pieces"
 else
   fail "N1: exit=${EX} err=${ERR}"
 fi
 mk_conf "$T/conf/n.yaml" "$H/.mytool/notes:/home/agent/.rc-context/mytool-notes:ro" "$H/.claude/skills:/home/agent/.rc-context/skills:ro"
 RC_PROJECTION_ROWS="$T/rows-plus" run_up up --dry-run --conf "$T/conf/n.yaml" "$T/ws"
-if printf '%s\n' "$ERR" | grep -qF "  - \"$H/code/mytool-src:$H/code/mytool-src:ro\"  # symlink mytool-notes/linked -> $H/code/mytool-src/linked"; then
+if grep -qF "  - \"$H/code/mytool-src:$H/code/mytool-src:ro\"  # symlink mytool-notes/linked -> $H/code/mytool-src/linked" <<<"$ERR"; then
   pass "N2: a symlink inside the made-up tool's dir is checked like any offered dir"
 else
   fail "N2: err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -F "l-vault" | grep -qF "mytool keeps its keys here" && ! printf '%s\n' "$ERR" | grep -qE '^  - ".*mytool/vault'; then
+if printf '%s\n' "$ERR" | grep -F "l-vault" | grep -qF "mytool keeps its keys here" && ! grep -qE '^  - ".*mytool/vault' <<<"$ERR"; then
   pass "N3: a never line in the data file withholds the row, printing its reason"
 else
   fail "N3: err=${ERR}"
@@ -567,7 +567,7 @@ rm -f "$HOME/.claude/skills/l-vault"
 mkdir -p "$XDG_CONFIG_HOME/rip-cage"
 printf '# mine\noffer mytool-notes dir ~/.mytool/notes\n' > "$XDG_CONFIG_HOME/rip-cage/projection-rows"
 run_up up --dry-run --conf "$T/conf/b.yaml" "$T/ws"
-if [[ "$EX" -eq 0 ]] && printf '%s\n' "$ERR" | grep -qF ".rc-context/mytool-notes:ro\"" && ! printf '%s\n' "$ERR" | grep -qF ".rc-context/skills:ro\""; then
+if [[ "$EX" -eq 0 ]] && grep -qF ".rc-context/mytool-notes:ro\"" <<<"$ERR" && ! grep -qF ".rc-context/skills:ro\"" <<<"$ERR"; then
   pass "N4: ~/.config/rip-cage/projection-rows replaces the shipped list (no merge)"
 else
   fail "N4: exit=${EX} err=${ERR}"

@@ -125,7 +125,7 @@ test_t3_durable_mount() {
     fail "T3a: README has no mounts: line ending in :/home/agent/.config/herdr"
     return
   fi
-  if echo "$line" | grep -q ':ro"'; then
+  if grep -q ':ro"' <<<"$line"; then
     fail "T3b: the durable state mount is :ro -- herdr writes session.json continuously"
   else
     pass "T3b: the durable state mount is read-write (no :ro suffix)"
@@ -211,13 +211,13 @@ echo "--- T6: HERDR_SOCKET_PATH relocation in the start hook ---"
 test_t6_socket_relocation() {
   local start_hook
   start_hook=$(hook start)
-  if echo "$start_hook" | grep -q "HERDR_SOCKET_PATH"; then
+  if grep -q "HERDR_SOCKET_PATH" <<<"$start_hook"; then
     pass "T6a: start hook exports HERDR_SOCKET_PATH"
   else
     fail "T6a: start hook does not reference HERDR_SOCKET_PATH"
     return
   fi
-  if echo "$start_hook" | grep -qE '\.config/herdr[^"'"'"']*herdr\.sock'; then
+  if grep -qE '\.config/herdr[^"'"'"']*herdr\.sock' <<<"$start_hook"; then
     fail "T6b: relocated socket path still lands under ~/.config/herdr (the durable mount) -- must be guest-local (e.g. /tmp)"
   else
     pass "T6b: relocated socket path is NOT under ~/.config/herdr"
@@ -258,7 +258,7 @@ test_t7_scripted_attach_wired() {
   fi
   local start_hook loop_pos invoke_pos
   start_hook=$(hook start)
-  if echo "$start_hook" | grep -qF "$BAKED_ATTACH_PATH"; then
+  if grep -qF "$BAKED_ATTACH_PATH" <<<"$start_hook"; then
     pass "T7c: start hook invokes the baked scripted-attach.py"
   else
     fail "T7c: start hook does not invoke ${BAKED_ATTACH_PATH}"
@@ -287,7 +287,7 @@ test_t8_attach_hook_socket_relocation() {
   local start_hook attach_hook start_sock attach_sock
   start_hook=$(hook start)
   attach_hook=$(hook attach)
-  if echo "$attach_hook" | grep -q "HERDR_SOCKET_PATH"; then
+  if grep -q "HERDR_SOCKET_PATH" <<<"$attach_hook"; then
     pass "T8a: attach hook exports HERDR_SOCKET_PATH"
   else
     fail "T8a: attach hook does not reference HERDR_SOCKET_PATH"
@@ -304,7 +304,7 @@ test_t8_attach_hook_socket_relocation() {
   else
     fail "T8b: attach hook socket path ('${attach_sock}') does not match start hook socket path ('${start_sock}')"
   fi
-  if echo "$attach_hook" | grep -qE '(^|[^A-Za-z0-9_-])herdr([^A-Za-z0-9_-]|$)'; then
+  if grep -qE '(^|[^A-Za-z0-9_-])herdr([^A-Za-z0-9_-]|$)' <<<"$attach_hook"; then
     pass "T8c: attach hook still invokes herdr"
   else
     fail "T8c: attach hook no longer invokes herdr"
@@ -376,7 +376,7 @@ STUB
   start_hook=${start_hook//\/tmp\//${work}/tmp/}
 
   out=$(env -i PATH="${stubs}:/usr/bin:/bin" HOME="${work}/home" PI_CODING_AGENT_DIR="${work}/pi-agent" sh -c "$start_hook" 2>&1)
-  if [[ -d "${work}/pi-agent/extensions" ]] && echo "$out" | grep -qF "herdr integration installed: pi"; then
+  if [[ -d "${work}/pi-agent/extensions" ]] && grep -qF "herdr integration installed: pi" <<<"$out"; then
     pass "T10a: extension dir created under PI_CODING_AGENT_DIR; pi integration installed"
   else
     fail "T10a: expected ${work}/pi-agent/extensions and 'integration installed: pi'" "$out"
@@ -386,7 +386,7 @@ STUB
   chmod 0555 "${work}/ro"
   out=$(env -i PATH="${stubs}:/usr/bin:/bin" HOME="${work}/home" PI_CODING_AGENT_DIR="${work}/ro/pi-agent" sh -c "$start_hook" 2>&1)
   chmod 0755 "${work}/ro"
-  if echo "$out" | grep -qF "[rip-cage] WARNING: could not create ${work}/ro/pi-agent/extensions"; then
+  if grep -qF "[rip-cage] WARNING: could not create ${work}/ro/pi-agent/extensions" <<<"$out"; then
     pass "T10b: an uncreatable extension dir prints a visible [rip-cage] WARNING naming it"
   else
     fail "T10b: expected '[rip-cage] WARNING: could not create ${work}/ro/pi-agent/extensions'" "$out"

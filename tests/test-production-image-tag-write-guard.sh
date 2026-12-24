@@ -121,7 +121,7 @@ _scan_writes() {
     [[ -f "$_f" ]] || continue
     _base="$(basename "$_f")"
     [[ "$_base" == "$_exclude" ]] && continue
-    if [[ "$_use_allowlist" -eq 1 ]] && echo "$_ALLOWLIST" | grep -qw "$_base"; then
+    if [[ "$_use_allowlist" -eq 1 ]] && grep -qw "$_base" <<<"$_ALLOWLIST"; then
       continue
     fi
     # `docker image tag` and `docker image build` are the same commands under
@@ -176,12 +176,12 @@ PLANTEOF
 PLANT_HITS=$(_scan_writes "$PLANT" "$SELF" 1)
 rm -rf "$PLANT"
 
-if echo "$PLANT_HITS" | grep -qE "docker[[:space:]]+tag"; then
+if grep -qE "docker[[:space:]]+tag" <<<"$PLANT_HITS"; then
   pass "T3a: the docker-tag shape is detected (T1 is load-bearing)"
 else
   fail "T3a: scanner missed a planted 'docker tag ... ${PROD_TAG}'" "$PLANT_HITS"
 fi
-if echo "$PLANT_HITS" | grep -qE "docker[[:space:]]+build"; then
+if grep -qE "docker[[:space:]]+build" <<<"$PLANT_HITS"; then
   pass "T3b: the docker-build-t shape is detected (T2 is load-bearing)"
 else
   fail "T3b: scanner missed a planted 'docker build -t ${PROD_TAG}'" "$PLANT_HITS"
@@ -189,14 +189,14 @@ fi
 
 # rip-cage-ely4.7.9: the management-verb spelling is the same write. A scanner
 # that knows only `docker tag` passes a file that spells it `docker image tag`.
-if echo "$PLANT_HITS" | grep -qE "docker[[:space:]]+image[[:space:]]+tag"; then
+if grep -qE "docker[[:space:]]+image[[:space:]]+tag" <<<"$PLANT_HITS"; then
   pass "T3d: the 'docker image tag' spelling is detected too"
 else
   fail "T3d: scanner missed a planted 'docker image tag ... ${PROD_TAG}'" "$PLANT_HITS"
 fi
 # rip-cage-b8kd.8.1: the long and glued build-flag spellings are the same write.
 for _spelling in "--tag ${PROD_TAG}" "--tag=${PROD_TAG}" "-t${PROD_TAG}"; do
-  if echo "$PLANT_HITS" | grep -qF -- "docker build ${_spelling} ."; then
+  if grep -qF -- "docker build ${_spelling} ." <<<"$PLANT_HITS"; then
     pass "T3e: the 'docker build ${_spelling}' spelling is detected"
   else
     fail "T3e: scanner missed a planted 'docker build ${_spelling}'" "$PLANT_HITS"

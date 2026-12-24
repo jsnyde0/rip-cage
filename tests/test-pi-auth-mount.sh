@@ -206,7 +206,7 @@ fi
 _track "$CONTAINER"
 
 content=$(msb exec "$CONTAINER" -- cat /home/agent/.pi/agent/auth.json 2>/dev/null || true)
-if echo "$content" | grep -q "fake"; then
+if grep -q "fake" <<<"$content"; then
   fail "host auth.json content is visible inside the cage (it must never be mounted)" "$content"
 else
   pass "host auth.json content is not visible inside the cage"
@@ -275,7 +275,7 @@ else
 fi
 
 # Should have logged a warning
-if echo "$rc_output" | grep -qi "pi.*not found\|pi.*skip\|pi.*warning"; then
+if grep -qi "pi.*not found\|pi.*skip\|pi.*warning" <<<"$rc_output"; then
   pass "rc up logged a pi-related warning when ~/.pi/agent absent"
 else
   # Warning goes to log (log() may be silent by default unless verbose) — acceptable
@@ -324,7 +324,7 @@ echo "=== Test 8: cage write to auth.json does not touch the host file ==="
 
 msb exec "$CONTAINER" -- bash -c 'printf "{\"cage\":true}\n" > /home/agent/.pi/agent/auth.json' 2>/dev/null || true
 host_content=$(cat "$PI_AGENT_DIR/auth.json" 2>/dev/null || true)
-if echo "$host_content" | grep -q "cage"; then
+if grep -q "cage" <<<"$host_content"; then
   fail "cage write to auth.json reached the host file (rw mount still present)" "$host_content"
 else
   pass "cage write to auth.json did not reach the host file"
@@ -377,9 +377,9 @@ rm -f "$_ext_stderr_file"
 
 _ext_broken_channel=false
 _ext_recipe_absent=false
-if [[ $ext_dir_rc -ne 0 ]] && echo "$ext_dir_stderr" | grep -qE 'failed to exec|spawn "|\(ENOENT\)'; then
+if [[ $ext_dir_rc -ne 0 ]] && grep -qE 'failed to exec|spawn "|\(ENOENT\)' <<<"$ext_dir_stderr"; then
   _ext_broken_channel=true
-elif [[ $ext_dir_rc -ne 0 ]] && echo "$ext_dir_stderr" | grep -q 'No such file or directory'; then
+elif [[ $ext_dir_rc -ne 0 ]] && grep -q 'No such file or directory' <<<"$ext_dir_stderr"; then
   _ext_recipe_absent=true
 fi
 
@@ -422,7 +422,7 @@ else
   msb exec "$CONTAINER" -- bash -c 'printf "// marker\nexport default {};\n" > /home/agent/.pi/agent/extensions/marker-test.js' 2>/dev/null
   marker_content=$(msb exec "$CONTAINER" -- cat /home/agent/.pi/agent/extensions/marker-test.js 2>/dev/null || true)
   msb exec "$CONTAINER" -- rm -f /home/agent/.pi/agent/extensions/marker-test.js 2>/dev/null || true
-  if echo "$marker_content" | grep -q "marker"; then
+  if grep -q "marker" <<<"$marker_content"; then
     pass "9c: marker file dropped in extensions/ is readable by agent user (agent extension space writable)"
   else
     fail "9c: marker file in extensions/ not readable — agent extension space may be blocked" "$marker_content"

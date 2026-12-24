@@ -153,7 +153,7 @@ CANARY_OUT=$(bash "${CANARY_ROOT}/tests/golden-master/capture.sh" --check 2>&1)
 CANARY_EXIT=$?
 rm -rf "$CANARY_ROOT"
 
-if [[ "$CANARY_EXIT" -ne 0 ]] && echo "$CANARY_OUT" | grep -q "FAIL usage_no_args"; then
+if [[ "$CANARY_EXIT" -ne 0 ]] && grep -q "FAIL usage_no_args" <<<"$CANARY_OUT"; then
   pass "over-scrub (mutation canary): perturbed a usage line -> usage_no_args snapshot goes RED"
 else
   fail "over-scrub (mutation canary)" "expected capture.sh --check to go RED (and name usage_no_args) on a genuinely-different egress host in the emitted msb create argv; got exit=${CANARY_EXIT}

@@ -52,17 +52,17 @@ echo "=== Test 1: LFS repo with pointer stub warns ==="
 TEST_DIR=$(mktemp -d)
 make_lfs_repo "$TEST_DIR"
 out=$(run_rc_up_dry "$TEST_DIR")
-if echo "$out" | grep -q "LFS pointer stubs detected"; then
+if grep -q "LFS pointer stubs detected" <<<"$out"; then
   pass "warning header present"
 else
   fail "warning header missing; output was: $out"
 fi
-if echo "$out" | grep -Eq 'git -C .* lfs pull'; then
+if grep -Eq 'git -C .* lfs pull' <<<"$out"; then
   pass "warning includes host-side command hint"
 else
   fail "warning missing host-side command hint"
 fi
-if echo "$out" | grep -q "fixture.parquet"; then
+if grep -q "fixture.parquet" <<<"$out"; then
   pass "warning lists stub path"
 else
   fail "warning does not list stub path"
@@ -80,7 +80,7 @@ EOF
 # Non-stub file: >200 bytes and no LFS pointer header
 head -c 1024 /dev/urandom > "$TEST_DIR/fixture.parquet"
 out=$(run_rc_up_dry "$TEST_DIR")
-if echo "$out" | grep -q "LFS pointer stubs detected"; then
+if grep -q "LFS pointer stubs detected" <<<"$out"; then
   fail "warning fired for materialized repo; output: $out"
 else
   pass "no warning for materialized blob"
@@ -94,7 +94,7 @@ TEST_DIR=$(mktemp -d)
 mkdir -p "$TEST_DIR"
 echo "hello" > "$TEST_DIR/readme.md"
 out=$(run_rc_up_dry "$TEST_DIR")
-if echo "$out" | grep -q "LFS pointer stubs detected"; then
+if grep -q "LFS pointer stubs detected" <<<"$out"; then
   fail "warning fired for non-LFS repo; output: $out"
 else
   pass "no warning for non-LFS repo"
@@ -109,7 +109,7 @@ mkdir -p "$TEST_DIR"
 echo "not-an-lfs-pointer" > "$TEST_DIR/small1.txt"
 echo "also-not-lfs" > "$TEST_DIR/small2.txt"
 out=$(run_rc_up_dry "$TEST_DIR")
-if echo "$out" | grep -q "LFS pointer stubs detected"; then
+if grep -q "LFS pointer stubs detected" <<<"$out"; then
   fail "false positive on small non-LFS files; output: $out"
 else
   pass "no false positive on small non-LFS files"

@@ -144,12 +144,12 @@ T1_OUT=$(run_rc_human test "$CAGE_NAME" 2>&1)
 # names the real runtime user. "Container user is agent" used to be asserted here;
 # it moved INTO the probe as `floor: runtime-user` (rip-cage-ely4.12), so this
 # line follows it rather than asserting a check that no longer exists.
-if echo "$T1_OUT" | grep -q "PASS  \[1\] floor: runtime-user"; then
+if grep -q "PASS  \[1\] floor: runtime-user" <<<"$T1_OUT"; then
   pass "TEST1: real in-guest check 'floor: runtime-user' relayed verbatim (msb exec reached the real script)"
 else
   fail "TEST1: expected the real named floor-probe PASS line" "$T1_OUT"
 fi
-if echo "$T1_OUT" | grep -qE "PASS[[:space:]]+\[[0-9]+\] git identity set"; then
+if grep -qE "PASS[[:space:]]+\[[0-9]+\] git identity set" <<<"$T1_OUT"; then
   pass "TEST1: real in-guest check 'git identity set' relayed (a DIFFERENT script, test-safety-stack.sh, reached for real)"
 else
   fail "TEST1: expected the git-identity PASS line" "$T1_OUT"

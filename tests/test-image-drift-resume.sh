@@ -380,28 +380,28 @@ fi
 if grep -qxE "stop|remove" "$RC_LOG"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }msb stop/remove ran before the refusal (shim log: $(tr '\n' ',' < "$RC_LOG")) — a drift refusal must leave the stopped cage untouched"
 fi
-if ! echo "$RC_ERR" | grep -qF "$_t1_name"; then
+if ! grep -qF "$_t1_name" <<<"$RC_ERR"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }message did not name the container ($_t1_name)"
 fi
-if ! echo "$RC_ERR" | grep -qF "$SHORT_A"; then
+if ! grep -qF "$SHORT_A" <<<"$RC_ERR"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }message did not name the stored (old) short image ID ($SHORT_A)"
 fi
-if ! echo "$RC_ERR" | grep -qF "$SHORT_B"; then
+if ! grep -qF "$SHORT_B" <<<"$RC_ERR"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }message did not name the current (new) short image ID ($SHORT_B)"
 fi
-if ! echo "$RC_ERR" | grep -qi "rc up --replace"; then
+if ! grep -qi "rc up --replace" <<<"$RC_ERR"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }message did not include the 'rc up --replace' repair"
 fi
-if echo "$RC_ERR" | grep -qi "rc destroy"; then
+if grep -qi "rc destroy" <<<"$RC_ERR"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }message still offers 'rc destroy' as the stale-image repair (should be repointed to rc reload)"
 fi
-if ! echo "$RC_ERR" | grep -qi "rc up"; then
+if ! grep -qi "rc up" <<<"$RC_ERR"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }message did not include the custom-pinned-cage 'rc up' escape"
 fi
-if ! echo "$RC_ERR" | grep -qi "RC_IMAGE"; then
+if ! grep -qi "RC_IMAGE" <<<"$RC_ERR"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }message did not include the RC_IMAGE re-run nuance for custom-pinned cages"
 fi
-if echo "$RC_ERR" | grep -qi -- "--force\|--allow-"; then
+if grep -qi -- "--force\|--allow-" <<<"$RC_ERR"; then
   _t1_ok=false; _t1_reason="${_t1_reason:+$_t1_reason; }message promised an override mechanism the check does not consult (--force/--allow-*)"
 fi
 
@@ -426,7 +426,7 @@ fi
 if grep -qx "start" "$RC_LOG"; then
   _t1b_ok=false; _t1b_reason="${_t1b_reason:+$_t1b_reason; }msb start WAS reached in JSON mode"
 fi
-if ! echo "$RC_OUT" | grep -q '"code"'; then
+if ! grep -q '"code"' <<<"$RC_OUT"; then
   _t1b_ok=false; _t1b_reason="${_t1b_reason:+$_t1b_reason; }stdout did not contain a structured JSON error (\"code\" field)"
 fi
 
@@ -462,7 +462,7 @@ _t3_ok=true _t3_reason=""
 if [[ "$RC_EXIT" -ne 0 ]]; then
   _t3_ok=false; _t3_reason="rc up exited non-zero ($RC_EXIT) on a running sandbox with drifted image (should warn+proceed, not abort)"
 fi
-if ! echo "$RC_ERR" | grep -qi "warning.*image\|older image"; then
+if ! grep -qi "warning.*image\|older image" <<<"$RC_ERR"; then
   _t3_ok=false; _t3_reason="${_t3_reason:+$_t3_reason; }no image-drift warning found on stderr"
 fi
 if grep -qx "start" "$RC_LOG"; then
@@ -534,16 +534,16 @@ _t4_err=$(PATH="${_t4_stub_dir}:$PATH" HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST
 " 2>&1 >/dev/null)
 
 _t4_ok=true _t4_reason=""
-if ! echo "$_t4_err" | grep -qF "stale-cage"; then
+if ! grep -qF "stale-cage" <<<"$_t4_err"; then
   _t4_ok=false; _t4_reason="warning did not name the stale-pinned sandbox 'stale-cage'"
 fi
-if ! echo "$_t4_err" | grep -qi "rc up --replace"; then
+if ! grep -qi "rc up --replace" <<<"$_t4_err"; then
   _t4_ok=false; _t4_reason="${_t4_reason:+$_t4_reason; }warning did not include the 'rc up --replace' repair (rip-cage-syzk repoint, re-pointed off the retired rc reload by rip-cage-ely4.10)"
 fi
-if echo "$_t4_err" | grep -qi "rc destroy"; then
+if grep -qi "rc destroy" <<<"$_t4_err"; then
   _t4_ok=false; _t4_reason="${_t4_reason:+$_t4_reason; }warning still offers 'rc destroy' as the stale-image repair"
 fi
-if echo "$_t4_err" | grep -qF "current-cage"; then
+if grep -qF "current-cage" <<<"$_t4_err"; then
   _t4_ok=false; _t4_reason="${_t4_reason:+$_t4_reason; }positive control failed: 'current-cage' (same image digest) was warned about"
 fi
 
@@ -625,16 +625,16 @@ fi
 if grep -qx "start" "$RC_LOG"; then
   _t5_ok=false; _t5_reason="${_t5_reason:+$_t5_reason; }msb start WAS reached with the current image missing"
 fi
-if ! echo "$RC_ERR" | grep -qi "not found"; then
+if ! grep -qi "not found" <<<"$RC_ERR"; then
   _t5_ok=false; _t5_reason="${_t5_reason:+$_t5_reason; }message did not say the image was not found"
 fi
-if ! echo "$RC_ERR" | grep -qi "rc build"; then
+if ! grep -qi "rc build" <<<"$RC_ERR"; then
   _t5_ok=false; _t5_reason="${_t5_reason:+$_t5_reason; }message did not include the 'rc build' remedy"
 fi
-if ! echo "$RC_ERR" | grep -qi "RC_IMAGE"; then
+if ! grep -qi "RC_IMAGE" <<<"$RC_ERR"; then
   _t5_ok=false; _t5_reason="${_t5_reason:+$_t5_reason; }message did not include the RC_IMAGE remedy"
 fi
-if ! echo "$RC_ERR" | grep -qi "rc destroy"; then
+if ! grep -qi "rc destroy" <<<"$RC_ERR"; then
   _t5_ok=false; _t5_reason="${_t5_reason:+$_t5_reason; }message did not include the rc destroy remedy"
 fi
 
@@ -701,7 +701,7 @@ _t7_ok=true _t7_reason=""
 if [[ "$RC_EXIT" -ne 0 ]]; then
   _t7_ok=false; _t7_reason="rc up exited non-zero ($RC_EXIT) on a running sandbox whose image inspect failed transiently (must warn+proceed, never abort — D-c)"
 fi
-if ! echo "$RC_ERR" | grep -qi "warning"; then
+if ! grep -qi "warning" <<<"$RC_ERR"; then
   _t7_ok=false; _t7_reason="${_t7_reason:+$_t7_reason; }no warning found on stderr for the failed sandbox-inspect on the running branch"
 fi
 if grep -qx "start" "$RC_LOG"; then
@@ -737,7 +737,7 @@ _t8a_ok=true _t8a_reason=""
 if [[ "$RC_EXIT" -ne 0 ]]; then
   _t8a_ok=false; _t8a_reason="rc up exited non-zero ($RC_EXIT) on matching layer diff_ids"
 fi
-if echo "$RC_ERR" | grep -qi "STALE"; then
+if grep -qi "STALE" <<<"$RC_ERR"; then
   _t8a_ok=false; _t8a_reason="${_t8a_reason:+$_t8a_reason; }image-layer-drift warning fired despite matching diff_id lists"
 fi
 if [[ "$_t8a_ok" == "true" ]]; then
@@ -756,7 +756,7 @@ _t8b_ok=true _t8b_reason=""
 if [[ "$RC_EXIT" -ne 0 ]]; then
   _t8b_ok=false; _t8b_reason="rc up exited non-zero ($RC_EXIT) on a layer-drift divergence (advisory only, must stay exit 0)"
 fi
-if ! echo "$RC_ERR" | grep -qi "STALE"; then
+if ! grep -qi "STALE" <<<"$RC_ERR"; then
   _t8b_ok=false; _t8b_reason="${_t8b_reason:+$_t8b_reason; }no image-layer-drift warning found on stderr"
 fi
 if [[ "$_t8b_ok" == "true" ]]; then
@@ -946,10 +946,10 @@ _r5_stale_block=$(echo "$_r5_stale_block_raw" | grep -v '^[[:space:]]*#')
 if [[ -z "$_r5_stale_block" ]]; then
   _r5_ok=false; _r5_reason="could not locate the stale-image (status-1) abort block in cli/up.sh"
 fi
-if echo "$_r5_stale_block" | grep -qi "rc destroy"; then
+if grep -qi "rc destroy" <<<"$_r5_stale_block"; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }stale-image abort still offers 'rc destroy' on one of its own lines"
 fi
-if ! echo "$_r5_stale_block" | grep -qi "rc up --replace"; then
+if ! grep -qi "rc up --replace" <<<"$_r5_stale_block"; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }stale-image abort does not name 'rc up --replace'"
 fi
 # Per-line: the custom-pinned-cage escape (the line naming RC_IMAGE=) names
@@ -957,10 +957,10 @@ fi
 # review -- with the original image there is no drift, so a recreate would be
 # work for nothing).
 _r5_escape_line=$(echo "$_r5_stale_block" | grep -i "RC_IMAGE=")
-if [[ -z "$_r5_escape_line" ]] || ! echo "$_r5_escape_line" | grep -qi "rc up"; then
+if [[ -z "$_r5_escape_line" ]] || ! grep -qi "rc up" <<<"$_r5_escape_line"; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }custom-pinned-cage escape line does not name 'rc up' on its own line"
 fi
-if echo "$_r5_escape_line" | grep -qi -- "--replace"; then
+if grep -qi -- "--replace" <<<"$_r5_escape_line"; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }custom-pinned-cage escape is worded as a recreate"
 fi
 
@@ -969,10 +969,10 @@ _r5_running_line=$(grep "is running an older image" "${SCRIPT_DIR}/../cli/up.sh"
 if [[ -z "$_r5_running_line" ]]; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }could not locate the running-cage drift warning in cli/up.sh"
 fi
-if ! echo "$_r5_running_line" | grep -qi "rc up --replace"; then
+if ! grep -qi "rc up --replace" <<<"$_r5_running_line"; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }running-cage drift warning does not name rc up --replace"
 fi
-if echo "$_r5_running_line" | grep -qi "rc destroy"; then
+if grep -qi "rc destroy" <<<"$_r5_running_line"; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }running-cage drift warning still offers rc destroy"
 fi
 
@@ -981,10 +981,10 @@ _r5_build_line=$(grep "was created from a different image than the one just buil
 if [[ -z "$_r5_build_line" ]]; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }could not locate the build post-success sweep warning in cli/build.sh"
 fi
-if ! echo "$_r5_build_line" | grep -qi "rc up --replace"; then
+if ! grep -qi "rc up --replace" <<<"$_r5_build_line"; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }build sweep warning does not name rc up --replace"
 fi
-if echo "$_r5_build_line" | grep -qi "rc destroy"; then
+if grep -qi "rc destroy" <<<"$_r5_build_line"; then
   _r5_ok=false; _r5_reason="${_r5_reason:+$_r5_reason; }build sweep warning still offers rc destroy"
 fi
 
@@ -1027,7 +1027,7 @@ if [[ -z "$_r11_status2_destroy_lines" ]]; then
 else
   while IFS= read -r _r11_line; do
     [[ -z "$_r11_line" ]] && continue
-    if ! echo "$_r11_line" | grep -q "rc-state-" || ! echo "$_r11_line" | grep -q "rc-history-"; then
+    if ! grep -q "rc-state-" <<<"$_r11_line" || ! grep -q "rc-history-" <<<"$_r11_line"; then
       _r11_ok=false; _r11_reason="${_r11_reason:+$_r11_reason; }up.sh status-2 abort's rc-destroy line does not name rc-state-/rc-history-: ${_r11_line}"
     fi
   done <<<"$_r11_status2_destroy_lines"

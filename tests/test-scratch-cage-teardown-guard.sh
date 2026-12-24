@@ -142,7 +142,7 @@ _scan_one_file() {
   while IFS= read -r _line; do
     local _trimmed="${_line#"${_line%%[![:space:]]*}"}"
     [[ "$_trimmed" == \#* ]] && continue
-    echo "$_line" | grep -qE '(^[[:space:]]*|[;&|({`][[:space:]]*)msb[[:space:]]+volume[[:space:]]+remove([[:space:]]|$)' && has_vol_remove=1 && break
+    grep -qE '(^[[:space:]]*|[;&|({`][[:space:]]*)msb[[:space:]]+volume[[:space:]]+remove([[:space:]]|$)' <<<"$_line" && has_vol_remove=1 && break
   done < <(grep -nE 'volume[[:space:]]+remove' "$f" 2>/dev/null | cut -d: -f2-)
   local file_has_reap_net=0
   [[ "$has_trap" -eq 1 && "$has_vol_remove" -eq 1 ]] && file_has_reap_net=1
@@ -200,7 +200,7 @@ _scan_one_file() {
     trimmed="${line#"${line%%[![:space:]]*}"}"
     [[ "$trimmed" == \#* ]] && continue
 
-    echo "$line" | grep -qE "$MSB_REMOVE_RE" || continue
+    grep -qE "$MSB_REMOVE_RE" <<<"$line" || continue
 
     var=$(echo "$line" | sed -E 's/.*msb[[:space:]]+remove[[:space:]]+//' \
             | grep -oE '\$\{?[A-Za-z_][A-Za-z0-9_]*\}?' | head -1 | tr -d '${}')
@@ -399,7 +399,7 @@ _scan_one_file_for_destroy_swallows() {
 
     [[ -z "$trimmed" || "$trimmed" == \#* ]] && continue
 
-    echo "$line" | grep -qE "$DESTROY_FORCE_RE" || continue
+    grep -qE "$DESTROY_FORCE_RE" <<<"$line" || continue
 
     var=$(echo "$line" | sed -E 's/.*destroy([[:space:]]+--force)?[[:space:]]+//' \
             | grep -oE '\$\{?[A-Za-z_][A-Za-z0-9_]*\}?' | head -1 | tr -d '${}')

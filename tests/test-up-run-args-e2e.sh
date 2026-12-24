@@ -147,7 +147,7 @@ else
   fail "E2: deterministic exit 1" "expected exit 1, got $RC_EXIT. stdout=$RC_OUT stderr=$RC_ERR"
 fi
 
-if echo "$RC_OUT" | grep -q '"code"'; then
+if grep -q '"code"' <<<"$RC_OUT"; then
   pass "E2b: stdout carries a structured JSON error (\"code\" field)"
 else
   fail "E2b: structured JSON error" "stdout did not contain a \"code\" field: $RC_OUT"
@@ -309,8 +309,8 @@ fi
 # each one exists under TEST_HOME, so an argv that still carried a row could not
 # pass by the fixture simply lacking the source.
 _p_missing=""
-_p_expect() { printf '%s\n' "$POP_ARGV" | grep -qxF -- "$1" || _p_missing+=" [$1]"; }
-_p_absent() { ! printf '%s\n' "$POP_ARGV" | grep -qF -- "$1" || _p_missing+=" [unexpected: $1]"; }
+_p_expect() { grep -qxF -- "$1" <<<"$POP_ARGV" || _p_missing+=" [$1]"; }
+_p_absent() { ! grep -qF -- "$1" <<<"$POP_ARGV" || _p_missing+=" [unexpected: $1]"; }
 _p_expect "GIT_AUTHOR_NAME=Fixture User"
 _p_expect "GIT_AUTHOR_EMAIL=fixture@example.invalid"
 _p_absent "PI_SKIP_VERSION_CHECK="   # rc forwards no agent knob (rip-cage-n7kw.16.1 (c)); the fixture exports it
@@ -327,7 +327,7 @@ _p_absent "<TEST_HOME>/CLAUDE.md"
 _p_absent "<TEST_HOME>/code/"       # nor a skill or agent symlink parent
 _p_absent "outside-skill"           # nor a symlink target outside HOME
 _p_absent "pi-settings.json"        # pi's cage-config leaves are never mounted from the host
-if printf '%s\n' "$POP_ARGV" | grep -q -- ".git/config:.*:ro"; then :; else _p_missing+=" [a git cover for the repo in the workspace]"; fi
+if grep -q -- ".git/config:.*:ro" <<<"$POP_ARGV"; then :; else _p_missing+=" [a git cover for the repo in the workspace]"; fi
 if [[ -z "$_p_missing" ]]; then
   pass "P2: the populated snapshot holds every variable the fixture planted a source for and no projection or symlink-parent mount"
 else

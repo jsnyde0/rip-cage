@@ -54,8 +54,8 @@ run() {
 expect() {
   local _want="$1" _prop="$2" _detail="${3:-}" _lines
   _lines=$(printf '%s\n' "$OUT" | grep -F " ${_prop}")
-  if [ "$(printf '%s\n' "$_lines" | grep -c .)" = "1" ] && printf '%s' "$_lines" | grep -q "^${_want} " \
-     && { [ -z "$_detail" ] || printf '%s' "$_lines" | grep -qF -- "$_detail"; }; then
+  if [ "$(printf '%s\n' "$_lines" | grep -c .)" = "1" ] && grep -q "^${_want} " <<<"$_lines" \
+     && { [ -z "$_detail" ] || grep -qF -- "$_detail" <<<"$_lines"; }; then
     pass "${CASE}: ${_prop} → ${_want}${_detail:+ (${_detail})}"
   else
     # shellcheck disable=SC2016 # the single quotes are literal text in a message

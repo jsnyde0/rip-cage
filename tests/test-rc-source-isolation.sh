@@ -119,7 +119,7 @@ piped_exit=$?
 
 # Primary discriminating oracle: stderr must NOT contain the "can only `return'"
 # error that bash emits when `return` is called at the top level of a non-sourced script.
-if echo "$piped_stderr" | grep -q "can only"; then
+if grep -q "can only" <<<"$piped_stderr"; then
   fail "(c1)" "piped-exec stderr contains 'can only' — piped-exec wrongly classified as sourced (return fired at top level)" "stderr: ${piped_stderr}"
 else
   pass "(c1)" "piped-exec stderr does not contain 'can only' — piped-exec correctly classified as INVOKED (not sourced)"

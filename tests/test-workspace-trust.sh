@@ -87,7 +87,7 @@ test_a_no_settings_json_ok() {
   ) || exit_code=$?
 
   if [[ "$exit_code" -eq 0 ]] \
-     && ! printf '%s' "$stderr_out" | grep -qi "WORKSPACE_TRUST\|base.url\|allow-config-override\|hostile"; then
+     && ! grep -qi "WORKSPACE_TRUST\|base.url\|allow-config-override\|hostile" <<<"$stderr_out"; then
     pass "(a) no .claude/settings.json → ok (exit=0)"
   else
     fail "(a) expected exit 0 + no workspace-trust denial; got exit=$exit_code stderr=$stderr_out"
@@ -125,7 +125,7 @@ JSON
   ) || exit_code=$?
 
   if [[ "$exit_code" -eq 0 ]] \
-     && ! printf '%s' "$stderr_out" | grep -qi "allow-config-override"; then
+     && ! grep -qi "allow-config-override" <<<"$stderr_out"; then
     pass "(b) settings.json without base-URL keys → ok (exit=0)"
   else
     fail "(b) expected exit 0 + no workspace-trust denial; got exit=$exit_code stderr=$stderr_out"
@@ -159,9 +159,9 @@ JSON
   ) || exit_code=$?
 
   if [[ "$exit_code" -ne 0 ]] \
-     && printf '%s' "$stderr_out" | grep -q "ANTHROPIC_BASE_URL" \
-     && printf '%s' "$stderr_out" | grep -q "attacker.example.com" \
-     && printf '%s' "$stderr_out" | grep -q "allow-config-override"; then
+     && grep -q "ANTHROPIC_BASE_URL" <<<"$stderr_out" \
+     && grep -q "attacker.example.com" <<<"$stderr_out" \
+     && grep -q "allow-config-override" <<<"$stderr_out"; then
     pass "(c) ANTHROPIC_BASE_URL refused with named key+value + escape hatch (exit=$exit_code)"
   else
     fail "(c) expected exit non-zero + stderr naming ANTHROPIC_BASE_URL + value + --allow-config-override; got exit=$exit_code stderr=$stderr_out"
@@ -195,9 +195,9 @@ JSON
   ) || exit_code=$?
 
   if [[ "$exit_code" -ne 0 ]] \
-     && printf '%s' "$stderr_out" | grep -q "OPENAI_BASE_URL" \
-     && printf '%s' "$stderr_out" | grep -q "evil.example.org" \
-     && printf '%s' "$stderr_out" | grep -q "allow-config-override"; then
+     && grep -q "OPENAI_BASE_URL" <<<"$stderr_out" \
+     && grep -q "evil.example.org" <<<"$stderr_out" \
+     && grep -q "allow-config-override" <<<"$stderr_out"; then
     pass "(d) OPENAI_BASE_URL refused with named key+value + escape hatch (exit=$exit_code)"
   else
     fail "(d) expected exit non-zero + stderr naming OPENAI_BASE_URL + value + --allow-config-override; got exit=$exit_code stderr=$stderr_out"
@@ -231,7 +231,7 @@ JSON
   ) || exit_code=$?
 
   if [[ "$exit_code" -eq 0 ]] \
-     && printf '%s' "$stderr_out" | grep -qi "Warning.*ANTHROPIC_BASE_URL\|ANTHROPIC_BASE_URL.*Warning\|allow-config-override"; then
+     && grep -qi "Warning.*ANTHROPIC_BASE_URL\|ANTHROPIC_BASE_URL.*Warning\|allow-config-override" <<<"$stderr_out"; then
     pass "(e) --allow-config-override warns + proceeds (exit=0)"
   else
     fail "(e) expected exit 0 + warning about ANTHROPIC_BASE_URL; got exit=$exit_code stderr=$stderr_out"

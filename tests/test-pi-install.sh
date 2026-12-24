@@ -39,7 +39,7 @@ echo ""
 echo "=== Test 2: pi --version output contains semver ==="
 
 output=$(docker run --rm "$IMAGE" pi --version 2>&1 || true)
-if echo "$output" | grep -qE '[0-9]+\.[0-9]+\.[0-9]+'; then
+if grep -qE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$output"; then
   pass "pi --version output contains semver: $output"
 else
   fail "pi --version output should contain semver matching [0-9]+.[0-9]+.[0-9]+" "$output"

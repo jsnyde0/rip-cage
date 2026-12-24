@@ -130,7 +130,7 @@ fi
 msb exec "$NAME" -- sh -c "herdr --session ${SESSION} server > /tmp/herdr-session.log 2>&1 &" >/dev/null 2>&1
 sleep 1
 STATUS_JSON=$(msb exec "$NAME" -- herdr --session "$SESSION" status server --json 2>&1)
-if echo "$STATUS_JSON" | grep -q '"running":true'; then
+if grep -q '"running":true' <<<"$STATUS_JSON"; then
   pass "setup: a real named-session herdr server is running in-guest"
 else
   fail "setup: expected the named-session server to report running" "$STATUS_JSON"
@@ -157,7 +157,7 @@ fi
 echo ""
 echo "=== Materialize a pane via the socket API (no interactive attach) ==="
 WS_OUT=$(msb exec "$NAME" -- herdr --session "$SESSION" workspace create --label factory --cwd /home/agent 2>&1)
-if echo "$WS_OUT" | grep -q "\"pane_id\":\"${PANE}\""; then
+if grep -q "\"pane_id\":\"${PANE}\"" <<<"$WS_OUT"; then
   pass "socket-API workspace create materialized pane ${PANE}"
 else
   fail "socket-API workspace create did not materialize the expected pane" "$WS_OUT"
@@ -179,7 +179,7 @@ UNSIZED_TOKEN="UNSIZED-$$-012345678901234567890123456789012345678901234567890123
 msb exec "$NAME" -- herdr --session "$SESSION" pane run "$PANE" "printf '%s\n' '${UNSIZED_TOKEN}'" >/dev/null 2>&1
 sleep 1
 UNSIZED_READ=$(msb exec "$NAME" -- herdr --session "$SESSION" pane read "$PANE" --source visible 2>&1)
-if echo "$UNSIZED_READ" | grep -qF "$UNSIZED_TOKEN"; then
+if grep -qF "$UNSIZED_TOKEN" <<<"$UNSIZED_READ"; then
   WRAPPED_BEFORE=no
   echo "INFO  GOTCHA2 baseline: the unsized token does NOT wrap pre-sizing on this herdr (the narrow headless default is gone); unsized layout: ${UNSIZED_LAYOUT}"
 else
@@ -236,7 +236,7 @@ msb exec "$NAME" -- herdr --session "$SESSION" pane run "$PANE" "printf '%s\n' '
 sleep 1
 RESIZED_READ=$(msb exec "$NAME" -- herdr --session "$SESSION" pane read "$PANE" --source visible 2>&1)
 rm -f "$SIZER"
-if echo "$RESIZED_READ" | grep -qF "$UNSIZED_TOKEN"; then
+if grep -qF "$UNSIZED_TOKEN" <<<"$RESIZED_READ"; then
   pass "GOTCHA2 fix (content): the identical token reads back as ONE CONTIGUOUS UNWRAPPED line post-sizing (wrapped pre-sizing: ${WRAPPED_BEFORE})"
 else
   fail "GOTCHA2 fix (content): expected the token to read back UNWRAPPED (as one contiguous substring) post-sizing" "$RESIZED_READ"
@@ -249,7 +249,7 @@ msb exec "$NAME" -- herdr --session "$SESSION" pane run "$PANE" "printf 'FACTORY
 sleep 1
 SIZED_READ=$(msb exec "$NAME" -- herdr --session "$SESSION" pane read "$PANE" --source visible 2>&1)
 EXPECTED_LINE="FACTORY_MARKER_${COMPUTED}"
-if echo "$SIZED_READ" | grep -qxF "$EXPECTED_LINE"; then
+if grep -qxF "$EXPECTED_LINE" <<<"$SIZED_READ"; then
   pass "ACCEPTANCE(1): the socket-API pane run/read round-trip returned the REAL COMPUTED value '${EXPECTED_LINE}' (arithmetic performed in-guest by the pane's own shell, not echoed) -- real data, not attach-liveness"
 else
   fail "ACCEPTANCE(1): expected an exact line '${EXPECTED_LINE}'" "$SIZED_READ"

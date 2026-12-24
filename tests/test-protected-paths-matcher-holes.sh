@@ -39,7 +39,7 @@ source "${REPO_ROOT}/cli/lib/protected_paths.sh"
 
 conf() { printf 'image: rip-cage:latest\nmounts:\n%s\n' "$2" > "$1"; }
 run() { _out=$(_protected_paths_enforce "$1" 2>"$T/err"); _rc=$?; _err=$(cat "$T/err"); }
-covers() { printf '%s\n' "$_out" | grep -qF -- "$1"; }
+covers() { grep -qF -- "$1" <<<"$_out"; }
 
 # --- H1: glob entries, depth 1 -----------------------------------------------
 mkdir -p "$T/proj"

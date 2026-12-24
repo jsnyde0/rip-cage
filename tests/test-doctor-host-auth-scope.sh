@@ -190,7 +190,7 @@ if [[ "$H3_OUT" == OK* ]]; then
 else
   fail "H3 declares CCTOK, valid host file -> OK" "got: $H3_OUT"
 fi
-if echo "$H3_OUT" | grep -qF "$DUMMY_TOKEN"; then
+if grep -qF "$DUMMY_TOKEN" <<<"$H3_OUT"; then
   fail "H3 the token value leaked into the probe output" "got: $H3_OUT"
 else
   pass "H3 the token value never appears in the probe output"

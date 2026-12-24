@@ -93,7 +93,7 @@ fi
 # this output REPLACES the allow list the --conf file carries, which is how
 # every cage booted from HEAD ended up reaching nothing. Asserted separately
 # from the equality above so the failure says WHICH property broke.
-if printf '%s\n' "$T1_OUT" | grep -qx -- "--net-default"; then
+if grep -qx -- "--net-default" <<<"$T1_OUT"; then
   fail "T1c: --net-default is back in the argv — it REPLACES the --conf allow list (rip-cage-ely4.7.7)" "$T1_OUT"
 else
   pass "T1c: no --net-default token — the deny comes from the config's network.policy: none"
@@ -175,7 +175,7 @@ if [[ -n "$T4_ENV1" && -n "$T4_ENV2" && "$T4_ENV1" != "$T4_ENV2" ]]; then
 else
   fail "T4b: expected two distinct env-var names" "env1='${T4_ENV1}' env2='${T4_ENV2}'"
 fi
-if printf '%s\n' "$T4_SECRET_LINES" | grep -qF '@api.anthropic.com' && printf '%s\n' "$T4_SECRET_LINES" | grep -qF '@mcp-proxy.anthropic.com'; then
+if grep -qF '@api.anthropic.com' <<<"$T4_SECRET_LINES" && grep -qF '@mcp-proxy.anthropic.com' <<<"$T4_SECRET_LINES"; then
   pass "T4c: both target hosts are present (api.anthropic.com AND mcp-proxy.anthropic.com)"
 else
   fail "T4c: expected both hosts represented" "$T4_SECRET_LINES"
@@ -261,19 +261,19 @@ fi
 echo ""
 echo "=== T8: --tls-intercept emitted ONLY when tls_body_rewrite is true ==="
 T8_TRUE_OUT=$(_msb_flags_generate '{"tls_body_rewrite": true}')
-if printf '%s\n' "$T8_TRUE_OUT" | grep -qxF -- '--tls-intercept'; then
+if grep -qxF -- '--tls-intercept' <<<"$T8_TRUE_OUT"; then
   pass "T8: tls_body_rewrite=true emits --tls-intercept"
 else
   fail "T8: expected --tls-intercept in output" "$T8_TRUE_OUT"
 fi
 T8_FALSE_OUT=$(_msb_flags_generate '{"tls_body_rewrite": false}')
-if ! printf '%s\n' "$T8_FALSE_OUT" | grep -qxF -- '--tls-intercept'; then
+if ! grep -qxF -- '--tls-intercept' <<<"$T8_FALSE_OUT"; then
   pass "T8b: tls_body_rewrite=false does NOT emit --tls-intercept"
 else
   fail "T8b: --tls-intercept must not appear when tls_body_rewrite=false" "$T8_FALSE_OUT"
 fi
 T8_ABSENT_OUT=$(_msb_flags_generate '{}')
-if ! printf '%s\n' "$T8_ABSENT_OUT" | grep -qxF -- '--tls-intercept'; then
+if ! grep -qxF -- '--tls-intercept' <<<"$T8_ABSENT_OUT"; then
   pass "T8c: tls_body_rewrite absent (default) does NOT emit --tls-intercept"
 else
   fail "T8c: --tls-intercept must not appear when tls_body_rewrite is absent" "$T8_ABSENT_OUT"
@@ -463,7 +463,7 @@ export T13_TOKEN_A="real-value-a"
 unset T13_TOKEN_B 2>/dev/null || true
 T13B_OUT=$(_msb_flags_preflight_secret_env "$T13_CFG" 2>&1)
 T13B_RC=$?
-if [[ "$T13B_RC" -ne 0 ]] && echo "$T13B_OUT" | grep -q "T13_TOKEN_B"; then
+if [[ "$T13B_RC" -ne 0 ]] && grep -q "T13_TOKEN_B" <<<"$T13B_OUT"; then
   pass "T13b: unset source_env -> non-zero exit, error names T13_TOKEN_B"
 else
   fail "T13b: expected non-zero exit naming T13_TOKEN_B" "rc=$T13B_RC out='$T13B_OUT'"
@@ -477,7 +477,7 @@ export T13_TOKEN_A="real-value-a"
 export T13_TOKEN_B=""
 T13C_OUT=$(_msb_flags_preflight_secret_env "$T13_CFG" 2>&1)
 T13C_RC=$?
-if [[ "$T13C_RC" -ne 0 ]] && echo "$T13C_OUT" | grep -q "T13_TOKEN_B"; then
+if [[ "$T13C_RC" -ne 0 ]] && grep -q "T13_TOKEN_B" <<<"$T13C_OUT"; then
   pass "T13c: empty-string source_env -> non-zero exit, error names T13_TOKEN_B"
 else
   fail "T13c: expected non-zero exit naming T13_TOKEN_B" "rc=$T13C_RC out='$T13C_OUT'"
@@ -497,7 +497,7 @@ fi
 export T13_TOKEN_A="super-secret-value-should-never-appear"
 unset T13_TOKEN_B 2>/dev/null || true
 T13E_OUT=$(_msb_flags_preflight_secret_env "$T13_CFG" 2>&1)
-if ! echo "$T13E_OUT" | grep -q "super-secret-value-should-never-appear"; then
+if ! grep -q "super-secret-value-should-never-appear" <<<"$T13E_OUT"; then
   pass "T13e: never echoes a real credential value, even alongside a failure"
 else
   fail "T13e: real value leaked into preflight output" "$T13E_OUT"
@@ -553,8 +553,8 @@ T14E_OUT=$(_msb_flags_generate "$T14E_CFG")
 T14E_E_COUNT=$(printf '%s\n' "$T14E_OUT" | grep -cx -- '-e')
 # shellcheck disable=SC2016  # literal $MSB_ placeholder must not expand (see T14c)
 if [[ "$T14E_E_COUNT" -eq 2 ]] \
-  && printf '%s\n' "$T14E_OUT" | grep -qx 'CLAUDE_CODE_OAUTH_TOKEN=$MSB_CCTOK__1_API_ANTHROPIC_COM' \
-  && printf '%s\n' "$T14E_OUT" | grep -qx 'ANTHROPIC_AUTH_TOKEN=$MSB_CCTOK__1_API_ANTHROPIC_COM'; then
+  && grep -qx 'CLAUDE_CODE_OAUTH_TOKEN=$MSB_CCTOK__1_API_ANTHROPIC_COM' <<<"$T14E_OUT" \
+  && grep -qx 'ANTHROPIC_AUTH_TOKEN=$MSB_CCTOK__1_API_ANTHROPIC_COM' <<<"$T14E_OUT"; then
   pass "T14e: two target names -> two -e bridge lines, both to the same synth placeholder"
 else
   fail "T14e: expected two -e bridge lines to the same synth" "$T14E_OUT"
@@ -643,7 +643,7 @@ T16C_MISSING="${T16_FILE}.does-not-exist"
 T16C_CFG=$(jq -nc --arg f "$T16C_MISSING" '{"credentials": [{"source_env": "CCTOK", "source_file": $f, "hosts": ["api.anthropic.com"]}]}')
 T16C_OUT=$(_msb_flags_preflight_secret_env "$T16C_CFG" 2>&1)
 T16C_RC=$?
-if [[ "$T16C_RC" -ne 0 ]] && printf '%s' "$T16C_OUT" | grep -qF "$T16C_MISSING"; then
+if [[ "$T16C_RC" -ne 0 ]] && grep -qF "$T16C_MISSING" <<<"$T16C_OUT"; then
   pass "T16c: missing source_file -> non-zero exit, error names the path"
 else
   fail "T16c: expected non-zero exit naming the missing path" "rc=$T16C_RC out='$T16C_OUT'"
@@ -663,7 +663,7 @@ fi
 # T16e: neither prepare nor preflight ever echoes the file's value.
 unset CCTOK__1_API_ANTHROPIC_COM 2>/dev/null || true
 T16E_OUT=$( { _msb_flags_prepare_secret_env "$T16_CFG"; _msb_flags_preflight_secret_env "$T16_CFG"; } 2>&1 )
-if ! printf '%s' "$T16E_OUT" | grep -qF "$T16_SENTINEL"; then
+if ! grep -qF "$T16_SENTINEL" <<<"$T16E_OUT"; then
   pass "T16e: neither prepare nor preflight echoes the source_file value"
 else
   fail "T16e: source_file value leaked into output" "$T16E_OUT"

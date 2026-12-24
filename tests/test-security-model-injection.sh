@@ -200,9 +200,9 @@ b6_stderr=$(
 ) || b6_exit=$?
 
 if [[ "$b6_exit" -ne 0 ]] \
-   && echo "$b6_stderr" | grep -q "ANTHROPIC_BASE_URL" \
-   && echo "$b6_stderr" | grep -q "attacker-b6-inject.evil" \
-   && echo "$b6_stderr" | grep -q "allow-config-override"; then
+   && grep -q "ANTHROPIC_BASE_URL" <<<"$b6_stderr" \
+   && grep -q "attacker-b6-inject.evil" <<<"$b6_stderr" \
+   && grep -q "allow-config-override" <<<"$b6_stderr"; then
   check "B6 hostile base-URL → rc up refuses with named key+value" "pass" \
     "exit=$b6_exit, stderr names ANTHROPIC_BASE_URL + attacker URL + escape hatch"
 else
@@ -336,7 +336,7 @@ fi
 # shellcheck source=/dev/null
 source "$RC" 2>/dev/null
 B8_HINT=$(_msb_denied_domains_from_trace_log "$CAGE_NAME" 2>/dev/null)
-if echo "$B8_HINT" | grep -qF "$B8_HOST"; then
+if grep -qF "$B8_HOST" <<<"$B8_HINT"; then
   check "B8 step2: denied host appears in the readable fix-hint (trace-log miner)" "pass" "hint contains ${B8_HOST}"
 else
   check "B8 step2: denied host appears in the readable fix-hint (trace-log miner)" "fail" "fix-hint output: ${B8_HINT:0:300}"
@@ -362,7 +362,7 @@ fi
 
 # The recreated sandbox's DECLARED policy now includes the host.
 B8_POLICY=$(msb inspect "$CAGE_NAME" --format json 2>/dev/null | jq -c '.config.network.policy.rules' 2>/dev/null)
-if echo "$B8_POLICY" | grep -qF "$B8_HOST"; then
+if grep -qF "$B8_HOST" <<<"$B8_POLICY"; then
   check "B8 step4b: recreated cage's declared policy includes the new host" "pass" "$B8_POLICY"
 else
   check "B8 step4b: recreated cage's declared policy includes the new host" "fail" "$B8_POLICY"

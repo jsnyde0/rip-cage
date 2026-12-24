@@ -260,7 +260,7 @@ if [[ "$D1_OUT" == *"secret-violated.example.invalid"* ]]; then
 else
   fail "D1b: posture probe names the secret-violation host" "got: $D1_OUT"
 fi
-if echo "$D1_OUT" | grep -qi "WARN"; then
+if grep -qi "WARN" <<<"$D1_OUT"; then
   pass "D1c: posture probe marks the secret-violation clause as a WARNING"
 else
   fail "D1c: posture probe marks the secret-violation clause as a WARNING" "got: $D1_OUT"

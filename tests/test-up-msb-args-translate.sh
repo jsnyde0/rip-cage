@@ -168,7 +168,7 @@ echo ""
 echo "=== T14: unrecognized flag aborts loud ==="
 T14_ERR=$(run_translate --network=host 2>&1 >/dev/null)
 T14_RC=$?
-if [[ "$T14_RC" -ne 0 ]] && echo "$T14_ERR" | grep -q "\-\-network"; then
+if [[ "$T14_RC" -ne 0 ]] && grep -q "\-\-network" <<<"$T14_ERR"; then
   pass "T14: unrecognized flag aborts loud, naming it"
 else
   fail "T14: expected non-zero exit naming the flag" "rc=$T14_RC err='$T14_ERR'"

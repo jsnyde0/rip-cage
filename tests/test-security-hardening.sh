@@ -107,14 +107,14 @@ fi
 echo ""
 echo "-- Test 4: Dockerfile sudoers grants no ownership command --"
 SUDOERS_LINE=$(grep 'sudoers.d/agent' "${REPO_ROOT}/cage/Dockerfile")
-if echo "$SUDOERS_LINE" | grep -q '/usr/bin/chown'; then
+if grep -q '/usr/bin/chown' <<<"$SUDOERS_LINE"; then
   fail "sudoers still grants a raw /usr/bin/chown"
-elif echo "$SUDOERS_LINE" | grep -q '/usr/local/lib/rip-cage/'; then
+elif grep -q '/usr/local/lib/rip-cage/' <<<"$SUDOERS_LINE"; then
   fail "sudoers still grants a rip-cage helper: $SUDOERS_LINE"
 else
   pass "sudoers grants no ownership command (static check)"
 fi
-if echo "$SUDOERS_LINE" | grep -q 'npm install'; then
+if grep -q 'npm install' <<<"$SUDOERS_LINE"; then
   fail "sudoers still contains npm install"
 fi
 
@@ -171,7 +171,7 @@ else
     # sudo exits non-zero without performing the chown — use -n (non-interactive)
     # so a password prompt is surfaced as a clean refusal rather than hanging.
     dcg_out=$(msb exec "$CONTAINER" -- sudo -n chown agent:agent /usr/local/bin/dcg </dev/null 2>&1) && dcg_rc=0 || dcg_rc=$?
-    if [[ "$dcg_rc" -ne 0 ]] && echo "$dcg_out" | grep -qi 'not allowed\|sorry\|permission\|password\|terminal'; then
+    if [[ "$dcg_rc" -ne 0 ]] && grep -qi 'not allowed\|sorry\|permission\|password\|terminal' <<<"$dcg_out"; then
       pass "runtime: sudo chown on /usr/local/bin/dcg denied"
     else
       fail "runtime: sudo chown on /usr/local/bin/dcg was NOT denied (rc=$dcg_rc, out=$dcg_out)"

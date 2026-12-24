@@ -88,8 +88,8 @@ conf "$T/r1.yaml" "  - \"$T/envtree:/mnt/p:ro\""
 run "$T/r1.yaml"
 if [[ $_rc -eq 0 ]]; then pass "R1 ro mount holding a protected file is no longer refused"; else fail "R1 ro mount was refused (rc $_rc, err: $_err)"; fi
 if guest_cover "/mnt/p/$S"; then pass "R1 the file is named as an in-guest cover target"; else fail "R1 no in-guest cover for /mnt/p/$S (out: $_out)"; fi
-if printf '%s' "$_out" | grep -q -- "--mount-file"; then fail "R1 an msb file cover was emitted inside the ro mount (out: $_out)"; else pass "R1 no msb file cover inside the ro mount"; fi
-if printf '%s' "$_out" | grep -q "visible.txt"; then fail "R1 the unprotected sibling got a cover (out: $_out)"; else pass "R1 the sibling gets no cover"; fi
+if grep -q -- "--mount-file" <<<"$_out"; then fail "R1 an msb file cover was emitted inside the ro mount (out: $_out)"; else pass "R1 no msb file cover inside the ro mount"; fi
+if grep -q "visible.txt" <<<"$_out"; then fail "R1 the unprotected sibling got a cover (out: $_out)"; else pass "R1 the sibling gets no cover"; fi
 
 # --- R2 --------------------------------------------------------------------
 conf "$T/r2.yaml" "  - bind: $T/envtree
@@ -110,7 +110,7 @@ conf "$T/r4f.yaml" "  - bind: $T/envtree
     target: /mnt/p
     readonly: false"
 run "$T/r4f.yaml"
-if [[ $_rc -eq 0 ]] && printf '%s\n' "$_out" | grep -q -- ":/mnt/p/$S:ro$" && ! guest_cover "/mnt/p/$S"; then pass "R4 map-form readonly: false stays rw and gets an msb file cover"; else fail "R4 readonly: false (rc $_rc, out: $_out, err: $_err)"; fi
+if [[ $_rc -eq 0 ]] && grep -q -- ":/mnt/p/$S:ro$" <<<"$_out" && ! guest_cover "/mnt/p/$S"; then pass "R4 map-form readonly: false stays rw and gets an msb file cover"; else fail "R4 readonly: false (rc $_rc, out: $_out, err: $_err)"; fi
 
 # --- R3 --------------------------------------------------------------------
 conf "$T/r3.yaml" "  - \"$T/deeptree:/mnt/p:ro\""
@@ -126,10 +126,10 @@ conf "$T/s1.yaml" "  - \"$T/benchtree:/w\""
 _saved_depth="$RC_PROTECTED_SCAN_DEPTH"
 unset RC_PROTECTED_SCAN_DEPTH
 run "$T/s1.yaml"
-if [[ $_rc -eq 0 ]] && printf '%s\n' "$_out" | grep -q -- ":/w/a/b/c/$S:ro$"; then pass "S1 depth unset: a protected file at depth 4 is covered"; else fail "S1 depth unset: depth-4 file not covered (rc $_rc, out: $_out, err: $_err)"; fi
+if [[ $_rc -eq 0 ]] && grep -q -- ":/w/a/b/c/$S:ro$" <<<"$_out"; then pass "S1 depth unset: a protected file at depth 4 is covered"; else fail "S1 depth unset: depth-4 file not covered (rc $_rc, out: $_out, err: $_err)"; fi
 export RC_PROTECTED_SCAN_DEPTH=2
 run "$T/s1.yaml"
-if [[ $_rc -eq 0 ]] && ! printf '%s\n' "$_out" | grep -q -- "/w/a/b/c/$S"; then pass "S2 RC_PROTECTED_SCAN_DEPTH=2 still caps: the depth-4 file is not reached"; else fail "S2 depth 2 did not cap (rc $_rc, out: $_out, err: $_err)"; fi
+if [[ $_rc -eq 0 ]] && ! grep -q -- "/w/a/b/c/$S" <<<"$_out"; then pass "S2 RC_PROTECTED_SCAN_DEPTH=2 still caps: the depth-4 file is not reached"; else fail "S2 depth 2 did not cap (rc $_rc, out: $_out, err: $_err)"; fi
 export RC_PROTECTED_SCAN_DEPTH="$_saved_depth"
 
 # --- V1: the depth override must be a positive integer (R5 of the review) ---
@@ -154,13 +154,13 @@ printf 'MARKER\n' > "$T/fptree/rc-dummy-deps/pkg/$S"
 printf 'MARKER\n' > "$T/rc-dummy-deps/$S"
 conf "$T/fp.yaml" "  - \"$T/fptree:/w\""
 RC_PROTECTED_PATHS="$T/protected-paths-fp" run "$T/fp.yaml"
-if [[ $_rc -eq 0 ]] && ! printf '%s\n' "$_out" | grep -qx -- "/w/src/rc-dummy-cred"; then pass "F1 a directory named by a file: entry gets no tmpfs cover"; else fail "F1 file: entry covered a directory (rc $_rc, out: $_out, err: $_err)"; fi
-if printf '%s\n' "$_out" | grep -q -- ":/w/cfg/rc-dummy-cred:ro$"; then pass "F1 a file named by a file: entry is covered"; else fail "F1 file: entry missed the file (out: $_out)"; fi
-if printf '%s\n' "$_out" | grep -q -- ":/w/src/rc-dummy-cred/$S:ro$"; then pass "F1 the scan still descends into that directory"; else fail "F1 the file-only dir's contents were not scanned (out: $_out)"; fi
-if ! printf '%s\n' "$_out" | grep -q -- "/w/rc-dummy-deps"; then pass "P1 nothing under a prune: dir is covered"; else fail "P1 the prune: dir was scanned (out: $_out)"; fi
+if [[ $_rc -eq 0 ]] && ! grep -qx -- "/w/src/rc-dummy-cred" <<<"$_out"; then pass "F1 a directory named by a file: entry gets no tmpfs cover"; else fail "F1 file: entry covered a directory (rc $_rc, out: $_out, err: $_err)"; fi
+if grep -q -- ":/w/cfg/rc-dummy-cred:ro$" <<<"$_out"; then pass "F1 a file named by a file: entry is covered"; else fail "F1 file: entry missed the file (out: $_out)"; fi
+if grep -q -- ":/w/src/rc-dummy-cred/$S:ro$" <<<"$_out"; then pass "F1 the scan still descends into that directory"; else fail "F1 the file-only dir's contents were not scanned (out: $_out)"; fi
+if ! grep -q -- "/w/rc-dummy-deps" <<<"$_out"; then pass "P1 nothing under a prune: dir is covered"; else fail "P1 the prune: dir was scanned (out: $_out)"; fi
 conf "$T/fp2.yaml" "  - \"$T/rc-dummy-deps:/d\""
 RC_PROTECTED_PATHS="$T/protected-paths-fp" run "$T/fp2.yaml"
-if [[ $_rc -eq 0 ]] && printf '%s\n' "$_out" | grep -q -- ":/d/$S:ro$"; then pass "P1 a mount whose root has a prune: name is still scanned"; else fail "P1 mount root pruned (rc $_rc, out: $_out, err: $_err)"; fi
+if [[ $_rc -eq 0 ]] && grep -q -- ":/d/$S:ro$" <<<"$_out"; then pass "P1 a mount whose root has a prune: name is still scanned"; else fail "P1 mount root pruned (rc $_rc, out: $_out, err: $_err)"; fi
 _pm=$(RC_PROTECTED_PATHS="$T/protected-paths-fp" _protected_paths_path_match "$T/fptree/rc-dummy-deps/pkg") && _pmr=0 || _pmr=1
 if [[ $_pmr -eq 1 ]]; then pass "P1 a prune: entry protects nothing (no path match)"; else fail "P1 prune: entry matched a path ($_pm)"; fi
 _pm=$(RC_PROTECTED_PATHS="$T/protected-paths-fp" _protected_paths_path_match "$T/fptree/src/rc-dummy-cred") && _pmr=0 || _pmr=1
@@ -180,9 +180,9 @@ printf 'code\n' > "$L/svc/src/credentials/mod.ts"
 printf 'x\n' > "$L/aws/credentials"
 conf "$T/l1.yaml" "  - \"$L:/w\""
 RC_PROTECTED_PATHS="${REPO_ROOT}/share/rip-cage/protected-paths" run "$T/l1.yaml"
-if [[ $_rc -eq 0 ]] && printf '%s\n' "$_out" | grep -q -- ":/w/aws/credentials:ro$"; then pass "L1 shipped list covers a credentials FILE"; else fail "L1 credentials file not covered (rc $_rc, out: $_out, err: $_err)"; fi
-if ! printf '%s\n' "$_out" | grep -qx -- "/w/svc/src/credentials" && ! printf '%s\n' "$_out" | grep -q -- "lib/credentials$"; then pass "L1 shipped list leaves credentials DIRECTORIES visible"; else fail "L1 a credentials directory was covered (out: $_out)"; fi
-if ! printf '%s\n' "$_out" | grep -qE -- "/(node_modules|\.venv|venv|site-packages)/"; then pass "L1 shipped list prunes node_modules, .venv, venv, site-packages"; else fail "L1 a dependency tree was scanned (out: $_out)"; fi
+if [[ $_rc -eq 0 ]] && grep -q -- ":/w/aws/credentials:ro$" <<<"$_out"; then pass "L1 shipped list covers a credentials FILE"; else fail "L1 credentials file not covered (rc $_rc, out: $_out, err: $_err)"; fi
+if ! grep -qx -- "/w/svc/src/credentials" <<<"$_out" && ! grep -q -- "lib/credentials$" <<<"$_out"; then pass "L1 shipped list leaves credentials DIRECTORIES visible"; else fail "L1 a credentials directory was covered (out: $_out)"; fi
+if ! grep -qE -- "/(node_modules|\.venv|venv|site-packages)/" <<<"$_out"; then pass "L1 shipped list prunes node_modules, .venv, venv, site-packages"; else fail "L1 a dependency tree was scanned (out: $_out)"; fi
 export RC_PROTECTED_SCAN_DEPTH="$_saved_depth"
 
 # --- R5: a control character in a guest target is refused ------------------
@@ -191,12 +191,12 @@ printf 'MARKER\n' > "$T/ctltree/a"$'\n'"b/$S"
 conf "$T/r5.yaml" "  - \"$T/ctltree:/mnt/p:ro\""
 run "$T/r5.yaml"
 if [[ $_rc -ne 0 ]] && [[ -z "$_out" ]]; then pass "R5 a guest cover target with a newline is refused, nothing emitted (exit $_rc)"; else fail "R5 control character (rc $_rc, out: $_out, err: $_err)"; fi
-if printf '%s' "$_err" | grep -qF "MARKER"; then fail "R5 message echoed file contents"; else pass "R5 message never echoes contents"; fi
+if grep -qF "MARKER" <<<"$_err"; then fail "R5 message echoed file contents"; else pass "R5 message never echoes contents"; fi
 
 # --- D1 --------------------------------------------------------------------
 conf "$T/d1.yaml" "  - \"$T/dirtree:/mnt/p:ro\""
 run "$T/d1.yaml"
-if [[ $_rc -eq 0 ]] && printf '%s\n' "$_out" | grep -qx -- "/mnt/p/rc-dummy-dir" && ! printf '%s' "$_out" | grep -q -- "--rc-guest-file-cover"; then pass "D1 protected dir inside an ro mount still gets a tmpfs cover, no guest cover"; else fail "D1 (rc $_rc, out: $_out, err: $_err)"; fi
+if [[ $_rc -eq 0 ]] && grep -qx -- "/mnt/p/rc-dummy-dir" <<<"$_out" && ! grep -q -- "--rc-guest-file-cover" <<<"$_out"; then pass "D1 protected dir inside an ro mount still gets a tmpfs cover, no guest cover"; else fail "D1 (rc $_rc, out: $_out, err: $_err)"; fi
 
 # --- D2 --------------------------------------------------------------------
 conf "$T/d2.yaml" "  - \"$T/nestedtree:/mnt/p:ro\""
@@ -206,13 +206,13 @@ if [[ $_rc -eq 0 ]] && ! guest_cover "/mnt/p/rc-dummy-keydir/$S"; then pass "D2 
 # --- W1 --------------------------------------------------------------------
 conf "$T/w1.yaml" "  - \"$T/envtree:/mnt/p\""
 run "$T/w1.yaml"
-if [[ $_rc -eq 0 ]] && printf '%s\n' "$_out" | grep -q -- ":/mnt/p/$S:ro$" && ! guest_cover "/mnt/p/$S"; then pass "W1 rw mount holding the file still gets a read-only msb file cover"; else fail "W1 (rc $_rc, out: $_out, err: $_err)"; fi
+if [[ $_rc -eq 0 ]] && grep -q -- ":/mnt/p/$S:ro$" <<<"$_out" && ! guest_cover "/mnt/p/$S"; then pass "W1 rw mount holding the file still gets a read-only msb file cover"; else fail "W1 (rc $_rc, out: $_out, err: $_err)"; fi
 
 # --- W2 --------------------------------------------------------------------
 conf "$T/w2.yaml" "  - bind: $T/envtree
     target: /mnt/p"
 run "$T/w2.yaml"
-if [[ $_rc -eq 0 ]] && printf '%s\n' "$_out" | grep -q -- ":/mnt/p/$S:ro$"; then pass "W2 map-form rw mount holding the file still gets an msb file cover"; else fail "W2 (rc $_rc, out: $_out, err: $_err)"; fi
+if [[ $_rc -eq 0 ]] && grep -q -- ":/mnt/p/$S:ro$" <<<"$_out"; then pass "W2 map-form rw mount holding the file still gets an msb file cover"; else fail "W2 (rc $_rc, out: $_out, err: $_err)"; fi
 
 # --- O1/O2: overlapping mounts -- the deepest mount owns its subtree --------
 # The workbench shape (rip-cage-npbb round 3, B1): ~/code rw at /code, with a
@@ -230,13 +230,13 @@ conf "$T/o1.yaml" "  - \"$T/otree:/code\"
   - \"$T/otree/grp/repo:/code/grp/repo:ro\""
 run "$T/o1.yaml"
 if [[ $_rc -eq 0 ]] && guest_cover "/code/grp/repo/$S" && guest_cover "/code/grp/repo/sub/$S"; then pass "O1 a file under the ro overlay gets the in-guest cover"; else fail "O1 no in-guest cover under the ro overlay (rc $_rc, out: $_out, err: $_err)"; fi
-if ! printf '%s\n' "$_out" | grep -q -- ":/code/grp/repo/.*:ro$"; then pass "O1 no --mount-file cover lands inside the ro overlay"; else fail "O1 a --mount-file cover targets the ro overlay (out: $_out)"; fi
+if ! grep -q -- ":/code/grp/repo/.*:ro$" <<<"$_out"; then pass "O1 no --mount-file cover lands inside the ro overlay"; else fail "O1 a --mount-file cover targets the ro overlay (out: $_out)"; fi
 if [[ $(printf '%s\n' "$_out" | grep -cx -- "/code/grp/repo/rc-dummy-dir") -eq 1 ]]; then pass "O1 a protected dir under the ro overlay is covered exactly once"; else fail "O1 dir cover count under the ro overlay (out: $_out)"; fi
-if printf '%s\n' "$_out" | grep -q -- ":/code/$S:ro$"; then pass "O1 the rw mount still covers its own file outside the overlay"; else fail "O1 the rw mount's own file lost its cover (out: $_out)"; fi
+if grep -q -- ":/code/$S:ro$" <<<"$_out"; then pass "O1 the rw mount still covers its own file outside the overlay"; else fail "O1 the rw mount's own file lost its cover (out: $_out)"; fi
 conf "$T/o2.yaml" "  - \"$T/otree:/code:ro\"
   - \"$T/otree/grp/repo:/code/grp/repo\""
 run "$T/o2.yaml"
-if [[ $_rc -eq 0 ]] && printf '%s\n' "$_out" | grep -q -- ":/code/grp/repo/$S:ro$" && ! guest_cover "/code/grp/repo/$S"; then pass "O2 a rw mount on top of a ro one gets the --mount-file cover only"; else fail "O2 rw-over-ro (rc $_rc, out: $_out, err: $_err)"; fi
+if [[ $_rc -eq 0 ]] && grep -q -- ":/code/grp/repo/$S:ro$" <<<"$_out" && ! guest_cover "/code/grp/repo/$S"; then pass "O2 a rw mount on top of a ro one gets the --mount-file cover only"; else fail "O2 rw-over-ro (rc $_rc, out: $_out, err: $_err)"; fi
 if guest_cover "/code/$S"; then pass "O2 the ro mount still covers its own file in-guest"; else fail "O2 the ro mount's own file lost its cover (out: $_out)"; fi
 export RC_PROTECTED_SCAN_DEPTH="$_saved_depth"
 

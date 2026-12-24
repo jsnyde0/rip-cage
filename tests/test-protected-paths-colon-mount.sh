@@ -57,7 +57,7 @@ run() { _out=$(_protected_paths_enforce "$1" 2>"$T/err"); _rc=$?; _err=$(cat "$T
 
 refused() {  # NAME CONF_FILE
   run "$2"
-  if [[ $_rc -ne 0 ]] && printf '%s' "$_err" | grep -qF "':'" && [[ -z "$_out" ]]; then
+  if [[ $_rc -ne 0 ]] && grep -qF "':'" <<<"$_err" && [[ -z "$_out" ]]; then
     pass "$1 refused with the ':' error (exit $_rc)"
   else
     fail "$1 not refused by name (rc $_rc, out: $_out, err: $_err)"
@@ -67,8 +67,8 @@ refused() {  # NAME CONF_FILE
 # --- C1 --------------------------------------------------------------------
 conf "$T/c1.yaml" "  - \"$T/x/a:b:/ref/a:b:ro\""
 refused "C1 reported string" "$T/c1.yaml"
-if printf '%s' "$_err" | grep -qF "$T/x/a:b:/ref/a:b:ro"; then pass "C1 message names the mount line verbatim"; else fail "C1 message does not name the mount (err: $_err)"; fi
-if printf '%s' "$_err" | grep -qF "MARKER"; then fail "C1 message echoed file contents"; else pass "C1 message never echoes contents"; fi
+if grep -qF "$T/x/a:b:/ref/a:b:ro" <<<"$_err"; then pass "C1 message names the mount line verbatim"; else fail "C1 message does not name the mount (err: $_err)"; fi
+if grep -qF "MARKER" <<<"$_err"; then fail "C1 message echoed file contents"; else pass "C1 message never echoes contents"; fi
 
 # --- C2..C6 ----------------------------------------------------------------
 conf "$T/c2.yaml" "  - \"$T/x/a:b:/ref:ro\"";      refused "C2 ':' in host" "$T/c2.yaml"

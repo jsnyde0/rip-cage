@@ -18,7 +18,7 @@ echo ""
 # --- Test 1: sudoers does NOT use chown wildcard ---
 echo "-- Test 1: sudoers does not use chown wildcard --"
 SUDOERS_LINE=$(grep 'sudoers.d/agent' "$DOCKERFILE")
-if echo "$SUDOERS_LINE" | grep -q 'chown \*'; then
+if grep -q 'chown \*' <<<"$SUDOERS_LINE"; then
   fail "sudoers still uses chown wildcard"
   echo "  Line: $SUDOERS_LINE"
 else
@@ -33,7 +33,7 @@ echo ""
 echo "-- Test 4: Dockerfile pre-creates .claude and .claude-state after USER agent --"
 # Check that mkdir appears after USER agent line
 AFTER_USER=$(sed -n '/^USER agent/,$ p' "$DOCKERFILE")
-if echo "$AFTER_USER" | grep -q 'mkdir.*\.claude.*\.claude-state'; then
+if grep -q 'mkdir.*\.claude.*\.claude-state' <<<"$AFTER_USER"; then
   pass "Dockerfile pre-creates .claude and .claude-state dirs after USER agent"
 else
   fail "Dockerfile does not pre-create .claude and .claude-state after USER agent"
@@ -111,7 +111,7 @@ fi
 echo ""
 echo "-- Test 7: sudoers pins sysctl to legacy_tiocsti=0 and init runs it --"
 INIT="${REPO_ROOT}/cage/init/init-rip-cage.sh"
-if ! echo "$DOCKERFILE_GRANT" | grep -qx '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0'; then
+if ! grep -qx '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' <<<"$DOCKERFILE_GRANT"; then
   fail "sudoers lacks the exact '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' grant"
 elif echo "$DOCKERFILE_GRANT" | grep 'sysctl' \
     | grep -vxF -e '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' \
@@ -139,7 +139,7 @@ echo "-- Test 8: the grant is exactly the three sysctl argvs; no ownership comma
 # init, so the agent holds no chown and no ownership helper.
 _t8_expected=$(printf '%s\n' '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' \
   '/usr/sbin/sysctl -w vm.compact_memory=1' '/usr/sbin/sysctl -w vm.drop_caches=3' | sort)
-if echo "$DOCKERFILE_GRANT" | grep -qE '(^|/)chown( |$)'; then
+if grep -qE '(^|/)chown( |$)' <<<"$DOCKERFILE_GRANT"; then
   fail "sudoers still grants a raw chown: $(echo "$DOCKERFILE_GRANT" | grep -E 'chown' | tr '\n' '|')"
 elif [[ "$DOCKERFILE_GRANT" != "$_t8_expected" ]]; then
   fail "sudoers grant is not exactly the three sysctl argvs: $(echo "$DOCKERFILE_GRANT" | tr '\n' '|')"

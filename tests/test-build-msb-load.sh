@@ -279,12 +279,12 @@ if [[ "$_t3_rc" -ne 0 ]]; then
 else
   fail "T3: expected non-zero exit, got 0" "$_t3_out"
 fi
-if echo "$_t3_out" | grep -qi "rip-cage:latest"; then
+if grep -qi "rip-cage:latest" <<<"$_t3_out"; then
   pass "T3b: warning names the image tag that failed to load"
 else
   fail "T3b: expected the image tag in the warning" "$_t3_out"
 fi
-if echo "$_t3_out" | grep -qi "msb"; then
+if grep -qi "msb" <<<"$_t3_out"; then
   pass "T3c: warning mentions msb (actionable, not generic)"
 else
   fail "T3c: expected 'msb' in the warning text" "$_t3_out"
@@ -348,12 +348,12 @@ if grep -q "^msb load" "$CALL_LOG"; then
 else
   fail "T6: expected msb load to have been invoked" "$(cat "$CALL_LOG")"
 fi
-if echo "$_t6_out" | grep -qi "could not be verified"; then
+if grep -qi "could not be verified" <<<"$_t6_out"; then
   pass "T6b: stderr carries a loud line saying the image cache could not be verified"
 else
   fail "T6b: expected a 'could not be verified' warning" "$_t6_out"
 fi
-if echo "$_t6_out" | grep -qF "docker save rip-cage:latest | msb load --tag rip-cage:latest"; then
+if grep -qF "docker save rip-cage:latest | msb load --tag rip-cage:latest" <<<"$_t6_out"; then
   pass "T6c: the warning names the resync command verbatim"
 else
   fail "T6c: expected the resync command in the warning" "$_t6_out"
@@ -509,12 +509,12 @@ if grep -q "^msb load" "$CALL_LOG"; then
 else
   fail "T8: expected cmd_build to invoke msb load" "$(cat "$CALL_LOG")"
 fi
-if echo "$_t8_stderr" | grep -qi "could not be verified"; then
+if grep -qi "could not be verified" <<<"$_t8_stderr"; then
   pass "T8b: cmd_build's OWN stderr carries the unverified-image-cache warning (proves the flag survives the real call site)"
 else
   fail "T8b: expected a 'could not be verified' warning on cmd_build stderr" "$_t8_stderr"
 fi
-if echo "$_t8_stderr" | grep -qF "docker save rip-cage:latest | msb load --tag rip-cage:latest"; then
+if grep -qF "docker save rip-cage:latest | msb load --tag rip-cage:latest" <<<"$_t8_stderr"; then
   pass "T8c: the warning names the resync command verbatim"
 else
   fail "T8c: expected the resync command in cmd_build's stderr" "$_t8_stderr"
@@ -538,7 +538,7 @@ if grep -q "^msb load" "$CALL_LOG"; then
 else
   fail "T9: expected the JSON leg to invoke msb load" "$(cat "$CALL_LOG")"
 fi
-if echo "$_t9_stderr" | grep -qi "could not be verified"; then
+if grep -qi "could not be verified" <<<"$_t9_stderr"; then
   pass "T9b: the JSON leg's stderr carries the warning (its call site is wired independently of the human leg)"
 else
   fail "T9b: expected a 'could not be verified' warning on the JSON leg's stderr" "$_t9_stderr"
@@ -572,7 +572,7 @@ if grep -q "^msb load" "$CALL_LOG"; then
 else
   pass "T10: msb load was never invoked, so _RC_MSB_LOAD_SUCCEEDED stays 0 through the real call site"
 fi
-if ! echo "$_t10_stderr" | grep -qi "could not be verified"; then
+if ! grep -qi "could not be verified" <<<"$_t10_stderr"; then
   pass "T10b: zero unverified-image-cache warning from a real cmd_build over a fixture-shaped build"
 else
   fail "T10b: expected no warning for the fixture-shaped build" "$_t10_stderr"
@@ -622,12 +622,12 @@ if grep -q "^msb load" "$CALL_LOG"; then
 else
   fail "T11b: expected msb load to have been invoked" "$(cat "$CALL_LOG")"
 fi
-if echo "$_t11_out" | grep -qi "unusable"; then
+if grep -qi "unusable" <<<"$_t11_out"; then
   pass "T11c: stderr carries the distinct inspect-unusable message"
 else
   fail "T11c: expected an inspect-unusable warning" "$_t11_out"
 fi
-if echo "$_t11_out" | grep -qi "could not be verified"; then
+if grep -qi "could not be verified" <<<"$_t11_out"; then
   fail "T11d: the did-not-land ('could not be verified') message must NOT fire for an inspect-unusable host" "$_t11_out"
 else
   pass "T11d: the did-not-land message does not fire (status 3 and 4 stay distinct)"
