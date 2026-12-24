@@ -260,6 +260,10 @@ else
     fail "rc up exited ${UP_RC} without refusing the boot on 10-refuse"
     tail -10 "$WORK/closed-up.log" >&2
   fi
+  # rc up stopped the cage after the refusal, so this msb exec boots a fresh
+  # kernel with fs.protected_hardlinks=0. Set it as rc up does first
+  # (rip-cage-sk79.17), or the floor probe refuses before any hook runs.
+  msb exec "$LIVE_CAGE" -u root -- /usr/sbin/sysctl -w fs.protected_hardlinks=1 >/dev/null
   msb exec "$LIVE_CAGE" -- /usr/local/bin/init-rip-cage.sh >"$WORK/closed-init.log" 2>&1
   CLOSED_RC=$?
   LOGC=$(msb exec "$LIVE_CAGE" -- cat "$HOOKLOG" 2>/dev/null)
