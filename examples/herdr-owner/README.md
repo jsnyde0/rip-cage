@@ -21,7 +21,7 @@ Not floor, never on by default (ADR-005 D12). rip-cage names neither herdr nor
 | `herdr-owner.sh` | `/usr/local/bin/herdr-owner`: herdr with a fixed environment, for `owner` only |
 | `start.sh` | the start hook: server up, then the attach that brings saved panes back |
 | `config.toml` | herdr's config, root-owned in the image |
-| `pane-login.zsh` | gives each pane its session name and `/workspace` as its directory |
+| `pane-login.zsh` | gives each pane its session name, and `/workspace` when it starts in agent's home |
 
 `scripted-attach.py` comes from [`examples/herdr/`](../herdr/), which also
 explains why a restore needs it.
@@ -112,10 +112,11 @@ Whoever sends `layout.apply` a `command` as `owner` gets a pane running as
 
 ## Limits
 
-- **`--cwd` on a new pane has no effect.** The pane helper always starts in
-  agent's home, and `pane-login.zsh` then moves to `/workspace`. herdr still
-  reports the directory you asked for. Send a `cd` with `pane run` instead.
-  rip-cage-sk79.20 tracks the fix in the pane helper.
+- **`--cwd` on a new pane works only for a directory agent can enter.**
+  Otherwise the pane starts in agent's home and `pane-login.zsh` moves it to
+  `/workspace`, while herdr still reports the directory you asked for. Asking
+  for agent's home also ends in `/workspace`. An image built before
+  rip-cage-sk79.20 ignores `--cwd`: run `rc build`, then rebuild the recipe.
 - **One session.** `herdr-owner --session <name>` is not covered: every pane
   gets `RC_SESSION_NAME=default`.
 - **Other agent processes** can still reach each other: every pane is the same
