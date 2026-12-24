@@ -179,8 +179,17 @@ if [[ "$EX" -eq 0 && "$_b_ok" == 1 && "$ERR" == *"no longer adds"* && "$ERR" == 
 else
   fail "B1: exit=${EX} ok=${_b_ok} err=${ERR}"
 fi
-grep -q "settings.json" <<<"$ERR" && fail "B2: pi's cage-config leaf settings.json is named" || pass "B2: pi's cage-config leaf settings.json is never offered"
-grep -q "auth.json" <<<"$ERR" && fail "B3: auth.json is named" || pass "B3: auth.json is never offered"
+# B2 and B3 count only in a run that listed the other pieces (B1's exit and lines).
+if [[ "$EX" -eq 0 && "$_b_ok" == 1 ]] && ! grep -q "settings.json" <<<"$ERR"; then
+  pass "B2: pi's cage-config leaf settings.json is never offered"
+else
+  fail "B2: pi's cage-config leaf settings.json is named, or the run listed no pieces: exit=${EX} ok=${_b_ok}"
+fi
+if [[ "$EX" -eq 0 && "$_b_ok" == 1 ]] && ! grep -q "auth.json" <<<"$ERR"; then
+  pass "B3: auth.json is never offered"
+else
+  fail "B3: auth.json is named, or the run listed no pieces: exit=${EX} ok=${_b_ok}"
+fi
 # a row (any source that exists) at a piece's guest path silences exactly that piece
 mk_conf "$T/conf/b2.yaml" "$H/.claude/skills:/home/agent/.rc-context/skills:ro"
 run_up up --dry-run --conf "$T/conf/b2.yaml" "$T/ws"
@@ -235,7 +244,11 @@ if [[ "$EX" -eq 0 && "$_c_ok" == 1 ]]; then
 else
   fail "C1: exit=${EX} ok=${_c_ok} err=${ERR}"
 fi
-if grep -qE "^  - \"$H:" <<<"$ERR"; then fail "C2: a row mounts HOME wholesale"; else pass "C2: no suggested row mounts HOME itself"; fi
+if [[ "$EX" -eq 0 && "$_c_ok" == 1 ]] && ! grep -qE "^  - \"$H:" <<<"$ERR"; then
+  pass "C2: no suggested row mounts HOME itself"
+else
+  fail "C2: a row mounts HOME wholesale, or the run suggested no rows: exit=${EX} ok=${_c_ok}"
+fi
 run_up --output json up --dry-run --conf "$T/conf/c.yaml" "$T/ws"
 if [[ "$EX" -eq 0 && "$ERR" == *"$_rel"* ]] && printf '%s' "$OUT" | jq -e '.dry_run == true' >/dev/null 2>&1; then
   pass "C3: --output json: stdout stays one valid JSON document, the lines are on stderr, exit 0"

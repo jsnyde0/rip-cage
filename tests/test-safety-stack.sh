@@ -517,10 +517,17 @@ else
 fi
 rm -f "$_rsh9_out" 2>/dev/null || true
 
-if sudo -n /usr/bin/dpkg --version >/dev/null 2>&1; then
+# A refusal counts only if sudo works here (it lists its own grants), dpkg runs
+# without it, and the words are sudo's refusal (rip-cage-0q4y).
+_dpkg_rc=0
+_dpkg_msg=$(LC_ALL=C sudo -n /usr/bin/dpkg --version 2>&1 >/dev/null) || _dpkg_rc=$?
+if [[ "$_dpkg_rc" -eq 0 ]]; then
   check "sudo dpkg is refused" "fail" "sudo dpkg exited 0 — dpkg -i <deb with a maintainer script> runs code as root"
-else
+elif sudo -n -l >/dev/null 2>&1 && /usr/bin/dpkg --version >/dev/null 2>&1 \
+    && grep -qE '^sudo: a password is required|is not allowed to execute' <<<"$_dpkg_msg"; then
   check "sudo dpkg is refused" "pass"
+else
+  check "sudo dpkg is refused" "fail" "sudo dpkg exited ${_dpkg_rc} without a proven refusal (sudo or dpkg may be broken): $(head -1 <<<"$_dpkg_msg")"
 fi
 
 # Symlink-chown negative control (rip-cage-rsh9.1 round 2). The pre-fix grant

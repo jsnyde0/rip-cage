@@ -241,7 +241,16 @@ fi
 # still holds for a name the list does not carry.
 e1_code=$(gexec 30 curl -sS -m 15 -o /dev/null -w '%{http_code}' https://github.com 2>&1)
 if [[ "$e1_code" == "200" ]]; then pass "E1 github.com (allowed, no secret) -> HTTP 200 under the template's strict default"; else fail "E1 github.com under the template" "got: ${e1_code}"; fi
-if gexec 30 getent hosts example.com >/dev/null 2>&1; then fail "E2 example.com (not allowed) RESOLVES -- default-deny is off"; else pass "E2 example.com (not allowed) does not resolve"; fi
+# getent exits 2 for "not found"; github.com proves the lookup works here at all.
+gexec 30 getent hosts github.com >/dev/null 2>&1; e2_ctl=$?
+gexec 30 getent hosts example.com >/dev/null 2>&1; e2_rc=$?
+if [[ $e2_rc -eq 0 ]]; then
+  fail "E2 example.com (not allowed) RESOLVES -- default-deny is off"
+elif [[ $e2_ctl -eq 0 && $e2_rc -eq 2 ]]; then
+  pass "E2 example.com (not allowed) does not resolve, github.com does"
+else
+  fail "E2 the lookup probe did not answer" "getent exit: github.com ${e2_ctl} (want 0), example.com ${e2_rc} (want 2)"
+fi
 
 # M4 (rip-cage-mxr8): a PRE-mxr8 config -- no session lines, the old skills
 # line still present -- boots, and rc up names both problems before msb
