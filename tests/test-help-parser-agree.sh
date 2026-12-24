@@ -167,6 +167,8 @@ run doctor --host extra
 text_refusal "H8 text: doctor --host with an extra argument" 2 "unexpected argument 'extra'"
 # A copy of rc whose tests/ holds only stubs: if the refusal is lost, the stub
 # runs and prints prose, never the real host suite.
+# reads-only-probe(run-host.sh): the name below is a stub this test writes into
+# the scratch copy; the real driver is never copied, read or run.
 C="${T}/copy"
 mkdir -p "${C}/tests"
 cp -R "${SCRIPT_DIR}/../rc" "${SCRIPT_DIR}/../cli" "${SCRIPT_DIR}/../VERSION" "$C/"
