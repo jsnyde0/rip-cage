@@ -180,7 +180,7 @@ _container_multiplexer() {
 # command on stdout; the caller runs it with `sh -c` inside the cage.
 #
 #   name:  multiplexer name (a name declared in the descriptor's multiplexers[])
-#   hook:  start | attach | exec | new_session | teardown
+#   hook:  start | attach | new_session, or the entry's user field
 #   cage_name: running cage; the descriptor is read INSIDE it via msb exec.
 #
 # Behavior, unchanged in contract from the baked-registry resolver this replaces

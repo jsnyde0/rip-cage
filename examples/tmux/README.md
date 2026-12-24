@@ -71,9 +71,9 @@ starts). A rename (`rename-session`) does not update it.
 ## The provider contract
 
 A `multiplexers[]` entry declares shell commands, run with `sh -c` inside the
-cage. `name`, `start` and `attach` are required; `exec`, `new_session` and
-`teardown` are optional, and a caller that asks for a missing optional one falls
-back rather than failing.
+cage. `name`, `start` and `attach` are required; `new_session` is optional,
+and a caller that asks for it when it is missing falls back to `attach` rather
+than failing.
 
 | field | when it runs |
 |---|---|

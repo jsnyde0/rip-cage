@@ -130,10 +130,9 @@ server's environment was not measured.
 ## The provider contract
 
 A `multiplexers[]` entry declares shell commands, run with `sh -c` inside the
-cage. `name`, `start` and `attach` are required; `exec`, `new_session` and
-`teardown` are optional, and a caller that asks for a missing optional one
-falls back rather than failing (herdr declares neither here — `rc up --new`
-falls back to `attach`).
+cage. `name`, `start` and `attach` are required; `new_session` is optional,
+and a caller that asks for it when it is missing falls back rather than failing
+(herdr does not declare it here — `rc up --new` falls back to `attach`).
 
 | field | when it runs |
 |---|---|
