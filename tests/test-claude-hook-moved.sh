@@ -82,7 +82,7 @@ done
 _run 0 "clean run stays 0" 'true'
 
 # ADR-027 D3 records CAGE_HOST_ADDR as a shared variable.
-grep -E 'Shared variables' "$ADR" | grep -q 'CAGE_HOST_ADDR' \
+grep -q 'CAGE_HOST_ADDR' <<<"$(grep -E 'Shared variables' "$ADR")" \
   && pass "A1 ADR-027 D3 Shared variables names CAGE_HOST_ADDR" || fail "A1 ADR" "CAGE_HOST_ADDR not in the Shared variables bullet"
 
 echo "--- Results: ${FAILURES} failure(s) ---"

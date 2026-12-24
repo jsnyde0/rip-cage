@@ -52,7 +52,7 @@ echo "=== Code Review Fix Tests ==="
 echo ""
 echo "=== C1: json_error uses jq --arg ==="
 # Verify json_error implementation uses jq --arg, not string interpolation
-if grep -A2 'json_error()' "$RC_SRC" | grep -q 'jq -nc --arg'; then
+if grep -q 'jq -nc --arg' <<<"$(grep -A2 'json_error()' "$RC_SRC")"; then
   pass "json_error uses jq --arg for safe JSON construction"
 else
   fail "json_error does not use jq --arg"

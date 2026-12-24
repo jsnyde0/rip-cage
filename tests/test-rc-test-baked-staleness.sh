@@ -99,8 +99,8 @@ fi
 S2_EXIT=0
 S2_OUT=$(RTC_STALE_SUITE="test-safety-stack.sh" _run "$RC" 2>&1) || S2_EXIT=$?
 S2_WARNS=$(grep -c '^WARN' <<<"$S2_OUT" || true)
-if [[ "$S2_WARNS" -eq 1 ]] && grep -E '^WARN' <<<"$S2_OUT" | grep -q 'test-safety-stack.sh' \
-   && grep -E '^WARN' <<<"$S2_OUT" | grep -q "rc build"; then
+if [[ "$S2_WARNS" -eq 1 ]] && grep -q 'test-safety-stack.sh' <<<"$(grep -E '^WARN' <<<"$S2_OUT")" \
+   && grep -q "rc build" <<<"$(grep -E '^WARN' <<<"$S2_OUT")"; then
   pass "S2 a differing baked suite -> one WARN line naming it and 'rc build'"
 else
   fail "S2 a differing baked suite -> one WARN line naming it and 'rc build'" "WARN lines: $S2_WARNS; output: $S2_OUT"

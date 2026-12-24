@@ -113,9 +113,9 @@ echo "-- Test 7: sudoers pins sysctl to legacy_tiocsti=0 and init runs it --"
 INIT="${REPO_ROOT}/cage/init/init-rip-cage.sh"
 if ! grep -qx '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' <<<"$DOCKERFILE_GRANT"; then
   fail "sudoers lacks the exact '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' grant"
-elif echo "$DOCKERFILE_GRANT" | grep 'sysctl' \
+elif grep -q . <<<"$(grep 'sysctl' <<<"$DOCKERFILE_GRANT" \
     | grep -vxF -e '/usr/sbin/sysctl -w dev.tty.legacy_tiocsti=0' \
-      -e '/usr/sbin/sysctl -w vm.drop_caches=3' -e '/usr/sbin/sysctl -w vm.compact_memory=1' | grep -q .; then
+      -e '/usr/sbin/sysctl -w vm.drop_caches=3' -e '/usr/sbin/sysctl -w vm.compact_memory=1')"; then
   # The two vm.* lines are init's drop-init-cache step (rip-cage-ky99,
   # tests/test-guest-memory-reclaim.sh); each exact argv only frees memory.
   fail "sudoers grants sysctl beyond the three pinned argvs"
@@ -145,8 +145,8 @@ elif [[ "$DOCKERFILE_GRANT" != "$_t8_expected" ]]; then
   fail "sudoers grant is not exactly the three sysctl argvs: $(echo "$DOCKERFILE_GRANT" | tr '\n' '|')"
 elif grep -qE '^COPY[^#]*cage/substrate/own-' "$DOCKERFILE"; then
   fail "Dockerfile still installs a sudo ownership helper from cage/substrate"
-elif grep -nE 'sudo[^|;]*(chown|/usr/local/lib/rip-cage/own)' "${REPO_ROOT}/cage/init/init-rip-cage.sh" \
-       "${REPO_ROOT}"/examples/*/init.d/* | grep -v ':[0-9]*:[[:space:]]*#' | grep -q .; then
+elif grep -q . <<<"$(grep -nE 'sudo[^|;]*(chown|/usr/local/lib/rip-cage/own)' "${REPO_ROOT}/cage/init/init-rip-cage.sh" \
+       "${REPO_ROOT}"/examples/*/init.d/* | grep -v ':[0-9]*:[[:space:]]*#')"; then
   fail "init or a recipe hook still calls sudo for ownership"
 else
   pass "the grant is the three sysctl argvs; no chown, no ownership helper"

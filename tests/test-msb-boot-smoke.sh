@@ -119,7 +119,7 @@ if [[ -z "$IMPORT_NOISE" ]]; then
 else
   fail "import: warn/error output on success" "$IMPORT_NOISE"
 fi
-if msb image list --format json 2>/dev/null | grep -qF "$SMOKE_TAG"; then
+if grep -qF "$SMOKE_TAG" <<<"$(msb image list --format json 2>/dev/null)"; then
   pass "import: msb image list shows the loaded tag"
 else
   fail "import: loaded tag not present in msb image list" "$(msb image list 2>&1)"

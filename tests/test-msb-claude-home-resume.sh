@@ -76,7 +76,7 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "SKIP: no pre-built ${IMAGE} docker image -- skipping $(basename "$0") (run: rc build)"
   exit 0
 fi
-if ! msb image list --format json 2>/dev/null | grep -qF "$IMAGE"; then
+if ! grep -qF "$IMAGE" <<<"$(msb image list --format json 2>/dev/null)"; then
   echo "SKIP: ${IMAGE} not loaded into msb -- skipping $(basename "$0") (run: rc build, which msb-loads it)"
   exit 0
 fi

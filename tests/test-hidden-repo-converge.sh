@@ -117,9 +117,9 @@ mk_conf "$CSKIP" "${SKIPT}:/skiptree"
 echo "=== W: the Would hide lines of a dry-run create ==="
 run_up -- up --dry-run --conf "$C" "$PROJ"
 if [[ "$EX" -eq 0 && "$(would_hide_count)" -eq 1 ]] \
-    && grep '^Would hide ' <<<"$OUT" | grep -qF "${TREE}/pkg" \
-    && grep '^Would hide ' <<<"$OUT" | grep -qF "/tree/pkg" \
-    && grep '^Would hide ' <<<"$OUT" | grep -qF "cage-config skill"; then
+    && grep -qF "${TREE}/pkg" <<<"$(grep '^Would hide ' <<<"$OUT")" \
+    && grep -qF "/tree/pkg" <<<"$(grep '^Would hide ' <<<"$OUT")" \
+    && grep -qF "cage-config skill" <<<"$(grep '^Would hide ' <<<"$OUT")"; then
   pass "W1 one 'Would hide' line, naming ${TREE}/pkg and /tree/pkg"
 else
   fail "W1 (ex=${EX}, lines=$(would_hide_count)): $(grep '^Would hide' <<<"$OUT")"
@@ -197,7 +197,7 @@ LABEL_ARGV=$(grep '^Would run: ' <<<"$OUT" | tr ' ' '\n' | grep '^rc\.hidden-rep
 SHA="${LABEL_ARGV#rc.hidden-repos-sha=}"
 if [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]; then pass "S1a the dry-run create argv carries rc.hidden-repos-sha=<sha256>"; else fail "S1a no hidden-set label on the Would run argv: $(grep '^Would run' <<<"$OUT" | cut -c1-200)"; fi
 run_up -- up --conf "$C" "$PROJ"
-if grep '^msb create' "$LOG" | tr ' ' '\n' | grep -qxF "rc.hidden-repos-sha=${SHA}"; then
+if grep -qxF "rc.hidden-repos-sha=${SHA}" <<<"$(grep '^msb create' "$LOG" | tr ' ' '\n')"; then
   pass "S1b the real msb create carries the same label"
 else
   fail "S1b label missing on msb create: $(grep '^msb create' "$LOG" | cut -c1-200)"
@@ -217,9 +217,9 @@ SHA0=${SHA0#rc.hidden-repos-sha=}
 run_up -- up --conf "$C2" "$PROJ"
 _n=$(grep -cE "^Hid(ing|e) " <<<"$OUT" || true)
 if [[ "$EX" -eq 0 && "$_n" -eq 2 ]] \
-    && grep -E '^Hiding ' <<<"$OUT" | grep -qF "${TREE}/pkg at /tree/pkg" \
-    && grep -E '^Hiding ' <<<"$OUT" | grep -qF "${TREE}/pkg at /tree-b/pkg" \
-    && grep -E '^Hiding ' <<<"$OUT" | grep -qF "clone it onto your volume (cage-config skill)"; then
+    && grep -qF "${TREE}/pkg at /tree/pkg" <<<"$(grep -E '^Hiding ' <<<"$OUT")" \
+    && grep -qF "${TREE}/pkg at /tree-b/pkg" <<<"$(grep -E '^Hiding ' <<<"$OUT")" \
+    && grep -qF "clone it onto your volume (cage-config skill)" <<<"$(grep -E '^Hiding ' <<<"$OUT")"; then
   pass "P1 a real create prints one 'Hiding' line per (repo, guest path): $(grep -E '^Hiding ' <<<"$OUT" | head -1)"
 else
   fail "P1 (ex=${EX}, lines=${_n}): $(grep -E 'Hid' <<<"$OUT")"

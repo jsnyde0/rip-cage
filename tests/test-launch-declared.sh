@@ -83,7 +83,7 @@ echo "=== L3: run-declared is baked root-owned and guard-pinned ==="
 if grep -qE '^COPY --chmod=0555 cage/init/run-declared /usr/local/lib/rip-cage/run-declared' "${REPO_ROOT}/cage/Dockerfile"; then
   pass "L3: Dockerfile bakes run-declared 0555"
 else fail "L3: no Dockerfile COPY of run-declared"; fi
-if sed -n '/^_rc_floor_guard_paths=(/,/^)/p' "${REPO_ROOT}/cage/floor/floor-probe.sh" | grep -qx '  /usr/local/lib/rip-cage/run-declared'; then
+if grep -qx '  /usr/local/lib/rip-cage/run-declared' <<<"$(sed -n '/^_rc_floor_guard_paths=(/,/^)/p' "${REPO_ROOT}/cage/floor/floor-probe.sh")"; then
   pass "L3: floor probe guard-pins run-declared"
 else fail "L3: run-declared not in _rc_floor_guard_paths"; fi
 if bash -n "${REPO_ROOT}/cage/init/run-declared" && grep -q '_rc_start_daemons "\$_desc" "\$_name"' "${REPO_ROOT}/cage/init/run-declared"; then

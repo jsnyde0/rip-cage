@@ -437,19 +437,19 @@ if [[ -n "${STEP2:-}" ]]; then
   fi
 fi
 echo "=== H: a symlink chain, an unmountable path, a hidden-repo source ==="
-if printf '%s\n' "$ERR" | grep -F "l-chain" | grep -qiE "chain|itself a symlink" \
-   && printf '%s\n' "$ERR" | grep -F "l-chain" | grep -qF "$Q/ext/chain2/final" \
+if grep -qiE "chain|itself a symlink" <<<"$(printf '%s\n' "$ERR" | grep -F "l-chain")" \
+   && grep -qF "$Q/ext/chain2/final" <<<"$(printf '%s\n' "$ERR" | grep -F "l-chain")" \
    && ! grep -qE '^  - ".*ext/(chain2|hop1)' <<<"$ERR"; then
   pass "H1: a link to a link is named unsupported, the fix names the final target, no row printed"
 else
   fail "H1: err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -F "l-colon" | grep -qi "unmountable" && ! grep -qE '^  - ".*co:lon' <<<"$ERR"; then
+if grep -qi "unmountable" <<<"$(printf '%s\n' "$ERR" | grep -F "l-colon")" && ! grep -qE '^  - ".*co:lon' <<<"$ERR"; then
   pass "H2: a target with ':' is named unmountable, no row"
 else
   fail "H2: err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -F "l-hid" | grep -qi "hidden repo" && ! grep -qE '^  - ".*ws/nested' <<<"$ERR"; then
+if grep -qi "hidden repo" <<<"$(printf '%s\n' "$ERR" | grep -F "l-hid")" && ! grep -qE '^  - ".*ws/nested' <<<"$ERR"; then
   pass "H3: a target inside a hidden repo is named, no row, though its guest path lands outside /workspace"
 else
   fail "H3: err=${ERR}"
@@ -557,7 +557,7 @@ if grep -qF "  - \"$H/code/mytool-src:$H/code/mytool-src:ro\"  # symlink mytool-
 else
   fail "N2: err=${ERR}"
 fi
-if printf '%s\n' "$ERR" | grep -F "l-vault" | grep -qF "mytool keeps its keys here" && ! grep -qE '^  - ".*mytool/vault' <<<"$ERR"; then
+if grep -qF "mytool keeps its keys here" <<<"$(printf '%s\n' "$ERR" | grep -F "l-vault")" && ! grep -qE '^  - ".*mytool/vault' <<<"$ERR"; then
   pass "N3: a never line in the data file withholds the row, printing its reason"
 else
   fail "N3: err=${ERR}"
@@ -668,7 +668,7 @@ fi
 
 # ---------------------------------------------------------------------------
 echo "=== F: the contradicting guards are gone ==="
-if ! grep -n "_up_warn_claude_home_mounts" "${REPO_ROOT}/cli/up.sh" | grep -q "skills" \
+if ! grep -q "skills" <<<"$(grep -n "_up_warn_claude_home_mounts" "${REPO_ROOT}/cli/up.sh")" \
    && ! grep -n "mounts ~/.claude/skills itself" "${REPO_ROOT}/cli/up.sh"; then
   pass "F1: cli/up.sh carries no skills guard in _up_warn_claude_home_mounts"
 else

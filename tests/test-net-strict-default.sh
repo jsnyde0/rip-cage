@@ -121,7 +121,7 @@ else
 fi
 _dry_run "$CONF_B"
 if [[ $RCODE -eq 0 ]]; then pass "(b) rc up --dry-run still exits 0 (warn-only)"; else fail "(b) rc up --dry-run exit ${RCODE}: $(tail -5 <<<"$OUT")"; fi
-if grep -F "$WARN" <<<"$OUT" | grep -qF 'strict: false'; then
+if grep -qF 'strict: false' <<<"$(grep -F "$WARN" <<<"$OUT")"; then
   pass "(b) rc up warns and names the line: strict: false"
 else
   fail "(b) strict warning absent or does not name the line: $(grep -i strict <<<"$OUT" | head -2)"

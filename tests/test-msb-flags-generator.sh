@@ -526,7 +526,7 @@ else
   fail "T14: expected exit 0, got $T14_RC" "$T14_OUT"
 fi
 # The --secret flag still emits (bridge is additive, not a replacement).
-if printf '%s\n' "$T14_OUT" | grep -A1 -- '^--secret$' | grep -qx 'CCTOK__1_API_ANTHROPIC_COM@api.anthropic.com'; then
+if grep -qx 'CCTOK__1_API_ANTHROPIC_COM@api.anthropic.com' <<<"$(printf '%s\n' "$T14_OUT" | grep -A1 -- '^--secret$')"; then
   pass "T14b: --secret CCTOK__1_API_ANTHROPIC_COM@api.anthropic.com still emitted"
 else
   fail "T14b: expected the --secret flag alongside the bridge" "$T14_OUT"

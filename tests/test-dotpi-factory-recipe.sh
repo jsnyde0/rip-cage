@@ -101,7 +101,7 @@ if jq -e '.daemons[0].restart == "always"' "$BOOT" >/dev/null 2>&1; then
 else
   fail "T4 the serve daemon opts into restart: always" "restart=$(jq -c '.daemons[0].restart' "$BOOT" 2>/dev/null)"
 fi
-if jq -r '[.daemons[]?, .multiplexers[]?, .tools[]?] | map(tostring) | join("\n")' "$BOOT" | grep -qE 'pacemaker +tick([^s]|$)|while +sleep'; then
+if grep -qE 'pacemaker +tick([^s]|$)|while +sleep' <<<"$(jq -r '[.daemons[]?, .multiplexers[]?, .tools[]?] | map(tostring) | join("\n")' "$BOOT")"; then
   fail "T4 no clock loop in the boot fragment" "a tick loop is declared (root D4 / ADR-027 D4)"
 else
   pass "T4 no clock loop in the boot fragment"
@@ -177,7 +177,7 @@ if [[ -z "$state_dirs" ]]; then
 else
   pass "T5 snippet creates agent-owned state dirs ($state_dirs)"
   for d in $state_dirs; do
-    if grep -B1 -E "^ +target: /home/agent/${d//./\\.}\$" "$README" | grep -qE '^ +- named: "'; then
+    if grep -qE '^ +- named: "' <<<"$(grep -B1 -E "^ +target: /home/agent/${d//./\\.}\$" "$README")"; then
       pass "T5 README mounts a named volume at ~/${d}"
     else
       fail "T5 README mounts a named volume at ~/${d}" "no 'target: /home/agent/${d}' line"

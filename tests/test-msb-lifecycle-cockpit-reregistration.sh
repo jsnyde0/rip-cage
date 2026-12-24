@@ -60,7 +60,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "SKIP: python3 not available (needed for the host-side attach PTY) -- skipping $(basename "$0")"
   exit 0
 fi
-if ! msb image list --format json 2>/dev/null | grep -qF "$IMAGE"; then
+if ! grep -qF "$IMAGE" <<<"$(msb image list --format json 2>/dev/null)"; then
   echo "SKIP: no pre-built ${IMAGE} in msb's local image cache -- skipping $(basename "$0")"
   exit 0
 fi
@@ -106,8 +106,8 @@ fi
 server_pid() { msb exec "$NAME" -- pgrep -f 'herdr server' </dev/null 2>/dev/null | head -1; }
 # server_running -> "yes" when the server answers on the relocated socket.
 server_running() {
-  msb exec "$NAME" -- sh -c "HERDR_SOCKET_PATH=${SOCK} herdr status server --json" </dev/null 2>/dev/null \
-    | grep -q '"running":true' && echo yes
+  grep -q '"running":true' \
+    <<<"$(msb exec "$NAME" -- sh -c "HERDR_SOCKET_PATH=${SOCK} herdr status server --json" </dev/null 2>/dev/null)" && echo yes
 }
 
 # shellcheck source=/dev/null

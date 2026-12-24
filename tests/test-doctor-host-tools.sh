@@ -406,8 +406,8 @@ rm -rf "$T/ws/.beads"; CONF="$SAVE_CONF"
 # ============================================================================
 echo "=== S1: static checks ==="
 if grep -q '^COPY tests/test-host-tool.sh /usr/local/lib/rip-cage/test-host-tool.sh' "${REPO_ROOT}/cage/Dockerfile" \
-   && grep -A3 'COPY tests/test-host-tool.sh' "${REPO_ROOT}/cage/Dockerfile" | grep -q 'chown root:root /usr/local/lib/rip-cage/test-host-tool.sh' \
-   && grep -A3 'COPY tests/test-host-tool.sh' "${REPO_ROOT}/cage/Dockerfile" | grep -q 'chmod 0555 /usr/local/lib/rip-cage/test-host-tool.sh'; then
+   && grep -q 'chown root:root /usr/local/lib/rip-cage/test-host-tool.sh' <<<"$(grep -A3 'COPY tests/test-host-tool.sh' "${REPO_ROOT}/cage/Dockerfile")" \
+   && grep -q 'chmod 0555 /usr/local/lib/rip-cage/test-host-tool.sh' <<<"$(grep -A3 'COPY tests/test-host-tool.sh' "${REPO_ROOT}/cage/Dockerfile")"; then
   pass "S1 cage/Dockerfile copies tests/test-host-tool.sh root:root 0555"
 else
   fail "S1 cage/Dockerfile copy/chown/chmod lines for test-host-tool.sh"

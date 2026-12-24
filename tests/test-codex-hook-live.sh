@@ -102,7 +102,7 @@ else
   else
     fail "the guest's .codex/auth.json is '${MODE:-absent}', expected '600 agent'"
   fi
-  if msb exec "$LIVE_CAGE" -- cat /home/agent/.codex/auth.json 2>/dev/null | grep -q 'PLACEHOLDER-ONE'; then
+  if grep -q 'PLACEHOLDER-ONE' <<<"$(msb exec "$LIVE_CAGE" -- cat /home/agent/.codex/auth.json 2>/dev/null)"; then
     pass "auth.json holds the placeholder's bytes"
   else
     fail "auth.json does not hold the placeholder"
@@ -121,7 +121,7 @@ else
   INIT2=$?
   MODE2=$(msb exec "$LIVE_CAGE" -- stat -c '%a' /home/agent/.codex/auth.json 2>/dev/null | tr -d '\r')
   if [[ "$INIT2" -eq 0 && "$MODE2" == "600" ]] \
-     && msb exec "$LIVE_CAGE" -- cat /home/agent/.codex/auth.json 2>/dev/null | grep -q 'PLACEHOLDER-TWO'; then
+     && grep -q 'PLACEHOLDER-TWO' <<<"$(msb exec "$LIVE_CAGE" -- cat /home/agent/.codex/auth.json 2>/dev/null)"; then
     pass "second init exit 0, new placeholder landed, mode ${MODE2}"
   else
     fail "second init exit ${INIT2}, mode '${MODE2}', or the changed placeholder did not land"

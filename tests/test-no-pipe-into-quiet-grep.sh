@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# test-no-pipe-into-quiet-grep.sh -- no test feeds a variable to a quiet grep
-# through a pipe (rip-cage-b8kd.70).
+# test-no-pipe-into-quiet-grep.sh -- nothing in tests/ is piped into a
+# quiet grep (rip-cage-b8kd.70, .71).
 #
-# A quiet grep exits at its first match. The echo, printf or cat that feeds it can
-# then die of SIGPIPE, and under pipefail that turns a real match into a failure: a
-# false red that shows up under load. Use a here-string: grep -q PATTERN <<<"$var"
+# A quiet grep exits at its first match. The command that feeds it can then
+# die of SIGPIPE, and under pipefail that turns a real match into a failure. It made
+# live suites skip themselves with exit 0 (msb image list, 22 of 150 tries).
+# Use a here-string: grep -q PATTERN <<<"$var", or <<<"$(command)"
+# With -v or a pattern that matches an empty line, no output is not no match: a
+# here-string always holds one line. Use [[ -n "$(command | grep -v ...)" ]] there.
 #
 # Scans every *.sh under tests/. A line that must keep the pipe goes, as printed,
-# into tests/quiet-grep-pipe-allowlist, which is meant to stay empty.
+# into tests/quiet-grep-pipe-allowlist with its reason.
 #
 #   Q1 no unlisted pipe.
 #   Q2 every allowlist entry still matches a hit.
 #   S1 self-check: each planted shape is caught.
 #   S2 self-check: safe shapes are not.
 #
-# Not covered: a pipe from any other command (awk, msb, another grep).
 # Host-only: awk; no docker, no msb.
 set -uo pipefail
 
@@ -30,11 +32,8 @@ echo "=== test-no-pipe-into-quiet-grep.sh ==="
 T=$(mktemp -d /tmp/rc-quietgrep-XXXXXX) || { echo "FAIL: cannot create a temp dir"; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
-# A word run with no unquoted | ; or &, so a pipe inside quotes does not end it.
-# shellcheck disable=SC2089 # regex text handed to awk, never run as a command
-_ARGS='("([^"\\]|\\.)*"|'\''[^'\'']*'\''|>&|\\.|[^|;&"'\''\\])*'
-PIPE_RE='(^|[;&|({!]|then|do|if|elif|else|while|until)[[:space:]]*(echo|printf|cat)[[:space:]]'"${_ARGS}"'[|][[:space:]]*[ef]?grep[[:space:]]+([^|;&)]*[[:space:]])?(-[[:alpha:]]*q[[:alpha:]]*|--quiet|--silent)([[:space:]]|$)'
-# shellcheck disable=SC2090 # same regex text
+# One pipe, not the || operator, then a grep with a q flag.
+PIPE_RE='(^|[^|])[|][[:space:]]*[ef]?grep[[:space:]]+([^|;&)]*[[:space:]])?(-[[:alpha:]]*q[[:alpha:]]*|--quiet|--silent)([[:space:]]|$)'
 export PIPE_RE
 
 # _hits DIR -> "file: trimmed line" per hit; a line continued with \ or | is joined first.
@@ -49,13 +48,7 @@ _hits() {
           buf = buf $0
           if (buf ~ /\\$/) { buf = substr(buf, 1, length(buf) - 1); next }
           if (buf ~ /[|][[:space:]]*$/) next
-          rest = buf
-          while (match(rest, re)) {
-            if (index(substr(rest, RSTART, RLENGTH), "$")) {
-              sub(/^[[:space:]]+/, "", buf); print file ": " buf; break
-            }
-            rest = substr(rest, RSTART + RLENGTH)
-          }
+          if (buf ~ re) { sub(/^[[:space:]]+/, "", buf); print file ": " buf }
           buf = ""
         }' "$f"
     done
@@ -74,7 +67,7 @@ _hits "$SCRIPT_DIR" > "$T/hits"
 
 _out=$(_minus "$T/hits" "$T/entries")
 if [[ -z "$_out" ]]; then
-  pass "Q1 no test pipes a variable into a quiet grep"
+  pass "Q1 nothing is piped into a quiet grep"
 else
   fail "Q1 $(wc -l <<<"$_out" | tr -d ' ') pipe(s) into a quiet grep (use: grep -q PATTERN <<<\"\$var\")" $'\n'"$_out"
 fi
@@ -96,6 +89,8 @@ mkdir "$T/bad" "$T/good"
   printf '%s\n' '[[ $rc -eq 0 ]] && printf "%s|%s" "$x" "$y" | '"$_g"' -Eq y'
   printf '%s\n' 'r=$(cat "$f" 2>&1 | '"$_g"' --quiet y && echo yes)'
   printf '%s\n' 'echo "$x" \' '  | '"$_g"' -q y'
+  printf '%s\n' 'if ! msb image list 2>&1 | '"$_g"' -qF "$y"; then :; fi'
+  printf '%s\n' 'awk 1 "$f" | sort | '"$_g"' -vq y'
 } > "$T/bad/planted.sh"
 # shellcheck disable=SC2016 # literal fixture text
 {
@@ -103,14 +98,14 @@ mkdir "$T/bad" "$T/good"
   printf '%s\n' '# echo "$x" | '"$_g"' -q y'
   printf '%s\n' 'echo "$x" | '"$_g"' -c y'
   printf '%s\n' '[[ "$(echo "$x" | '"$_g"' -c y)" -eq 1 ]]'
-  printf '%s\n' 'echo "$x"; msb image list | '"$_g"' -q y'
+  printf '%s\n' '[[ -z "$x" ]] || '"$_g"' -q y "$f"'
 } > "$T/good/safe.sh"
 
 _n=$(_hits "$T/bad" | wc -l | tr -d ' ')
-if [[ "$_n" == 5 ]]; then
-  pass "S1 all 5 planted pipes are caught"
+if [[ "$_n" == 7 ]]; then
+  pass "S1 all 7 planted pipes are caught"
 else
-  fail "S1 planted pipes caught: ${_n} of 5" $'\n'"$(_hits "$T/bad")"
+  fail "S1 planted pipes caught: ${_n} of 7" $'\n'"$(_hits "$T/bad")"
 fi
 _out=$(_hits "$T/good")
 if [[ -z "$_out" ]]; then

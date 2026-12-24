@@ -136,7 +136,7 @@ if [[ "$_st" == "1" ]]; then pass "fixture: docker and msb disagree (drift statu
 echo "=== N: rc up --dry-run on the drift fixture ==="
 _run_up "${REPO_ROOT}/rc" --dry-run
 if [[ $RCODE -eq 0 ]]; then pass "N1 rc up --dry-run exits 0"; else fail "N1 exit ${RCODE}: $(tail -5 <<<"$OUT")"; fi
-if grep -v "$READ_DESC" "$CALL_LOG" | grep -Eq "$MUTATING"; then
+if grep -Eq "$MUTATING" <<<"$(grep -v "$READ_DESC" "$CALL_LOG")"; then
   fail "N2 dry-run made a mutating runtime call: $(grep -v "$READ_DESC" "$CALL_LOG" | grep -E "$MUTATING" | head -3 | tr '\n' ';')"
 else
   pass "N2 call log holds no save/tag/pull/build/load/create ($(wc -l < "$CALL_LOG" | tr -d ' ') read-only calls)"
@@ -167,7 +167,7 @@ if cmp -s "${R}/cli/up.sh" "${R}/cli/up.sh.bak"; then
   fail "R1 could not remove the guard in the scratch copy (anchor line changed?)"
 else
   _run_up "${R}/rc" --dry-run
-  if grep -v "$READ_DESC" "$CALL_LOG" | grep -Eq "$MUTATING"; then
+  if grep -Eq "$MUTATING" <<<"$(grep -v "$READ_DESC" "$CALL_LOG")"; then
     pass "R1 without the guard, --dry-run reaches a mutating call (N2 goes red)"
   else
     fail "R1 guard removed but no mutating call observed -- N2 cannot go red"

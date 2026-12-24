@@ -32,7 +32,7 @@ while IFS= read -r row; do
   [[ "$row" == *"--chmod="* ]] && continue
   n="${row%%:*}"; dst="${row##* }"
   [[ "$dst" == /tmp/* ]] && continue
-  if ! sed -n "$((n + 1)),$((n + 3))p" "$DF" | grep -qE "chmod 0[0-7]{3} ([^ ]+ )*${dst}( |\$)"; then
+  if ! grep -qE "chmod 0[0-7]{3} ([^ ]+ )*${dst}( |\$)" <<<"$(sed -n "$((n + 1)),$((n + 3))p" "$DF")"; then
     missing+="${row}"$'\n'
   fi
 done <<<"$copies"

@@ -276,7 +276,7 @@ echo "=== G: gid 0 in agent's group list refuses (F2) ==="
 # Plant agent in group root in /etc/group, so NSS itself lists gid 0 and the
 # NSS-versus-kernel group comparison alone would pass. Removed right after.
 if _msb_exec_root "$LIVE_CAGE" -- /usr/sbin/usermod -aG root agent >/dev/null 2>&1 \
-   && msb exec "$LIVE_CAGE" -- /usr/bin/id -G agent </dev/null 2>/dev/null | tr -d '\r' | tr ' ' '\n' | grep -qx 0; then
+   && grep -qx 0 <<<"$(msb exec "$LIVE_CAGE" -- /usr/bin/id -G agent </dev/null 2>/dev/null | tr -d '\r' | tr ' ' '\n')"; then
   info "G: planted: agent is in group 0 per NSS"
   OUT=$(_msb_exec_root "$LIVE_CAGE" -- /bin/bash -c "exec /usr/bin/setpriv --reuid rctester --regid rctester --init-groups ${HOSTILE}" 2>&1); RCODE=$?; OUT=${OUT//$'\r'/}
   _msb_exec_root "$LIVE_CAGE" -- /usr/sbin/gpasswd -d agent root >/dev/null 2>&1

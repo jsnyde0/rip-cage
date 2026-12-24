@@ -76,7 +76,7 @@ warn /workspace
 [[ "$NW" -eq 0 ]] && pass "W5 nothing under ~/.claude: no hook warning (rc warns pre-launch)" || fail "W5 ${ERR}"
 
 if grep -q '^_rc_key="$(_rc_claude_resolve_key)"$' "$HOOK" \
-    && grep -B4 '^_rc_claude_resolve_key()' "$HOOK" | grep -q 'debt:' \
+    && grep -q 'debt:' <<<"$(grep -B4 '^_rc_claude_resolve_key()' "$HOOK")" \
     && grep -q '^_rc_claude_mount_shape_warn "$_rc_key"$' "$HOOK"; then
   pass "H1 the hook's top level resolves the key (RC_HOST_PROJECT_KEY fallback marked debt:) and runs the shape check"
 else

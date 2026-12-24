@@ -317,7 +317,7 @@ else
     fail "no floor-probe refusal line -- the assertions above are vacuous"
     tail -15 "$WORK/writable-up.log" >&2
   fi
-  if ! msb exec "$LIVE_CAGE" -- cat "$HOOKLOG" 2>/dev/null | grep -q 50-mine; then
+  if ! grep -q 50-mine <<<"$(msb exec "$LIVE_CAGE" -- cat "$HOOKLOG" 2>/dev/null)"; then
     pass "the writable hook never ran"
   else
     fail "the writable hook ran before the floor refused"
@@ -375,7 +375,7 @@ else
   else
     fail "no stray-init WARNING in the boot transcript"
   fi
-  if ! msb exec "$LIVE_CAGE" -- cat "$HOOKLOG" 2>/dev/null | grep -q stray-init-ran; then
+  if ! grep -q stray-init-ran <<<"$(msb exec "$LIVE_CAGE" -- cat "$HOOKLOG" 2>/dev/null)"; then
     pass "the stray init command never ran"
   else
     fail "the stray init command ran"

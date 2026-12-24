@@ -497,13 +497,13 @@ if [[ "$EX" -eq 0 ]] && alive "$(gk_pid)" && [[ "$(listed)" == *'"go"'* ]]; then
 stop_all
 sleep 10 5>"$T/fd5" & CTRL=$!
 # The child opens fd 5 after the fork, so wait for it, at most 2 s (rip-cage-b8kd.68).
-for _ in $(seq 20); do fd_targets "$CTRL" | grep -qx "$T/fd5" && break; sleep 0.1; done
-if fd_targets "$CTRL" | grep -qx "$T/fd5"; then pass "N3a: control: a caller's fd 5 is visible in an inheriting child's /proc fd list"; else fail "N3a: control"; fi
+for _ in $(seq 20); do grep -qx "$T/fd5" <<<"$(fd_targets "$CTRL")" && break; sleep 0.1; done
+if grep -qx "$T/fd5" <<<"$(fd_targets "$CTRL")"; then pass "N3a: control: a caller's fd 5 is visible in an inheriting child's /proc fd list"; else fail "N3a: control"; fi
 kill "$CTRL" 2>/dev/null; { wait "$CTRL"; } 2>/dev/null
 : > "$LOG"; rm -f "$T/inspect.json" "$T/inspect.json.removed"
 OUT=$(cd "$T/cwd" && "$RC" up --conf "$CONF" "$T/ws" 5>"$T/fd5" 2>&1 </dev/null); EX=$?
 FG=$(gk_pid)
-if [[ "$EX" -eq 0 ]] && alive "$FG" && ! fd_targets "$FG" | grep -qx "$T/fd5"; then pass "N3: a descriptor the caller left open (fd 5) is absent from the gatekeeper's /proc fd list"; else fail "N3: ex=${EX} $(fd_targets "$FG" | paste -sd';' -)"; fi
+if [[ "$EX" -eq 0 ]] && alive "$FG" && ! grep -qx "$T/fd5" <<<"$(fd_targets "$FG")"; then pass "N3: a descriptor the caller left open (fd 5) is absent from the gatekeeper's /proc fd list"; else fail "N3: ex=${EX} $(fd_targets "$FG" | paste -sd';' -)"; fi
 stop_all
 mkdir -p "$XDG_STATE_HOME/x"; : > "$XDG_STATE_HOME/x/keep"
 for BAD in .. ../x; do

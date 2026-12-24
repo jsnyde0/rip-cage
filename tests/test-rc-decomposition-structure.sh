@@ -914,7 +914,7 @@ for _h_file in "${REPO_ROOT}"/tests/*.sh; do
     [[ "$_h_content" =~ $_h_safe_re ]] && continue
     # Exemption: a `rip-cage-q4t6-exempt` marker within the 6 raw lines above
     # the match (BE2/BE5's deliberate :latest-targeting builds).
-    if sed -n "$(( _h_lineno > 6 ? _h_lineno - 6 : 1 )),${_h_lineno}p" "$_h_file" | grep -q "rip-cage-q4t6-exempt"; then
+    if grep -q "rip-cage-q4t6-exempt" <<<"$(sed -n "$(( _h_lineno > 6 ? _h_lineno - 6 : 1 )),${_h_lineno}p" "$_h_file")"; then
       continue
     fi
     # JUSTIFIED-IN-CODE (rip-cage-d2bo): a site the audit read and cleared as
@@ -935,8 +935,8 @@ for _h_file in "${REPO_ROOT}"/tests/*.sh; do
     # `<bead-id> kind-N (` form the audit wrote, and a shorter `build-ok(<bead-id>)`
     # for new sites, matching the `swallow-ok(<bead-id>)` convention the
     # scratch-cage teardown guard already uses.
-    if sed -n "$(( _h_lineno > 8 ? _h_lineno - 8 : 1 )),${_h_lineno}p" "$_h_file" \
-         | grep -qE "$_h_justify_re"; then
+    if grep -qE "$_h_justify_re" \
+         <<<"$(sed -n "$(( _h_lineno > 8 ? _h_lineno - 8 : 1 )),${_h_lineno}p" "$_h_file")"; then
       _h_justified_count=$((_h_justified_count + 1))
       continue
     fi
@@ -1009,7 +1009,7 @@ for _i_file in "${REPO_ROOT}"/tests/*.sh "${REPO_ROOT}"/cli/*.sh "${REPO_ROOT}"/
   while IFS=: read -r _i_lineno _i_content; do
     _i_trimmed="${_i_content#"${_i_content%%[![:space:]]*}"}"
     [[ "$_i_trimmed" == \#* ]] && continue
-    if sed -n "$(( _i_lineno > 3 ? _i_lineno - 3 : 1 )),${_i_lineno}p" "$_i_file" | grep -qE "$_i_justify_re"; then
+    if grep -qE "$_i_justify_re" <<<"$(sed -n "$(( _i_lineno > 3 ? _i_lineno - 3 : 1 )),${_i_lineno}p" "$_i_file")"; then
       _i_justified_count=$((_i_justified_count + 1))
       continue
     fi

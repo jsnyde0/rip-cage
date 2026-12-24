@@ -520,7 +520,7 @@ calls_empty && pass "SIGTERM leaves nothing under calls/" || fail "calls/ not em
 n="$(grep -c . "$T/errors.log")"
 bad=0
 [[ "$n" -gt 20 ]] || { fail "hygiene: only $n error replies collected"; bad=1; }
-if jq -r '.error.message' "$T/errors.log" | grep -q '/'; then fail "hygiene: an error message contains /"; bad=1; fi
+if grep -q '/' <<<"$(jq -r '.error.message' "$T/errors.log")"; then fail "hygiene: an error message contains /"; bad=1; fi
 if grep -qE 'Traceback|Error|Exception' "$T/errors.log"; then fail "hygiene: Traceback/Error text in a reply"; bad=1; fi
 while IFS= read -r v; do
   if [[ -n "$v" ]] && grep -qF -- "$v" "$T/errors.log"; then fail "hygiene: argument value '$v' appears in a reply"; bad=1; fi

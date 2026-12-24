@@ -54,7 +54,7 @@ else
 fi
 
 # 2. bd list shows the new issue ID
-if bd list 2>&1 | grep -qF "$issue_id"; then
+if grep -qF "$issue_id" <<<"$(bd list 2>&1)"; then
     check "bd list shows new issue" "pass"
 else
     check "bd list shows new issue" "fail" "issue id '$issue_id' not found in bd list"
@@ -84,7 +84,7 @@ fi
 
 # 6. bd show reflects closed status (bd list --status=closed has a display
 #    --limit default that can hide recently-closed issues in large DBs).
-if bd show "$issue_id" 2>&1 | grep -qE 'CLOSED|closed'; then
+if grep -qE 'CLOSED|closed' <<<"$(bd show "$issue_id" 2>&1)"; then
     check "bd show reflects closed" "pass"
 else
     check "bd show reflects closed" "fail" "'$issue_id' status not CLOSED"

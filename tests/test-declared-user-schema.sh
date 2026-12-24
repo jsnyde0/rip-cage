@@ -127,7 +127,7 @@ else fail "S7: cage/init/daemon-lib.sh missing or init still defines _rc_start_d
 if grep -qE '^COPY --chmod=0444 cage/init/daemon-lib.sh /usr/local/lib/rip-cage/daemon-lib.sh' "${REPO_ROOT}/cage/Dockerfile"; then
   pass "S7: Dockerfile bakes it at /usr/local/lib/rip-cage/daemon-lib.sh 0444"
 else fail "S7: no Dockerfile COPY of daemon-lib.sh"; fi
-if sed -n '/^_rc_floor_guard_paths=(/,/^)/p' "${REPO_ROOT}/cage/floor/floor-probe.sh" | grep -qx '  /usr/local/lib/rip-cage/daemon-lib.sh'; then
+if grep -qx '  /usr/local/lib/rip-cage/daemon-lib.sh' <<<"$(sed -n '/^_rc_floor_guard_paths=(/,/^)/p' "${REPO_ROOT}/cage/floor/floor-probe.sh")"; then
   pass "S7: floor probe guard-pins it"
 else fail "S7: daemon-lib.sh not in _rc_floor_guard_paths"; fi
 

@@ -64,7 +64,7 @@ if ! msb image list --format json >/dev/null 2>&1; then
   echo "SKIP: msb not responsive -- skipping $(basename "$0")"
   exit 0
 fi
-if ! msb image list --format json 2>/dev/null | grep -qF "\"reference\": \"${IMAGE}\""; then
+if ! grep -qF "\"reference\": \"${IMAGE}\"" <<<"$(msb image list --format json 2>/dev/null)"; then
   echo "SKIP: ${IMAGE} not loaded into msb -- skipping $(basename "$0") (run: rc build, then msb load)"
   exit 0
 fi

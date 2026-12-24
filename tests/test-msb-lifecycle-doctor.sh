@@ -38,7 +38,7 @@ if ! command -v msb >/dev/null 2>&1; then
   echo "SKIP: msb not available -- skipping $(basename "$0")"
   exit 0
 fi
-if ! msb image list --format json 2>/dev/null | grep -qF "$IMAGE"; then
+if ! grep -qF "$IMAGE" <<<"$(msb image list --format json 2>/dev/null)"; then
   echo "SKIP: no pre-built ${IMAGE} in msb's local image cache -- skipping $(basename "$0")"
   exit 0
 fi

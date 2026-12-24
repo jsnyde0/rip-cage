@@ -111,7 +111,7 @@ cp "$REPO_ROOT/cli/up.sh" "$T/tree/cli/up.sh"
 cp "$REPO_ROOT/cage/Dockerfile" "$T/tree/cage/Dockerfile"
 echo '# the claude session starts here' >> "$T/tree/cli/up.sh"
 _hits "$T/tree" > "$T/planted-hits"
-if _unlisted "$T/planted-hits" "$T/entries" | grep -qF 'the claude session starts here'; then
+if grep -qF 'the claude session starts here' <<<"$(_unlisted "$T/planted-hits" "$T/entries")"; then
   pass "S1 self-check: a claude mention added to cli/up.sh is caught"
 else
   fail "S1 self-check" "a planted claude line in cli/up.sh was not reported"

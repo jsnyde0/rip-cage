@@ -419,8 +419,7 @@ else
   fi
   # The mode bits, not just the path: ely4.15's whole point is that the message
   # has to say WHICH property failed, because owner was already green.
-  if grep '^FAIL: floor: guard-file /etc/rip-cage/boot.json' "$WORK/guardmode-up.log" \
-     | grep -q 'mode 0446 is group/other-writable'; then
+  if grep -q 'mode 0446 is group/other-writable' <<<"$(grep '^FAIL: floor: guard-file /etc/rip-cage/boot.json' "$WORK/guardmode-up.log")"; then
     pass "the message names the mode bits and the property"
   else
     fail "the message did not name the mode -- it reads as an ownership failure, which this is not"
@@ -461,8 +460,8 @@ if ! build_extension sudorunas "$RUNAS_TAG"; then
   tail -20 "$WORK/sudorunas-build.log" >&2
 else
   # Prove the fixture is the case we mean: sudo itself lists the extra grant.
-  if docker run --rm --entrypoint sh "$RUNAS_TAG" -c 'sudo -n -l' 2>/dev/null \
-     | grep -q '(nobody) NOPASSWD: /bin/true'; then
+  if grep -q '(nobody) NOPASSWD: /bin/true' \
+     <<<"$(docker run --rm --entrypoint sh "$RUNAS_TAG" -c 'sudo -n -l' 2>/dev/null)"; then
     pass "the fixture image's sudo -n -l lists (nobody) NOPASSWD: /bin/true"
   else
     fail "the fixture image's sudo -n -l does not list the extra grant -- F4 would prove the wrong thing"
@@ -474,7 +473,7 @@ else
   else
     fail "rc up exited 0 with an extra (nobody) sudo grant -- rip-cage-3s3b is still open"
   fi
-  if grep '^FAIL: floor: sudo-scope' "$WORK/sudorunas-up.log" | grep -qF '(nobody) NOPASSWD: /bin/true'; then
+  if grep -qF '(nobody) NOPASSWD: /bin/true' <<<"$(grep '^FAIL: floor: sudo-scope' "$WORK/sudorunas-up.log")"; then
     pass "the transcript names sudo-scope and the extra grant"
     grep '^FAIL: floor: sudo-scope' "$WORK/sudorunas-up.log" | head -1 | cut -c1-200 | sed 's/^/    /'
   else
@@ -509,7 +508,7 @@ helper_refusal() {
   boot_cage "$_slug" "$_tag"
   if [[ "$UP_RC" -ne 0 ]]; then pass "rc up exited ${UP_RC} (non-zero) on the ${_slug} image"
   else fail "rc up exited 0 on the ${_slug} image"; fi
-  if grep '^FAIL: floor: pane-helper /usr/local/lib/rip-cage/as-agent' "$WORK/${_slug}-up.log" | grep -qF -- "$_detail"; then
+  if grep -qF -- "$_detail" <<<"$(grep '^FAIL: floor: pane-helper /usr/local/lib/rip-cage/as-agent' "$WORK/${_slug}-up.log")"; then
     pass "the transcript names pane-helper and '${_detail}'"
     grep '^FAIL: floor: pane-helper' "$WORK/${_slug}-up.log" | head -1 | cut -c1-200 | sed 's/^/    /'
   else
@@ -566,7 +565,7 @@ else
   else
     fail "rc up exited 0 with owned_dirs naming /etc -- the floor did not refuse it"
   fi
-  if grep '^FAIL: floor: owned-dirs' "$WORK/owneddirs-up.log" | grep -qF "/etc: not under agent's home"; then
+  if grep -qF "/etc: not under agent's home" <<<"$(grep '^FAIL: floor: owned-dirs' "$WORK/owneddirs-up.log")"; then
     pass "the transcript names owned-dirs and the bad path"
     grep '^FAIL: floor: owned-dirs' "$WORK/owneddirs-up.log" | head -1 | cut -c1-200 | sed 's/^/    /'
   else
@@ -601,7 +600,7 @@ declared_refusal() {
   boot_cage "$_slug" "rip-cage-x-floor-${_slug}:1"
   if [[ "$UP_RC" -ne 0 ]]; then pass "rc up exited ${UP_RC} (non-zero) on the ${_slug} image"
   else fail "rc up exited 0 on the ${_slug} image"; fi
-  if grep "^FAIL: floor: ${_prop}" "$WORK/${_slug}-up.log" | grep -qF -- "$_detail"; then
+  if grep -qF -- "$_detail" <<<"$(grep "^FAIL: floor: ${_prop}" "$WORK/${_slug}-up.log")"; then
     pass "the transcript names ${_prop} and '${_detail}'"
     grep "^FAIL: floor: ${_prop}" "$WORK/${_slug}-up.log" | head -1 | cut -c1-200 | sed 's/^/    /'
   else

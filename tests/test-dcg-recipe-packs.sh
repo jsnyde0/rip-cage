@@ -30,13 +30,13 @@ fail() { TOTAL=$((TOTAL + 1)); echo "FAIL  [$TOTAL] $1 -- ${2:-}"; FAILURES=$((F
 
 # S1
 for p in core remote.rsync system.disk system.permissions; do
-  if grep -E '^enabled *=' "$CFG" | grep -q "\"$p\""; then
+  if grep -q "\"$p\"" <<<"$(grep -E '^enabled *=' "$CFG")"; then
     pass "S1 config enables pack $p"
   else
     fail "S1 config does not enable pack $p" "$(grep -E '^enabled' "$CFG")"
   fi
 done
-if grep -E '^enabled *=' "$CFG" | grep -q '"strict_git"'; then
+if grep -q '"strict_git"' <<<"$(grep -E '^enabled *=' "$CFG")"; then
   fail "S1b strict_git is enabled" "it denies rebase/amend/cherry-pick"
 else
   pass "S1b strict_git stays off"

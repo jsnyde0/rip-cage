@@ -155,7 +155,7 @@ bash -n "$RC_FILE" 2>/dev/null && check "rc script passes bash syntax check" "tr
 # The logic should be: true when wt_detected==true OR (.git/hooks dir exists in bind-mount mode)
 check "git_hooks_ro set to true when wt_detected is true" \
   "$(grep -q 'wt_detected.*==.*true.*git_hooks_ro.*true\|git_hooks_ro=true' "$RC_FILE" && \
-     grep -A5 'wt_detected.*==.*true' "$RC_FILE" | grep -q 'git_hooks_ro=true' && echo true || echo false)"
+     grep -q 'git_hooks_ro=true' <<<"$(grep -A5 'wt_detected.*==.*true' "$RC_FILE")" && echo true || echo false)"
 
 # Test 22: _up_json_output helper includes git_hooks_ro for worktree case
 check "Worktree JSON helper includes git_hooks_ro arg" \
@@ -180,28 +180,28 @@ fi
 
 # Test 24: _up_json_output handles non-worktree git_hooks_ro too
 check "Non-worktree JSON also includes git_hooks_ro" \
-  "$(awk '/_up_json_output/,/^}/' "$RC_FILE" | grep -q 'git_hooks_ro.*git_hooks_ro' && echo true || echo false)"
+  "$(grep -q 'git_hooks_ro.*git_hooks_ro' <<<"$(awk '/_up_json_output/,/^}/' "$RC_FILE")" && echo true || echo false)"
 
 # Test 25: git_hooks_ro computation: worktree branch sets it to true
 # Check that the git_hooks_ro=true assignment is reachable when wt_detected==true
 # by verifying the logic block sets true for worktrees
 check "git_hooks_ro logic includes worktree case setting true" \
-  "$(awk '/compute git_hooks_ro/,/Check container state/' "$RC_FILE" | grep -q 'wt_detected.*==.*true' && echo true || echo false)"
+  "$(grep -q 'wt_detected.*==.*true' <<<"$(awk '/compute git_hooks_ro/,/Check container state/' "$RC_FILE")" && echo true || echo false)"
 
 # ADR-007 D6: auto-redirect worktree beads to main repo when no runtime data
 # Test 26: rc has an auto-redirect branch for worktrees without runtime data
 check "Auto-redirects worktree .beads/ when no port file + no dolt dirs" \
-  "$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE" | grep -q 'wt_detected.*true' && echo true || echo false)"
+  "$(grep -q 'wt_detected.*true' <<<"$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE")" && echo true || echo false)"
 
 # Test 27: Auto-redirect only triggers when worktree has NO runtime dolt data
 check "Auto-redirect checks for absence of dolt-server.port" \
-  "$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE" | grep -q 'dolt-server.port' && echo true || echo false)"
+  "$(grep -q 'dolt-server.port' <<<"$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE")" && echo true || echo false)"
 
 check "Auto-redirect checks for absence of dolt/ dir" \
-  "$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE" | grep -Eq '! -d .*beads_dir.*/dolt"' && echo true || echo false)"
+  "$(grep -Eq '! -d .*beads_dir.*/dolt"' <<<"$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE")" && echo true || echo false)"
 
 check "Auto-redirect checks for absence of embeddeddolt/ dir" \
-  "$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE" | grep -q 'embeddeddolt' && echo true || echo false)"
+  "$(grep -q 'embeddeddolt' <<<"$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE")" && echo true || echo false)"
 
 # Test 28 (RETIRED, rip-cage-ely4.9 / ADR-003-agent-friendly-cli.md D3): used
 # to assert the auto-redirect path validated resolved_main_beads against
@@ -210,15 +210,15 @@ check "Auto-redirect checks for absence of embeddeddolt/ dir" \
 
 # Test 29: Auto-redirect uses the same mount mechanism as explicit redirect
 check "Auto-redirect mounts main repo .beads/ over /workspace/.beads" \
-  "$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE" | grep -qE 'resolved_main_beads.*:/workspace/.beads' && echo true || echo false)"
+  "$(grep -qE 'resolved_main_beads.*:/workspace/.beads' <<<"$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE")" && echo true || echo false)"
 
 # Test 29b: Auto-redirect applies realpath normalization (symlink safety per ADR-003 D3)
 check "Auto-redirect applies realpath to main_beads_dir" \
-  "$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE" | grep -qE 'realpath.*main_beads_dir' && echo true || echo false)"
+  "$(grep -qE 'realpath.*main_beads_dir' <<<"$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE")" && echo true || echo false)"
 
 # Test 29c: Auto-redirect logs warning when main repo .beads/ is absent
 check "Auto-redirect warns when main .beads/ not found" \
-  "$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE" | grep -qE 'Warning.*main repo .beads.*not found' && echo true || echo false)"
+  "$(grep -qE 'Warning.*main repo .beads.*not found' <<<"$(awk '/Resolve beads redirect/,/Determine beads storage mode/' "$RC_FILE")" && echo true || echo false)"
 
 # Test 29d (RETIRED, rip-cage-ely4.9 / ADR-003-agent-friendly-cli.md D3): used
 # to assert a "Warning...outside the allowed roots" log line existed for the

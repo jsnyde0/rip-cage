@@ -81,7 +81,7 @@ if ! msb image list --format json >/dev/null 2>&1; then
   echo "SKIP: msb not responsive -- skipping $(basename "$0")"
   exit 0
 fi
-if ! msb image list --format json 2>/dev/null | grep -qF "\"reference\": \"${DIND_IMAGE}\""; then
+if ! grep -qF "\"reference\": \"${DIND_IMAGE}\"" <<<"$(msb image list --format json 2>/dev/null)"; then
   echo "SKIP: ${DIND_IMAGE} not loaded into msb -- skipping $(basename "$0") (run: msb pull docker:dind)"
   exit 0
 fi

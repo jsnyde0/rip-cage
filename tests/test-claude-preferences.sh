@@ -202,7 +202,7 @@ if grep -q 'preference-keys' <<<"$_mutant_list"; then
 else
   pass "P4 mutation: a probe without the allowlist line fails the list check"
 fi
-grep -A4 'COPY cage/agent/preference-keys' "${REPO}/cage/Dockerfile" | grep -q 'chown root:root' \
+grep -q 'chown root:root' <<<"$(grep -A4 'COPY cage/agent/preference-keys' "${REPO}/cage/Dockerfile")" \
   && pass "P4 Dockerfile bakes the allowlist root-owned" || fail "P4 Dockerfile" "no root-owned bake of preference-keys"
 
 # --- P5 skill step -----------------------------------------------------------------------

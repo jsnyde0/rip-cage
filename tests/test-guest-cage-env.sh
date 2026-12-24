@@ -90,7 +90,7 @@ if grep -qxF "cage -u root -w / -- /usr/bin/env $P /bin/bash -c x" <<<"$_shape";
 else fail "_msb_exec_root --keep-env shape: $_shape"; fi
 if grep -qx "REFUSED 2" <<<"$_shape"; then pass "_msb_exec_root refuses a bare program name"
 else fail "_msb_exec_root ran a bare name: $_shape"; fi
-if printf '%s\n' "$body" | grep -A2 'rc-cage-env' | grep -qF '_UP_INIT_OK=false; return 0'; then
+if grep -qF '_UP_INIT_OK=false; return 0' <<<"$(printf '%s\n' "$body" | grep -A2 'rc-cage-env')"; then
   pass "a failed write stops init (fail closed)"
 else fail "a failed write does not stop init"; fi
 

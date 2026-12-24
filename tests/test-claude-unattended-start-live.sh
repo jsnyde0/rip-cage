@@ -115,7 +115,7 @@ sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<CAGE-NAME>#${NAME}#g" \
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
     "${REPO_ROOT}/share/rip-cage/cage.yaml.template" > "$CONF"
-if grep -v '^[[:space:]]*#' "$CONF" | grep -qF '.claude.json'; then
+if grep -qF '.claude.json' <<<"$(grep -v '^[[:space:]]*#' "$CONF")"; then
   echo "FATAL: the template mounts ~/.claude.json again; this test's premise (rip-cage-p4ss.8) moved"
   exit 1
 fi

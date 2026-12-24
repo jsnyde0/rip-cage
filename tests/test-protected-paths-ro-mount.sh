@@ -81,7 +81,7 @@ printf 'x\n' > "$T/nestedtree/rc-dummy-keydir/$S"
 conf() { printf 'image: rip-cage:latest\nmounts:\n%s\n' "$2" > "$1"; }
 run() { _out=$(_protected_paths_enforce "$1" 2>"$T/err"); _rc=$?; _err=$(cat "$T/err"); }
 # guest_cover GUEST -- the output carries the token pair for GUEST.
-guest_cover() { printf '%s\n' "$_out" | grep -A1 -x -- '--rc-guest-file-cover' | grep -qxF -- "$1"; }
+guest_cover() { grep -qxF -- "$1" <<<"$(printf '%s\n' "$_out" | grep -A1 -x -- '--rc-guest-file-cover')"; }
 
 # --- R1 --------------------------------------------------------------------
 conf "$T/r1.yaml" "  - \"$T/envtree:/mnt/p:ro\""

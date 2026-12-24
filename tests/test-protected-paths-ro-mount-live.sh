@@ -51,7 +51,7 @@ if ! command -v msb >/dev/null 2>&1; then
   echo "SKIP: msb not available -- skipping $(basename "$0")"
   exit 0
 fi
-if ! msb image list --format json 2>/dev/null | grep -qF "$IMAGE"; then
+if ! grep -qF "$IMAGE" <<<"$(msb image list --format json 2>/dev/null)"; then
   echo "SKIP: no pre-built ${IMAGE} in msb's local image cache -- skipping $(basename "$0")"
   exit 0
 fi
@@ -171,7 +171,7 @@ fi
 if grep -q "floor: file-covers" "$UP_LOG"; then
   _um=$(gexec -u root -- umount "/mnt/ro/${S}")
   _probe=$(gexec -- /usr/local/lib/rip-cage/floor-probe.sh)
-  if gexec -- cat "/mnt/ro/${S}" | grep -qF "$MARKER" \
+  if grep -qF "$MARKER" <<<"$(gexec -- cat "/mnt/ro/${S}")" \
      && grep -qE "^FAIL .*floor: file-covers" <<<"$_probe"; then
     pass "C7 after guest root umounts the cover, the content shows and the floor probe's file-covers check FAILs"
   else

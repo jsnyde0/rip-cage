@@ -102,7 +102,8 @@ cp "${REPO}/examples/claude/Dockerfile.snippet" "${WORK}/repo/examples/claude/"
 [[ -n "$(REPO="${WORK}/repo" _drift "$DF")" ]] && pass "R3 a snippet changed without a re-paste is reported" || fail "R3 checker" "snippet drift not reported"
 # D4's grep catches an agent install put back into the floor.
 awk '{ print } /^FROM debian:trixie AS floor-base$/ { print "RUN npm install -g @anthropic-ai/claude-code" }' "$DF" > "${WORK}/agent-in-floor"
-floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -qv -E '^[[:space:]]*#' \
+# shellcheck disable=SC2143 # a quiet grep at the end of a pipe can fail on a match (rip-cage-b8kd.71)
+[[ -n "$(floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -v -E '^[[:space:]]*#')" ]] \
   && pass "R4 an agent install in the floor stage is caught" || fail "R4 floor grep" "agent install not caught"
 # D6 goes red: a RUN added to the floor label stage, the label moved into floor-base
 # (the pre-rip-cage-n7kw.11.7 cost shape), and a default stage that drops its own label.

@@ -39,7 +39,7 @@ if ! command -v msb >/dev/null 2>&1; then
   [[ "$FAILURES" -eq 0 ]]
   exit $?
 fi
-if ! msb image list --format json 2>/dev/null | grep -qF "$IMAGE"; then
+if ! grep -qF "$IMAGE" <<<"$(msb image list --format json 2>/dev/null)"; then
   echo "SKIP: no pre-built ${IMAGE} in msb's local image cache -- skipping the PERSIST (live) part of $(basename "$0")"
   echo ""
   echo "=== test-msb-lifecycle-graceful-stop.sh: ${FAILURES}/${TOTAL} failure(s) ==="

@@ -70,7 +70,7 @@ printf '%s\n' 'mapfile arr < file' 'readarray arr < file' 'declare -A assoc' 'x=
 # shellcheck disable=SC2016 # literal needle
 for _p in A:_PAT_A:mapfile B:_PAT_B:declare C:_PAT_C:'${VAR'; do
   _id="${_p%%:*}"; _rest="${_p#*:}"; _var="${_rest%%:*}"; _needle="${_rest#*:}"
-  if grep -E "${!_var}" "$_fixture" | grep -qF "$_needle"; then
+  if grep -qF "$_needle" <<<"$(grep -E "${!_var}" "$_fixture")"; then
     pass "(0$_id)" "pattern ${_var} fires on the planted fixture"
   else
     fail "(0$_id)" "pattern ${_var} did not fire on the planted bash-4 fixture" "$_fixture"

@@ -75,7 +75,7 @@ if [[ "$_err" != *"lacks"* ]]; then pass "F5 no notice for a complete operator c
 else fail "F5 notice for a complete copy (err: $_err)"; fi
 
 # F6
-if ! grep -v '^[[:space:]]*#' "${REPO_ROOT}/share/rip-cage/cage.yaml.template" | grep -q '\.claude\.json'; then
+if ! grep -q '\.claude\.json' <<<"$(grep -v '^[[:space:]]*#' "${REPO_ROOT}/share/rip-cage/cage.yaml.template")"; then
   pass "F6 template has no .claude.json mount"
 else fail "F6 template still mounts .claude.json"; fi
 

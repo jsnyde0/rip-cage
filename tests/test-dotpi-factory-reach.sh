@@ -178,7 +178,7 @@ fi
 
 # --- R6 static ----------------------------------------------------------------
 if [[ -x "$REACH" ]] && bash -n "$REACH"; then pass "R6 wrapper executable and bash -n clean"; else fail "R6 wrapper executable and parses" "$REACH"; fi
-if grep -v '^#' "$REACH" | grep -qiE 'herdr|tmux|zellij|HERDR_SOCKET'; then
+if grep -qiE 'herdr|tmux|zellij|HERDR_SOCKET' <<<"$(grep -v '^#' "$REACH")"; then
   fail "R6 wrapper code names no multiplexer (ADR-027 D4)" "found one"
 else
   pass "R6 wrapper code names no multiplexer (ADR-027 D4)"
