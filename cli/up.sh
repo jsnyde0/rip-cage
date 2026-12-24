@@ -3664,6 +3664,14 @@ _up_provision_config_image() {
 # Refusals and cleanup that more than one stage of cmd_up ends in.
 # ---------------------------------------------------------------------------
 
+# _up_warn_create_only_flags NAME -- stderr: which of this call's flags have no
+# effect because the existing cage NAME is attached to or resumed, not recreated.
+_up_warn_create_only_flags() {
+  local _f="${port:+ --port}${env_file:+ --env-file}${rc_cpus:+ --cpus}${rc_memory:+ --memory}"
+  [[ -n "$_f" ]] || return 0
+  echo "Warning: ignored for existing cage ${1}:${_f}. These apply only when the cage is created; add --replace to recreate it with them." >&2
+}
+
 # _up_refuse_host_tools_decl NAME -- exits 1. Check site 3 failed: the reason
 # is already on stderr (_up_host_tools_site3_ok); JSON mode adds its error.
 _up_refuse_host_tools_decl() {
@@ -4046,6 +4054,7 @@ _up_dry_run_plan_stopped() {
         _up_resolve_resume_image_drift_stopped "$name" "$path"
         # rip-cage-3y9g: RESUME-GUARDS-DRY-RUN-STOPPED END
         if ! _up_host_tools_site3_ok "$name"; then _up_refuse_host_tools_decl "$name"; fi
+        _up_warn_create_only_flags "$name"
         would_action="would_resume"
       fi
 }
@@ -4183,6 +4192,7 @@ _up_attach_running() {
     # Check site 3: a defective host-tool declaration refuses rc up on a
     # running cage too (no attach), the same as a defective config.
     if ! _up_host_tools_site3_ok "$name" attach; then _up_refuse_host_tools_decl "$name"; fi
+    _up_warn_create_only_flags "$name"
     # Gatekeeper rules for a running cage (ADR-032 D6): presence drift is
     # announced, a dead gatekeeper restarts (site 3 above has just passed), a
     # changed file is announced; a live gatekeeper is never touched.
@@ -4294,6 +4304,7 @@ _up_resume_stopped() {
     # operator passed --no-reload) -> plain resume. This is the branch that
     # makes `rc up` on a stopped cage cheap: start it, do not rebuild it.
     log "Resuming stopped container $name..."
+    _up_warn_create_only_flags "$name"
     _up_report_hidden_repos "$name"
     # rip-cage-3y9g: RESUME-GUARDS-REAL-STOPPED BEGIN (mirrored by the
     # dry-run stopped sub-branch above — see RESUME-GUARDS-DRY-RUN-STOPPED)
@@ -4606,14 +4617,14 @@ cmd_up() {
   local rc_up_reload="" rc_up_no_reload=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
+      --conf) [[ $# -ge 2 ]] || _flag_needs_value "--conf" "a path"; _UP_CONF_FLAG="$2"; shift 2 ;;
       --replace) _UP_MSB_REPLACE="true"; shift ;;
-      --port) [[ $# -ge 2 ]] || { echo "Error: --port requires a value" >&2; exit 1; }; port="$2"; shift 2 ;;
-      --env-file) [[ $# -ge 2 ]] || { echo "Error: --env-file requires a value" >&2; exit 1; }; env_file="$2"; shift 2 ;;
-      --cpus) [[ $# -ge 2 ]] || { echo "Error: --cpus requires a value" >&2; exit 1; }; rc_cpus="$2"; shift 2 ;;
-      --memory) [[ $# -ge 2 ]] || { echo "Error: --memory requires a value" >&2; exit 1; }; rc_memory="$2"; shift 2 ;;
+      --port) [[ $# -ge 2 ]] || _flag_needs_value "--port" "a value"; port="$2"; shift 2 ;;
+      --env-file) [[ $# -ge 2 ]] || _flag_needs_value "--env-file" "a value"; env_file="$2"; shift 2 ;;
+      --cpus) [[ $# -ge 2 ]] || _flag_needs_value "--cpus" "a value"; rc_cpus="$2"; shift 2 ;;
+      --memory) [[ $# -ge 2 ]] || _flag_needs_value "--memory" "a value"; rc_memory="$2"; shift 2 ;;
       --new) rc_up_new_session="true"; shift ;;
-      --session) [[ $# -ge 2 ]] || { echo "Error: --session requires a value" >&2; exit 1; }; rc_up_session_name="$2"; shift 2 ;;
+      --session) [[ $# -ge 2 ]] || _flag_needs_value "--session" "a value"; rc_up_session_name="$2"; shift 2 ;;
       --allow-config-override) rc_allow_config_override="true"; shift ;;
       --reload) rc_up_reload="true"; shift ;;
       --no-reload) rc_up_no_reload="true"; shift ;;
@@ -4628,12 +4639,14 @@ cmd_up() {
   done
   # --new and --session are mutually exclusive
   if [[ -n "$rc_up_new_session" ]] && [[ -n "$rc_up_session_name" ]]; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "--new and --session are mutually exclusive. Use one or the other." "FLAGS_CONFLICT"
     echo "Error: --new and --session are mutually exclusive. Use one or the other." >&2
     exit 2
   fi
   # rip-cage-y0u0 point 4: --reload and --no-reload are mutually exclusive
   # (one asks to converge explicitly, the other opts out of the default).
   if [[ -n "$rc_up_reload" ]] && [[ -n "$rc_up_no_reload" ]]; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "--reload and --no-reload are mutually exclusive. Use one or the other." "FLAGS_CONFLICT"
     echo "Error: --reload and --no-reload are mutually exclusive. Use one or the other." >&2
     exit 2
   fi
@@ -4677,6 +4690,7 @@ cmd_up() {
       # Check site 3 (read-only): a defective declaration refuses rc up here
       # exactly as the real attach would.
       if ! _up_host_tools_site3_ok "$name" attach; then _up_refuse_host_tools_decl "$name"; fi
+      _up_warn_create_only_flags "$name"
       would_action="would_attach"
     elif [[ "$state" == "exited" ]]; then
       _up_dry_run_plan_stopped

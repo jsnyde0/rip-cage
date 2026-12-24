@@ -194,7 +194,7 @@ cmd_auth() {
   local _path="" _UP_CONF_FLAG=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --conf) [[ $# -ge 2 ]] || { echo "Error: --conf requires a path" >&2; exit 1; }; _UP_CONF_FLAG="$2"; shift 2 ;;
+      --conf) [[ $# -ge 2 ]] || _flag_needs_value "--conf" "a path"; _UP_CONF_FLAG="$2"; shift 2 ;;
       -*)
         [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc auth: unknown flag '$1'" "UNKNOWN_FLAG"
         echo "Error: rc auth: unknown flag '$1'. Usage: rc auth [--conf FILE] [PATH]" >&2

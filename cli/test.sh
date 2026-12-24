@@ -106,6 +106,11 @@ _test_host_tools_host_half() {
 }
 
 cmd_test() {
+  case "${1:-}" in
+    --host|--e2e|--e2e-security)
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc test $1 prints plain text only; run it without --output json" "JSON_UNSUPPORTED"
+      ;;
+  esac
   if [[ "${1:-}" == "--host" ]]; then
     shift
     exec "${SCRIPT_DIR}/tests/run-host.sh" "$@"
@@ -128,6 +133,7 @@ cmd_test() {
     fi
     exec "$sec_script" "$@"
   fi
+  _one_cage_name test "$@"
   local name
   name=$(resolve_name "${1:-}") || exit 1
   verify_rc_container "$name"

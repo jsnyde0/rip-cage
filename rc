@@ -127,6 +127,13 @@ done
 set -- "${_remaining[@]+"${_remaining[@]}"}"
 unset _remaining
 
+# rc --help (or -h): the whole usage text, exit 0. No verb or an unknown verb
+# still prints it and exits 1 (the dispatch below, ADR-031 D3).
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+  (usage) || true
+  exit 0
+fi
+
 # rc <verb> --help (or -h) anywhere after the verb: that verb's own lines, cut
 # from the one usage text, exit 0 (rip-cage-tww5). Before every check below, so
 # it needs neither docker nor msb, and `rc test --e2e --help` starts nothing.

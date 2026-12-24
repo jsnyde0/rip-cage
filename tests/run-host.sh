@@ -1113,6 +1113,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-agent-readability.sh"     # rip-cage-7wc: host-side fixture tests for agent *.md readability classification
   run_test "${SCRIPT_DIR}/test-golden-master-selfcheck-guard.sh"   # rip-cage-brws: golden-master self-check.sh refuses an empty, non-existent or rc-less REPO_ROOT before any rsync; host-only
   run_test "${SCRIPT_DIR}/test-output-json-rejects-unsupported.sh"   # rip-cage-ymf7: --output json on the retired reload verb and an unknown verb is rejected with the shared message, exit 1; host-only
+  run_test "${SCRIPT_DIR}/test-help-parser-agree.sh"   # rip-cage-r69f.21: rc --help and the parser agree on eight points (create-only flags warn, --help exits 0, missing values and dropped arguments refuse in text and JSON); fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-build-file-nearmiss.sh"   # rip-cage-ib4y: rc build near-miss --file spellings (--file=x, -f x) get "use --file PATH" only; other disallowed args keep the Dockerfile advice; host-only
   run_test "${SCRIPT_DIR}/test-retired-mise-volume-warn.sh"   # rip-cage-p4ss.13: a config mounting the retired shared rc-mise-cache volume makes rc up --dry-run and rc doctor warn naming the rename; per-cage names and commented rows print none; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-up-port-loopback.sh"   # rip-cage-p4ss.10: rc up --port N reaches msb as -p 127.0.0.1:N:N, none without --port; fake docker+msb, host-only

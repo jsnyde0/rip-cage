@@ -831,9 +831,13 @@ _doctor_format_bd_version_skew_probe() {
 # and is dispatched here so the existing JSON/help wiring is shared.
 cmd_doctor() {
   if [[ "${1:-}" == "--host" ]]; then
+    # "" stands in for the name --host replaces: anything after it is extra.
+    shift
+    _one_cage_name doctor "" "$@"
     _doctor_host
     return
   fi
+  _one_cage_name doctor "$@"
   local name
   name=$(resolve_name "${1:-}") || exit 1
   if ! _msb_exists "$name"; then

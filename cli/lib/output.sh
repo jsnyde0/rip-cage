@@ -10,6 +10,26 @@ json_error() {
   exit 1
 }
 
+# _flag_needs_value FLAG WHAT -- FLAG takes WHAT and was given last, with
+# nothing after it. Exits 1.
+_flag_needs_value() {
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$1 requires $2" "FLAG_VALUE_MISSING"
+  echo "Error: $1 requires $2" >&2
+  exit 1
+}
+
+# _one_cage_name VERB [ARGS...] -- refuse what VERB (test|doctor) used to drop
+# in silence: a flag where the cage name goes, or anything after the name.
+_one_cage_name() {
+  local _verb="$1" _bad=""
+  shift
+  if [[ "${1:-}" == -* ]]; then _bad="$1"; elif [[ $# -gt 1 ]]; then _bad="$2"; fi
+  [[ -n "$_bad" ]] || return 0
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc ${_verb}: unexpected argument '${_bad}'" "UNEXPECTED_ARGUMENT"
+  echo "Error: rc ${_verb}: unexpected argument '${_bad}'. It takes one cage name, or a flag form alone; see 'rc ${_verb} --help'." >&2
+  exit 2
+}
+
 log() {
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     echo "$@" >&2
@@ -65,10 +85,11 @@ Commands:
                         RC_IMAGE to build under a different tag.
   up [path] [options]                           Start or resume a cage (default: .)
     --conf FILE         Native msb cage config to launch with. Default:
-                        ~/.config/rip-cage/projects/<cage-name>.yaml. Must
+                        $RC_CAGE_CONF, else <cage-name>.yaml in
+                        ${XDG_CONFIG_HOME:-~/.config}/rip-cage/projects/. Must
                         resolve outside every mount the config declares.
-    --replace           Graceful-stop and recreate a RUNNING cage against the
-                        current config. A running cage is never recreated
+    --replace           Graceful-stop and recreate the cage, running or stopped,
+                        against the current config. A running cage is never recreated
                         implicitly; a STOPPED cage converges on a plain 'rc up'.
     --reload            Explicit synonym for the default converge on a STOPPED cage;
                         on a RUNNING cage it only prints a notice (use --replace)
@@ -76,10 +97,13 @@ Commands:
     --allow-config-override
                         Warn instead of refusing when a workspace agent
                         config file (agent-config-paths) sets a base-URL redirect
-    --port PORT         Expose a port
-    --env-file FILE     Load env vars from file
-    --cpus N            Override the config's cpus: for this launch
-    --memory SIZE       Override the config's memory: for this launch
+    --port PORT         Expose a port (*)
+    --env-file FILE     Load env vars from file (*)
+    --cpus N            Override the config's cpus: (*)
+    --memory SIZE       Override the config's memory: (*)
+                        (*) set when the cage is created or recreated; on a
+                        running or merely resumed cage rc warns and ignores
+                        it (add --replace)
     --new               Always start a new multiplexer session (auto-named; invokes new_session hook)
     --session NAME      Forward NAME to the multiplexer attach hook as $1
   destroy <name>                                Remove container and volumes (no prompt, no flags)
@@ -90,7 +114,7 @@ Commands:
   test [name]                                  Run in-container safety stack tests
   test --host                                  Run all host-side tests (host-only; not usable inside container)
   test --e2e                                   Full lifecycle e2e test (slow; RC_E2E_REBUILD=1 to rebuild image)
-  test --e2e-security                          Injection-exfil integration probes (slow; real cages; RC_E2E_REBUILD=1 to rebuild)
+  test --e2e-security                          Injection-exfil integration probes (slow; real cages)
   doctor [name]                                Per-container diagnostic — labels + live probes
   doctor --host                                Daemon-liveness probe (no container required)
   auth [--conf FILE] [PATH]                     Check every secret the cage config declares (no prompt, no keychain)
@@ -106,8 +130,8 @@ skill. List cages: msb list. Shell into one: msb exec <cage> -- zsh. Stop one:
 msb stop <cage>.
 
 Global flags:
-  --output json    Emit machine-readable JSON
-  --dry-run        Preview what would happen without executing
+  --output json    Emit machine-readable JSON (not for test --host, --e2e, --e2e-security)
+  --dry-run        Preview what would happen without executing (up and destroy only)
   --version, -V    Print version and exit
 EOF
   exit 1
