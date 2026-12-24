@@ -9,6 +9,9 @@ set -uo pipefail
 #   R   one fixture per defect class is refused: exit 1, stdout empty, exactly
 #       one "Error: " line on stderr naming the expected location/element
 #   F   _host_tools_file / _host_tools_present resolve the sibling of a --conf
+#   K   the path to the declaration, or to a command in it, goes through a
+#       symlink that sits in a mount and points out of it: refused, naming the
+#       link; the same links outside every mount: loads (rip-cage-r69f.50)
 #   I   _host_tools_mounts_from_inspect lists a recorded cage's mount sources
 #   H   hermeticity: nothing was written under the real HOME
 #
@@ -136,6 +139,39 @@ if [[ "$code" == "0" && -z "$out" && ! -s "$T/work/nofile.err" ]]; then pass "no
 
 echo "--- no side effects ---"
 if [[ ! -e "$T/home/.local" && ! -e "$T/home/.config" ]]; then pass "loader created nothing under HOME/XDG"; else fail "loader created state"; fi
+
+echo "--- K: a symlink inside a mount that points out of it ---"
+mkdir -p "$T/kws" "$T/ksafe"
+_kdecl() { printf 'tools:\n  demo:\n    verbs:\n      send:\n        argv: [%s]\n        timeout: 30s\n' "$1"; }
+_kdecl "\"$T/bin/tool\"" > "$T/ksafe/c.tools.yaml"
+ln -s "$T/ksafe" "$T/kws/dabs"
+ln -s ../ksafe "$T/kws/drel"
+ln -s "$T/ksafe/c.tools.yaml" "$T/kws/file.tools.yaml"
+ln -s "$T/kws/file.tools.yaml" "$T/ksafe/hop.tools.yaml"
+ln -s "$T/bin" "$T/kws/bin"
+ln -s "$T/bin/tool" "$T/kws/tool"
+ln -s ../bin/tool "$T/kws/trel"
+ln -s "$T/kws/tool" "$T/ksafe/thop"
+printf '%s\n' "$T/kws" > "$T/work/k.mounts"
+printf '%s\n' "$T/ws" > "$T/work/k0.mounts"
+_kcase() { # LABEL DECL -- refused with kws mounted, loads with it not mounted
+  local err
+  if err="$(_host_tools_load "$2" "$T/work/k.mounts" 2>&1 >/dev/null)"; then
+    fail "K $1: accepted"
+  elif [[ "$err" == "Error: host-tool declaration "*"goes through the symlink $T/kws/"* ]]; then
+    pass "K $1: refused, naming the link"
+  else
+    fail "K $1: refused for another reason: $err"
+  fi
+  if err="$(_host_tools_load "$2" "$T/work/k0.mounts" 2>&1 >/dev/null)"; then pass "K0 $1: loads with that folder not mounted"; else fail "K0 $1: $err"; fi
+}
+for _k in kws/dabs/c kws/drel/c kws/file ksafe/hop; do _kcase "declaration at $_k" "$T/${_k}.tools.yaml"; done
+_kn=0
+for _k in "\"$T/kws/tool\"" "\"$T/kws/trel\"" "\"$T/kws/bin/tool\"" "\"$T/ksafe/thop\"" "\"$T/bin/tool\", \"--file=$T/kws/tool\""; do
+  _kn=$((_kn + 1))
+  _kdecl "$_k" > "$T/work/kargv${_kn}.tools.yaml"
+  _kcase "argv [${_k//$T/}]" "$T/work/kargv${_kn}.tools.yaml"
+done
 
 echo "--- F: _host_tools_file / _host_tools_present ---"
 mkdir -p "$T/elsewhere" "$T/real-conf-dir"

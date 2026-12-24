@@ -186,7 +186,9 @@ three points (ADR-032 D2):
 1. **`rc up`'s pre-msb floor block**: schema and shape; `argv[0]` is absolute,
    exists and is executable; every `/`-anchored substring of every `argv`
    literal resolves outside every mount of the config; the declaration file
-   itself is outside every mount; the pinned `python3` lies outside every mount.
+   itself is outside every mount; so is every symlink on the way to either one,
+   because the cage could re-aim a link it can write; the pinned `python3` lies
+   outside every mount.
    A mount whose real path equals or contains the projects directory or the
    state root, or lies inside either, is refused; for the `--conf` config's
    directory only equals-or-contains is refused (a mount strictly inside it

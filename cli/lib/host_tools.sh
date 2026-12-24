@@ -272,15 +272,25 @@ _host_tools_scan_literal() {
       if [[ "${_ch}" == "/" && "${_prev}" != "/" ]]; then
         _cand="${_piece:${_i}}"
         _rc=0
-        _res="$(_protected_paths_walk_path "${_cand}")" || _rc=$?
+        # No $( ): _PP_LINKS and _PP_RES must survive.
+        _protected_paths_walk_path "${_cand}" >/dev/null || _rc=$?
         if [[ "${_rc}" -ne 0 ]]; then
           _HT_ERR_MSG="element \"${_el}\" has a dangling symlink or a symlink loop (or a chain of more than 40 links) on \"${_cand}\"; the cage could create the target"
           return 1
         fi
+        _res="${_PP_RES:-/}"
         if _src="$(_host_tools_mount_hit "${_res}")"; then
           _HT_ERR_MSG="element \"${_el}\" resolves to ${_res}, inside mount source ${_src}"
           return 1
         fi
+        # The gatekeeper runs argv as declared, so a link the cage can re-aim
+        # picks what runs on the next call (rip-cage-r69f.50).
+        for _res in ${_PP_LINKS[@]+"${_PP_LINKS[@]}"}; do
+          if _src="$(_host_tools_mount_hit "${_res}")"; then
+            _HT_ERR_MSG="element \"${_el}\" goes through the symlink ${_res}, inside mount source ${_src}; the cage could re-aim it"
+            return 1
+          fi
+        done
       fi
       _prev="${_ch}"
       _i=$((_i + 1))
@@ -343,9 +353,11 @@ _host_tools_load() {
 
   _host_tools_load_mounts "${_mlist}"
 
-  # The declaration file itself must not lie inside any mount.
+  # The declaration file itself must not lie inside any mount, and neither may
+  # any symlink on the way to it: the cage could re-aim one (rip-cage-r69f.50).
   local _frc=0 _fres _fsrc
-  _fres="$(_protected_paths_walk_path "${_file}")" || _frc=$?
+  _protected_paths_walk_path "${_file}" >/dev/null || _frc=$?
+  _fres="${_PP_RES:-/}"
   if [[ "${_frc}" -ne 0 ]]; then
     _host_tools_fail "${_file}" "(declaration file)" "cannot be resolved (dangling symlink or loop)"
     return 1
@@ -354,6 +366,12 @@ _host_tools_load() {
     _host_tools_fail "${_file}" "(declaration file)" "the declaration file resolves to ${_fres}, inside mount source ${_fsrc}"
     return 1
   fi
+  for _fres in ${_PP_LINKS[@]+"${_PP_LINKS[@]}"}; do
+    if _fsrc="$(_host_tools_mount_hit "${_fres}")"; then
+      _host_tools_fail "${_file}" "(declaration file)" "the path to the declaration file goes through the symlink ${_fres}, inside mount source ${_fsrc}; the cage could re-aim it"
+      return 1
+    fi
+  done
 
   # argv[0] and the literal scan, per element, first defect wins.
   local _elements _eloc _el _line

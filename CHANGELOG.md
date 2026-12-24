@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`rc up` checks symlinks on the way to a host-tool declaration and the commands in it** (rip-cage-r69f.50). A path through a link inside a mounted folder, pointing out of it, passed the check, so the caged agent could aim the link at another declaration, or at another host command while the cage ran. Both are now refused. If your declaration names a command through a link in the project, such as `<project>/.venv/bin/python`, name a real path outside every mount instead.
 - **`rc <verb> --help` prints that verb's usage** (rip-cage-tww5). `-h` does the same, for all six verbs, with exit 0. Before, `up`, `build`, `auth` and `destroy` refused the flag, and `doctor` and `test` took it for a cage name.
 - **`rc up` checks symlinks on the way to the config and its lists** (rip-cage-r69f.48). A config path through a link inside a folder that config mounts, pointing out of it, passed the check, so the caged agent could aim the link at a config of its own for the next launch. Every link on the way is now checked, for the config and for the protected-paths, projection-rows and agent-config-paths lists.
 - **`rc --output json destroy` gives a reason when the host-tool state folder stays behind** (rip-cage-r69f.49). It exited 1 with no `error` or `code`; it now adds both (`HOST_TOOLS_STATE_DIR_KEPT`).
