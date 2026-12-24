@@ -232,5 +232,66 @@ if (
   _protected_paths_conf_host_src_refuse "${REPO_ROOT}/share/rip-cage/cage.yaml.template" 2>"$T/tpl.err"
 ); then pass "shipped template passes the host-src check"; else fail "shipped template refused"; cat "$T/tpl.err"; fi
 
+echo "=== file: entries refuse a file so named, never a directory (rip-cage-r69f.14) ==="
+# tree_conf NAME -- a config whose patches[].copy_dir.src is $T/ft/NAME.
+tree_conf() {
+  mkdir -p "$T/ft/$1"
+  mk_conf "$T/conf/ft-$1.yaml" "patches:
+  - copy_dir:
+      src: ${T}/ft/$1
+      dst: /opt/tree"
+}
+tree_conf dir; mkdir -p "$T/ft/dir/lib/credentials"; printf 'x\n' > "$T/ft/dir/lib/credentials/a.py"
+allowed "copy_dir holding a directory lib/credentials/" "$T/conf/ft-dir.yaml"
+tree_conf dircase; mkdir -p "$T/ft/dircase/lib/CreDentials"
+allowed "copy_dir holding a mixed-case directory CreDentials/" "$T/conf/ft-dircase.yaml"
+tree_conf dirlink; mkdir -p "$T/ft/dirlink/real"; ln -s real "$T/ft/dirlink/credentials"
+refused "symlink credentials that ends at a directory" "$T/conf/ft-dirlink.yaml" "/ft/dirlink/credentials"
+
+tree_conf file; printf 'MARKER\n' > "$T/ft/file/credentials"
+refused "copy_dir holding a file credentials" "$T/conf/ft-file.yaml" "contains the protected path" "/ft/file/credentials"
+tree_conf filecase; printf 'MARKER\n' > "$T/ft/filecase/CREDENTIALS"
+refused "copy_dir holding a mixed-case file CREDENTIALS" "$T/conf/ft-filecase.yaml" "/ft/filecase/CREDENTIALS"
+tree_conf nested; mkdir -p "$T/ft/nested/credentials/b"; printf 'MARKER\n' > "$T/ft/nested/credentials/b/credentials"
+refused "file credentials under a directory credentials/" "$T/conf/ft-nested.yaml" "/ft/nested/credentials/b/credentials"
+tree_conf inside; mkdir -p "$T/ft/inside/credentials"; printf 'MARKER\n' > "$T/ft/inside/credentials/.env"
+refused "plain-entry file inside a directory credentials/" "$T/conf/ft-inside.yaml" "/ft/inside/credentials/.env"
+tree_conf link; ln -s "$T/ok.txt" "$T/ft/link/credentials"
+refused "symlink credentials that ends at a file" "$T/conf/ft-link.yaml" "/ft/link/credentials"
+tree_conf dangle; ln -s "$T/nowhere" "$T/ft/dangle/credentials"
+refused "dangling symlink credentials" "$T/conf/ft-dangle.yaml" "/ft/dangle/credentials"
+tree_conf nl; _d="$T/ft/nl/n"$'\n'"d"; mkdir -p "$_d"; printf 'MARKER\n' > "$_d/credentials"
+refused "file credentials below a directory with a newline in its name" "$T/conf/ft-nl.yaml" "contains the protected path"
+tree_conf plaindir; mkdir -p "$T/ft/plaindir/lib/.aws"
+refused "directory matched by a plain entry (.aws/)" "$T/conf/ft-plaindir.yaml" "/ft/plaindir/lib/.aws"
+
+printf 'MARKER\n' > "$T/ft/credentials"
+mk_conf "$T/conf/ft-src.yaml" "patches:
+  - copy_file:
+      src: ${T}/ft/credentials
+      dst: /opt/c"
+refused "src itself is a file credentials" "$T/conf/ft-src.yaml" "is a protected path ('file:credentials')"
+
+echo "=== secrets directory: the shared predicate ==="
+mk_conf "$T/conf/sec-eq.yaml" "patches:
+  - copy_dir:
+      src: ${XDG_CONFIG_HOME}/rip-cage/secrets
+      dst: /opt/s"
+refused "copy_dir src = the secrets directory" "$T/conf/sec-eq.yaml" "secrets directory"
+mk_conf "$T/conf/sec-up.yaml" "patches:
+  - copy_dir:
+      src: ${XDG_CONFIG_HOME}/rip-cage
+      dst: /opt/s"
+refused "copy_dir src containing the secrets directory" "$T/conf/sec-up.yaml" "secrets directory"
+if (
+  SCRIPT_DIR="$REPO_ROOT"
+  # shellcheck source=cli/lib/protected_paths.sh
+  source "${REPO_ROOT}/cli/lib/protected_paths.sh"
+  _mount_src_exposes_secrets_dir() { return 0; }
+  _protected_paths_conf_host_src_refuse "$T/conf/ok1.yaml" 2>"$T/pred.err"
+); then fail "host-src scan does not ask _mount_src_exposes_secrets_dir"; else
+  if grep -q "secrets directory" "$T/pred.err"; then pass "host-src scan asks _mount_src_exposes_secrets_dir"; else fail "wrong refusal"; cat "$T/pred.err"; fi
+fi
+
 [[ $FAILURES -eq 0 ]] || { echo "$FAILURES failure(s)"; exit 1; }
 echo "all passed"

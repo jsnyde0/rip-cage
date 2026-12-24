@@ -1103,23 +1103,24 @@ _protected_paths_conf_host_src_scan() {
   _pp_scan_lentries="$(printf '%s' "${_entries}" | tr '[:upper:]' '[:lower:]')"
   _list="$(_protected_paths_resolve 2>/dev/null)" || _list=""
 
-  local -a _find_expr=() _prune_expr=()
+  local -a _find_expr=() _prune_expr=() _not_dir=()
   while IFS= read -r _e; do
     [[ -z "${_e}" ]] && continue
+    _not_dir=()
     case "${_e}" in
       prune:*)
         if [[ ${#_prune_expr[@]} -gt 0 ]]; then _prune_expr+=(-o); fi
         _prune_expr+=(-name "${_e#prune:}")
         continue ;;
-      file:*) _e="${_e#file:}" ;;
+      # A file: name never matches a directory. A link ending at one still does,
+      # unlike in the mount walk: a copy may follow the link out of the tree.
+      file:*) _e="${_e#file:}"; _not_dir=(! -type d) ;;
     esac
     if [[ ${#_find_expr[@]} -gt 0 ]]; then _find_expr+=(-o); fi
-    if [[ "${_e}" == */* ]]; then _find_expr+=(-ipath "*/${_e}"); else _find_expr+=(-iname "${_e}"); fi
+    if [[ "${_e}" == */* ]]; then _find_expr+=(\( -ipath "*/${_e}"); else _find_expr+=(\( -iname "${_e}"); fi
+    _find_expr+=(${_not_dir[@]+"${_not_dir[@]}"} \))
   done <<< "${_entries}"
   if [[ ${#_prune_expr[@]} -gt 0 ]]; then _prune_expr=(-o \( "${_prune_expr[@]}" \) -prune); fi
-
-  local _secrets_real=""
-  [[ -d "$(_protected_paths_secrets_dir)" ]] && _secrets_real="$(cd "$(_protected_paths_secrets_dir)" 2>/dev/null && pwd -P)"
 
   while IFS= read -r -d '' _key && IFS= read -r -d '' _path; do
     [[ -z "${_path}" ]] && continue
@@ -1130,7 +1131,7 @@ _protected_paths_conf_host_src_scan() {
       echo "Error: the cage config ${_conf} key ${_key} names ${_path}, which is a protected path ('${_entry}'). Refusing to launch before any msb call: rip-cage does not copy or attach a credential store into a cage through any config key (ADR-031 D2a). Remove that entry from ${_conf}, or — if you have decided '${_entry}' is not a secret — remove that line from the protected-paths list this run read: ${_list:-\$RC_PROTECTED_PATHS, \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped beside rc}" >&2
       return 1
     fi
-    if [[ -n "${_secrets_real}" && ( "${_resolved}" == "${_secrets_real}" || "${_resolved}" == "${_secrets_real}"/* || "${_secrets_real}" == "${_resolved}"/* ) ]]; then
+    if _mount_src_exposes_secrets_dir "${_resolved}"; then
       echo "Error: the cage config ${_conf} key ${_key} names ${_path}, which is or contains $(_protected_paths_secrets_dir) -- the secrets directory msb --secret reads the real token value from. Refusing to launch before any msb call (ADR-031 D5(a)). Remove that entry from ${_conf}." >&2
       return 1
     fi
