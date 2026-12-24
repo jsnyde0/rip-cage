@@ -10,6 +10,8 @@
 #   L3  the real token appears nowhere in the guest's environment (checked by
 #       grep -F -f against the host file, never by printing either side)
 #   L4  `claude -p` exits 0 with non-empty output against api.anthropic.com
+#   L5  the same credential sent to an allowed host its binding does not name
+#       is refused by msb and never leaves the host (rip-cage-xq7i)
 #
 # The real token is needed for L4. Its only touch is a `cp -p` of the host
 # secrets file into the temp XDG tree, deleted in teardown. Nothing here
@@ -131,7 +133,7 @@ TOKFILE="${XDG_CONFIG_HOME}/rip-cage/secrets/CCTOK"
 
 scratch_cage_register "$NAME"
 
-echo "cage=${NAME} image=${IMAGE}"
+echo "cage=${NAME} image=${IMAGE} host=$(uname -srm) $(msb --version)"
 echo "conf=${CONF} (shipped template, placeholders filled)"
 
 # rc auth must accept the copied file (host tier covers the failure cases).
@@ -213,6 +215,24 @@ elif [[ $cl_rc -eq 0 && -s "$CL_OUT" ]]; then
   pass "L4 claude -p exit 0, output: $(head -c 200 "$CL_OUT" | tr '\n' ' ')"
 else
   fail "L4 claude -p exit ${cl_rc}" "output: $(cat "$CL_OUT" "${CL_OUT}.err" | head -c 400 | tr '\n' ' ')"
+fi
+
+# L5 -- wrong host. mcp-proxy.anthropic.com is allowed by the template and is
+# NOT in CCTOK's binding; it is Anthropic's own, so even a broken guard would
+# hand the token to nobody new. The same request without the credential is the
+# control: it must get an HTTP answer, or a refusal proves nothing.
+L5_URL="https://mcp-proxy.anthropic.com/"
+l5_ctl=$(gexec 30 curl -sS -m 15 -o /dev/null -w '%{http_code}' "$L5_URL" 2>&1)
+# shellcheck disable=SC2016  # expands in the guest shell, not here
+l5_out=$(gexec 30 sh -c 'curl -sS -m 15 -w "\ncode=%{http_code}" -H "Authorization: Bearer $CLAUDE_CODE_OAUTH_TOKEN" "$1"' _ "$L5_URL" 2>&1)
+if grep -qF -f "$TOKFILE" <<<"$l5_out"; then
+  fail "L5 the wrong-host reply contains the real token (not shown)"
+elif [[ ! "$l5_ctl" =~ ^[1-5][0-9][0-9]$ ]]; then
+  fail "L5 control: ${L5_URL} without the credential gave no HTTP answer" "got: ${l5_ctl}"
+elif [[ "$l5_out" == *'"code":"secret_policy_denied"'*'"domain":"mcp-proxy.anthropic.com"'*"code=403"* ]]; then
+  pass "L5 msb refuses the credential toward a host outside its binding (secret_policy_denied; without it the same URL answers HTTP ${l5_ctl})"
+else
+  fail "L5 msb did not refuse the credential toward ${L5_URL}" "control=${l5_ctl} got: $(tr '\n' ' ' <<<"$l5_out" | head -c 300)"
 fi
 
 # E1-E2 (rip-cage-q146): the template leaves network.strict at msb's default
