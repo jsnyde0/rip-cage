@@ -1031,6 +1031,117 @@ else
 fi
 chmod 700 "${E2E_HOME}/.microsandbox"
 
+# ---------------------------------------------------------------------------
+# T24-T27 (rip-cage-r69f.13): the stale-cage warning compares against the
+# build msb holds AFTER the load. This fake msb lists sha256:prev until a
+# successful load, then sha256:new (STALE_NEW_DIGEST). Three cages: one on
+# each, plus cage-older on a build before both, which a warning run against
+# the pre-load cache names -- so T26/T27 can fail.
+# ---------------------------------------------------------------------------
+STALE_BIN="${FAKE_BIN}/stale"   # inside FAKE_BIN, so cleanup removes it
+mkdir -p "$STALE_BIN"
+cp "$FAKE_BIN/docker" "$STALE_BIN/docker"
+cat > "$STALE_BIN/msb" <<'FAKEEOF'
+#!/usr/bin/env bash
+echo "msb $*" >> "$RC_TEST_CALL_LOG"
+_loaded="$(dirname "$0")/loaded"
+case "${1:-} ${2:-}" in
+  "load "*)
+    [[ "${MSB_LOAD_EXIT:-0}" -eq 0 ]] && : > "$_loaded"
+    exit "${MSB_LOAD_EXIT:-0}"
+    ;;
+  "image list")
+    _d=sha256:prev
+    [[ -f "$_loaded" ]] && _d="${STALE_NEW_DIGEST:-sha256:new}"
+    echo "[{\"reference\":\"rip-cage:latest\",\"digest\":\"${_d}\"}]"
+    ;;
+  "list "*)
+    echo '[{"name":"cage-prev"},{"name":"cage-new"},{"name":"cage-older"}]'
+    ;;
+  "inspect "*)
+    echo "{\"config\":{\"labels\":{\"rc.source.path\":\"/w\"},\"manifest_digest\":\"sha256:${2#cage-}\"}}"
+    ;;
+  *) exit 1 ;;
+esac
+FAKEEOF
+chmod +x "$STALE_BIN/msb"
+
+# stale_build <output-format> <load-exit> -- real cmd_build over STALE_BIN.
+# Sets _stale_rc, _stale_stdout, _stale_stderr.
+stale_build() {
+  rm -f "$STALE_BIN/loaded"
+  : > "$CALL_LOG"; : > "$E2E_STDERR"
+  _stale_rc=0
+  _stale_stdout=$(RC_IMAGE="" E2E_MSB_LOAD_EXIT="$2" run_cmd_build_e2e "$STALE_BIN" "$1") || _stale_rc=$?
+  _stale_stderr=$(cat "$E2E_STDERR")
+}
+stale_named() { grep -qF "container '$1' was created from a different image" <<<"$_stale_stderr"; }
+
+echo ""
+echo "=== T24: real cmd_build (human leg) changes the digest -> the cage on the previous build is named ==="
+stale_build "" 0
+if [[ "$_stale_rc" -eq 0 ]] && stale_named cage-prev && stale_named cage-older; then
+  pass "T24: cages on the previous and older builds are named"
+else
+  fail "T24: expected cage-prev and cage-older named (rc=$_stale_rc)" "$_stale_stderr"
+fi
+if ! stale_named cage-new; then
+  pass "T24b: the cage on the just-built digest is not named"
+else
+  fail "T24b: cage-new is current and must not be named" "$_stale_stderr"
+fi
+
+STALE_NEW_DIGEST=sha256:prev stale_build "" 0
+if [[ "$_stale_rc" -eq 0 ]] && ! stale_named cage-prev && stale_named cage-older; then
+  pass "T24c: a rebuild that keeps the digest does not name the cage on it"
+else
+  fail "T24c: cage-prev is current after an unchanged rebuild (rc=$_stale_rc)" "$_stale_stderr"
+fi
+
+echo ""
+echo "=== T25: real cmd_build (JSON leg) -> same warning on stderr, stdout one JSON document ==="
+stale_build "json" 0
+if [[ "$_stale_rc" -eq 0 ]] && stale_named cage-prev && ! stale_named cage-new; then
+  pass "T25: cage on the previous build named on stderr, current cage not named"
+else
+  fail "T25: expected cage-prev (not cage-new) named (rc=$_stale_rc)" "$_stale_stderr"
+fi
+if [[ "$(jq -s -r 'length, .[0].status' <<<"$_stale_stdout" 2>/dev/null)" == $'1\nsuccess' ]] \
+   && ! grep -qF "Warning:" <<<"$_stale_stdout"; then
+  pass "T25b: stdout is exactly one JSON document, with no warning text"
+else
+  fail "T25b: expected one success JSON document on stdout" "$_stale_stdout"
+fi
+
+echo ""
+echo "=== T26: real cmd_build (human leg), msb load fails -> no stale-cage warning, exit 1 ==="
+stale_build "" 1
+if [[ "$_stale_rc" -eq 1 ]] && grep -qF "STALE previous" <<<"$_stale_stderr"; then
+  pass "T26: exit 1 with the failed-load reason"
+else
+  fail "T26: expected exit 1 and the failed-load reason (rc=$_stale_rc)" "$_stale_stderr"
+fi
+if ! grep -qF "was created from a different image" <<<"$_stale_stderr" && ! grep -q "^msb list" "$CALL_LOG"; then
+  pass "T26b: the stale-cage sweep did not run"
+else
+  fail "T26b: the stale-cage sweep must not run after a failed load" "$_stale_stderr"
+fi
+
+echo ""
+echo "=== T27: real cmd_build (JSON leg), msb load fails -> no stale-cage warning, same exit and JSON shape ==="
+stale_build "json" 1
+if [[ "$_stale_rc" -eq 1 ]] \
+   && [[ "$(jq -s -c 'length, (.[0] | keys), .[0].code' <<<"$_stale_stdout" 2>/dev/null)" == $'1\n["code","error"]\n"MSB_LOAD_FAILED"' ]]; then
+  pass "T27: exit 1, one {error, code} document with MSB_LOAD_FAILED"
+else
+  fail "T27: failed-load exit or JSON shape changed (rc=$_stale_rc)" "$_stale_stdout"
+fi
+if ! grep -qF "was created from a different image" <<<"$_stale_stderr" && ! grep -q "^msb list" "$CALL_LOG"; then
+  pass "T27b: the stale-cage sweep did not run"
+else
+  fail "T27b: the stale-cage sweep must not run after a failed load" "$_stale_stderr"
+fi
+
 echo ""
 if (( FAILURES > 0 )); then
   echo "=== test-build-msb-load.sh: ${FAILURES}/${TOTAL} failure(s) ==="

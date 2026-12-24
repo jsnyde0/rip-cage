@@ -200,10 +200,14 @@ cmd_build() {
   local _build_ok=0
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     if _build_docker_image "$_bf_real" "$_bf_context" >/dev/null 2>&1; then
+      # rip-cage-7dkq (S1): one-time docker save -> msb load conversion.
+      # rip-cage-14j4/ey7b: a load failure with msb installed fails the build.
+      _build_msb_load || _build_msb_load_failed_json
       # rip-cage-jnvb / D-d: informational, non-blocking warning (stderr, so
       # stdout JSON stays parseable) when existing rc cages are pinned to a
       # different image than the one just built -- rc up will refuse to resume
-      # them (see _up_resolve_resume_image_drift_stopped).
+      # them (see _up_resolve_resume_image_drift_stopped). After the load
+      # (rip-cage-r69f.13): it compares with the digest msb holds.
       #
       # Skipped under RC_IMAGE: the warning's premise is "cages running the
       # image you just rebuilt", which does not hold for a scratch or fixture
@@ -211,9 +215,6 @@ cmd_build() {
       # untouched by this build. (Was keyed on a caller -t/--tag, rip-cage-fo4z
       # F7; that flag retired with the allowlist, RC_IMAGE is the same signal.)
       [[ -z "${RC_IMAGE:-}" ]] && _build_warn_stale_containers
-      # rip-cage-7dkq (S1): one-time docker save -> msb load conversion.
-      # rip-cage-14j4/ey7b: a load failure with msb installed fails the build.
-      _build_msb_load || _build_msb_load_failed_json
       # rip-cage-7bs3: AFTER _build_msb_load, not before -- pre-load, msb's
       # cache still holds the PREVIOUS build, so a pre-load compare is
       # divergent by construction on every successful build. Advisory only.
@@ -226,12 +227,12 @@ cmd_build() {
   else
     _build_docker_image "$_bf_real" "$_bf_context" || _build_ok=$?
     if [[ "$_build_ok" -eq 0 ]]; then
-      # Same informational warning and same RC_IMAGE skip as the JSON path.
-      [[ -z "${RC_IMAGE:-}" ]] && _build_warn_stale_containers
       if ! _build_msb_load; then
         echo "rc build: ERROR: docker build succeeded but the msb load FAILED -- msb still holds the STALE previous '${IMAGE}' (see warning above)." >&2
         return 1
       fi
+      # Same informational warning and same RC_IMAGE skip as the JSON path.
+      [[ -z "${RC_IMAGE:-}" ]] && _build_warn_stale_containers
       _msb_warn_image_layer_drift
       _build_print_digests
     fi
