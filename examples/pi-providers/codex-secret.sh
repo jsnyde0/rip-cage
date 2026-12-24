@@ -29,8 +29,10 @@
 # cage starts: a plain `rc up` on a running cage only attaches and keeps the
 # old token. rc never refreshes the token itself.
 #
-# Usage: codex-secret.sh [--print-placeholder]
+# Usage: codex-secret.sh [--print-placeholder | --help]
 #   --print-placeholder  print the placeholder token only; write nothing.
+#   --help               print the usage line; write nothing.
+# Any other argument is refused.
 # Env:   PI_AUTH (default: ${PI_CODING_AGENT_DIR:-~/.pi/agent}/auth.json)
 set -euo pipefail
 
@@ -43,6 +45,14 @@ _codex_cli_auth="${_rc_conf_dir}/codex-cli/auth.json"
 _far_exp=4102444800
 
 die() { echo "codex-secret: $*" >&2; exit 1; }
+
+# Arguments are judged before anything is read or written (rip-cage-r69f.22).
+_usage="usage: codex-secret.sh [--print-placeholder | --help]"
+case "$#:${1:-}" in
+  0: | 1:--print-placeholder) ;;
+  1:--help) echo "$_usage"; exit 0 ;;
+  *) die "unknown argument: $* — ${_usage}" ;;
+esac
 
 command -v jq >/dev/null || die "jq is required"
 [[ -r "$_auth" ]] || die "no readable pi auth file at ${_auth} — run 'pi' on the host and /login to the OpenAI (ChatGPT) subscription first"
