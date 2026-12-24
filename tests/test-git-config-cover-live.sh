@@ -153,9 +153,11 @@ else
   fail "C8 /other: config.worktree write" "out='${out}' host config.worktree changed: $([[ "$after" == "$OTHER_WTCFG_BEFORE" ]] && echo no || echo yes)"
 fi
 
-out=$(g 30 "mv /workspace/.git /workspace/.git-moved 2>&1; echo rc=\$?")
-if [[ "$out" != *"rc=0"* && -d "${WS}/.git" && ! -e "${WS}/.git-moved" ]]; then
-  pass "C4 mv /workspace/.git refused ($(head -1 <<<"$out"))"
+# probe=ok: a plain folder beside .git renames, so the refusal is .git's own.
+out=$(g 30 "mkdir /workspace/mv-probe && mv /workspace/mv-probe /workspace/mv-probe-moved && echo probe=ok; mv /workspace/.git /workspace/.git-moved 2>&1; echo rc=\$?")
+if grep -qx 'probe=ok' <<<"$out" && grep -qx 'rc=[1-9][0-9]*' <<<"$out" \
+    && [[ -d "${WS}/.git" && ! -e "${WS}/.git-moved" ]]; then
+  pass "C4 mv /workspace/.git refused ($(sed -n 2p <<<"$out"))"
 else
   fail "C4 mv /workspace/.git" "out='${out}'"
 fi
