@@ -630,9 +630,9 @@ _pull_or_build_local() {
 _pull_or_build() {
   if [[ -z "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      echo '{"status":"building","reason":"registry_opt_out","message":"Building rip-cage image locally (RIP_CAGE_IMAGE_REGISTRY unset)"}' >&2
+      echo '{"status":"building","reason":"registry_opt_out","message":"Building rip-cage image locally (RIP_CAGE_IMAGE_REGISTRY is set to the empty string)"}' >&2
     else
-      log "Building rip-cage image locally (RIP_CAGE_IMAGE_REGISTRY unset, takes a few minutes)..."
+      log "Building rip-cage image locally (RIP_CAGE_IMAGE_REGISTRY is set to the empty string, takes a few minutes)..."
     fi
     _pull_or_build_local
     return $?

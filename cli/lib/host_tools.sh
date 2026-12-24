@@ -13,6 +13,11 @@
 # path walker and the yq/jq prerequisite check) and, for the inspect reader,
 # cli/lib/msb_runtime.sh. Bash 3.2 only (ADR-008 D5): no bash-4 builtins or arrays.
 
+# _rc_sanitize, for _host_tools_fail: rc has sourced output.sh already, a caller
+# that sources this lib alone has not.
+# shellcheck source=cli/lib/output.sh
+declare -F _rc_sanitize >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/output.sh"
+
 # The vsock port the line listens on (ADR-032 D6).
 # shellcheck disable=SC2034  # read by cli/up.sh (--vsock route) and cli/test.sh; the gatekeeper serves a unix socket
 RC_HOST_TOOL_PORT=7700
@@ -299,13 +304,13 @@ _host_tools_scan_literal() {
   return 0
 }
 
-# _host_tools_fail FILE LOCATION MESSAGE -- the one Error: line. C0 control
-# bytes (newlines included) and DEL are dropped; UTF-8 C1 controls are not.
+# _host_tools_fail FILE LOCATION MESSAGE -- the one Error: line. Control
+# characters (newlines and the UTF-8 C1 range included) never reach the terminal.
 _host_tools_fail() {
   local _f _l _m
-  _f="$(printf '%s' "${1//$'\n'/ }" | tr -d '[:cntrl:]')"
-  _l="$(printf '%s' "${2//$'\n'/ }" | tr -d '[:cntrl:]')"
-  _m="$(printf '%s' "${3//$'\n'/ }" | tr -d '[:cntrl:]')"
+  _f="$(_rc_sanitize "${1//$'\n'/ }")"
+  _l="$(_rc_sanitize "${2//$'\n'/ }")"
+  _m="$(_rc_sanitize "${3//$'\n'/ }")"
   printf 'Error: host-tool declaration %s: %s: %s\n' "${_f}" "${_l}" "${_m}" >&2
 }
 

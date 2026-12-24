@@ -638,8 +638,10 @@ _msb_stop_graceful() {
 # any tested level, a documented msb-side gap this bead does not attempt
 # to work around).
 #
-# Echoes empty and returns 0 when no denials occurred. When `msb logs` itself
-# fails it echoes empty too, but under the caller's pipefail returns non-zero. A search-domain retry (`<name>.<cage>`) is dropped when
+# Echoes empty and returns 0 when no denials occurred. Returns non-zero when
+# `msb logs` itself fails (rip-cage-xnoq), so an unreadable log is not read as
+# "no denial"; whatever was mined before the failure is still echoed. A caller
+# under errexit guards the call. A search-domain retry (`<name>.<cage>`) is dropped when
 # the bare `<name>` is also present (rip-cage-wdl6).
 #
 # rip-cage-5iti (S10 finding): `grep -o` exits 1 on zero matches -- the
@@ -647,14 +649,14 @@ _msb_stop_graceful() {
 # real dispatch context (rc's shim) runs under `set -euo pipefail`; without
 # the `|| true` guard below, pipefail propagates that non-zero through the
 # whole pipe, and an unguarded `x=$(_msb_denied_domains_from_trace_log
-# ...)` assignment at a call site (cli/doctor.sh's posture
-# probe) then aborts the CALLER under errexit --
-# violating this function's own "returns 0" contract above (proven live
-# by tests/test-msb-runtime.sh R7 against a real sandbox with zero
-# denials). The guard absorbs only the expected zero-match case; on a genuine
-# `msb logs` failure `2>/dev/null` drops the message, not the exit status.
+# ...)` assignment then aborts the CALLER under errexit on a healthy cage
+# (proven live by tests/test-msb-runtime.sh R7 against a real sandbox with zero
+# denials). The guard absorbs only the expected zero-match case; the subshell's
+# own pipefail carries a failing `msb logs` out whatever mode the caller runs in.
 _msb_denied_domains_from_trace_log() {
   local name="$1"
+  (
+  set -o pipefail
   msb logs "$name" --source system --json 2>/dev/null \
     | { grep -o 'DNS query denied by network policy domain=[^\\"]*' || true; } \
     | sed 's/^DNS query denied by network policy domain=//' \
@@ -672,6 +674,7 @@ _msb_denied_domains_from_trace_log() {
             print d
           }
         }'
+  )
 }
 
 
@@ -706,12 +709,10 @@ _msb_denied_domains_from_trace_log() {
 # WARNING and MUST NEVER emit an allowlist suggestion for any host it contains.
 #
 # Echoes "<host><TAB><secret_env_var>" (the line's `host=` field and the secret
-# it carried), one per distinct pair, in first-seen order. Empty, returning 0, when
-# no violations occurred (a failed `msb logs` returns non-zero) -- same pipefail-safety discipline as the DNS
-# miner above (rip-cage-5iti R7's regression class: the `|| true` guard
-# absorbs grep's exit-1-on-zero-matches so an unguarded
-# `x=$(_msb_secret_violations_from_trace_log ...)` assignment under a
-# caller's `set -euo pipefail` does not abort).
+# it carried), one per distinct pair, in first-seen order. Same return contract as
+# the DNS miner above: empty and 0 when no violations occurred (the `|| true` guard
+# absorbs grep's exit-1-on-zero-matches, rip-cage-5iti R7's regression class),
+# non-zero when `msb logs` itself fails (rip-cage-xnoq).
 #
 # The secret's name is there (rip-cage-l176) because the doctor checks
 # the host against that secret's own allow list: a block
@@ -719,6 +720,8 @@ _msb_denied_domains_from_trace_log() {
 # a misdirection. A line with no secret_env_var= field gives an empty name.
 _msb_secret_violations_from_trace_log() {
   local name="$1"
+  (
+  set -o pipefail
   msb logs "$name" --source system --json 2>/dev/null \
     | { grep -oE 'secret violation: placeholder detected [^\\"]*action=block-and-log[^\\"]*' || true; } \
     | awk '{
@@ -730,6 +733,7 @@ _msb_secret_violations_from_trace_log() {
         out = host "\t" sec
         if (!seen[out]++) print out
       }'
+  )
 }
 
 

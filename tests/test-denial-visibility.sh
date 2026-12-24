@@ -400,6 +400,98 @@ echo ""
 # copy -- a second miner would be a second thing to keep honest.
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# L1-L5 (rip-cage-xnoq): a log msb cannot read is not a log with no denials.
+# ---------------------------------------------------------------------------
+echo "-- L: an unreadable trace log against an empty one --"
+# FAIL_ON: which `msb logs` call fails (1-based, counted in DIR/n), "all" or "none".
+mk_logs_stub() {  # DIR FAIL_ON LOGTEXT
+  mkdir -p "$1"
+  printf '%s\n' "$3" > "$1/log"
+  printf '%s\n' "$2" > "$1/fail_on"
+  cat > "$1/msb" <<'STUB'
+#!/usr/bin/env bash
+d="$(dirname "$0")"
+case "${1:-}" in
+  --version) echo "msb 0.8.5-stub"; exit 0 ;;
+  logs)
+    n=$(( $(cat "$d/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$d/n"
+    cat "$d/log"
+    f="$(cat "$d/fail_on")"
+    [[ "$f" == all || "$f" == "$n" ]] && exit 1
+    exit 0 ;;
+  inspect)
+    echo '{"status":"Running","config":{"labels":{},"network":{"policy":{"default_egress":"deny","rules":[]}}}}'
+    exit 0 ;;
+esac
+exit 1
+STUB
+  chmod +x "$1/msb"
+}
+# Called as doctor calls it: a command substitution under rc's strict mode.
+logs_probe() {  # DIR
+  PATH="$1:$PATH" bash -c '
+    set -euo pipefail
+    source "$1"
+    source "$2"
+    _out=$(_doctor_format_posture_probe dv-cage)
+    echo "$_out"
+  ' _ "$MSB_LIB" "$DOCTOR_RC" 2>&1
+}
+for miner in _msb_denied_domains_from_trace_log _msb_secret_violations_from_trace_log; do
+  for mode in all:fail none:ok; do
+    L_DIR="${DV_TMP}/l1-${miner}-${mode%:*}"
+    mk_logs_stub "$L_DIR" "${mode%:*}" ""
+    # No pipefail here: the miner's status must not depend on the caller's.
+    L_RC=0
+    L_OUT=$(PATH="${L_DIR}:$PATH" bash -c "source '$MSB_LIB'; $miner 'dv-cage'") || L_RC=$?
+    if [[ -z "$L_OUT" ]] && { [[ "${mode#*:}" == fail && "$L_RC" -ne 0 ]] || [[ "${mode#*:}" == ok && "$L_RC" -eq 0 ]]; }; then
+      pass "L1: ${miner}, logs ${mode#*:} and no match: empty, status ${L_RC}"
+    else
+      fail "L1: ${miner}, logs ${mode#*:} and no match" "rc=$L_RC out='$L_OUT'"
+    fi
+  done
+done
+
+mk_logs_stub "${DV_TMP}/l2" all ""
+L_RC=0; L_OUT=$(logs_probe "${DV_TMP}/l2") || L_RC=$?
+if [[ "$L_RC" -eq 0 && "$L_OUT" == WARN* && "$L_OUT" == *"recently denied: unknown"*"could not read"* \
+   && "$L_OUT" != *"none observed"* && "$L_OUT" == *"LOG-UNREAD"* ]]; then
+  pass "L2: doctor says the log could not be read, WARN, no abort, no 'none observed'"
+else
+  fail "L2: doctor with an unreadable log" "rc=$L_RC out=$L_OUT"
+fi
+
+mk_logs_stub "${DV_TMP}/l3" none ""
+L_RC=0; L_OUT=$(logs_probe "${DV_TMP}/l3") || L_RC=$?
+if [[ "$L_RC" -eq 0 && "$L_OUT" == OK* && "$L_OUT" == *"recently denied: none observed"* && "$L_OUT" != *"LOG-UNREAD"* ]]; then
+  pass "L3: an empty readable log still reads OK, none observed"
+else
+  fail "L3: doctor with an empty log" "rc=$L_RC out=$L_OUT"
+fi
+
+# A denial read before the failure is real and stays listed.
+mk_logs_stub "${DV_TMP}/l4" all "$MIXED_LOG_JSON"
+L_RC=0; L_OUT=$(logs_probe "${DV_TMP}/l4") || L_RC=$?
+if [[ "$L_RC" -eq 0 && "$L_OUT" == WARN* && "$L_OUT" == *"denied-dns.example.invalid:tcp:443"* \
+   && "$L_OUT" == *"SECRET-VIOLATION"* && "$L_OUT" == *"LOG-UNREAD"* ]]; then
+  pass "L4: a partial read keeps what it found and says it is incomplete"
+else
+  fail "L4: partial read" "rc=$L_RC out=$L_OUT"
+fi
+
+# L5: each of the probe's three reads is checked on its own (2nd = strict
+# hostname, 3rd = secret violations).
+for nth in 2 3; do
+  mk_logs_stub "${DV_TMP}/l5-$nth" "$nth" ""
+  L_RC=0; L_OUT=$(logs_probe "${DV_TMP}/l5-$nth") || L_RC=$?
+  if [[ "$L_RC" -eq 0 && "$L_OUT" == WARN* && "$L_OUT" == *"LOG-UNREAD"* ]]; then
+    pass "L5: read #${nth} failing alone is reported"
+  else
+    fail "L5: read #${nth} failing alone" "rc=$L_RC out=$L_OUT"
+  fi
+done
+
 echo ""
 echo "=== test-denial-visibility.sh: ${FAILURES}/${TOTAL} failure(s) ==="
 [[ "$FAILURES" -eq 0 ]]
