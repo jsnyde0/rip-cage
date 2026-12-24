@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A pane opened through `as-agent` starts in the directory you asked for** (rip-cage-sk79.20). The pane helper moved every shell to agent's home, so `--cwd` on a new pane, split or workspace had no effect. It now stays in the caller's directory when agent can enter it, else goes to agent's home as before, and sets `PWD` to match. Run `rc build`, then `rc up --replace`.
 - **The agent can no longer hard-link a file it does not own** (rip-cage-sk79.17). The cage's kernel boots with `fs.protected_hardlinks=0`; `rc up` now sets it to 1 as guest root on every create and resume, before any other boot step, and stops the boot if it cannot. The floor probe fails a cage where it is not 1. The probe half reaches a cage after `rc build`; a cage on the new image needs this `rc` to boot.
 
 ### Fixed
