@@ -123,15 +123,7 @@ export MSB_HOME="$REAL_MSB_HOME"
 # rip-cage's own config, not over the container runtime.
 export DOCKER_CONFIG="${REAL_HOME}/.docker"
 
-# ---- State backup/restore for ~/.pi/agent ----
 PI_AGENT_DIR="${HOME}/.pi/agent"
-PI_AGENT_BACKUP=""
-PI_AGENT_EXISTED=false
-if [[ -d "$PI_AGENT_DIR" ]]; then
-  PI_AGENT_EXISTED=true
-  PI_AGENT_BACKUP=$(mktemp -d)
-  cp -a "$PI_AGENT_DIR/." "$PI_AGENT_BACKUP/"
-fi
 
 cleanup() {
   local prior_exit=$?
@@ -139,23 +131,6 @@ cleanup() {
   # scratch-cage trap runs first)
   [[ -n "${TEST_WS_ROOT:-}" && -d "$TEST_WS_ROOT" ]] && rm -rf "$TEST_WS_ROOT"
   [[ -n "${TEST_WS2_ROOT:-}" && -d "$TEST_WS2_ROOT" ]] && rm -rf "$TEST_WS2_ROOT"
-  # Restore ~/.pi/agent state — atomic mv-swap to avoid losing data on cp failure
-  if [[ "$PI_AGENT_EXISTED" == "true" && -n "$PI_AGENT_BACKUP" ]]; then
-    mv "$PI_AGENT_DIR" "${PI_AGENT_DIR}.evicting"
-    mv "$PI_AGENT_BACKUP" "$PI_AGENT_DIR"
-    rm -rf "${PI_AGENT_DIR}.evicting"
-  elif [[ "$PI_AGENT_EXISTED" == "false" ]]; then
-    # We created ~/.pi/agent for the test — remove it (unless it still exists as the
-    # real user's directory). Check that it only contains our test file before deleting.
-    if [[ -d "$PI_AGENT_DIR" ]]; then
-      local _count
-      _count=$(find "$PI_AGENT_DIR" -maxdepth 1 -name '*.json' | wc -l)
-      # Only auto-remove if it looks like our test directory (single auth.json)
-      if [[ -f "$PI_AGENT_DIR/auth.json" && "$_count" -le 1 ]]; then
-        rm -rf "$PI_AGENT_DIR"
-      fi
-    fi
-  fi
   # Tear down the throwaway HOME sandbox itself. It is its own mktemp dir
   # (like the workspace roots above), so a plain rm -rf is safe here too — the
   # whole point of the sandbox is that discarding it can never touch the
@@ -194,7 +169,7 @@ echo "=== Test 1: host ~/.pi/agent/auth.json is not visible in the cage ==="
 # Registered before rc up, so a kill during it leaves a cage the sweep can find.
 CONTAINER="$(basename "$TEST_WS_ROOT")-ws"
 scratch_cage_register "$CONTAINER"
-RC_CAGE_CONF="$(cage_conf_for "$TEST_WS")" RIP_CAGE_EGRESS=off "$RC" up "$TEST_WS" </dev/null >/dev/null 2>&1 || true
+RC_CAGE_CONF="$(cage_conf_for "$TEST_WS")" "$RC" up "$TEST_WS" </dev/null >/dev/null 2>&1 || true
 CONTAINER=$(_resolve_container "$TEST_WS")
 
 if [[ -z "$CONTAINER" ]]; then
@@ -265,7 +240,7 @@ rc_output=""
 rc_exit=0
 CONTAINER2="$(basename "$TEST_WS2_ROOT")-ws2"
 scratch_cage_register "$CONTAINER2"
-rc_output=$(RC_CAGE_CONF="$(cage_conf_for "$TEST_WS2")" RIP_CAGE_EGRESS=off "$RC" up "$TEST_WS2" </dev/null 2>&1) || rc_exit=$?
+rc_output=$(RC_CAGE_CONF="$(cage_conf_for "$TEST_WS2")" "$RC" up "$TEST_WS2" </dev/null 2>&1) || rc_exit=$?
 
 CONTAINER2=$(_resolve_container "$TEST_WS2")
 
