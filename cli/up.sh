@@ -4273,6 +4273,7 @@ _up_resume_stopped() {
         _up_host_tools_stop "$name" || exit 1
         _msb_remove "$name"
         # The recreate re-enters cmd_up below; this stops a second converge.
+        # Exported because under --output json it re-enters in a subshell.
         export _UP_CONVERGE_DONE=true
         # rip-cage-1yqa/sfo3: the recreate keeps the stored multiplexer (read
         # into _up_conv_mux before the remove). The create path uses it when
