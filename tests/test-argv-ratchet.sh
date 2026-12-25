@@ -19,11 +19,13 @@
 #       or a second one for a row naming one, is a DUP; a D5 projection mount no
 #       `default <bead>` row names is a KIND error. A2c checks the full scenario
 #       holds each optional branch, so it cannot go vacuous
-#   A3  fixture honesty: every host condition cli/ names in code (a ${HOME}, ~ or
-#       $XDG_* path, an absolute path in a file test, a git config key) has a
-#       fixture line in test-up-run-args-e2e.sh's populated HOME, or an EXEMPT
-#       reason; and every place cli/ appends a launch argument is named by a
-#       row, whatever condition guards it (tests/lib/home-fixture-check.py)
+#   A3  fixture honesty: a host condition cli/ spells in code (a ${HOME}, ~ or
+#       $XDG_* path, an absolute path in a file test, an /etc read on a guard
+#       line, a git config key) has a fixture line in test-up-run-args-e2e.sh's
+#       populated HOME, or an EXEMPT reason; and a place cli/ appends a launch
+#       argument is named by a row, whatever condition guards it. A text scan of
+#       common spellings, not a proof: tests/lib/home-fixture-check.py lists its
+#       LIMITS, and A2's live argv is the backstop
 #   A4  negative controls: A3 goes red on a synthetic cli/ naming an unplanted
 #       path; A1 goes red on a synthetic relabelled D5 row (the six mutation
 #       runs on the real tree are recorded on the bead)
@@ -153,6 +155,7 @@ want_named() {
 }
 # shellcheck disable=SC2016  # literal text of a synthetic cli/ file
 {
+  _nl=$'\\\n'   # a backslash line continuation
   _row='_UP_RUN_ARGS+=(-e "GIT_AUTHOR_NAME=x")'   # a named argument, so only its condition can be red
   want_named "A6a an XDG_CONFIG_HOME file test" 'NO-FIXTURE-LINE ${HOME}/.config/zz-tool/on' '[[ -f "${XDG_CONFIG_HOME:-${HOME}/.config}/zz-tool/on" ]] && '"$_row"
   want_named "A6b a git config key" 'NO-FIXTURE-LINE git config user.signingkey' '_k=$(git config --get user.signingkey 2>/dev/null) && '"$_row"
@@ -161,6 +164,22 @@ want_named() {
   want_named "A6e an argument behind an env variable" 'UNNAMED-ARG -e ZZ_NEW=1' '[[ -n "${ZZ:-}" ]] && _UP_RUN_ARGS+=(-e "ZZ_NEW=1")'
   want_named "A6f an argument behind a workspace file" 'UNNAMED-ARG -v /home/agent/.zz:ro' '[[ -f "${_path}/.zz" ]] && _UP_RUN_ARGS+=(-v "${_path}/.zz:/home/agent/.zz:ro")'
   want_named "A6g an all-variable argument" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS+=("${_zz[@]}")' '_UP_RUN_ARGS+=("${_zz[@]}")'
+  # Spellings the review of 36d23ba planted, one control per kind.
+  want_named "A6i a new file in rc's own config dir" 'NO-FIXTURE-LINE ${HOME}/.config/rip-cage/zz-on' '[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/zz-on" ]] && '"$_row"
+  want_named "A6j a computed env name" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS+=(-e "${_k}=1")' '[[ -n "${ZZ:-}" ]] && _UP_RUN_ARGS+=(-e "${_k}=1")'
+  want_named "A6k a computed guest path" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS+=(-v "${_s}:/workspace/${_n}")' '[[ -n "${ZZ:-}" ]] && _UP_RUN_ARGS+=(-v "${_s}:/workspace/${_n}")'
+  want_named "A6l an append by index" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS[${#_UP_RUN_ARGS[@]}]=-e' '[[ -n "${ZZ:-}" ]] && { _UP_RUN_ARGS[${#_UP_RUN_ARGS[@]}]=-e; }'
+  want_named "A6m \"\$HOME\"/" 'NO-FIXTURE-LINE ${HOME}/.zz-a' '[[ -f "$HOME"/.zz-a ]] && '"$_row"
+  want_named "A6n \${HOME:-}/" 'NO-FIXTURE-LINE ${HOME}/.zz-b' '[[ -f "${HOME:-}/.zz-b" ]] && '"$_row"
+  want_named "A6o \${HOME%/}/" 'NO-FIXTURE-LINE ${HOME}/.zz-c' '[[ -f ${HOME%/}/.zz-c ]] && '"$_row"
+  want_named "A6p an option between git and config" 'NO-FIXTURE-LINE git config user.signingkey' 'git --no-pager config --get user.signingkey >/dev/null && '"$_row"
+  want_named "A6q the whole git config" 'NO-FIXTURE-LINE git config --list' "git config --list | grep '^user.signingkey=' >/dev/null && $_row"
+  want_named "A6r a repo-file key read from the host's config" 'NO-FIXTURE-LINE git config extensions.worktreeConfig' 'git config --global --get extensions.worktreeConfig >/dev/null && '"$_row"
+  want_named "A6s a git call over two lines" 'NO-FIXTURE-LINE git config user.signingkey  ('"$T"'/cli/a.sh:2)' $'\n''git '"$_nl"'  config --get user.signingkey >/dev/null && '"$_row"
+  want_named "A6t stat on an /etc path" 'NO-FIXTURE-LINE /etc/zz-host' 'stat /etc/zz-host >/dev/null 2>&1 && '"$_row"
+  want_named "A6u grep on an /etc path" 'NO-FIXTURE-LINE /etc/zz-host' 'grep -q on /etc/zz-host && '"$_row"
+  want_named "A6w a host file test after a guest command" 'NO-FIXTURE-LINE /etc/zz-host' '_msb_exec "$n" -- true '"$_nl"'  && [[ -e /etc/zz-host ]] && '"$_row"
+  want_named "A6v a file test over two lines" 'NO-FIXTURE-LINE /etc/zz-host' '[[ -e '"$_nl"'/etc/zz-host ]] && '"$_row"
 }
 sed -e 's|^<TEST_HOME>/workspace/.git/hooks:|<TEST_HOME>/.zz-hooks:|' "$T/dump/full.argv" > "$T/moved.argv"
 run_py "$HOMECHECK" "${_src_args[@]}" --sources "$T/moved.argv"
