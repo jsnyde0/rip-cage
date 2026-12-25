@@ -716,6 +716,15 @@ mk_owner 4242 /home/owner; users '[{"name":"agent"}]'; run_reach
 t_fail "declared-user agent" "is agent's"
 mk_owner 4242 /srv/owner; users '[{"name":"owner"}]'; run_reach
 t_fail "declared-user owner" "home /srv/owner is not a direct child of /home"
+# (rip-cage-sk79.25) no passwd line; a home another uid owns; agent in the user's group
+mk_owner 4242 /home/owner; users '[{"name":"owner"}]'; : > "$C/stubs/owner.pw"; run_reach
+t_fail "declared-user owner" "not in passwd"
+mk_owner 4242 /home/owner; users '[{"name":"owner"}]'; echo '/home/owner 4243' > "$C/stubs/uids"; run_reach
+t_fail "declared-user owner" "home /home/owner is owned by uid 4243, not owner"
+mk_owner 4242 /home/owner; users '[{"name":"owner"}]'
+printf '%s\n' '#!/bin/sh' \
+  'case "$1" in -un) echo agent;; -u|-g) echo 1000;; -G) echo "1000 4242";; esac' > "$C/stubs/id"; run_reach
+t_fail "declared-user owner" "agent is in group 4242, the user's primary group"
 # a malformed sibling array must not hide a valid users[] owner (reads as "no user")
 for d in '{"tools":[],"multiplexers":7,"users":[{"name":"owner"}]}' '{"tools":[],"daemons":"x","users":[{"name":"owner"}]}'; do
   mk_owner 4242 /home/owner; printf '%s\n' "$d" > "$(g /etc/rip-cage/boot.json)"; run_reach
@@ -726,6 +735,11 @@ done
 mk_owner 4242 /home/owner; users '[{"name":"owner"}]'
 : > "$C/workspace/evil"; ln -s /workspace/evil "$(g /usr/local/bin/evil)"; run_reach
 t_fail exec-reach "/usr/local/bin/evil: /workspace"
+
+# a link to nothing on the PATH fails: agent may be able to create its target
+mk_owner 4242 /home/owner; users '[{"name":"owner"}]'
+ln -s /fixtures/nothing "$(g /usr/local/bin/gone)"; run_reach
+t_fail exec-reach "/usr/local/bin/gone: /fixtures/nothing does not exist (dangling link"
 
 # (4) no declared user: no declared-user lines, no exec-reach
 for d in '{"tools":[]}' '{"tools":[],"users":[]}'; do
