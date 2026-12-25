@@ -96,6 +96,20 @@ A daemon entry, in the fragment your Dockerfile merges in:
   sources the same daemon code init does (`daemon-lib.sh`). Its pidfile, log
   and verdict live in `$HOME/.rip-cage-run` instead of `/tmp`, and `TMPDIR`
   points there. Restart and health behave as below.
+  **A declared user can reach the agent when its uid is your host uid.** msb
+  puts `/.msb/scripts` first on the PATH of every exec, and the folder belongs
+  to the uid that ran `rc up` on the host. A declared user with that same uid
+  can write programs there, and the agent's bare command names run them, as the
+  agent, including some checks inside `rc test`. This is accepted
+  (rip-cage-lrom): a declared user is more trusted than the agent, and the
+  commands rc runs as root or as a declared user name absolute paths and use a
+  fixed PATH, so a planted program does not reach them. The acceptance stops
+  holding if you run something you trust *less* than the agent as a declared
+  user, such as a network-facing service: give that user a uid that is not your
+  host uid (`useradd -u`; compare `id -u` on the host). The folder also takes
+  its mode from the umask of the shell that runs `rc up`: under `umask 000` it
+  is 0777 and every guest user can write it, whatever the uids. The same
+  absolute paths are what protect root then; use a normal umask such as 022.
 - **`state_dir`** — absolute path for the daemon's state. Pre-create it in your
   Dockerfile (root `mkdir -p` then `chown agent:agent`) so init, running as the
   agent, needs no write on the parent. **State is cage-lifetime** — wiped on
