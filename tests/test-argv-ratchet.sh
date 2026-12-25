@@ -173,7 +173,7 @@ want_named() {
   want_named "A6n \${HOME:-}/" 'NO-FIXTURE-LINE ${HOME}/.zz-b' '[[ -f "${HOME:-}/.zz-b" ]] && '"$_row"
   want_named "A6o \${HOME%/}/" 'NO-FIXTURE-LINE ${HOME}/.zz-c' '[[ -f ${HOME%/}/.zz-c ]] && '"$_row"
   want_named "A6p an option between git and config" 'NO-FIXTURE-LINE git config user.signingkey' 'git --no-pager config --get user.signingkey >/dev/null && '"$_row"
-  want_named "A6q the whole git config" 'NO-FIXTURE-LINE git config --list' "git config --list | grep -q '^user.signingkey=' && $_row"
+  want_named "A6q the whole git config" 'NO-FIXTURE-LINE git config --list' "git config --list | grep '^user.signingkey=' >/dev/null && $_row"
   want_named "A6r a repo-file key read from the host's config" 'NO-FIXTURE-LINE git config extensions.worktreeConfig' 'git config --global --get extensions.worktreeConfig >/dev/null && '"$_row"
   want_named "A6s a git call over two lines" 'NO-FIXTURE-LINE git config user.signingkey  ('"$T"'/cli/a.sh:2)' $'\n''git '"$_nl"'  config --get user.signingkey >/dev/null && '"$_row"
   want_named "A6t stat on an /etc path" 'NO-FIXTURE-LINE /etc/zz-host' 'stat /etc/zz-host >/dev/null 2>&1 && '"$_row"
