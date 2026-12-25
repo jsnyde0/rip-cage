@@ -35,7 +35,7 @@ RUN command -v npm >/dev/null 2>&1 || { \
 # (1.11 wants >= 22.19); npm only warns by default, and the node step above keeps
 # a node that is already there.
 # Pinned (ADR-019 D8); a weekly PR bumps it (docs/reference/release-ceremony.md step 1b).
-ARG PI_VERSION=1.11.0
+ARG PI_VERSION=1.12.0
 RUN for i in 1 2 3; do \
       npm install -g @earendil-works/pi-coding-agent@${PI_VERSION} --engine-strict && break; \
       [ "$i" = 3 ] && exit 1; \

@@ -23,7 +23,7 @@ Here herdr and the agents are the same user, so any agent can drive or stop herd
 
 ## Version
 
-The snippet pins **herdr v0.9.0**, sha256-checked per architecture. dotpi's seat
+The snippet pins **herdr v0.9.5**, sha256-checked per architecture. dotpi's seat
 tooling needs herdr 0.8.2 or later. The last release proven by hand in a cage is
 0.9.0 (2026-09-29): socket-API drive, the boot hook's integration install, and
 attach. One change from 0.7.x you can see: a headless pane now starts 120x40
