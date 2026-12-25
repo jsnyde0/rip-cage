@@ -13,7 +13,7 @@
 
 USER root
 
-ARG MISE_VERSION=2026.4.5
+ARG MISE_VERSION=2026.12.18
 RUN curl -fsSL https://mise.run | MISE_VERSION=v${MISE_VERSION} MISE_INSTALL_PATH=/usr/local/bin/mise sh \
     && chmod 0755 /usr/local/bin/mise \
     && /usr/local/bin/mise --version

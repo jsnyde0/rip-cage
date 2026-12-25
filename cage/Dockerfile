@@ -14,7 +14,7 @@
 ARG DEBIAN_IMAGE=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 # The beads builder. A patch release, because upstream's go.mod requires a minimum Go
 # patch and the golang image sets GOTOOLCHAIN=local.
-ARG GOLANG_IMAGE=golang:1.26.7-trixie@sha256:978084e7adea0904b6d76cbc9afcb9baeed6ee170eecdc8866566aaa9f22ad0c
+ARG GOLANG_IMAGE=golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
 
 # Stage 1: Go builder for beads (bd)
 # BEADS_VERSION tracks the host's bd exactly: rc doctor's workspace-resolution
@@ -423,7 +423,7 @@ RUN command -v npm >/dev/null 2>&1 || { \
 # (1.11 wants >= 22.19); npm only warns by default, and the node step above keeps
 # a node that is already there.
 # Pinned (ADR-019 D8); a weekly PR bumps it (docs/reference/release-ceremony.md step 1b).
-ARG PI_VERSION=1.11.0
+ARG PI_VERSION=1.12.0
 RUN for i in 1 2 3; do \
       npm install -g @earendil-works/pi-coding-agent@${PI_VERSION} --engine-strict && break; \
       [ "$i" = 3 ] && exit 1; \

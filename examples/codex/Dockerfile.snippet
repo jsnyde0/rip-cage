@@ -30,7 +30,7 @@ RUN command -v npm >/dev/null 2>&1 || { \
     && npm config set fetch-retry-mintimeout 5000 \
     && npm config set fetch-retry-maxtimeout 20000
 
-ARG CODEX_VERSION=0.167.0
+ARG CODEX_VERSION=0.180.0
 RUN for i in 1 2 3; do \
       npm install -g @openai/codex@${CODEX_VERSION} && break; \
       [ "$i" = 3 ] && exit 1; \

@@ -24,7 +24,7 @@ RUN command -v npm >/dev/null 2>&1 || { \
 # npm installs every CPU build of bun as an optional @oven/* package; bun's
 # postinstall copies the one this machine runs into bun/bin, so the packages are
 # dead weight (~260 MB) and go in the same RUN (rip-cage-pawn).
-ARG BUN_VERSION=1.3.14
+ARG BUN_VERSION=1.5.0
 RUN for i in 1 2 3; do \
       npm install -g bun@${BUN_VERSION} && break; \
       [ "$i" = 3 ] && exit 1; \
