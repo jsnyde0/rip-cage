@@ -13,6 +13,9 @@
 #   O6 own-dir's refusal, with its recovery hint, reaches stderr in both output
 #      modes and init_reason in the JSON; its skip lines and any control bytes
 #      stay out of init_reason (rip-cage-5d3q)
+#   O7 each other step that stops the boot puts its last refusal line in
+#      init_reason: sysctl, covers, cage-env, agent-env, floor probe, init (a
+#      hook refusal included), launcher (rip-cage-ud0t)
 # The in-cage halves (owners after init, the plant marker, sudo -n -l) are the
 # fresh-cage drive in the bead's ship-record and tests/test-safety-stack.sh.
 # shellcheck disable=SC2016  # single-quoted literals are deliberate
@@ -177,7 +180,8 @@ _drive_json() {
     log() { :; }
     msb() {
       case "$*" in
-        *guest-agent-env.py*|*guest-launch-declared.py*) return 0 ;;
+        # the covers text names init-rip-cage.sh, so it goes before that pattern
+        *rc-cover*|*rc-cage-env*|*guest-agent-env.py*|*guest-launch-declared.py*) return 0 ;;
         *python3*) echo "own-dir stdout"; printf "%s\n" "$OWN_ERR" >&2; return "$OWN_RC" ;;
         *init-rip-cage.sh*) return "${INIT_RC:-0}" ;;
       esac
@@ -206,9 +210,64 @@ if jq -e '.init == "success" and (has("init_reason") | not)' "$T/drive.out" >/de
   pass "O6 json: a boot that succeeds carries no init_reason"
 else fail "O6 json: success: $(cat "$T/drive.out")"; fi
 INIT_RC=1 _drive_json json 0 "$SKIP"
-if jq -e '.init == "failed" and (has("init_reason") | not)' "$T/drive.out" >/dev/null; then
+if jq -e '.init == "failed" and .init_reason == "init failed (exit 1) and printed no reason"' "$T/drive.out" >/dev/null; then
   pass "O6 json: an init failure is not blamed on own-dir's skip line"
 else fail "O6 json: init failure: $(cat "$T/drive.out")"; fi
+
+echo "=== O7: every other failing boot step gives its last refusal line (rip-cage-ud0t) ==="
+# _drive_step STEP OUT ERR: STEP prints OUT and ERR and exits 1; every other step succeeds.
+_drive_step() {
+  STEP="$1" STEP_OUT="$2" STEP_ERR="$3" bash -c '
+    source "$1" >/dev/null 2>&1
+    OUTPUT_FORMAT=json; _UP_GUEST_FILE_COVERS=()
+    wt_detected=false; wt_error=""; git_hooks_ro=false; name_disambiguated=false
+    log() { :; }
+    msb() {
+      local s=""
+      case "$*" in
+        *rc-cover*) s=covers ;;
+        *rc-cage-env*) s=cage-env ;;
+        *guest-agent-env.py*) s=agent-env ;;
+        *guest-launch-declared.py*) s=launch ;;
+        *floor-probe.sh*) s=probe ;;
+        *python3*) s=own-dir ;;
+        *init-rip-cage.sh*) s=init ;;
+        *"sysctl -w fs.protected_hardlinks=1") s=sysctl ;;
+      esac
+      [[ "$s" == "$STEP" ]] || return 0
+      printf "%s\n" "$STEP_OUT"; printf "%s\n" "$STEP_ERR" >&2; return 1
+    }
+    _up_init_container cage
+    [[ "$_UP_INIT_OK" == true ]] && s=success || s=failed
+    _up_json_output cage created /p stopped "$s"
+  ' _ "${REPO_ROOT}/rc" >"$T/drive.out" 2>"$T/drive.err"
+}
+# _want_reason LABEL REASON: stdout is one JSON object naming REASON, and stderr carries it.
+_want_reason() {
+  if jq -es --arg r "$2" 'length == 1 and .[0].init == "failed" and .[0].init_reason == $r' "$T/drive.out" >/dev/null \
+     && grep -qF -- "$2" "$T/drive.err" && ! grep -q $'\e' "$T/drive.err"; then
+    pass "O7 $1: $2"
+  else fail "O7 $1 (want: $2): $(cat -v "$T/drive.out" "$T/drive.err")"; fi
+}
+# The probe's and init's real shapes: closing lines after the refusal, a warning before it.
+_drive_step probe \
+  $'PASS  [1] floor: egress\nFAIL  [2] floor: sudo-grants — agent holds a\e[31m chown grant\n=== Floor: 1 passed, 1 failed (of 2) ===\n\nFAIL: floor: sudo-grants' \
+  $'[rip-cage] The image does not meet the containment floor. Refusing to start the agent shell.\n[rip-cage] Fix the Dockerfile that built this image and rebuild; there is no way to skip this check (ADR-031 D5b).'
+_want_reason "floor probe" 'FAIL  [2] floor: sudo-grants — agent holds a[31m chown grant'
+HOOK_ERR='[rip-cage] ERROR: init hook 80-guard refused the boot (exit 100). Fix what it names, or remove the hook from the image, and rebuild.'
+WARN='[rip-cage] WARNING: init hook 10-a failed (exit 1) — cage continues without it.'
+_drive_step init '[rip-cage] init hook 80-guard: running...' "${WARN}"$'\n[guard] no policy file\n'"${HOOK_ERR}"
+_want_reason "init hook refusal" "$HOOK_ERR"
+if grep -qF '[guard] no policy file' "$T/drive.err"; then pass "O7 init hook refusal: the hook's own line reaches stderr"
+else fail "O7 init hook refusal: stderr: $(cat -v "$T/drive.err")"; fi
+_drive_step init "" "$WARN"
+if jq -e '.init_reason == "init failed (exit 1) and printed no reason"' "$T/drive.out" >/dev/null; then
+  pass "O7 init: a silent failure is not blamed on an earlier warning"
+else fail "O7 init, silent: $(cat "$T/drive.out")"; fi
+for step in sysctl covers cage-env agent-env launch; do
+  _drive_step "$step" "some stdout" $'a first line\nERROR: refused by '"$step"
+  _want_reason "$step" "ERROR: refused by $step"
+done
 
 echo "=== test-own-dir.sh: ${FAILURES} failure(s) ==="
 [ "$FAILURES" -eq 0 ]
