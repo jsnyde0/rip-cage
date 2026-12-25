@@ -861,16 +861,39 @@ def listable(d):
     """glob reads an unlistable dir as empty, hiding the library dirs its files name."""
     try:
         os.listdir(d)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         pass
     except OSError as e:
         why = d + ": cannot be read (" + e.strerror + ")"
         if why not in bad:
             bad.append(why)
 
+def include_dirs(d):
+    """The dirs an include's dir pattern names (rip-cage-pzsz). A dir a wildcard is
+    matched in must be listable, and not agent's to add a matching dir to."""
+    dirs = ["/"]
+    for comp in d.split("/"):
+        if not glob.has_magic(comp):
+            dirs = [os.path.join(p, comp) for p in dirs]
+            continue
+        for p in dirs:
+            listable(p)
+            _, err = reach(p)
+            if err and not isinstance(err, Missing):
+                bad.append(p + ": " + err)
+        dirs = [m for p in dirs for m in sorted(glob.glob(os.path.join(glob.escape(p), comp)))]
+    return dirs
+
 def ld_conf(conf, read):
     """Add to roots the config, its include dirs and the library dirs it names."""
-    if conf in read or not os.path.exists(conf):
+    if conf in read:
+        return
+    try:
+        os.stat(conf)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except OSError as e:
+        bad.append(conf + ": cannot be read (" + e.strerror + ")")
         return
     read.add(conf)
     roots.append(conf)
@@ -880,10 +903,11 @@ def ld_conf(conf, read):
         if words[0] == "include":
             for pat in words[1:]:
                 pat = os.path.join(os.path.dirname(conf), pat)
-                roots.append(os.path.dirname(pat))
-                listable(os.path.dirname(pat))
-                for f in sorted(glob.glob(pat)):
-                    ld_conf(f, read)
+                for d in include_dirs(os.path.dirname(pat)):
+                    roots.append(d)
+                    listable(d)
+                    for f in sorted(glob.glob(os.path.join(glob.escape(d), os.path.basename(pat)))):
+                        ld_conf(f, read)
         else:
             for d in re.split("[:,]+", ":".join(words)):
                 if d.startswith("/"):
