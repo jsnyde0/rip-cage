@@ -794,10 +794,52 @@ plant /fixtures/owner/bin/door; only owner-paths "/fixtures/owner/bin/door: is w
 mk_trees; run_reach --bind "$C/fixtures" /fixtures
 t_fail "exec-reach python" "/fixtures is writable by agent"; t_pass "exec-reach rip-cage-lib"
 
-# ld.so.preload: present at all fails, and its targets are walked
-mk_trees; : > "$C/etc/ld.so.preload"; run_reach; only loader "/etc/ld.so.preload: exists"
+# ld.so.preload: it and its targets are walked; a root-owned one naming none
+# passes (human ruling 2026-12-25, rip-cage-g917; it failed for existing before)
+mk_trees; : > "$C/etc/ld.so.preload"; run_reach
+for c in $CLASSES; do t_pass "exec-reach $c"; done
 mk_trees; printf '/workspace/plant\n' > "$C/etc/ld.so.preload"; run_reach
 t_fail "exec-reach loader" "/workspace is writable by agent"
+# a root-owned file whose libraries are root-owned passes (rip-cage-g917), over
+# a link on the way and with either separator the loader takes. The stub root's own
+# programs load the file too, so the libraries are copies of a real one; where one
+# cannot load, ld.so's complaint fails every tree line, and only loader is judged.
+RLIB=$(ldd /usr/bin/bash | awk '$2 == "=>" && $3 ~ /^\// { print $3; exit }')
+[ -f "$RLIB" ] || fail "no shared library to copy from ldd /usr/bin/bash"
+preload() {
+  mk_trees; printf '%s\n' "$1" > "$C/etc/ld.so.preload"
+  cp -L "$RLIB" "$C/fixtures/lib/sub/libx.so"; cp -L "$RLIB" "$C/fixtures/confdir/liby.so"
+  cp -L "$RLIB" "$C/workspace/plant"; mkdir "$C/fixtures/shared"
+}
+preload "# jemalloc"$'\n'"/fixtures/lib/sub/libx.so:/fixtures/confdir/liby.so"; run_reach
+for c in $CLASSES; do t_pass "exec-reach $c"; done
+t_rc 0 "a root-owned preload"
+preload /fixtures/lib/link.so; ln -s sub/libx.so "$C/fixtures/lib/link.so"; run_reach
+t_pass "exec-reach loader"
+# each way it is not all root's fails
+PL="/etc/ld.so.preload: "
+preload /fixtures/lib/sub/libx.so; run_reach --bind "$C/workspace/plant" /fixtures/lib/sub/libx.so
+t_fail "exec-reach loader" "${PL}names /fixtures/lib/sub/libx.so: /fixtures/lib/sub/libx.so is writable by agent"
+preload /fixtures/shared/a.so; cp -L "$RLIB" "$C/workspace/plantdir/a.so"
+run_reach --bind "$C/workspace/plantdir" /fixtures/shared
+only loader "${PL}names /fixtures/shared/a.so: /fixtures/shared is writable by agent"
+preload "/fixtures/confdir/liby.so /fixtures/confdir/link.so"
+ln -s /workspace/plant "$C/fixtures/confdir/link.so"; run_reach
+t_fail "exec-reach loader" "${PL}names /fixtures/confdir/link.so: /workspace is writable by agent"
+preload /fixtures/lib/none.so; run_reach
+t_fail "exec-reach loader" "${PL}names /fixtures/lib/none.so: /fixtures/lib/none.so does not exist"
+preload /fixtures/confdir/gone.so; ln -s /fixtures/nothing "$C/fixtures/confdir/gone.so"; run_reach
+t_fail "exec-reach loader" "${PL}names /fixtures/confdir/gone.so: /fixtures/nothing does not exist"
+preload libx.so; run_reach
+t_fail "exec-reach loader" "${PL}names libx.so, which is not an absolute path"
+# the host's root is a third uid here: neither root nor agent
+preload /fixtures/shared/b.so; : > "$C/fixtures/shared/b.so"
+run_reach --ro-bind "$RLIB" /fixtures/shared/b.so
+only loader "${PL}names /fixtures/shared/b.so: /fixtures/shared/b.so is not owned by root"
+preload ""; : > "$C/workspace/plant"; run_reach --bind "$C/workspace/plant" /etc/ld.so.preload
+only loader "${PL}/etc/ld.so.preload is writable by agent"
+preload ""; chmod 000 "$C/etc/ld.so.preload"; run_reach; chmod 644 "$C/etc/ld.so.preload"
+only loader "/etc/ld.so.preload: cannot be read"
 # a config that names a dir agent can create
 mk_trees; printf '/workspace/notyet\n' > "$C/etc/ld.so.conf.d/x.conf"; run_reach
 only loader "/workspace is writable by agent"
@@ -817,6 +859,18 @@ only owner-paths "/fixtures/owner/bin/link: /workspace is writable by agent"
 # a declared path that is not there is named; a user with no paths passes
 mk_trees; users '[{"name":"owner","paths":["/fixtures/owner/none"]}]'; run_reach
 t_pass "exec-reach owner-paths" "not present: /fixtures/owner/none"
+# ... and warned about, every one of them, without changing the verdict (rip-cage-g917)
+W="WARNING floor: exec-reach owner-paths — "
+t_has "${W}/fixtures/owner/none does not exist" "a missing users[].paths entry warns"
+t_rc 0 "a missing users[].paths entry"
+mk_trees; users '[{"name":"owner","paths":["/fixtures/n1","/fixtures/n2","/fixtures/n3","/fixtures/n4","/fixtures/owner"]}]'
+run_reach --bind "$C/workspace/plant" /fixtures/owner/bin/door
+for n in 1 2 3 4; do t_has "${W}/fixtures/n${n} does not exist" "missing entry ${n} of 4 warns beside a failure"; done
+only owner-paths "/fixtures/owner/bin/door: is writable by agent"
+# no warning for a path that is there, a dangling link inside it, or python's absent zip
+mk_trees; ln -s /fixtures/nothing "$C/fixtures/owner/bin/dangling"; run_reach
+if grep -q '^WARNING' <<<"$OUT"; then fail "a present users[].paths entry warned: $(grep '^WARNING' <<<"$OUT")"
+else pass "a present users[].paths entry prints no WARNING"; fi
 mk_trees; users '[{"name":"owner"}]'; run_reach
 t_pass "exec-reach owner-paths" "0 tree(s)"
 # an interpreter that will not name its sys.path is not a pass
