@@ -19,12 +19,20 @@
 #       or a second one for a row naming one, is a DUP; a D5 projection mount no
 #       `default <bead>` row names is a KIND error. A2c checks the full scenario
 #       holds each optional branch, so it cannot go vacuous
-#   A3  fixture honesty: every ${HOME}/... path cli/ names in code has a fixture
-#       line in test-up-run-args-e2e.sh's populated HOME, or an EXEMPT reason
-#       (tests/lib/home-fixture-check.py)
+#   A3  fixture honesty: every host condition cli/ names in code (a ${HOME}, ~ or
+#       $XDG_* path, an absolute path in a file test, a git config key) has a
+#       fixture line in test-up-run-args-e2e.sh's populated HOME, or an EXEMPT
+#       reason; and every place cli/ appends a launch argument is named by a
+#       row, whatever condition guards it (tests/lib/home-fixture-check.py)
 #   A4  negative controls: A3 goes red on a synthetic cli/ naming an unplanted
 #       path; A1 goes red on a synthetic relabelled D5 row (the six mutation
 #       runs on the real tree are recorded on the bead)
+#   A5  every mount a floor row names comes from the host path the row is about
+#       (rip-cage-yw9a): a git piece from the same path in the mounted repo, a
+#       hidden repo and a protected file from rc's empty placeholders. Read off
+#       the live argvs, and off the cover functions over a repo that lights
+#       every floor .git row (linked worktree, submodule, config.worktree)
+#   A6  negative controls for A3's wider conditions and for A5
 #
 # Host-only; needs uv and the fake docker+msb the e2e test already uses.
 
@@ -82,7 +90,7 @@ else
 fi
 
 echo "=== A3: the populated-HOME fixture plants every host path cli/ tests ==="
-run_py "$HOMECHECK" --cli "${REPO_ROOT}/cli" --fixture "$E2E"
+run_py "$HOMECHECK" --cli "${REPO_ROOT}/cli" --fixture "$E2E" --list "$LIST"
 if [[ "$EX" -eq 0 ]]; then pass "A3 ${OUT##*$'\n'}"; else fail "A3 (ex=${EX})" "$OUT"; fi
 
 echo "=== A4: negative controls ==="
@@ -100,6 +108,63 @@ if [[ "$EX" -eq 0 ]]; then pass "A4b a comment naming a path is not code"; else 
   '| `-v /home/agent/.rc-context/skills:ro` | mechanic | - | relabelled |'; printf '\n%s\n' '## Next'; } > "$T/relabel.md"
 run_py "$MATCH" --list "$T/relabel.md"
 if [[ "$EX" -ne 0 && "$OUT" == *"LIST-ERROR"*"/home/agent/.rc-context/skills"*"default"* ]]; then pass "A4c a D5 projection path labelled mechanic with a '-' D5 cell is refused"; else fail "A4c (ex=${EX})" "$OUT"; fi
+
+echo "=== A5: each floor mount comes from the host path its row is about ==="
+# The e2e scrub writes the fixture HOME as <TEST_HOME>.
+_src_args=(--list "$LIST" --root "<TEST_HOME>/workspace=/workspace"
+  --hidden-src "<TEST_HOME>/.cache/rc/hidden-repo" --cover-src "<TEST_HOME>/.cache/rc/protected-cover.empty")
+_need=('--need-row=-v hidden:*:ro' '--need-row=--mount-file /*/{protected}:ro' '--need-row=-v [=/]*/.git/hooks:ro')
+for _d in empty-home populated-home full dry-run; do
+  if [[ "$_d" == full || "$_d" == dry-run ]]; then
+    run_py "$HOMECHECK" "${_src_args[@]}" --sources "$T/dump/${_d}.argv" "${_need[@]}"
+  else
+    run_py "$HOMECHECK" "${_src_args[@]}" --sources "$T/dump/${_d}.argv"
+  fi
+  if [[ "$EX" -eq 0 ]]; then pass "A5a ${_d}: ${OUT##*$'\n'}"; else fail "A5a ${_d} (ex=${EX})" "$OUT"; fi
+done
+# A repo with every git piece rc covers, laid out by hand.
+S="$T/src"
+for _g in "$S/.git" "$S/.git/modules/sub"; do
+  mkdir -p "$_g/objects" "$_g/info" "$_g/hooks" "$_g/worktrees/wt"
+  printf '[extensions]\n\tworktreeConfig = true\n' > "$_g/config"
+  echo "ref: refs/heads/main" > "$_g/HEAD"
+  echo "." > "$_g/commondir"; echo "../.." > "$_g/worktrees/wt/commondir"
+  : > "$_g/config.worktree"; : > "$_g/worktrees/wt/config.worktree"
+done
+mkdir -p "$S/sub"; echo "gitdir: ../.git/modules/sub" > "$S/sub/.git"
+printf 'mounts:\n  - "%s:/workspace"\n' "$S" > "$T/covers.yaml"
+_covers() (
+  # shellcheck source=/dev/null
+  source "${REPO_ROOT}/cli/lib/protected_paths.sh"
+  _git_exec_covers "$T/covers.yaml" "$(printf '%s\t/workspace\trw' "$S")" "" \
+    && _git_exec_ro_covers "$S/.git" /workspace/.git-main
+)
+_covers > "$T/covers.argv" 2>"$T/covers.err"
+_ex=$?
+run_py "$HOMECHECK" --list "$LIST" --sources "$T/covers.argv" --need-git-rows --root "$S=/workspace" --root "$S/.git=/workspace/.git-main"
+if [[ "$_ex" -eq 0 && "$EX" -eq 0 ]]; then pass "A5b cover functions: ${OUT##*$'\n'}"; else fail "A5b (covers ex=${_ex}, check ex=${EX})" "$OUT $(cat "$T/covers.err")"; fi
+
+echo "=== A6: negative controls for the wider conditions and the sources ==="
+# want_named ID NEEDLE LINE -- a cli/ holding LINE goes red naming NEEDLE.
+want_named() {
+  printf '%s\n' "$3" > "$T/cli/a.sh"
+  run_py "$HOMECHECK" --cli "$T/cli" --fixture "$E2E" --list "$LIST"
+  if [[ "$EX" -ne 0 && "$OUT" == *"$2"* ]]; then pass "$1 is named: $2"; else fail "$1 (ex=${EX}, want '$2')" "$OUT"; fi
+}
+# shellcheck disable=SC2016  # literal text of a synthetic cli/ file
+{
+  _row='_UP_RUN_ARGS+=(-e "GIT_AUTHOR_NAME=x")'   # a named argument, so only its condition can be red
+  want_named "A6a an XDG_CONFIG_HOME file test" 'NO-FIXTURE-LINE ${HOME}/.config/zz-tool/on' '[[ -f "${XDG_CONFIG_HOME:-${HOME}/.config}/zz-tool/on" ]] && '"$_row"
+  want_named "A6b a git config key" 'NO-FIXTURE-LINE git config user.signingkey' '_k=$(git config --get user.signingkey 2>/dev/null) && '"$_row"
+  want_named "A6c an /etc file test" 'NO-FIXTURE-LINE /etc/zz-host' '[[ -r /etc/zz-host ]] && '"$_row"
+  want_named "A6d a ~ path" 'NO-FIXTURE-LINE ${HOME}/.zz-tilde' '[[ -e ~/.zz-tilde ]] && '"$_row"
+  want_named "A6e an argument behind an env variable" 'UNNAMED-ARG -e ZZ_NEW=1' '[[ -n "${ZZ:-}" ]] && _UP_RUN_ARGS+=(-e "ZZ_NEW=1")'
+  want_named "A6f an argument behind a workspace file" 'UNNAMED-ARG -v /home/agent/.zz:ro' '[[ -f "${_path}/.zz" ]] && _UP_RUN_ARGS+=(-v "${_path}/.zz:/home/agent/.zz:ro")'
+  want_named "A6g an all-variable argument" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS+=("${_zz[@]}")' '_UP_RUN_ARGS+=("${_zz[@]}")'
+}
+sed -e 's|^<TEST_HOME>/workspace/.git/hooks:|<TEST_HOME>/.zz-hooks:|' "$T/dump/full.argv" > "$T/moved.argv"
+run_py "$HOMECHECK" "${_src_args[@]}" --sources "$T/moved.argv"
+if [[ "$EX" -ne 0 && "$OUT" == *"FLOOR-SOURCE -v /workspace/.git/hooks:ro"*"<TEST_HOME>/.zz-hooks"* ]]; then pass "A6h a floor row fed from another host path is named"; else fail "A6h (ex=${EX})" "$OUT"; fi
 
 echo ""
 echo "--- Results: ${FAILURES} failure(s) ---"
