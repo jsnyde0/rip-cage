@@ -268,7 +268,7 @@ for u in root svc; do
 done
 aexec /bin/cat /tmp/PLANT-HIT >"$WORK/plant-hit.mutant" 2>/dev/null
 for u in root svc; do
-  if foreign_hits "$WORK/plant-hit.mutant" | grep -q " getent u7-mutant-${u}\$"; then
+  if grep -q " getent u7-mutant-${u}\$" <<<"$(foreign_hits "$WORK/plant-hit.mutant")"; then
     pass "U7: a bare name run as ${u} is caught"
   else fail "U7: a bare name run as ${u} left no foreign marker, so the check is blind to it"; fi
 done
