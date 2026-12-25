@@ -885,6 +885,32 @@ only loader "/etc/ld.so.conf.d: cannot be read"
 mk_trees; mkdir "$C/fixtures/incdir"; printf 'include /fixtures/incdir/*.conf\n' > "$C/etc/ld.so.conf"
 chmod 000 "$C/fixtures/incdir"; run_reach; chmod 755 "$C/fixtures/incdir"
 only loader "/fixtures/incdir: cannot be read"
+# an include whose dir part has a wildcard is expanded (rip-cage-pzsz): each
+# matched file is walked, and what could hide or add a match is not a pass
+mk_inc() {
+  mk_trees; mkdir -p "$C/fixtures/inc/a" "$C/fixtures/inc/b" "$C/fixtures/incdir"
+  : > "$C/fixtures/incdir/libz.so"
+  printf 'include /fixtures/inc/*/x.conf\n' > "$C/etc/ld.so.conf"
+  printf '/fixtures/incdir\n' > "$C/fixtures/inc/b/x.conf"
+}
+mk_inc; run_reach
+t_pass "exec-reach loader" "no agent-controlled node"
+mk_inc; run_reach --bind "$C/workspace/plant" /fixtures/incdir/libz.so
+only loader "/fixtures/incdir/libz.so: is writable by agent"
+mk_inc; run_reach --bind "$C/workspace/plantdir" /fixtures/inc/a
+only loader "/fixtures/inc/a is writable by agent"
+mk_inc; mkdir "$C/workspace/plantdir/c"; run_reach --bind "$C/workspace/plantdir" /fixtures/inc
+only loader "/fixtures/inc: /fixtures/inc is writable by agent"
+for d in inc inc/b; do
+  mk_inc; chmod 000 "$C/fixtures/$d"; run_reach; chmod 755 "$C/fixtures/$d"
+  only loader "/fixtures/$d: cannot be read"
+done
+mk_inc; chmod 000 "$C/fixtures/inc/b/x.conf"; run_reach; chmod 644 "$C/fixtures/inc/b/x.conf"
+only loader "/fixtures/inc/b/x.conf: cannot be read"
+# list but not enter: the match is seen and cannot be opened
+mk_inc; printf 'include /fixtures/inc/*/*.conf\n' > "$C/etc/ld.so.conf"
+chmod 444 "$C/fixtures/inc/b"; run_reach; chmod 755 "$C/fixtures/inc/b"
+only loader "/fixtures/inc/b/x.conf: cannot be read"
 mk_trees; chmod 000 "$C/etc/ld.so.conf"; run_reach; chmod 644 "$C/etc/ld.so.conf"
 only loader "/etc/ld.so.conf: cannot be read"
 mk_trees; printf '#!/bin/sh\necho "find: boom" >&2\nexit 1\n' > "$C/stubs/find"; chmod +x "$C/stubs/find"
