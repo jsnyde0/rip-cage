@@ -1222,6 +1222,16 @@ if grep -q 'allow_risky' <<<"$t60b_out"; then
 else
   pass "60f: the refusal prints no retired-schema override key"
 fi
+# 60g (rip-cage-gld4): the retired --allow-risky-mount flag (rip-cage-myx8) is
+# named nowhere an operator reads: not in rc or cli/ (hints, help, parser), not
+# in the reference docs. 60f reads one refusal, and only the underscore form.
+t60g_hits=$(grep -rnF -e 'allow-risky-mount' "${REPO_ROOT}/rc" "${REPO_ROOT}/cli" "${REPO_ROOT}/docs/reference" 2>&1)
+t60g_rc=$?
+if [[ "$t60g_rc" -eq 1 && -z "$t60g_hits" ]]; then
+  pass "60g: rc, cli/ and docs/reference/ name no --allow-risky-mount"
+else
+  fail "60g: the retired --allow-risky-mount flag is back, or the scan could not read its trees (grep exit ${t60g_rc}): ${t60g_hits}"
+fi
 
 # --- (d) an unreadable protected-paths list refuses, with no msb spawned ---
 # The fail-CLOSED direction is the whole point: the retired pre-flight failed

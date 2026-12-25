@@ -56,7 +56,11 @@ for bad in '{"owned_dirs":{"user":"agent","path":"/home/agent/x"}}' \
            '{"owned_dirs":[{"user":"agent","path":"/home/agent"}]}' \
            '{"owned_dirs":[{"user":"agent","path":"/srv/x"}]}' \
            '{"owned_dirs":[{"user":"agent","path":"/home/agent/x","recursive":"yes"}]}' \
-           '{"owned_dirs":[{"user":"agent","path":"/home/agent/x","mode":7}]}'; do
+           '{"owned_dirs":[{"user":"agent","path":"/home/agent/x","mode":7}]}' \
+           '{"owned_dirs":[{"user":"bad name","path":"/home/agent/x"}]}' \
+           '{"owned_dirs":[{"user":"-agent","path":"/home/agent/x"}]}' \
+           '{"owned_dirs":[{"user":"agent\n","path":"/home/agent/x"}]}' \
+           '{"owned_dirs":[{"user":"","path":"/home/agent/x"}]}'; do
   rm -f "$T/keep.json"; cp "$B" "$T/keep.json"
   rc=$(_m "$bad")
   if [[ "$rc" != 0 ]] && grep -q 'owned_dirs' "$T/merge.err" && cmp -s "$B" "$T/keep.json"; then

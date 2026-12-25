@@ -2,8 +2,7 @@
 # D12 composable-seam). See ADR-014 D2 for the non-interactive rationale.
 # NOTE (post-msb-cutover): per-cage ssh.allowed_hosts host-key scoping is
 # RETIRED (ADR-029 D3 / ADR-022 D6 — cli/lib/config.sh loud-rejects the field).
-# The filtered user-path known_hosts mount (~/.cache/rip-cage/<cname>/known_hosts)
-# no longer exists, so UserKnownHostsFile is single-file now: only the
+# No per-cage known_hosts is mounted, so UserKnownHostsFile is single-file: only the
 # image-baked system-path github.com floor (/etc/ssh/ssh_known_hosts) is
 # load-bearing. Git authenticates over HTTPS + msb --secret; this config
 # only pins the host key for any ssh composed on top.
