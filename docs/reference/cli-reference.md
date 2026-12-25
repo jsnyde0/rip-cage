@@ -86,7 +86,7 @@ With a multiplexer that supports sessions, `--new` skips the picker and creates 
 
 ### `rc up --output json` — why a boot failed
 
-`init` is `"failed"` when a step between the VM's start and the end of init fails; `rc` then stops the cage. When the step that hands `owned_dirs[]` folders to their users refused, `init_reason` carries its refusal, with how to recover. Other failing steps add no `init_reason`; read stderr, or run `rc up` without `--output json`.
+`init` is `"failed"` when a step between the VM's start and the end of init fails; `rc` then stops the cage. `init_reason` carries the last refusal line of the step that failed (for the floor probe, its last `FAIL` line), or, when the step printed none, its name and exit code. The rest of what the step said is on stderr.
 
 ### `rc up --dry-run --output json` — the device count
 

@@ -2579,6 +2579,35 @@ _up_start_container() {
 }
 
 
+# _up_set_init_reason WHAT STATUS TEXT (rip-cage-ud0t) — why a boot step failed,
+# for the JSON: the last line of TEXT (already sanitized) that is neither blank
+# nor one of init's warnings, which never stop a boot.
+# Globals written: _UP_INIT_REASON
+_up_set_init_reason() {
+  local _line
+  _UP_INIT_REASON=""
+  while IFS= read -r _line; do
+    [[ -z "${_line//[[:space:]]/}" || "$_line" == "[rip-cage] WARNING:"* ]] || _UP_INIT_REASON="$_line"
+  done <<<"$3"
+  [[ -n "$_UP_INIT_REASON" ]] || _UP_INIT_REASON="$1 failed (exit $2) and printed no reason"
+}
+
+# _up_boot_step [-q] WHAT CMD [ARGS...] (rip-cage-ud0t) — run one boot step with
+# its stdout dropped and its stderr on rc's stderr, filtered (it can carry names
+# the agent chose); -q keeps a step that succeeds silent. A failure sets
+# _UP_INIT_REASON. Returns CMD's status.
+_up_boot_step() {
+  local _quiet="" _what _err _rc=0
+  if [[ "$1" == "-q" ]]; then _quiet=1; shift; fi
+  _what="$1"; shift
+  _err=$("$@" 2>&1 >/dev/null) || _rc=$?
+  _err=$(printf '%s' "$_err" | _rc_sanitize_stream)
+  if [[ -n "$_err" && ( -z "$_quiet" || "$_rc" -ne 0 ) ]]; then printf '%s\n' "$_err" >&2; fi
+  [[ "$_rc" -eq 0 ]] || _up_set_init_reason "$_what" "$_rc" "$_err"
+  return "$_rc"
+}
+
+
 # _up_init_container — run the in-guest init script (rip-cage-rj68, S6 —
 # REWRITTEN onto msb; was `docker exec`). This is the SAME script
 # (cage/init/init-rip-cage.sh, baked at /usr/local/bin/init-rip-cage.sh)
@@ -2592,7 +2621,8 @@ _up_start_container() {
 #
 # Globals read:    OUTPUT_FORMAT
 # Globals written: _UP_INIT_OK (set to "true" or "false"); _UP_INIT_REASON
-#   (why it failed, for the JSON; only own-dir sets it, else empty)
+#   (the failing step's last refusal line, for the JSON; text mode streams init,
+#   the covers and the launcher, and leaves it empty for them)
 # Parameter: $1 name — container name
 _up_init_container() {
   local _name="$1"
@@ -2603,7 +2633,7 @@ _up_init_container() {
   # such as a setuid or root one. msb's guest kernel boots with 0 and each
   # resume is a fresh kernel, so this runs on every create and resume; a failure
   # stops init (fail closed). The floor probe reads the value back.
-  if ! _msb_exec_root "$_name" -- /usr/sbin/sysctl -w fs.protected_hardlinks=1 >/dev/null; then
+  if ! _up_boot_step "setting fs.protected_hardlinks=1" _msb_exec_root "$_name" -- /usr/sbin/sysctl -w fs.protected_hardlinks=1; then
     echo "Error: could not set fs.protected_hardlinks=1 as guest root. Refusing to run init." >&2
     _UP_INIT_OK=false; return 0
   fi
@@ -2615,9 +2645,9 @@ _up_init_container() {
   # from msb's sandbox environment, which env -i would strip.
   local _cage_env_text
   if ! _cage_env_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-cage-env.sh" 2>/dev/null) \
-     || ! _msb_exec_root "$_name" --keep-env -- /bin/bash -c "$_cage_env_text" rc-cage-env; then
+     || ! _up_boot_step "writing cage-env" _msb_exec_root "$_name" --keep-env -- /bin/bash -c "$_cage_env_text" rc-cage-env; then
     echo "Error: could not write /etc/rip-cage/cage-env as guest root (share/rip-cage/guest-cage-env.sh). Refusing to run init." >&2
-    _UP_INIT_OK=false; return 0
+    : "${_UP_INIT_REASON:=cannot read share/rip-cage/guest-cage-env.sh. Reinstall rc.}"; _UP_INIT_OK=false; return 0
   fi
   # agent-env as guest root (rip-cage-sk79.5.6, sk79 D1): the sandbox
   # environment, root:agent 0440, for agent shells that start without it (a
@@ -2626,9 +2656,9 @@ _up_init_container() {
   local _agent_env_text
   if ! _agent_env_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-agent-env.py" 2>/dev/null) \
      || [[ -z "$_agent_env_text" ]] \
-     || ! _msb_exec_root "$_name" --keep-env -- /usr/bin/python3 -I -c "$_agent_env_text"; then
+     || ! _up_boot_step "writing agent-env" _msb_exec_root "$_name" --keep-env -- /usr/bin/python3 -I -c "$_agent_env_text"; then
     echo "Error: could not write /etc/rip-cage/agent-env as guest root (share/rip-cage/guest-agent-env.py). Refusing to run init." >&2
-    _UP_INIT_OK=false; return 0
+    : "${_UP_INIT_REASON:=cannot read share/rip-cage/guest-agent-env.py. Reinstall rc.}"; _UP_INIT_OK=false; return 0
   fi
   # rip-cage-sk79.3 (sk79 D3): the floor probe as agent, then own-dir as guest
   # root, then init. own-dir hands each owned_dirs[] folder of the baked boot
@@ -2637,18 +2667,20 @@ _up_init_container() {
   # failing stops the cage before init (fail closed). Init still runs the probe
   # as its own first act.
   # Quiet on success: init prints the probe's PASS lines moments later.
-  local _probe_out
-  if ! _probe_out=$(_msb_exec "$_name" -- /bin/bash /usr/local/lib/rip-cage/floor-probe.sh 2>&1); then
-    if [[ "$OUTPUT_FORMAT" != "json" ]]; then
-      printf '%s\n' "$_probe_out" | grep -v '^PASS ' | _rc_sanitize_stream >&2
-    fi
+  local _probe_out _probe_rc=0
+  _probe_out=$(_msb_exec "$_name" -- /bin/bash /usr/local/lib/rip-cage/floor-probe.sh 2>&1) || _probe_rc=$?
+  if [[ "$_probe_rc" -ne 0 ]]; then
+    _probe_out=$(printf '%s\n' "$_probe_out" | _rc_sanitize_stream | grep -v '^PASS ' || true)
+    printf '%s\n' "$_probe_out" >&2
+    # The reason is the last FAIL line with its detail: the probe's closing lines name no check.
+    _up_set_init_reason "the floor probe" "$_probe_rc" "$(grep '^FAIL  \[' <<<"$_probe_out" || printf '%s' "$_probe_out")"
     echo "Error: the containment floor probe failed in the cage (lines above name each FAIL). Refusing to hand over folders or run init (ADR-031 D5b, fail closed)." >&2
     _UP_INIT_OK=false; return 0
   fi
   _up_apply_owned_dirs "$_name" || { _UP_INIT_OK=false; return 0; }
   log "Running init script..."
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    _msb_exec "$_name" -- /bin/bash /usr/local/bin/init-rip-cage.sh >/dev/null 2>&1 || _UP_INIT_OK=false
+    _up_boot_step -q "init" _msb_exec "$_name" -- /bin/bash /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false
   else
     _rc_exec_sanitized _msb_exec "$_name" -- /bin/bash /usr/local/bin/init-rip-cage.sh || _UP_INIT_OK=false   # guest output, filtered (rip-cage-zpvb)
   fi
@@ -2662,11 +2694,12 @@ _up_init_container() {
   local _launch_text _launch_rc=0
   if ! _launch_text=$(cat "${SCRIPT_DIR}/share/rip-cage/guest-launch-declared.py" 2>/dev/null) \
      || [[ -z "$_launch_text" ]]; then
-    echo "Error: cannot read ${SCRIPT_DIR}/share/rip-cage/guest-launch-declared.py, the launcher for declared-user entries. Reinstall rc." >&2
+    _UP_INIT_REASON="cannot read ${SCRIPT_DIR}/share/rip-cage/guest-launch-declared.py, the launcher for declared-user entries. Reinstall rc."
+    echo "Error: ${_UP_INIT_REASON}" >&2
     _UP_INIT_OK=false; return 0
   fi
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    _msb_exec_root "$_name" --keep-env -- /usr/bin/python3 -I -c "$_launch_text" >/dev/null 2>&1 || _launch_rc=$?
+    _up_boot_step -q "starting the declared-user entries" _msb_exec_root "$_name" --keep-env -- /usr/bin/python3 -I -c "$_launch_text" || _launch_rc=$?
   else
     _rc_exec_sanitized _msb_exec_root "$_name" --keep-env -- /usr/bin/python3 -I -c "$_launch_text" || _launch_rc=$?
   fi
@@ -2689,17 +2722,14 @@ _up_init_container() {
 # in the JSON (rip-cage-5d3q), and leaves out the skip lines before it.
 # Globals read: SCRIPT_DIR    Globals written: _UP_INIT_REASON
 _up_apply_owned_dirs() {
-  local _name="$1" _script="${SCRIPT_DIR}/share/rip-cage/guest-own-dir.py" _text _err _rc=0
+  local _name="$1" _script="${SCRIPT_DIR}/share/rip-cage/guest-own-dir.py" _text _rc=0
   if ! _text=$(cat "$_script" 2>/dev/null) || [[ -z "$_text" ]]; then
-    echo "Error: cannot read ${_script}, own-dir (hands declared folders to their users). Refusing to run init. Reinstall rc." >&2
+    _UP_INIT_REASON="cannot read ${_script}, own-dir (hands declared folders to their users). Refusing to run init. Reinstall rc."
+    echo "Error: ${_UP_INIT_REASON}" >&2
     return 1
   fi
-  _err=$(_msb_exec_root "$_name" -- /usr/bin/python3 -I -c "$_text" 2>&1 >/dev/null) || _rc=$?
-  _err=$(printf '%s' "$_err" | _rc_sanitize_stream)
-  [[ -z "$_err" ]] || printf '%s\n' "$_err" >&2
+  _up_boot_step "own-dir" _msb_exec_root "$_name" -- /usr/bin/python3 -I -c "$_text" || _rc=$?
   if [[ "$_rc" -ne 0 ]]; then
-    _UP_INIT_REASON="${_err##*$'\n'}"
-    [[ -n "$_UP_INIT_REASON" ]] || _UP_INIT_REASON="own-dir failed (exit ${_rc}) and printed nothing"
     echo "Error: own-dir refused or failed (exit ${_rc}) handing the boot descriptor's owned_dirs to their users; the line above names the entry. Refusing to run init (fail closed)." >&2
     return 1
   fi
@@ -2721,14 +2751,15 @@ _up_apply_guest_file_covers() {
   local _name="$1" _script="${SCRIPT_DIR}/share/rip-cage/guest-file-covers.sh" _text _rc=0
   local -a _targets=(${_UP_GUEST_FILE_COVERS[@]+"${_UP_GUEST_FILE_COVERS[@]}"})
   if ! _text=$(cat "$_script" 2>/dev/null) || [[ -z "$_text" ]]; then
-    echo "Error: cannot read ${_script}, the in-guest cover for protected files inside read-only mounts. Refusing to run init (ADR-031 D2, fail closed). Reinstall rc." >&2
+    _UP_INIT_REASON="cannot read ${_script}, the in-guest cover for protected files inside read-only mounts. Refusing to run init (ADR-031 D2, fail closed). Reinstall rc."
+    echo "Error: ${_UP_INIT_REASON}" >&2
     return 1
   fi
   if [[ ${#_targets[@]} -gt 0 ]]; then
     log "Covering ${#_targets[@]} protected file(s) inside read-only mounts (in-guest; msb cannot, rip-cage-849o)..."
   fi
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    _msb_exec_root "$_name" -- /bin/bash -c "$_text" rc-cover ${_targets[@]+"${_targets[@]}"} >/dev/null 2>&1 || _rc=$?
+    _up_boot_step -q "covering protected files" _msb_exec_root "$_name" -- /bin/bash -c "$_text" rc-cover ${_targets[@]+"${_targets[@]}"} || _rc=$?
   else
     _msb_exec_root "$_name" -- /bin/bash -c "$_text" rc-cover ${_targets[@]+"${_targets[@]}"} || _rc=$?
   fi
