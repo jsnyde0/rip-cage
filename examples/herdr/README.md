@@ -24,15 +24,14 @@ Here herdr and the agents are the same user, so any agent can drive or stop herd
 ## Version
 
 The snippet pins **herdr v0.9.0**, sha256-checked per architecture. dotpi's seat
-tooling needs herdr 0.8.2 or later; 0.9.0 is the release rip-cage has proven in
-a cage (2026-09-29): socket-API drive, the boot hook's integration install, and
+tooling needs herdr 0.8.2 or later. The last release proven by hand in a cage is
+0.9.0 (2026-09-29): socket-API drive, the boot hook's integration install, and
 attach. One change from 0.7.x you can see: a headless pane now starts 120x40
 instead of wrapping long lines at a narrow default.
 
-To bump: take the new `herdr-linux-aarch64` and `herdr-linux-x86_64` digests
-from the GitHub release, replace the version (URL and `Pinned release` comment)
-and both checksums in `Dockerfile.snippet`, and rebuild. Then run, against your
-image:
+A weekly job (`.github/scripts/bump-pins.py`) bumps the version and both
+checksums, here and in `examples/herdr-owner/`. To try a new pin, rebuild, then
+run, against your image:
 
 - `tests/test-herdr-roster-resume-recipe.sh` — host-only; reads the pin from
   the snippet and checks the digests' shape.
