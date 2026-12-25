@@ -84,6 +84,12 @@ The snippet sets `MISE_TRUSTED_CONFIG_PATHS=/workspace`, so mise runs the projec
 own config, hooks included, without a prompt the agent could not answer. You already
 trusted that project when you mounted it (ADR-015 D4). Do not widen the path.
 
+## Version look-up
+
+The snippet sets `MISE_DISABLE_UPDATE_WARNING=1`. Without it `mise --version` asks
+`mise.jdx.dev` for a newer mise, and `rc doctor` reports the denied host. The recipe pins
+mise, so there is nothing to allow.
+
 ## Check
 
 `rc test <cage>` runs `smoke.sh`. In a project whose `.nvmrc` says `20.18.0`, a new
