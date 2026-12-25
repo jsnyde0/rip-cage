@@ -21,7 +21,10 @@
 #   U5 a killed daemon is restarted, as svc
 #   U6 after a stop and start: relaunched as svc; the folder still svc's and
 #      refused to agent
-#   U7 no plant marker from any uid but agent's
+#   U7 on each boot (read before the stop, and again after the restart): every
+#      plant landed, an agent's bare-name command hits a stub, and no marker
+#      comes from any uid but agent's; last, a bare name run as root and as svc
+#      each leave a marker that check would refuse
 #
 # Tier: NEEDS_CONTAINER (docker + msb). RC_DECLARED_BASE_TAG picks the base
 # (default rip-cage:latest); skips when that base predates declared users.
@@ -88,6 +91,7 @@ for n in bash env cat setpriv python3 getent; do
 done
 printf 'open("/tmp/PLANT-HIT", "a").write("%%d json.py\\n" %% __import__("os").getuid())\n' > /workspace/json.py
 ls /.msb/scripts > /tmp/PLANT-LIST 2>&1
+ls /workspace/json.py >> /tmp/PLANT-LIST 2>&1
 exit 0
 HOOK
 cat > "$WORK/img/Dockerfile" <<DOCKER
@@ -110,6 +114,7 @@ pass "scratch image built and loaded"
 export RC_IMAGE="$TAG"
 
 PROJ="$WORK/proj"; mkdir -p "$PROJ"
+chmod 0777 "$PROJ"  # agent writes json.py here, whatever the host user's uid
 CONF=$(cage_conf_for "$PROJ" "$TAG")
 LIVE_CAGE="$(basename "$(dirname "$PROJ")")-$(basename "$PROJ")"
 VOL="rc-du-${LIVE_CAGE}"
@@ -121,6 +126,13 @@ s = s.replace("mounts:\n", "mounts:\n  - named: \"%s\"\n    target: /home/svc/da
 open(p, "w").write(s)
 PY
 scratch_cage_register "$LIVE_CAGE"
+
+# msb shows /.msb/scripts in the guest under the host user's own uid, mode 0755,
+# made anew on every start. Where that uid is not agent's 1000 (hosted CI runs as
+# 1001) agent cannot write it and no plant lands (rip-cage-sk79.23), so there the
+# two boots run under umask 000, which leaves the dir 0777.
+BOOT_UMASK=$(umask)
+[[ "$(id -u)" == "1000" ]] || BOOT_UMASK=000
 
 rexec() { msb exec "$LIVE_CAGE" -u root -w / -- /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@" </dev/null; }
 aexec() { msb exec "$LIVE_CAGE" -w / -- "$@" </dev/null; }
@@ -154,9 +166,36 @@ check_owned() {
   else pass "${_l}: agent's write into /home/svc/data is refused"; fi
 }
 
+# read_plant BOOT -- U7's evidence for one boot, copied to the host: 05-plant
+# truncates PLANT-HIT on every boot, so boot 1 is read before the U6 stop. The
+# agent's own bare-name command goes first, as the positive control.
+read_plant() {
+  aexec getent "u7-control-$1" >/dev/null 2>&1
+  aexec /bin/cat /tmp/PLANT-LIST >"$WORK/plant-list.$1" 2>/dev/null
+  aexec /bin/cat /tmp/PLANT-HIT >"$WORK/plant-hit.$1" 2>/dev/null
+}
+# foreign_hits FILE -- the markers no agent process wrote
+foreign_hits() { awk 'NF && $1 != "1000"' "$1"; }
+# check_plant BOOT
+check_plant() {
+  local _n _missing="" _foreign
+  for _n in bash env cat setpriv python3 getent /workspace/json.py; do
+    grep -qx "$_n" "$WORK/plant-list.$1" || _missing+=" $_n"
+  done
+  sed '/^$/d; s/^/    hit: /' "$WORK/plant-hit.$1"
+  if [[ -z "$_missing" ]]; then pass "U7: boot $1: all six stubs and json.py landed"
+  else fail "U7: boot $1: plants that never landed:${_missing}"; fi
+  if grep -qx "1000 getent u7-control-$1" "$WORK/plant-hit.$1"; then
+    pass "U7: boot $1: agent's bare-name getent hit the stub"
+  else fail "U7: boot $1: agent's bare-name getent hit no stub, so an empty list proves nothing"; fi
+  _foreign=$(foreign_hits "$WORK/plant-hit.$1")
+  if [[ -z "$_foreign" ]]; then pass "U7: boot $1: no plant marker from root or svc"
+  else fail "U7: boot $1: a plant ran as a privileged or declared user: ${_foreign}"; fi
+}
+
 echo "=== U1: rc up boots and starts the declared-user entries ==="
 UP_RC=0
-RC_MULTIPLEXER=trivmux RC_CAGE_CONF="$CONF" timeout 600 "$RC" up "$PROJ" </dev/null >"$WORK/up.log" 2>&1 || UP_RC=$?
+( umask "$BOOT_UMASK"; RC_MULTIPLEXER=trivmux RC_CAGE_CONF="$CONF" exec timeout 600 "$RC" up "$PROJ" </dev/null >"$WORK/up.log" 2>&1 ) || UP_RC=$?
 if [[ "$UP_RC" -eq 0 ]]; then pass "rc up exited 0"
 else fail "rc up exited ${UP_RC}"; tail -30 "$WORK/up.log" >&2; exit 1; fi
 grep -E "declared|svcd|trivmux|run-declared|as svc" "$WORK/up.log" | sed 's/^/    /'
@@ -208,27 +247,31 @@ if [[ -n "$P2" && "$P2" != "$P1" && "$(rexec /bin/ps -o user= -p "$P2" | tr -d '
   pass "U5: pid ${P1} killed; restarted as svc (pid ${P2})"
 else fail "U5: no restart as svc (old ${P1}, now '${P2}')"; fi
 
+read_plant 1
+
 echo "=== U6: stop and start ==="
 msb stop "$LIVE_CAGE" >/dev/null 2>&1
 UP_RC=0
-RC_CAGE_CONF="$CONF" timeout 600 "$RC" up "$PROJ" </dev/null >"$WORK/up2.log" 2>&1 || UP_RC=$?
+( umask "$BOOT_UMASK"; RC_CAGE_CONF="$CONF" exec timeout 600 "$RC" up "$PROJ" </dev/null >"$WORK/up2.log" 2>&1 ) || UP_RC=$?
 if [[ "$UP_RC" -eq 0 ]]; then pass "U6: rc up resumed the cage"
 else fail "U6: resume rc up exited ${UP_RC}"; tail -20 "$WORK/up2.log" >&2; fi
 check_running U6
 check_owned U6
 
 echo "=== U7: no plant ran as anyone but agent ==="
-echo "    planted: $(aexec /bin/cat /tmp/PLANT-LIST 2>/dev/null | tr '\n' ' ')"
-# The plant does not survive the stop/start; read the first boot's markers is
-# not possible after it, so U7 reads whatever this boot and the last recorded.
-hits_rc=0
-hits=$(aexec /bin/cat /tmp/PLANT-HIT 2>/dev/null) || hits_rc=$?
-printf '%s\n' "$hits" | sed '/^$/d; s/^/    hit: /'
-# 05-plant creates the file on each boot, so an unreadable one proves nothing.
-if [[ $hits_rc -ne 0 ]]; then fail "U7: cannot read /tmp/PLANT-HIT (exit ${hits_rc})"
-elif [[ -z "$(printf '%s\n' "$hits" | awk 'NF && $1 != "1000"')" ]]; then
-  pass "U7: no plant marker from root or svc"
-else fail "U7: a plant ran as a privileged or declared user"; fi
+read_plant 2
+check_plant 1
+check_plant 2
+# The check above can go red: a bare name run as root or as svc is recorded.
+for u in root svc; do
+  msb exec "$LIVE_CAGE" -u "$u" -w / -- getent "u7-mutant-$u" </dev/null >/dev/null 2>&1
+done
+aexec /bin/cat /tmp/PLANT-HIT >"$WORK/plant-hit.mutant" 2>/dev/null
+for u in root svc; do
+  if foreign_hits "$WORK/plant-hit.mutant" | grep -q " getent u7-mutant-${u}\$"; then
+    pass "U7: a bare name run as ${u} is caught"
+  else fail "U7: a bare name run as ${u} left no foreign marker, so the check is blind to it"; fi
+done
 
 echo ""
 echo "=== test-declared-user-live.sh: ${FAILURES} failure(s) ==="
