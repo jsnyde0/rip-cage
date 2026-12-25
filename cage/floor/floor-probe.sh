@@ -83,9 +83,12 @@
 #   exec-reach loader        agent owns or can write, parents and link targets
 #   exec-reach owner-paths   included, in /usr/bin/python3 -I's sys.path; in
 #                            /usr/local/lib/rip-cage; in the loader config and
-#                            library dirs (and no /etc/ld.so.preload at all); in
-#                            each users[].paths tree. Guards the base image's
-#                            packages, extension installs and the recipe's files.
+#                            library dirs; in each users[].paths tree (one that
+#                            does not exist passes, with a WARNING line naming
+#                            it). /etc/ld.so.preload may exist only when it and
+#                            every library it names are root-owned, parents and
+#                            links included. Guards the base image's packages,
+#                            extension installs and the recipe's files.
 #   bd-wrapper              /usr/local/bin/bd is a script and /usr/local/bin/bd-real
 #                            exists executable — the indirection ADR-007 D2's
 #                            dolt-server block depends on. Guards the `COPY --from=go-builder ... bd-real` /
@@ -665,8 +668,9 @@ fi
 # from (rip-cage-sk79.18). One `find -xdev` per batch of trees picks out nodes
 # agent owns or can write, and every symlink; each link's target is resolved like
 # a PATH entry, and a linked dir is walked too. A path that does not exist passes,
-# since agent could not create it. Limit: -xdev, so a mount under a tree is not
-# entered.
+# since agent could not create it; a missing users[].paths entry also prints a
+# WARNING line, since it may be a typo or a path boot creates later. Limit: -xdev,
+# so a mount under a tree is not entered.
 _rc_floor_du_names=""
 if [ -f "$_rc_floor_descriptor" ]; then
   _rc_floor_du_bad=$(jq -r '
@@ -751,9 +755,10 @@ if [ -n "$_rc_floor_du_names" ]; then
     done <<<"$_rc_floor_du_tmp"
   fi
 
-  # _rc_floor_reach_walk path <PATH> | tree|loader <prune> <root>...: the one
+  # _rc_floor_reach_walk path <PATH> | tree|loader|owner <prune> <root>...: the one
   # walker behind every exec-reach line. Prints a count, then one offending node
-  # per line; exit 1 when there is any.
+  # per line; exit 1 when there is any. owner is tree plus, before the count, one
+  # "WARNING <path>" line per root that does not exist.
   _rc_floor_reach_walk() {
     /usr/bin/python3 -I - "$@" 2>&1 <<'PY'
 import glob, os, re, stat, subprocess, sys
@@ -779,11 +784,14 @@ def node(p):
             why = "is writable by agent"
         seen[p] = why
     return seen[p]
-def reach(path, depth=0):
+def reach(path, depth=0, rooted=False):
+    """Resolve path through every symlink. rooted: each node must be root's too."""
     if depth > 40:
         return None, path + ": too many symlinks"
     cur = "/"
     why = node("/")
+    if not why and rooted and os.lstat("/").st_uid != 0:
+        why = "is not owned by root"
     if why:
         return None, "/ " + why
     for comp in [c for c in path.split("/") if c and c != "."]:
@@ -800,11 +808,13 @@ def reach(path, depth=0):
             # every dir down to here passed node()
             return None, Missing(nxt + " does not exist (dangling link: agent may create it)")
         why = node(nxt)
+        if not why and rooted and st.st_uid != 0:
+            why = "is not owned by root"
         if why:
             return None, nxt + " " + why
         if stat.S_ISLNK(st.st_mode):
             t = os.readlink(nxt)
-            cur, err = reach(t if t.startswith("/") else os.path.join(cur, t), depth + 1)
+            cur, err = reach(t if t.startswith("/") else os.path.join(cur, t), depth + 1, rooted)
             if err:
                 return None, err
         else:
@@ -888,10 +898,16 @@ if mode == "loader":
     roots += ["/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ld.so.cache"]
     preload = "/etc/ld.so.preload"
     if os.path.lexists(preload):
-        bad.append(preload + ": exists, so its libraries load into every process (setuid ones too); the floor image has none")
-        roots.append(preload)
-        for words in words_of(preload):
-            roots += [w for w in re.split(":+", ":".join(words)) if w.startswith("/")]
+        # Its libraries load into every process, setuid ones too, so unlike a tree
+        # node each must be root's own and must exist.
+        libs = [w for words in words_of(preload) for w in re.split(":+", ":".join(words)) if w]
+        for p in [preload] + libs:
+            if not p.startswith("/"):
+                bad.append(preload + ": names " + p + ", which is not an absolute path, so it cannot be checked")
+                continue
+            _, err = reach(p, rooted=True)
+            if err:
+                bad.append(preload + ": " + ("" if p == preload else "names " + p + ": ") + err)
 
 def literal(p):  # find -path takes a glob
     return re.sub(r"([*?\[\]\\])", r"\\\1", p)
@@ -911,6 +927,7 @@ def add(path):
 
 for r in dict.fromkeys(roots):
     add(r)
+absent = list(missing) if mode == "owner" else []  # declared entries, not links met in the walk
 while queue:
     batch = []
     for q in sorted(set(queue), key=len):
@@ -949,16 +966,24 @@ while queue:
             bad.append(p + ": agent can enter but not list it, so it cannot be checked")
 head = "%d tree(s)" % len(walked)
 for label, paths in (("not present", missing), ("not reachable by agent", unreachable)):
-    if mode == "tree" and paths:
+    if mode in ("tree", "owner") and paths:
         head += " (%s: %s)" % (label, " ".join(sorted(set(paths))[:3]))
+for p in absent:
+    print("WARNING " + p)
 done(head, bad)
 PY
   }
   # _rc_floor_reach_line <line name> <pass detail> <walker args>...
   _rc_floor_reach_line() {
-    local _name="$1" _what="$2" _out
+    local _name="$1" _what="$2" _out _rc=0
     shift 2
-    if _out=$(_rc_floor_reach_walk "$@"); then
+    _out=$(_rc_floor_reach_walk "$@") || _rc=$?
+    while [[ "$_out" == "WARNING /"* ]]; do
+      _out="${_out#WARNING }"
+      echo "WARNING floor: ${_name} — ${_out%%$'\n'*} does not exist, so nothing under it was checked; fix the recipe's users[].paths if it is a typo (fine if boot creates it later)"
+      _out="${_out#*$'\n'}"
+    done
+    if [ "$_rc" -eq 0 ]; then
       check "$_name" "pass" "$(printf '%s' "$_out" | head -n 1) ${_what}"
     else
       check "$_name" "fail" "$(printf '%s' "$_out" | sed -n '2,4p' | tr '\n' ';' | sed 's/;$//') — a declared user or rc's root step that runs or loads it runs agent's code; make it root-owned and not agent-writable"
@@ -991,7 +1016,7 @@ PY
      && _rc_floor_owned=$(jq -r '(.users // [])[] | (.paths // [])[]' "$_rc_floor_descriptor" 2>/dev/null); then
     mapfile -t _rc_floor_owned_paths <<<"$_rc_floor_owned"
     _rc_floor_reach_line "exec-reach owner-paths" "of users[].paths hold no agent-controlled node" \
-      tree "" "${_rc_floor_owned_paths[@]}"
+      owner "" "${_rc_floor_owned_paths[@]}"
   else
     check "exec-reach owner-paths" "fail" "cannot read users[].paths from ${_rc_floor_descriptor}, so they are unchecked"
   fi
