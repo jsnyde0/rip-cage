@@ -10,6 +10,9 @@
 #      /usr/bin/python3 -I, the host-side text
 #   O5 a failing floor probe stops rc up before own-dir; a failing own-dir
 #      stops it before init
+#   O6 own-dir's refusal, with its recovery hint, reaches stderr in both output
+#      modes and init_reason in the JSON; its skip lines and any control bytes
+#      stay out of init_reason (rip-cage-5d3q)
 # The in-cage halves (owners after init, the plant marker, sudo -n -l) are the
 # fresh-cage drive in the bead's ship-record and tests/test-safety-stack.sh.
 # shellcheck disable=SC2016  # single-quoted literals are deliberate
@@ -141,6 +144,67 @@ if [[ "$got" == "covers cage-env agent-env probe own-dir INIT_OK=false " ]]; the
 else fail "O5: after an own-dir failure the steps were: $got"; fi
 if grep -q 'own-dir' "$T/drive.err"; then pass "O5: the own-dir failure is named"
 else fail "O5: the own-dir failure is not named: $(cat "$T/drive.err")"; fi
+
+echo "=== O6: the refusal and its recovery hint reach the caller, JSON included ==="
+# The refusal text is the real one: own-dir's own apply() on a planted symlink.
+mkdir -p "$T/root/home/agent"; ln -s /etc "$T/root/home/agent/.claude"
+REFUSAL=$(python3 -I - "$OWN_DIR" "$T/root" <<'PY'
+import importlib.machinery, importlib.util, json, os, sys
+loader = importlib.machinery.SourceFileLoader("own_dir", sys.argv[1])
+mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("own_dir", loader))
+loader.exec_module(mod)
+desc = os.path.join(sys.argv[2], "boot.json")
+with open(desc, "w") as f:
+    json.dump({"owned_dirs": [{"user": "agent", "path": "/home/agent/.claude"}]}, f)
+sys.exit(0 if mod.run(desc, lambda n: (1000, 1000, "/home/agent"), root=sys.argv[2], out=sys.stdout) == 2 else 1)
+PY
+) || fail "O6: own-dir did not refuse the planted symlink"
+if [[ "$REFUSAL" == *"host folder or named volume"*"delete the symlink there"*"rc up --replace <project>"* ]]; then
+  pass "O6: the refusal names both recoveries"
+else fail "O6: no recovery hint in: $REFUSAL"; fi
+
+# _drive_json FORMAT RC TEXT: the real boot steps, then rc's real JSON builder.
+# own-dir prints TEXT on stderr and exits RC. Leaves drive.out and drive.err.
+_drive_json() {
+  FMT="$1" OWN_RC="$2" OWN_ERR="$3" bash -c '
+    source "$1" >/dev/null 2>&1
+    OUTPUT_FORMAT="$FMT"; _UP_GUEST_FILE_COVERS=()
+    wt_detected=false; wt_error=""; git_hooks_ro=false; name_disambiguated=false
+    log() { :; }
+    msb() {
+      case "$*" in
+        *guest-agent-env.py*|*guest-launch-declared.py*) return 0 ;;
+        *python3*) echo "own-dir stdout"; printf "%s\n" "$OWN_ERR" >&2; return "$OWN_RC" ;;
+        *init-rip-cage.sh*) return "${INIT_RC:-0}" ;;
+      esac
+    }
+    _up_init_container cage
+    [[ "$_UP_INIT_OK" == true ]] && s=success || s=failed
+    _up_json_output cage created /p running "$s"
+  ' _ "${REPO_ROOT}/rc" >"$T/drive.out" 2>"$T/drive.err"
+}
+SKIP=$'own-dir: skipped /home/agent/x\e[31m (symlink, hardlink or other filesystem)'
+for fmt in text json; do
+  _drive_json "$fmt" 2 "${SKIP}"$'\n'"${REFUSAL}"
+  if grep -qF -- "$REFUSAL" "$T/drive.err" && ! grep -q $'\e' "$T/drive.err"; then
+    pass "O6 ${fmt}: stderr carries the refusal, with no control byte"
+  else fail "O6 ${fmt}: stderr: $(cat -v "$T/drive.err")"; fi
+done
+if jq -e --arg r "$REFUSAL" '.init == "failed" and .init_reason == $r' "$T/drive.out" >/dev/null; then
+  pass "O6 json: init_reason is the refusal alone, without the skip line"
+else fail "O6 json: $(cat "$T/drive.out")"; fi
+_drive_json json 137 ""
+if jq -e '.init == "failed" and (.init_reason | test("exit 137"))' "$T/drive.out" >/dev/null; then
+  pass "O6 json: a silent own-dir failure still gives a reason, with its exit code"
+else fail "O6 json: silent failure: $(cat "$T/drive.out")"; fi
+_drive_json json 0 "$SKIP"
+if jq -e '.init == "success" and (has("init_reason") | not)' "$T/drive.out" >/dev/null; then
+  pass "O6 json: a boot that succeeds carries no init_reason"
+else fail "O6 json: success: $(cat "$T/drive.out")"; fi
+INIT_RC=1 _drive_json json 0 "$SKIP"
+if jq -e '.init == "failed" and (has("init_reason") | not)' "$T/drive.out" >/dev/null; then
+  pass "O6 json: an init failure is not blamed on own-dir's skip line"
+else fail "O6 json: init failure: $(cat "$T/drive.out")"; fi
 
 echo "=== test-own-dir.sh: ${FAILURES} failure(s) ==="
 [ "$FAILURES" -eq 0 ]

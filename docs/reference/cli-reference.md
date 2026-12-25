@@ -84,6 +84,10 @@ Two more checks run before any msb call, and read their agent names from `share/
 
 With a multiplexer that supports sessions, `--new` skips the picker and creates an auto-named session; `--session NAME` attaches `NAME` or creates it. Non-TTY invocations skip the picker entirely.
 
+### `rc up --output json` — why a boot failed
+
+`init` is `"failed"` when a step between the VM's start and the end of init fails; `rc` then stops the cage. When the step that hands `owned_dirs[]` folders to their users refused, `init_reason` carries its refusal, with how to recover. Other failing steps add no `init_reason`; read stderr, or run `rc up` without `--output json`.
+
 ### `rc up --dry-run --output json` — the device count
 
 A cage has a **device ceiling**: past it, libkrun fails the boot. Each config bind mount and named volume is one device, and so is every share and vsock endpoint `rc up` adds ([config.md](config.md#what-rc-up-adds-to-the-msb-create-argv)); tmpfs lines cost none. A real create or converge past the ceiling refuses before any msb call ([ADR-002](../decisions/ADR-002-rip-cage-containers.md) D11). The JSON dry-run reports the count, so a caller can check a config before using it.
