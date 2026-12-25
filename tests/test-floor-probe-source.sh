@@ -24,8 +24,10 @@ if ! command -v bwrap >/dev/null 2>&1; then
   echo "SKIP: bwrap not installed -- cannot stub the probe's absolute paths"; exit 0
 fi
 # The one host limitation that skips: bwrap cannot run a trivial command.
+# /lib64 points at usr/lib64, not usr/lib: Ubuntu keeps the ELF loader only in
+# /usr/lib64, and on Arch that is itself a link to lib (rip-cage-sk79.24).
 if ! bwrap --unshare-user --uid 0 --gid 0 --ro-bind /usr /usr --symlink usr/bin /bin \
-  --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev --tmpfs /tmp /usr/bin/true; then
+  --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp /usr/bin/true; then
   echo "SKIP: bwrap/user namespaces cannot run a trivial command on this host"; exit 0
 fi
 
@@ -64,7 +66,7 @@ run_probe() {
   if [ -f "$(g "$HELPER")" ] && [ ! -L "$(g "$HELPER")" ]; then _ro=(--ro-bind "$(g "$HELPER")" "$HELPER"); fi
   OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
     --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
-    --symlink usr/lib /lib64 --symlink usr/bin /sbin \
+    --symlink usr/lib64 /lib64 --symlink usr/bin /sbin \
     --bind "${C}/etc" /etc --bind "${C}/usrlocal" /usr/local --bind "${C}/run" /run \
     --bind "${C}/home" /home --bind "${C}/workspace" /workspace \
     --bind "${C}/stubs" /stubs --bind "${C}/tools" /tools \
@@ -615,7 +617,7 @@ for _p in jq stat sudo id getent cmp; do
 done
 OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
   --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
-  --symlink usr/lib /lib64 --symlink usr/bin /sbin \
+  --symlink usr/lib64 /lib64 --symlink usr/bin /sbin \
   --bind "${C}/etc" /etc --bind "${C}/usrlocal" /usr/local --bind "${C}/run" /run \
   --bind "${C}/home" /home --bind "${C}/workspace" /workspace \
   --bind "${C}/stubs" /stubs --bind "${C}/tools" /tools --bind "${C}/plant" /plant \
@@ -684,7 +686,7 @@ users() { printf '{"tools":[],"users":%s}\n' "$1" > "$(g /etc/rip-cage/boot.json
 run_reach() {
   OUT=$(bwrap --unshare-user --uid 0 --gid 0 --clearenv \
     --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
-    --symlink usr/lib /lib64 --symlink usr/bin /sbin \
+    --symlink usr/lib64 /lib64 --symlink usr/bin /sbin \
     --ro-bind "${C}/etc" /etc --ro-bind "${C}/usrlocal" /usr/local --ro-bind "${C}/run" /run \
     --ro-bind "${C}/home" /home --bind "${C}/workspace" /workspace \
     --ro-bind "${C}/stubs" /stubs --ro-bind "${C}/tools" /tools --ro-bind "${C}/fixtures" /fixtures \
