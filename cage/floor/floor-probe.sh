@@ -78,7 +78,15 @@
 #                            declared-user entry names /tmp; and no name on the
 #                            fixed PATH reaches an agent-controlled node. Guards
 #                            the recipe's own `useradd` and its boot fragment.
-#   bd-wrapper               /usr/local/bin/bd is a script and /usr/local/bin/bd-real
+#   exec-reach python        Same condition. What a declared user's program loads
+#   exec-reach rip-cage-lib  besides its PATH name (rip-cage-sk79.18): no node
+#   exec-reach loader        agent owns or can write, parents and link targets
+#   exec-reach owner-paths   included, in /usr/bin/python3 -I's sys.path; in
+#                            /usr/local/lib/rip-cage; in the loader config and
+#                            library dirs (and no /etc/ld.so.preload at all); in
+#                            each users[].paths tree. Guards the base image's
+#                            packages, extension installs and the recipe's files.
+#   bd-wrapper              /usr/local/bin/bd is a script and /usr/local/bin/bd-real
 #                            exists executable — the indirection ADR-007 D2's
 #                            dolt-server block depends on. Guards the `COPY --from=go-builder ... bd-real` /
 #                            `COPY cage/substrate/bd-wrapper.sh ... bd` lines in cage/Dockerfile.
@@ -652,6 +660,13 @@ fi
 # Catches a /usr/local/bin link into an agent-owned tree. Run only when the
 # image declares a user, because a recipe without one may still link into
 # agent's tree today (examples/dotpi-factory).
+#
+# exec-reach python|rip-cage-lib|loader|owner-paths: the trees those execs load
+# from (rip-cage-sk79.18). One `find -xdev` per batch of trees picks out nodes
+# agent owns or can write, and every symlink; each link's target is resolved like
+# a PATH entry, and a linked dir is walked too. A path that does not exist passes,
+# since agent could not create it. Limit: -xdev, so a mount under a tree is not
+# entered.
 _rc_floor_du_names=""
 if [ -f "$_rc_floor_descriptor" ]; then
   _rc_floor_du_bad=$(jq -r '
@@ -736,16 +751,30 @@ if [ -n "$_rc_floor_du_names" ]; then
     done <<<"$_rc_floor_du_tmp"
   fi
 
-  if _rc_floor_reach=$(/usr/bin/python3 -I - /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin 2>&1 <<'PY'
-import os, stat, sys
+  # _rc_floor_reach_walk path <PATH> | tree|loader <prune> <root>...: the one
+  # walker behind every exec-reach line. Prints a count, then one offending node
+  # per line; exit 1 when there is any.
+  _rc_floor_reach_walk() {
+    /usr/bin/python3 -I - "$@" 2>&1 <<'PY'
+import glob, os, re, stat, subprocess, sys
 me = os.getuid()
+mode = sys.argv[1]
+null = os.makedev(1, 3)
 seen = {}
+class Missing(str):
+    pass
+class Unreachable(Missing):
+    pass
+def devnull(st):  # a masked unit's target: writing it changes nothing
+    return stat.S_ISCHR(st.st_mode) and st.st_rdev == null
 def node(p):
     if p not in seen:
         st = os.lstat(p)
         why = None
         if st.st_uid == me:
             why = "is owned by agent"
+        elif mode != "path" and devnull(st):
+            why = None
         elif not stat.S_ISLNK(st.st_mode) and os.access(p, os.W_OK, follow_symlinks=False):
             why = "is writable by agent"
         seen[p] = why
@@ -757,12 +786,19 @@ def reach(path, depth=0):
     why = node("/")
     if why:
         return None, "/ " + why
-    for comp in [c for c in path.split("/") if c]:
+    for comp in [c for c in path.split("/") if c and c != "."]:
+        if comp == "..":
+            cur = os.path.dirname(cur)
+            continue
         nxt = os.path.join(cur, comp)
         try:
             st = os.lstat(nxt)
+        except PermissionError:
+            # agent cannot traverse cur, so it cannot change anything under it
+            return None, Unreachable(nxt + " cannot be reached by agent")
         except OSError:
-            return None, nxt + " does not exist (dangling link: agent may create it)"
+            # every dir down to here passed node()
+            return None, Missing(nxt + " does not exist (dangling link: agent may create it)")
         why = node(nxt)
         if why:
             return None, nxt + " " + why
@@ -774,26 +810,190 @@ def reach(path, depth=0):
         else:
             cur = nxt
     return cur, None
-n, bad = 0, []
-for d in sys.argv[1].split(":"):
-    real, err = reach(d)
-    if err:
-        bad.append(d + ": " + err)
-        continue
-    for name in sorted(os.listdir(real)):
-        n += 1
-        _, err = reach(os.path.join(d, name))
+
+def done(head, bad):
+    print(head)
+    for b in bad:
+        print(b)
+    sys.exit(1 if bad else 0)
+
+if mode == "path":
+    n, bad = 0, []
+    for d in sys.argv[2].split(":"):
+        real, err = reach(d)
         if err:
-            bad.append(os.path.join(d, name) + ": " + err)
-print(n)
-for b in bad:
-    print(b)
-sys.exit(1 if bad else 0)
+            bad.append(d + ": " + err)
+            continue
+        for name in sorted(os.listdir(real)):
+            n += 1
+            _, err = reach(os.path.join(d, name))
+            if err:
+                bad.append(os.path.join(d, name) + ": " + err)
+    done(n, bad)
+
+prune = [os.path.realpath(p) for p in sys.argv[2].split("\n") if p]
+roots = [r for r in sys.argv[3:] if r]
+bad, missing = [], []
+
+def under(p, tops):
+    return any(p == t or p.startswith(t.rstrip("/") + "/") for t in tops)
+
+def words_of(path):
+    """The lines of a loader file as word lists, comments dropped."""
+    try:
+        with open(path, errors="surrogateescape") as f:
+            return [line.split("#")[0].split() for line in f]
+    except OSError as e:
+        bad.append(path + ": cannot be read (" + e.strerror + ")")
+        return []
+
+def listable(d):
+    """glob reads an unlistable dir as empty, hiding the library dirs its files name."""
+    try:
+        os.listdir(d)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        why = d + ": cannot be read (" + e.strerror + ")"
+        if why not in bad:
+            bad.append(why)
+
+def ld_conf(conf, read):
+    """Add to roots the config, its include dirs and the library dirs it names."""
+    if conf in read or not os.path.exists(conf):
+        return
+    read.add(conf)
+    roots.append(conf)
+    for words in words_of(conf):
+        if not words or words[0] == "hwcap":
+            continue
+        if words[0] == "include":
+            for pat in words[1:]:
+                pat = os.path.join(os.path.dirname(conf), pat)
+                roots.append(os.path.dirname(pat))
+                listable(os.path.dirname(pat))
+                for f in sorted(glob.glob(pat)):
+                    ld_conf(f, read)
+        else:
+            for d in re.split("[:,]+", ":".join(words)):
+                if d.startswith("/"):
+                    roots.append(d.split("=")[0])
+
+if mode == "loader":
+    read = set()
+    ld_conf("/etc/ld.so.conf", read)
+    listable("/etc/ld.so.conf.d")
+    for f in sorted(glob.glob("/etc/ld.so.conf.d/*")):
+        ld_conf(f, read)
+    roots += ["/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/ld.so.cache"]
+    preload = "/etc/ld.so.preload"
+    if os.path.lexists(preload):
+        bad.append(preload + ": exists, so its libraries load into every process (setuid ones too); the floor image has none")
+        roots.append(preload)
+        for words in words_of(preload):
+            roots += [w for w in re.split(":+", ":".join(words)) if w.startswith("/")]
+
+def literal(p):  # find -path takes a glob
+    return re.sub(r"([*?\[\]\\])", r"\\\1", p)
+
+unreachable = []
+walked, queue = [], []
+def add(path):
+    real, err = reach(path)
+    if isinstance(err, Unreachable):
+        unreachable.append(path)
+    elif isinstance(err, Missing):
+        missing.append(path)
+    elif err:
+        bad.append(err if err.startswith(path + " ") else path + ": " + err)
+    elif not under(real, walked) and not under(real, prune):
+        queue.append(real)
+
+for r in dict.fromkeys(roots):
+    add(r)
+while queue:
+    batch = []
+    for q in sorted(set(queue), key=len):
+        if not under(q, batch) and not under(q, walked):
+            batch.append(q)
+    queue = []
+    if not batch:
+        break
+    walked += batch
+    cmd = ["/usr/bin/find"] + batch + ["-xdev"]
+    if prune:
+        cmd.append("(")
+        for p in prune:
+            cmd += ["-path", literal(p), "-o"]
+        cmd[-1:] = [")", "-prune", "-o"]
+    cmd += ["(", "-uid", str(me), "-o", "-type", "l", "-o", "-writable",
+            "-o", "-type", "d", "!", "-readable", "-executable", ")", "-printf", "%y\\0%p\\0"]
+    r = subprocess.run(cmd, capture_output=True, env={"LC_ALL": "C"})
+    out = r.stdout.split(b"\0")[:-1]
+    errs = r.stderr.decode(errors="replace").splitlines()
+    # "Permission denied" is a dir agent cannot traverse; anything else is unchecked
+    other = [e for e in errs if not e.endswith(": Permission denied")]
+    if other or (r.returncode and not errs):
+        bad.append("find could not walk the tree: " + (other[0] if other else "exit %d" % r.returncode))
+    for kind, raw in zip(out[::2], out[1::2]):
+        p = os.fsdecode(raw)
+        st = os.lstat(p)
+        if st.st_uid == me:
+            bad.append(p + ": is owned by agent")
+        elif kind == b"l":
+            add(p)  # the target and its parents; a linked dir is walked too
+        elif os.access(p, os.W_OK):
+            if not devnull(st):
+                bad.append(p + ": is writable by agent")
+        else:
+            bad.append(p + ": agent can enter but not list it, so it cannot be checked")
+head = "%d tree(s)" % len(walked)
+for label, paths in (("not present", missing), ("not reachable by agent", unreachable)):
+    if mode == "tree" and paths:
+        head += " (%s: %s)" % (label, " ".join(sorted(set(paths))[:3]))
+done(head, bad)
 PY
-  ); then
-    check "exec-reach" "pass" "${_rc_floor_reach} entries on the declared-user PATH reach no agent-controlled node"
+  }
+  # _rc_floor_reach_line <line name> <pass detail> <walker args>...
+  _rc_floor_reach_line() {
+    local _name="$1" _what="$2" _out
+    shift 2
+    if _out=$(_rc_floor_reach_walk "$@"); then
+      check "$_name" "pass" "$(printf '%s' "$_out" | head -n 1) ${_what}"
+    else
+      check "$_name" "fail" "$(printf '%s' "$_out" | sed -n '2,4p' | tr '\n' ';' | sed 's/;$//') — a declared user or rc's root step that runs or loads it runs agent's code; make it root-owned and not agent-writable"
+    fi
+  }
+
+  _rc_floor_reach_line "exec-reach" "entries on the declared-user PATH reach no agent-controlled node" \
+    path /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+  # What a declared user's program loads besides its PATH name (rip-cage-sk79.18).
+  # The python and rip-cage trees are pruned from the loader's library dirs:
+  # each has its own line.
+  _rc_floor_rclib=/usr/local/lib/rip-cage
+  _rc_floor_libdirs='/lib /lib64 /usr/lib /usr/lib64 /usr/local/lib'
+  if _rc_floor_syspath=$(/usr/bin/python3 -I -c 'import sys; print(*sys.path, sep="\n")' 2>/dev/null) \
+     && [ -n "$_rc_floor_syspath" ]; then
+    mapfile -t _rc_floor_pydirs <<<"$_rc_floor_syspath"
+    _rc_floor_reach_line "exec-reach python" "of /usr/bin/python3 -I sys.path hold no agent-controlled node" \
+      tree "" "${_rc_floor_pydirs[@]}"
   else
-    check "exec-reach" "fail" "$(printf '%s' "$_rc_floor_reach" | sed -n '2,4p' | tr '\n' ';' | sed 's/;$//') — a declared user or rc's root step running that name runs agent's code; point the link at a root-owned file"
+    _rc_floor_syspath=""
+    check "exec-reach python" "fail" "cannot read sys.path from /usr/bin/python3 -I, so what it imports is unchecked"
+  fi
+  _rc_floor_reach_line "exec-reach rip-cage-lib" "under ${_rc_floor_rclib} hold no agent-controlled node" \
+    tree "" "$_rc_floor_rclib"
+  # shellcheck disable=SC2086  # a fixed list of dirs
+  _rc_floor_reach_line "exec-reach loader" "of loader config and library dirs hold no agent-controlled node" \
+    loader "${_rc_floor_syspath}"$'\n'"${_rc_floor_rclib}" $_rc_floor_libdirs
+  if [ -z "$_rc_floor_du_bad" ] \
+     && _rc_floor_owned=$(jq -r '(.users // [])[] | (.paths // [])[]' "$_rc_floor_descriptor" 2>/dev/null); then
+    mapfile -t _rc_floor_owned_paths <<<"$_rc_floor_owned"
+    _rc_floor_reach_line "exec-reach owner-paths" "of users[].paths hold no agent-controlled node" \
+      tree "" "${_rc_floor_owned_paths[@]}"
+  else
+    check "exec-reach owner-paths" "fail" "cannot read users[].paths from ${_rc_floor_descriptor}, so they are unchecked"
   fi
 fi
 

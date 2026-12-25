@@ -92,7 +92,7 @@ Five kinds of declaration, and the schema for each:
 | `multiplexers[]` | a session surface `rc up` attaches to (`user` optional) | `name`, `start`, `attach` |
 | `tools[]` | how an agent binary launches, and (`state`) which guest dirs must outlive a recreate (no `init` field: `rc-boot-merge` refuses one; a boot step is a hook file, below) | `name` |
 | `owned_dirs[]` | a folder under a user's home that msb may create root-owned (a mount's parent, a fresh named volume) and that user must write; `rc up` hands it over as guest root before init, since the agent has no ownership sudo | `user`, `path` (`recursive` optional) |
-| `users[]` | a non-root user that no entry runs as (a setuid helper's target), so the floor checks it like an entry's `user` | `name` (`paths` optional) |
+| `users[]` | a non-root user that no entry runs as (a setuid helper's target), so the floor checks it like an entry's `user`, and walks each of its `paths` as a tree that must hold nothing agent owns or can write | `name` (`paths` optional) |
 
 A `daemons[]` or `multiplexers[]` entry may carry **`user`**: a non-root user your Dockerfile creates (`useradd -m -U <name>`, home `chmod 0700`, password left locked). Init then skips it, and `rc up` starts it after init as that user with no capabilities, in its home, with a fresh environment; `rc up` attaches to such a multiplexer as that user. Its hooks must not name `/tmp` (use `${TMPDIR:-/tmp}`, the user's own run dir), a daemon's `state_dir` must not name `/tmp` at all (put it under the user's home), and no name on `/usr/local/bin` and the other system bin dirs may link into agent's files: the floor probe refuses both. `tools[]` takes no `user`.
 
