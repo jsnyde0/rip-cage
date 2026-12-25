@@ -77,17 +77,23 @@ for _frag in "$@"; do
   # owned_dirs[] (rip-cage-sk79.3): folders rc hands to their user, as guest root,
   # before init. own-dir re-checks every entry against passwd at boot; this is
   # the build-time half of the same shape check (fail loud, not at first boot).
+  # The user name takes the floor probe's name regex (cage/floor/floor-probe.sh,
+  # owned-dirs), and no control character, since jq's $ also matches before a
+  # newline. Limit: no passwd here, so this checks only that the path is under
+  # some /home/<name>. That the user exists, is not root or uid 0, and that the
+  # path is under that user's own home is the floor probe's and own-dir's check.
   if ! jq -e '(has("owned_dirs") | not)
         or ((.owned_dirs | type) == "array"
             and (.owned_dirs | all(
                   type == "object"
                   and ((keys - ["user", "path", "recursive"]) | length) == 0
-                  and ((.user | type) == "string") and (.user | length) > 0
+                  and ((.user | type) == "string") and (.user | test("^[A-Za-z0-9._][A-Za-z0-9._-]*$"))
+                  and (.user | test("[[:cntrl:]]") | not)
                   and ((.path | type) == "string") and (.path | startswith("/"))
                   and (.path | test("^/home/[^/]+/[^\n\t]*[^/\n\t]$"))
                   and (.path | test("(^|/)\\.\\.?(/|$)|//") | not)
                   and ((has("recursive") | not) or ((.recursive | type) == "boolean")))))' "$_frag" >/dev/null 2>&1; then
-    echo "rc-boot-merge: ERROR: fragment '$_frag' has an owned_dirs that is not a list of {\"user\": NAME, \"path\": \"/home/NAME/...\", \"recursive\": true|false} (absolute, strictly under a home in /home, normalised, no '..' and no trailing slash; no other keys)." >&2
+    echo "rc-boot-merge: ERROR: fragment '$_frag' has an owned_dirs that is not a list of {\"user\": NAME, \"path\": \"/home/NAME/...\", \"recursive\": true|false} (NAME of letters, digits, '.', '_' or '-', not starting with '-'; path absolute, strictly under a home in /home, normalised, no '..' and no trailing slash; no other keys)." >&2
     exit 1
   fi
 
