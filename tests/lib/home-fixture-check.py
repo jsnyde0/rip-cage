@@ -53,10 +53,11 @@ PLAIN_CHARS = r"[^\"'\s}$)`;|:]*"
 # The same, with a simple expansion inside the path kept (path_name() shows it as *).
 EXPANSION = r"\$\{[^{}]*\}|\$\w+"
 PATH_CHARS = r"(?:[^\"'\s}$)`;|:]|" + EXPANSION + ")*"
-# `${HOME}/x`, `$HOME/x`, `"$HOME"/x`, `${HOME:-}/x`, `${HOME%/}/x`, and the
+# `${HOME}/x`, `$HOME/x`, `"$HOME"/x`, `${HOME:-}/x`, `${HOME%/}/x`, HOME
+# as another expansion's default (`${X:-$HOME}/x`, `${X:-${HOME}}/x`), and the
 # realpath copies `${_hr}/x`, `${_home}/x`.
 HOME_PATH = re.compile(
-    r"(?<!\\)\$(?:(?:HOME|_hr|_home)\b|\{(?:HOME|_hr|_home)(?:[^\w{}][^{}]*)?\})[\"']?/(" + PATH_CHARS + ")")
+    r"(?<!\\)\$(?:(?:HOME|_hr|_home)\b|\{(?:HOME|_hr|_home)(?:[^\w{}][^{}]*)?\})\}*[\"']?/(" + PATH_CHARS + ")")
 TILDE_PATH = re.compile(r"(?:^|(?<=[\s=(]))~/(\.?\w" + PATH_CHARS + ")")
 # `$XDG_CONFIG_HOME/x`, `${XDG_CONFIG_HOME}/x`, `${XDG_CONFIG_HOME:-default}/x`.
 XDG_PATH = re.compile(
@@ -118,7 +119,7 @@ EXEMPT_GIT = {
     r"--file ^submodule\..*\.path$": "read from a mounted repo's .gitmodules: finds submodule .git files to cover (floor row `-v [=/]*/.git:ro`)",
 }
 
-# The arrays whose content becomes the argv; every append to one is a site.
+# The arrays whose content becomes the argv; an append SITE matches is a site.
 ARGV_ARRAYS = ("_UP_RUN_ARGS", "_UP_MSB_ARGV", "_UP_PROTECTED_COVERS")
 SITE = re.compile(
     r"(?P<arr>\b(?:" + "|".join(ARGV_ARRAYS) + r")(?:\[(?:[^][]|\[[^][]*\])*\])?\+?=)"
@@ -428,7 +429,7 @@ def globs_meet(a, b):
 
 
 def sites(files):
-    """Every place cli/ appends or prints a launch argument: (file, file:line, text, words)."""
+    """The places SITE finds where cli/ appends or prints a launch argument: (file, file:line, text, words)."""
     for code in files:
         text = code.text
         for m in SITE.finditer(text):
