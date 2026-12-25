@@ -22,6 +22,10 @@ RUN curl -fsSL https://mise.run | MISE_VERSION=v${MISE_VERSION} MISE_INSTALL_PAT
 # agent (ADR-015 D4). Do not widen it; smoke.sh checks it in `rc test`.
 ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
 
+# `mise --version` looks for a newer mise at mise.jdx.dev, a host the cage denies.
+# The version is pinned above, so the look-up is off.
+ENV MISE_DISABLE_UPDATE_WARNING=1
+
 # The boot step, root-owned 0555 so the agent cannot edit it (the floor probe
 # checks the folder). 05 puts it before the agent hooks, the order init had.
 # Remove this line and nothing is installed at boot.
