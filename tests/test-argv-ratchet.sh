@@ -172,6 +172,8 @@ want_named() {
   want_named "A6m \"\$HOME\"/" 'NO-FIXTURE-LINE ${HOME}/.zz-a' '[[ -f "$HOME"/.zz-a ]] && '"$_row"
   want_named "A6n \${HOME:-}/" 'NO-FIXTURE-LINE ${HOME}/.zz-b' '[[ -f "${HOME:-}/.zz-b" ]] && '"$_row"
   want_named "A6o \${HOME%/}/" 'NO-FIXTURE-LINE ${HOME}/.zz-c' '[[ -f ${HOME%/}/.zz-c ]] && '"$_row"
+  want_named "A6x \$HOME as another expansion's default" 'NO-FIXTURE-LINE ${HOME}/.zz-d' '[[ -f "${RC_ZZ_DIR:-$HOME}/.zz-d" ]] && '"$_row"
+  want_named "A6y \${HOME} as another expansion's default" 'NO-FIXTURE-LINE ${HOME}/.zz-e' '[[ -f "${RC_ZZ_DIR:-${HOME}}/.zz-e" ]] && '"$_row"
   want_named "A6p an option between git and config" 'NO-FIXTURE-LINE git config user.signingkey' 'git --no-pager config --get user.signingkey >/dev/null && '"$_row"
   want_named "A6q the whole git config" 'NO-FIXTURE-LINE git config --list' "git config --list | grep '^user.signingkey=' >/dev/null && $_row"
   want_named "A6r a repo-file key read from the host's config" 'NO-FIXTURE-LINE git config extensions.worktreeConfig' 'git config --global --get extensions.worktreeConfig >/dev/null && '"$_row"
