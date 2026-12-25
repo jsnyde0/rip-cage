@@ -4,15 +4,15 @@ tests/test-argv-ratchet.sh reads the LIVE `msb create` argv, which only shows an
 argument whose host condition the fixture in tests/test-up-run-args-e2e.sh
 meets. This script covers what the fixture could miss, in three checks:
 
-  conditions  every host condition `cli/` names in code (a path under ${HOME},
+  conditions  a host condition `cli/` spells in code (a path under ${HOME},
               the realpath copies ${_hr}/${_home}, ~/ or an $XDG_*_HOME root;
-              an absolute path in a file test; a `git config` key) is planted by
-              the fixture, or an EXEMPT table below says why it cannot add an
-              argument                                       NO-FIXTURE-LINE
-  arguments   every place `cli/` appends a launch argument is named by a row of
-              docs/reference/config.md, whatever condition guards it (an env
-              variable, a workspace file, a shell variable). A place whose
-              argument is all variables is pinned in OPAQUE_SITES
+              an absolute path in a file test, or an /etc path a guard line
+              reads; a `git config` key or --list) is planted by the fixture, or
+              an EXEMPT table below says why it needs no line NO-FIXTURE-LINE
+  arguments   a place `cli/` appends a launch argument (the shapes of SITE) is
+              named by a row of docs/reference/config.md, whatever condition
+              guards it. A place whose text does not name its argument (all
+              variables, a computed KEY or guest path) is pinned in OPAQUE_SITES
                                               UNNAMED-ARG / OPAQUE-SITE
   sources     (--sources) in a real argv, every mount a `floor` row names comes
               from the host path that row is about         FLOOR-SOURCE
@@ -23,12 +23,24 @@ Usage:
       [--hidden-src PATH] [--cover-src PATH] [--need-row=TOKEN ...] [--need-git-rows]
 
 A cli path Q is covered when the fixture plants P with P == Q or P under Q.
-Comment lines are not code and are skipped. Limit: a condition reached through a
-variable (`f=/etc/x; [[ -e $f ]]`) is not seen by `conditions`; the argument it
-guards is still seen by `arguments`.
+Comment lines are not code and are skipped; a backslash continuation is joined.
+
+LIMITS. This reads shell text with regular expressions, so it catches the common
+spellings of an honest edit, not every one. NOT seen:
+  - a condition reached through a variable (`f=/etc/x; [[ -e $f ]]`), or one
+    that asks whether a program is on PATH (`command -v x`);
+  - a file read by a command other than stat, cat, grep or readlink, and an
+    absolute path outside /etc read by those;
+  - an argument built with mapfile, read or `printf -v`, or in an array not
+    listed in ARGV_ARRAYS whose first element is not a literal flag.
+An unseen condition still leaves its argument to `arguments`, which is red only
+when no row names that argument: a second, conditional copy of a named one stays
+green. The backstop is the live argv (A2 in tests/test-argv-ratchet.sh), which
+sees whatever the fixture's own conditions light, however it was built.
 """
 
 import argparse
+import bisect
 import fnmatch
 import functools
 import glob
@@ -37,17 +49,29 @@ import os
 import re
 import sys
 
-PATH_CHARS = r"[^\"'\s}$)`;|:]*"
-# `${HOME}/x`, `$HOME/x`, and the realpath copies `${_hr}/x`, `${_home}/x`.
-HOME_PATH = re.compile(r"(?<!\\)\$\{?(?:HOME|_hr|_home)\}?/(" + PATH_CHARS + ")")
+PLAIN_CHARS = r"[^\"'\s}$)`;|:]*"
+# The same, with a simple expansion inside the path kept (path_name() shows it as *).
+EXPANSION = r"\$\{[^{}]*\}|\$\w+"
+PATH_CHARS = r"(?:[^\"'\s}$)`;|:]|" + EXPANSION + ")*"
+# `${HOME}/x`, `$HOME/x`, `"$HOME"/x`, `${HOME:-}/x`, `${HOME%/}/x`, and the
+# realpath copies `${_hr}/x`, `${_home}/x`.
+HOME_PATH = re.compile(
+    r"(?<!\\)\$(?:(?:HOME|_hr|_home)\b|\{(?:HOME|_hr|_home)(?:[^\w{}][^{}]*)?\})[\"']?/(" + PATH_CHARS + ")")
 TILDE_PATH = re.compile(r"(?:^|(?<=[\s=(]))~/(\.?\w" + PATH_CHARS + ")")
 # `$XDG_CONFIG_HOME/x`, `${XDG_CONFIG_HOME}/x`, `${XDG_CONFIG_HOME:-default}/x`.
 XDG_PATH = re.compile(
     r"(?<!\\)\$(?:(XDG_\w+)|\{(XDG_\w+)(?::?[-=?+](?:[^{}]|\{[^{}]*\})*)?\})[\"']?/(" + PATH_CHARS + ")")
 # An absolute literal in a file test: `[[ -e /etc/x`, `test -f "/etc/x`.
 ABS_TEST = re.compile(r"(?:\[|\btest\b|&&|\|\|)[^\]]*?\s-[a-zA-Z]\s+[\"']?(/[A-Za-z]" + PATH_CHARS + ")")
+# A command that reads a path under /etc, and what makes its line a guard.
+ETC_READ = re.compile(r"\b(?:stat|cat|grep|readlink)\b[^;&|]*")
+ETC_PATH = re.compile(r"(?<=[\s\"'])(/etc/" + PATH_CHARS + ")")
+GUARD = re.compile(r"&&|\|\||\b(?:if|elif|while|until)\b")
+# From here on a line reads files in the guest, or in an image, not on the host.
+IN_GUEST = re.compile(r"_msb_exec")
+IN_IMAGE = re.compile(r"_msb_exec|\b(?:docker|msb) run\b")
 # What the fixture plants: "$h/x", "${TEST_HOME}/x", "$TEST_HOME/x".
-PLANTED = re.compile(r"(?:\$h|\$\{?TEST_HOME\}?)/(" + PATH_CHARS + ")")
+PLANTED = re.compile(r"(?:\$h|\$\{?TEST_HOME\}?)/(" + PLAIN_CHARS + ")")
 # The XDG roots as the fixture (or the XDG default) places them under HOME.
 XDG_ROOTS = {
     "XDG_CONFIG_HOME": ".config",
@@ -55,23 +79,31 @@ XDG_ROOTS = {
     "XDG_DATA_HOME": ".local/share",
     "XDG_CACHE_HOME": ".cache",
 }
-GIT_CONFIG = re.compile(r"\bgit(?:\s+-[cC]\s+(?:\"[^\"]*\"|\S+))*\s+config\s+")
+GIT_CONFIG = re.compile(
+    r"\bgit(?:\s+(?:(?:-[cC]|--(?:git-dir|work-tree|namespace))\s+(?:\"[^\"]*\"|\S+)"
+    r"|--?[\w-]+(?:=(?:\"[^\"]*\"|\S+))?))*\s+config\s+")
 GIT_OPT_WITH_VALUE = {"-f", "--file", "--type", "--default", "--blob"}
 
-# Paths cli/ names under HOME that do NOT decide whether an argument reaches the
-# argv. Each is a reviewed claim; adding one is the edit that says "this path
+# Paths cli/ names under HOME that need no fixture line, nearly always because
+# they do NOT decide whether an argument reaches the argv. Each is a reviewed claim; adding one is the edit that says "this path
 # cannot add a launch argument". Prefix match on whole path components.
 EXEMPT = {
-    ".config/rip-cage": "rc reads the cage config, tools declaration, protected-paths and secrets here; none is a host condition on an argument (the fixture sets XDG_CONFIG_HOME)",
     ".local/state/rip-cage": "rc's own state dir, created by rc; the only argument it feeds (rc.state-dir) is gated on the host-tool declaration, not on this path",
     ".cache/rc": "rc's own scratch (gitfile copy, hidden-repo placeholder), created by rc, not a host condition",
     ".claude/projects": "the cage's own project key dir, created by rc itself (_up_precreate_state_sources, for a declared state dir); a config row's source, never an rc argument",
     ".claude/sessions": "the cage's own sessions dir, created by rc itself; a config row's source, never an rc argument",
     ".microsandbox": "msb's storage root: rc build reads its mode only to word a failed msb load's chmod hint (rip-cage-14j4); never an rc up argument",
 }
-# The bare XDG roots, as in `${XDG_CONFIG_HOME:-${HOME}/.config}`: exact match
-# only, so a file under one still needs a fixture line.
+# Exact match only, so another file beside or under one still needs a fixture
+# line. A `*` here is an expansion in cli/'s text, not a glob.
 EXEMPT_EXACT = {
+    "*": "a config value's leading ~ spelled out; a path wholly in a variable is a limit named above",
+    ".config/rip-cage/*": "the operator's copy of a shipped list (protected-paths, projection-rows); rc falls back to the shipped one, so its presence adds no argument",
+    ".config/rip-cage/images": "named in a refusal's text",
+    ".config/rip-cage/projects": "the directory the cage configs live in: searched for a config, and refused as a mount source",
+    ".config/rip-cage/projects/*.yaml": "the cage config itself: rc refuses to launch without one, and always passes it as --conf",
+    ".config/rip-cage/projects/*.tools.yaml": "IS a condition (--vsock, rc.host-tools, rc.state-dir). The full scenario meets it beside its RC_CAGE_CONF file, and A2c needs --vsock and rc.state-dir in that argv",
+    ".config/rip-cage/secrets": "values for the config's own `secrets:` entries, exported for msb; never an rc argument",
     ".config": "the default half of an XDG_CONFIG_HOME expansion",
     ".local/state": "the default half of an XDG_STATE_HOME expansion",
 }
@@ -82,14 +114,14 @@ EXEMPT_OTHER_XDG = {
     "XDG_RUNTIME_DIR/docker.sock": "recognises a local docker socket for rc build; never an rc up argument",
 }
 EXEMPT_GIT = {
-    "extensions.worktreeConfig": "read from a mounted repo's own config: decides the config.worktree cover, which tests/test-argv-ratchet.sh A5 lights",
-    r"^submodule\..*\.path$": "read from a mounted repo's .gitmodules: finds submodule .git files to cover (floor row `-v [=/]*/.git:ro`)",
+    "--file extensions.worktreeConfig": "read from a mounted repo's own config: decides the config.worktree cover, which tests/test-argv-ratchet.sh A5 lights",
+    r"--file ^submodule\..*\.path$": "read from a mounted repo's .gitmodules: finds submodule .git files to cover (floor row `-v [=/]*/.git:ro`)",
 }
 
 # The arrays whose content becomes the argv; every append to one is a site.
 ARGV_ARRAYS = ("_UP_RUN_ARGS", "_UP_MSB_ARGV", "_UP_PROTECTED_COVERS")
 SITE = re.compile(
-    r"(?P<arr>\b(?:" + "|".join(ARGV_ARRAYS) + r")(?:\[[^]]*\])?\+?=)"
+    r"(?P<arr>\b(?:" + "|".join(ARGV_ARRAYS) + r")(?:\[(?:[^][]|\[[^][]*\])*\])?\+?=)"
     r"|(?P<other>\b\w+\+?=)(?=\(\s*[\"']?-)"
     r"|(?P<out>\b(?:printf\s+(?:--\s+)?(?:'[^']*'|\"[^\"]*\")|echo)\s+)(?=[\"']?-)"
 )
@@ -107,7 +139,7 @@ OTHER_ARRAYS = {
     "_conv_args": "rc up's own flags, for the converge's re-entry into cmd_up",
     "_env": "`msb exec` flags for the in-guest test run",
 }
-# Sites whose argument is all variables, so no row can be read off the text:
+# Sites whose text does not name the argument, so no row can be read off it:
 # "<file>: <site>" -> (how many, what the argument is). An added or changed one is
 # red until someone reviews it and says here where its value is named.
 OPAQUE_SITES = {
@@ -115,6 +147,12 @@ OPAQUE_SITES = {
     'lib/git_covers.sh: printf \'%s\\n\' -v "$1:$2"': (1, 'a gitdir pinned over itself: rows `-v [=/]*/.git` and `.git/modules/*`; A5'),
     'lib/git_covers.sh: printf \'%s\\n\' -v "${_entry}:${_g}:ro"': (1, 'row `-v [=/]*/.git:ro`; A5'),
     'lib/git_covers.sh: printf \'%s\\n\' -v "${_w}:${_n}:ro"': (2, 'the config.worktree rows (the --dry-run preview and the real launch); A5'),
+    'lib/git_covers.sh: printf \'%s\\n\' -v "${_h}/commondir:${_g}/commondir:ro"': (1, 'row `-v [=/]*/.git/commondir:ro`; A5'),
+    'lib/git_covers.sh: printf \'%s\\n\' -v "${_h}/config:${_g}/config:ro"': (1, 'row `-v [=/]*/.git/config:ro`; A5'),
+    'lib/git_covers.sh: printf \'%s\\n\' -v "${_h}/hooks:${_g}/hooks:ro"': (1, 'row `-v [=/]*/.git/hooks:ro`; A5'),
+    'lib/git_covers.sh: printf \'%s\\n\' -v "${_h}/info:${_g}/info:ro"': (1, 'row `-v [=/]*/.git/info:ro`; A5'),
+    'lib/git_covers.sh: printf \'%s\\n\' -v "${_w}/commondir:${_g}/worktrees/${_n}/commondir:ro"': (1, 'row `-v [=/]*/.git/worktrees/*/commondir:ro`; A5'),
+    'lib/msb_flags.sh: printf \'%s\\n\' "-e" "${b_target}="\'$\'"MSB_${b_synth}"': (1, '_msb_flags_generate, which rc up does not call'),
     'lib/msb_flags.sh: echo "--secret"': (1, '_msb_flags_generate, which rc up does not call'),
     'lib/protected_paths.sh: _covers+=(--mount-file "${_breadcrumb}:${_guest_target}:ro")': (1, 'row `--mount-file /*/{protected}:ro`; live in the full scenario'),
     'lib/protected_paths.sh: _covers+=(--tmpfs "${_guest_target}")': (1, 'row `--tmpfs /*/{protected}`; live in the full scenario'),
@@ -214,49 +252,98 @@ def words(s):
     return out
 
 
+CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+
+
+class Code:
+    """One cli/ file: comment lines blanked, backslash line continuations joined."""
+
+    def __init__(self, name, lines):
+        raw = "".join("\n" if ln.lstrip().startswith("#") else ln for ln in lines)
+        self.name, self.text, self.joins, end = name, "", [], 0
+        for m in CONTINUED.finditer(raw):
+            self.text += raw[end:m.end(1)]
+            self.joins.append(len(self.text))
+            end = m.end()
+        self.text += raw[end:]
+
+    def at(self, pos):
+        """file:line of an offset in the joined text, as the file on disk has it."""
+        return f"{self.name}:{self.text.count(chr(10), 0, pos) + 1 + bisect.bisect_right(self.joins, pos)}"
+
+
 def cli_code(cli_dir):
-    """[(file, text)] with comment lines blanked, so line numbers still hold."""
     files = []
     for f in sorted(glob.glob(os.path.join(cli_dir, "**", "*.sh"), recursive=True)):
         with open(f, encoding="utf-8") as fh:
-            files.append((f, "".join("\n" if ln.lstrip().startswith("#") else ln for ln in fh)))
+            files.append(Code(f, fh))
     return files
 
 
 # --- conditions -------------------------------------------------------------
 
 def git_keys(line):
-    """The config key each `git config` call on the line reads (DYN if computed)."""
+    """(offset, what) for each `git config` call on the line: `--file KEY` when it
+    names its file, else `KEY` (DYN if computed), or `--list` for the whole config."""
     for m in GIT_CONFIG.finditer(line):
-        ws, i = words(line[m.end():]), 0
-        while i < len(ws) and (ws[i].startswith("-") or ws[i] == "get"):
+        ws, i, scope = words(line[m.end():]), 0, ""
+        while i < len(ws) and (ws[i].startswith("-") or ws[i] in ("get", "list")):
+            if ws[i] in ("-l", "--list", "list"):
+                yield m.start(), "--list"
+                break
+            if ws[i] == "-f" or ws[i].startswith("--file"):
+                scope = "--file "
             i += 2 if ws[i] in GIT_OPT_WITH_VALUE else 1
-        if i < len(ws):
-            yield ws[i]
+        else:
+            if i < len(ws):
+                yield m.start(), scope + ws[i]
+
+
+def path_name(p):
+    """A path as the tables spell it: each expansion, and a <name> in help text,
+    is a `*`; a sentence's full stop is dropped."""
+    return re.sub(EXPANSION + r"|<[\w-]+>", "*", p).rstrip("/.")
 
 
 def conditions(files):
     """(home paths, other conditions): each a dict of name -> [file:line]."""
     home, other = {}, {}
-    for f, text in files:
-        for n, line in enumerate(text.splitlines(), 1):
-            at = f"{f}:{n}"
-            for rx in (HOME_PATH, TILDE_PATH):
-                for m in rx.finditer(line):
-                    p = m.group(1).rstrip("/")
-                    if p:
-                        home.setdefault(p, []).append(at)
-            for m in XDG_PATH.finditer(line):
-                var, p = m.group(1) or m.group(2), m.group(3).rstrip("/")
-                if var in XDG_ROOTS:
-                    home.setdefault(f"{XDG_ROOTS[var]}/{p}".rstrip("/"), []).append(at)
-                else:
-                    other.setdefault(f"${var}/{p}", []).append(at)
-            if "_msb_exec" not in line:  # else the test runs inside the guest
-                for m in ABS_TEST.finditer(line):
-                    other.setdefault(m.group(1), []).append(at)
-            for k in git_keys(line):
-                other.setdefault(f"git config {k.replace(DYN, '<computed>')}", []).append(at)
+
+    def scan(code, start, line):
+        def add(table, name, pos):
+            table.setdefault(name, []).append(code.at(start + pos))
+
+        for rx in (HOME_PATH, TILDE_PATH):
+            for m in rx.finditer(line):
+                if path_name(m.group(1)):
+                    add(home, path_name(m.group(1)), m.start())
+        for m in XDG_PATH.finditer(line):
+            var, p = m.group(1) or m.group(2), path_name(m.group(3))
+            if var in XDG_ROOTS:
+                add(home, f"{XDG_ROOTS[var]}/{p}".rstrip("/"), m.start())
+            else:
+                add(other, f"${var}/{p}", m.start())
+        # The joined line up to a guest command, then each line of the file that
+        # holds none: a host test may follow the guest command on a line of its own.
+        cuts = [0, *(j - start for j in code.joins if start < j < start + len(line)), len(line)]
+        parts = [(0, IN_GUEST.split(line, maxsplit=1)[0])]
+        parts += [(a, line[a:b]) for a, b in zip(cuts, cuts[1:]) if len(cuts) > 2 and not IN_GUEST.search(line[a:b])]
+        for pos, part in parts:
+            for m in ABS_TEST.finditer(part):
+                add(other, path_name(m.group(1)), pos + m.start(1))
+        here = IN_IMAGE.split(line, maxsplit=1)[0]
+        if GUARD.search(here):
+            for r in ETC_READ.finditer(here):
+                for m in ETC_PATH.finditer(r.group()):
+                    add(other, path_name(m.group(1)), r.start() + m.start(1))
+        for pos, k in git_keys(line):
+            add(other, f"git config {k.replace(DYN, '<computed>')}", pos)
+
+    for code in files:
+        start = 0
+        for line in code.text.split("\n"):
+            scan(code, start, line)
+            start += len(line) + 1
     return home, other
 
 
@@ -287,7 +374,8 @@ def check_conditions(files, fixture):
     home, other = conditions(files)
     bad = 0
     for q in sorted(home):
-        if any(under(p, q) for p in planted) or q in EXEMPT_EXACT or any(under(q, e) for e in EXEMPT):
+        covers = re.compile("[^/]*".join(map(re.escape, q.split("*"))) + "(?:/|$)")
+        if any(covers.match(p) for p in planted) or q in EXEMPT_EXACT or any(under(q, e) for e in EXEMPT):
             continue
         bad += 1
         print(f"NO-FIXTURE-LINE ${{HOME}}/{q}  ({', '.join(home[q][:3])}): cli/ names this host path but the populated-HOME fixture plants no source for it and it is not in EXEMPT")
@@ -340,16 +428,15 @@ def globs_meet(a, b):
 
 
 def sites(files):
-    """Every place cli/ appends or prints a launch argument: (file, line, text, words)."""
-    for f, text in files:
+    """Every place cli/ appends or prints a launch argument: (file, file:line, text, words)."""
+    for code in files:
+        text = code.text
         for m in SITE.finditer(text):
             if text[m.end():m.end() + 1] == "(":
                 end = close_of(text, m.end())
                 body = text[m.end() + 1:end - 1]
             else:
                 end = text.find("\n", m.end())
-                while end > 0 and text[end - 1] == "\\":
-                    end = text.find("\n", end + 1)
                 end = len(text) if end < 0 else end
                 body = text[m.end():end]
             if (m.group("other") or "").rstrip("+=") in OTHER_ARRAYS:
@@ -357,11 +444,18 @@ def sites(files):
             ws = words(body)
             if not m.group("arr") and (not ws or ws[0].split("=", 1)[0] not in MSB_FLAGS):
                 continue
-            yield f, text.count("\n", 0, m.start()) + 1, " ".join(text[m.start():end].split()), ws
+            yield code.name, code.at(m.start()), " ".join(text[m.start():end].split()), ws
 
 
-def is_opaque(key):
-    return not any(c.isalnum() for c in re.sub(r":ro$", "", key))
+def is_opaque(flag, key):
+    """True when the text does not say which argument this is: nothing literal in
+    it, or an expansion in what names it (a KEY=value's KEY, a mount's guest path).
+    Such a key would meet a `*` row by overlap, so it needs a reviewed line."""
+    if not any(c.isalnum() for c in re.sub(r":ro$", "", key)):
+        return True
+    if flag in ("-e", "--env", "--label"):
+        return DYN in key.partition("=")[0]
+    return flag in ("-v", "--volume", "--mount-file", "--tmpfs") and DYN in key
 
 
 def site_tokens(ws):
@@ -378,19 +472,19 @@ def site_tokens(ws):
             yield flag, ""
             i += 1
         elif eq:
-            yield flag, val
+            yield flag, None if is_opaque(flag, val) else val
             i += 1
         else:
             val = ws[i + 1] if i + 1 < len(ws) else ""
             i += 2
             if flag in ("--conf", "--name"):
                 yield flag, ""
-            elif flag in ("-v", "--mount-file"):
+            elif flag in ("-v", "--volume", "--mount-file"):
                 parts = val.split(":")
                 key = (parts[1] if len(parts) > 1 else DYN) + (":ro" if "ro" in parts[2:] else "")
-                yield flag, None if is_opaque(key) else key
+                yield flag, None if is_opaque(flag, key) else key
             else:
-                yield flag, None if is_opaque(val) else val
+                yield flag, None if is_opaque(flag, val) else val
 
 
 def row_names(rows, flag, key):
@@ -409,21 +503,21 @@ def row_names(rows, flag, key):
 
 def check_arguments(files, cli_dir, rows):
     bad, n, opaque = 0, 0, {}
-    for f, line, shown, ws in sites(files):
+    for f, at, shown, ws in sites(files):
         n += 1
         for flag, key in site_tokens(ws):
             if flag in FLAG_EXEMPT:
                 continue
             if key is None:
-                opaque.setdefault(f"{os.path.relpath(f, cli_dir)}: {shown}", set()).add(f"{f}:{line}")
+                opaque.setdefault(f"{os.path.relpath(f, cli_dir)}: {shown}", set()).add(at)
             elif not row_names(rows, flag, key):
                 bad += 1
-                print(f"UNNAMED-ARG {flag} {key.replace(DYN, '<computed>')}  ({f}:{line}): cli/ adds this launch argument but no row of the config.md list names it")
-    for site, at in sorted(opaque.items()):
+                print(f"UNNAMED-ARG {flag} {key.replace(DYN, '<computed>')}  ({at}): cli/ adds this launch argument but no row of the config.md list names it")
+    for site, found in sorted(opaque.items()):
         want = OPAQUE_SITES.get(site, (0, ""))[0]
-        if len(at) != want:
+        if len(found) != want:
             bad += 1
-            print(f"OPAQUE-SITE {site}  ({', '.join(sorted(at))}): cli/ adds a launch argument whose text names nothing, {len(at)} time(s) where OPAQUE_SITES reviews {want}")
+            print(f"OPAQUE-SITE {site}  ({', '.join(sorted(found))}): cli/ adds a launch argument whose text does not name it, {len(found)} time(s) where OPAQUE_SITES reviews {want}")
     return bad, f"{n} argument site(s), {bad} not named"
 
 
