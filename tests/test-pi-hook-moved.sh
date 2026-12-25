@@ -65,13 +65,19 @@ chmod +x "${_o2}/bin/rc-boot-merge"
 # /tmp/ is rewritten before the descriptor path, whose scratch dir itself sits under /tmp.
 awk '/^RUN .*any\(\.name == "pi"\)/ { on = 1 } on { print } on && !/\\$/ { exit }' "$SNIP" \
   | sed -e 's/^RUN //' -e "s#/tmp/#${_o2}/#g" -e "s#/etc/rip-cage/boot.json#${_o2}/boot.json#g" > "${_o2}/run.sh"
+# rip-cage-t9kj: the merge leaves the descriptor 0444, so each case starts from a new file; a
+# case that cannot write its own input fails. "Never named" must add the pi entry, and neither
+# case may name the moved hook (a tools[] init field, or an init.d path).
 for _case in named "never named"; do
+  rm -f "${_o2}/boot.json"
   if [[ "$_case" == named ]]; then echo '{"tools":[{"name":"pi","launch":"pi-real -e /g.ts"}]}' > "${_o2}/boot.json"
-  else echo '{"tools":[]}' > "${_o2}/boot.json"; fi
+  else echo '{"tools":[]}' > "${_o2}/boot.json"; fi || { fail "O2 input (${_case})" "cannot write ${_o2}/boot.json"; continue; }
   cp "$FRAG" "${_o2}/pi-boot.json"
   if PATH="${_o2}/bin:$PATH" RC_BOOT_DESCRIPTOR="${_o2}/boot.json" bash "${_o2}/run.sh" >/dev/null 2>&1 \
      && jq -e '[.owned_dirs[]?.path] | index("/home/agent/.pi/agent") != null' "${_o2}/boot.json" >/dev/null \
-     && { [[ "$_case" != named ]] || jq -e '.tools[] | select(.name == "pi") | .launch == "pi-real -e /g.ts"' "${_o2}/boot.json" >/dev/null; }; then
+     && jq -e '([.. | objects | has("init")] | any | not) and ([.. | strings | test("init\\.d|20-pi")] | any | not)' "${_o2}/boot.json" >/dev/null \
+     && if [[ "$_case" == named ]]; then jq -e '[.tools[] | select(.name == "pi") | .launch] == ["pi-real -e /g.ts"]' "${_o2}/boot.json" >/dev/null
+        else jq -e '[.tools[] | select(.name == "pi") | has("launch")] == [false]' "${_o2}/boot.json" >/dev/null; fi; then
     pass "O2 the snippet's merge declares ~/.pi/agent (descriptor ${_case} pi before it)"
   else fail "O2 snippet merge (${_case})" "$(cat "${_o2}/boot.json")"; fi
 done
