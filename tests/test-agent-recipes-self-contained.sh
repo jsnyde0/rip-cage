@@ -13,7 +13,7 @@
 # never rip-cage:latest). Proves the floor has no claude, pi or node (so a passing
 # snippet cannot lean on the base: the bead's invalidation clause), that each binary
 # resolves to a byte copy of the launch wrapper with an absolute <tool>-real behind it,
-# that `<tool> --version` runs through it as the agent, and that a second rc-wrap-tool
+# that `<tool> --version` runs through it as the agent and prints a version, and that a second rc-wrap-tool
 # run is a no-op. The codex snippet builds on the bare floor too, and on floor + claude its
 # node step adds no node (B9-B10). Removes its scratch images on exit unless
 # RC_KEEP_SCRATCH_IMAGES=1.
@@ -122,7 +122,9 @@ _probe_wrapped() {
     t=$1; p=$(command -v "$t") || { echo "NOT-ON-PATH"; exit 1; }
     cmp -s "$p" /usr/local/lib/rip-cage/tool-launch-wrapper && echo "WRAPPED $p" || echo "NOT-WRAPPED $p"
     r=$(readlink "/usr/local/lib/rip-cage/bin/${t}-real"); case "$r" in /*) echo "REAL-ABS $r";; *) echo "REAL-REL $r";; esac
-    v=$("$t" --version 2>/dev/null) && echo "VERSION-OK $(printf "%s\n" "$v" | tail -n1)" || echo "VERSION-FAIL $("$t" --version 2>&1)"
+    # pi prints its version on stderr, the others on stdout. Exit 0 with no version is a miss (rip-cage-pznj).
+    e=$(mktemp); rc=0; v=$("$t" --version 2>"$e") || rc=$?; [ -n "$v" ] || v=$(cat "$e"); v=$(printf "%s\n" "$v" | tail -n1)
+    case "$rc:$v" in 0:*[0-9].[0-9]*) echo "VERSION-OK $v";; *) echo "VERSION-FAIL rc=$rc version=\"$v\" stderr: $(cat "$e")";; esac
   ' _ "$t" 2>&1)
   grep -q '^WRAPPED ' <<<"$_out" && pass "B4 ${t} resolves to the floor launch wrapper ($(grep '^WRAPPED ' <<<"$_out" | cut -d' ' -f2))" \
     || fail "B4 ${t}" "$_out"
