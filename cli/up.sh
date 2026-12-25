@@ -103,7 +103,8 @@ _emit_denylist_denial() {
 
 # _up_json_output — emit the standard worktree-aware JSON for rc up responses.
 #
-# Globals read: wt_detected, wt_error, wt_name, wt_main_git, git_hooks_ro, name_disambiguated
+# Globals read: wt_detected, wt_error, wt_name, wt_main_git, git_hooks_ro, name_disambiguated,
+#   _UP_INIT_REASON (when non-empty and init is "failed": adds init_reason)
 # Parameters:
 #   $1  name          — container name
 #   $2  action        — e.g. "created", "resumed", "attached", "would_create"
@@ -138,6 +139,10 @@ _up_json_output() {
   if [[ -n "$_init" ]]; then
     jq_args+=(--arg init "$_init")
     jq_filter+=', init: $init'
+  fi
+  if [[ "$_init" == "failed" && -n "${_UP_INIT_REASON:-}" ]]; then
+    jq_args+=(--arg init_reason "$_UP_INIT_REASON")
+    jq_filter+=', init_reason: $init_reason'
   fi
 
   if [[ -n "$_ht_log" ]]; then
@@ -2586,11 +2591,13 @@ _up_start_container() {
 # lives inside this same script, section 12).
 #
 # Globals read:    OUTPUT_FORMAT
-# Globals written: _UP_INIT_OK (set to "true" or "false")
+# Globals written: _UP_INIT_OK (set to "true" or "false"); _UP_INIT_REASON
+#   (why it failed, for the JSON; only own-dir sets it, else empty)
 # Parameter: $1 name — container name
 _up_init_container() {
   local _name="$1"
   _UP_INIT_OK=true
+  _UP_INIT_REASON=""
   # fs.protected_hardlinks=1 as guest root, before every other step
   # (rip-cage-sk79.17): the agent then cannot hard-link a file it does not own,
   # such as a setuid or root one. msb's guest kernel boots with 0 and each
@@ -2677,19 +2684,22 @@ _up_init_container() {
 # (rip-cage-byfh): env -i, fixed PATH, cwd /, /usr/bin/python3 -I, so no
 # planted module or binary runs. Runs before init, when no agent process is
 # alive. Returns non-zero, naming the step, when own-dir refuses or fails.
-# Globals read: SCRIPT_DIR, OUTPUT_FORMAT
+# own-dir's stderr goes to rc's stderr in both output modes, filtered (it can
+# carry file names the agent chose). Its last line is the refusal: rc puts that
+# in the JSON (rip-cage-5d3q), and leaves out the skip lines before it.
+# Globals read: SCRIPT_DIR    Globals written: _UP_INIT_REASON
 _up_apply_owned_dirs() {
-  local _name="$1" _script="${SCRIPT_DIR}/share/rip-cage/guest-own-dir.py" _text _rc=0
+  local _name="$1" _script="${SCRIPT_DIR}/share/rip-cage/guest-own-dir.py" _text _err _rc=0
   if ! _text=$(cat "$_script" 2>/dev/null) || [[ -z "$_text" ]]; then
     echo "Error: cannot read ${_script}, own-dir (hands declared folders to their users). Refusing to run init. Reinstall rc." >&2
     return 1
   fi
-  if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-    _msb_exec_root "$_name" -- /usr/bin/python3 -I -c "$_text" >/dev/null 2>&1 || _rc=$?
-  else
-    _msb_exec_root "$_name" -- /usr/bin/python3 -I -c "$_text" || _rc=$?
-  fi
+  _err=$(_msb_exec_root "$_name" -- /usr/bin/python3 -I -c "$_text" 2>&1 >/dev/null) || _rc=$?
+  _err=$(printf '%s' "$_err" | _rc_sanitize_stream)
+  [[ -z "$_err" ]] || printf '%s\n' "$_err" >&2
   if [[ "$_rc" -ne 0 ]]; then
+    _UP_INIT_REASON="${_err##*$'\n'}"
+    [[ -n "$_UP_INIT_REASON" ]] || _UP_INIT_REASON="own-dir failed (exit ${_rc}) and printed nothing"
     echo "Error: own-dir refused or failed (exit ${_rc}) handing the boot descriptor's owned_dirs to their users; the line above names the entry. Refusing to run init (fail closed)." >&2
     return 1
   fi

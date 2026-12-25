@@ -59,6 +59,13 @@ DESCRIPTOR = "/etc/rip-cage/boot.json"
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
+# Said with a substituted component. The plant outlives a stop and a start, so
+# every rc up refuses until it is gone (each way driven live, rip-cage-5d3q).
+_RECOVER = ("to recover: if that path is in a host folder or named volume the cage mounts, "
+            "delete the symlink there (on the host it can look like a small plain file); "
+            "if not, run 'rc up --replace <project>'")
+
+
 class Refused(Exception):
     """An entry rc must not act on; the message names the case."""
 
@@ -148,7 +155,7 @@ def apply(root, parts, uid, gid, recursive):
     try:
         fd = _open_nofollow(root, parts)
     except OSError as e:
-        raise Refused(f"{top} is not a real directory at every component ({e.strerror})") from None
+        raise Refused(f"{top} is not a real directory at every component ({e.strerror}); {_RECOVER}") from None
     if fd is None:
         return done, skipped
     try:
