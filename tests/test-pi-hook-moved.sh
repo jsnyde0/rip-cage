@@ -4,8 +4,8 @@
 # exists and is executable, its prologue refuses the boot (exit 100) on any failure,
 # both the recipe snippet and cage/Dockerfile install it root-owned 0555, init no
 # longer carries the moved blocks, and the pi boot fragment's init field is gone.
-# What the hook DOES is proven live, in a cage booted from a built image (the bead's
-# verification target), never by sourcing it here.
+# Its project-trust block and its link loop also run here, cut out and pointed at a scratch
+# dir (rip-cage-r2rq, rip-cage-mshe); the rest of what it does is proven live, in a cage.
 # shellcheck disable=SC2015  # the `A && pass || fail` idiom: pass never fails
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -163,6 +163,56 @@ if PI_CODING_AGENT_DIR="${_t}/link" bash "${_t}/run.sh" >"${_t}/out" 2>&1 </dev/
 else fail "T an agent dir symlinked into a mount is never written" "$(cat "${_t}/out")"; fi
 _trust "an unreadable trust.json is left alone and the boot goes on" 'not json' 'not json' -
 rm -rf "$_t"
+
+# The substrate link loop (ADR-027 D2/D5, rip-cage-mshe): each host piece that a config row
+# mounts at .rc-context/pi-<piece> is linked into pi's agent dir. The rows themselves are
+# covered by tests/test-up-projection-rows.sh. The stage path is rewritten to a scratch dir.
+_l=$(mktemp -d "${TMPDIR:-/tmp}/rc-pi-link-XXXXXX")
+awk '/^for _pi_substrate in / { on = 1 } on { print } on && /^done$/ { exit }' "$HOOK" > "${_l}/loop.sh"
+if grep -q '/home/agent/.rc-context/' "${_l}/loop.sh" && grep -q '^done$' "${_l}/loop.sh"; then
+  pass "L0 link loop found in the hook"
+else fail "L0 link loop" "not found in $HOOK"; fi
+_link() { # [MOUNT] -- a target at or under MOUNT counts as inside an operator mount
+  {
+    cat "$PRO"
+    # shellcheck disable=SC2016 # $1 and $LINK_TEST_MOUNT are for the generated script
+    echo '_rc_mount_holding() { [ -n "$LINK_TEST_MOUNT" ] || return 1; case "$1" in "$LINK_TEST_MOUNT"|"$LINK_TEST_MOUNT"/*) echo "$LINK_TEST_MOUNT";; *) return 1;; esac; }'
+    sed "s#/home/agent/.rc-context/#${_l}/stage/#g" "${_l}/loop.sh"
+  } > "${_l}/run.sh"
+  LINK_TEST_MOUNT="${1:-}" PI_CODING_AGENT_DIR="${_l}/agent" bash "${_l}/run.sh" > "${_l}/out" 2>&1 </dev/null
+}
+_pi_dirs="skills prompts roles"
+_pi_files="AGENTS.md SYSTEM.md APPEND_SYSTEM.md"
+_stage() { # an empty agent dir, and every piece staged holding its own name
+  local _p
+  rm -rf "${_l}/stage" "${_l}/agent"
+  mkdir -p "${_l}/stage" "${_l}/agent"
+  for _p in $_pi_dirs; do mkdir "${_l}/stage/pi-$_p"; echo "$_p" > "${_l}/stage/pi-$_p/f"; done
+  for _p in $_pi_files; do echo "$_p" > "${_l}/stage/pi-$_p"; done
+}
+_linked() { # every piece reads back through a link; prints the first that does not
+  local _p
+  for _p in $_pi_dirs; do [[ -L "${_l}/agent/$_p" && "$(cat "${_l}/agent/$_p/f")" == "$_p" ]] || { echo "$_p"; return 1; }; done
+  for _p in $_pi_files; do [[ -L "${_l}/agent/$_p" && "$(cat "${_l}/agent/$_p")" == "$_p" ]] || { echo "$_p"; return 1; }; done
+}
+_miss=""
+_stage
+if _link && _miss=$(_linked); then pass "L1 all six pieces are linked, SYSTEM.md and APPEND_SYSTEM.md included"
+else fail "L1 links" "missing '${_miss}': $(cat "${_l}/out")"; fi
+if _link && _miss=$(_linked) && [[ ! -e "${_l}/stage/pi-skills/pi-skills" ]]; then pass "L2 a second boot leaves the same links, nothing nested"
+else fail "L2 second boot" "missing '${_miss}': $(cat "${_l}/out")"; fi
+_stage; mkdir "${_l}/agent/skills"; echo old > "${_l}/agent/skills/old"
+if _link && _miss=$(_linked) && [[ ! -e "${_l}/agent/skills/old" ]]; then pass "L3 a real dir at the target is replaced by the link"
+else fail "L3 real dir" "missing '${_miss}': $(cat "${_l}/out")"; fi
+_stage; mkdir "${_l}/agent/skills"; echo host > "${_l}/agent/skills/keep"
+if _link "${_l}/agent/skills" && [[ ! -L "${_l}/agent/skills" && "$(cat "${_l}/agent/skills/keep")" == host && -L "${_l}/agent/SYSTEM.md" ]] \
+   && grep -q "WARNING: pi .*sits inside the cage-config mount" "${_l}/out"; then
+  pass "L4 a target inside an operator mount is kept and named; the other pieces are linked"
+else fail "L4 operator mount" "$(ls -la "${_l}/agent"; cat "${_l}/out")"; fi
+_stage; rm -rf "${_l}"/stage/pi-*; echo s > "${_l}/stage/pi-SYSTEM.md"
+if _link && [[ "$(ls "${_l}/agent")" == SYSTEM.md ]]; then pass "L5 only a mounted piece is linked"
+else fail "L5 one piece" "$(ls "${_l}/agent"; cat "${_l}/out")"; fi
+rm -rf "$_l"
 
 echo "--- Results: ${FAILURES} failure(s) ---"
 [[ $FAILURES -eq 0 ]]

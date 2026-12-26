@@ -192,7 +192,7 @@ Tiers: host-only (hermetic, fake shims), live-cage (`NEEDS_CONTAINER` in `tests/
 | Doctor | `test-doctor-*.sh` (version-skew, runnability, dead-mount, json-doc, transcript-persistence, exec-source-deleted) |
 | Injection-exfil real-cage probes | `test-security-model-injection.sh` via `rc test --e2e-security`; non-possession (secret absent from `/proc/1/environ`) rides msb `--secret`. Real-host flake: httpbin.org to httpbingo.org fallback. Verify green in your OWN shell. |
 | The driver and harness hygiene | `test-run-host-*.sh` (two are manual-only, above), `test-scratch-cage-*.sh`, `test-rc-decomposition-structure.sh`, `test-production-image-tag-write-guard.sh`, `test-image-write-guard.sh`, `test-shared-scratch-path-guard.sh`, `test-real-home-pi-write-guard.sh` |
-| Retired and uncovered | in-cage multiplexer lifecycle, agent-through-the-mux e2e (rip-cage-ely4.7.8), pi-substrate real-cage e2e: no committed test; say so rather than citing a file |
+| Retired and uncovered | in-cage multiplexer lifecycle, agent-through-the-mux e2e (rip-cage-ely4.7.8), pi-substrate real-cage e2e: no committed test; say so rather than citing a file. Its host tier is covered: `test-up-projection-rows.sh` (the config rows) and `test-pi-hook-moved.sh` L0-L5 (20-pi links each mounted piece) |
 
 All follow the PASS/FAIL/TOTAL convention; grep for `FAIL` in output.
 
