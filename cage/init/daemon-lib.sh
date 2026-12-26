@@ -202,6 +202,13 @@ _rc_daemon_already_serving() {
   # crash. PID reuse is the same bug by another route. So the PID is only a cheap
   # pre-filter; the entry's own `health` command is the authority, since that is the
   # liveness signal the boot descriptor requires every daemon to declare.
+  # The run dir outlives a stop/resume, and each resume is a fresh kernel that
+  # hands the same low pids out again. A pid recorded in an earlier boot may be
+  # any process now, init itself included, so it is forgotten, never signalled
+  # (rip-cage-pnog).
+  if [[ "$(cat "${_rc_daemon_pidfile%.pid}.boot" 2>/dev/null)" != "$(_rc_boot_id)" ]]; then
+    rm -f "$_rc_daemon_pidfile"
+  fi
   if [[ -f "$_rc_daemon_pidfile" ]]; then
     _rc_existing_pid=$(cat "$_rc_daemon_pidfile" 2>/dev/null || echo "")
     if [[ -n "$_rc_existing_pid" ]] && kill -0 "$_rc_existing_pid" 2>/dev/null; then
@@ -247,6 +254,8 @@ _rc_daemon_start_one() {
   # this boot (between respawns) must not start a second binder beside ours.
   _rc_daemon_stop_supervisor
   rm -f "$_rc_daemon_verdict"
+  # The boot the pidfile below belongs to (read by _rc_daemon_already_serving).
+  _rc_boot_id > "${_rc_daemon_pidfile%.pid}.boot" 2>/dev/null || true
 
   # Start daemon in background; capture PID.
   # Use eval to handle the start command string correctly (may have flags/args).

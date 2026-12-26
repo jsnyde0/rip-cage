@@ -27,6 +27,10 @@
 #   D7  an unknown restart value fails the boot loud, naming the field
 #   D10 a supervisor that exits on its own (disarmed) removes its own pidfile,
 #       so a later init run cannot TERM a reused pid
+#   D11 a pidfile left by an earlier kernel boot (/tmp outlives a stop/resume)
+#       names whatever holds that pid now: it is never signalled, init's own
+#       pid included (rip-cage-pnog). The same pidfile from THIS boot still
+#       gets its wedged daemon killed
 #   D8  rc-boot-merge carries the restart field through untouched
 #   T1-T6 optional health_timeout (rip-cage-tun0): bounded vs default, invalid
 #       values fail loud, merge carries it
@@ -210,6 +214,45 @@ if [ "$bad_rc" -ne 0 ] && grep -qF "${W}/bad.json: daemons[0] field 'restart'" <
 else
   fail "D7 an unknown restart value fails the boot naming daemons[0] and the field" "rc=${bad_rc} out=${bad_out}"
 fi
+
+# D11 (rip-cage-pnog): the run dir as a resumed cage finds it. 'other' names a
+# live bystander and 'self' the init shell, both recorded in another boot;
+# 'wedged' names a live process recorded in this one.
+sleep 60 & bystander=$!
+sleep 60 & wedged=$!
+mkdir -p "${W}/stale-run"
+jq -n '{daemons: [
+  { name: "other",  start: "exec true", health: "false" },
+  { name: "self",   start: "exec true", health: "false" },
+  { name: "wedged", start: "exec true", health: "false" }
+]}' > "${W}/stale.json"
+# shellcheck disable=SC2016
+stale_out=$(bash -c '
+  set -euo pipefail
+  export PATH="$1/bin:$PATH" RC_DAEMON_RUN_DIR="$1/stale-run"
+  RC_INIT_LIB_ONLY=1 source "$2"
+  d="$RC_DAEMON_RUN_DIR/rip-cage-daemon"
+  echo "$3" > "$d-other.pid";  echo an-earlier-boot > "$d-other.boot"
+  echo "$$" > "$d-self.pid";   echo an-earlier-boot > "$d-self.boot"
+  echo "$4" > "$d-wedged.pid"; _rc_boot_id > "$d-wedged.boot"
+  _rc_start_daemons "$1/stale.json"
+' _ "$W" "$INIT_SCRIPT" "$bystander" "$wedged" 2>&1); stale_rc=$?
+if [ "$stale_rc" -eq 0 ]; then
+  pass "D11 init survived an earlier boot's pidfile that names init's own pid"
+else
+  fail "D11 init survived an earlier boot's pidfile that names init's own pid" "rc=${stale_rc} (143 = init TERMed itself); out: $(tail -3 <<<"$stale_out")"
+fi
+if kill -0 "$bystander" 2>/dev/null; then
+  pass "D11 a process holding an earlier boot's daemon pid was left alone"
+else
+  fail "D11 a process holding an earlier boot's daemon pid was left alone" "it was killed; out: $(tail -3 <<<"$stale_out")"
+fi
+if [ "$stale_rc" -eq 0 ] && ! kill -0 "$wedged" 2>/dev/null; then
+  pass "D11 a wedged daemon recorded in this boot is still killed"
+else
+  fail "D11 a wedged daemon recorded in this boot is still killed" "rc=${stale_rc}; out: $(tail -3 <<<"$stale_out")"
+fi
+kill "$bystander" "$wedged" 2>/dev/null
 
 # D8: rc-boot-merge passes the field through.
 printf '{"daemons":[],"multiplexers":[],"tools":[]}\n' > "${W}/base.json"
