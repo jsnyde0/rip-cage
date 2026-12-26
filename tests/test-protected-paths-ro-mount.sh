@@ -69,6 +69,8 @@ export HOME="${T}/home"   # the cover breadcrumb lands under $HOME/.cache/rc
 mkdir -p "$HOME"
 # shellcheck source=cli/lib/protected_paths.sh
 source "${REPO_ROOT}/cli/lib/protected_paths.sh"
+# shellcheck source=tests/_protected-paths-lib.sh
+source "${REPO_ROOT}/tests/_protected-paths-lib.sh"   # run
 
 # Fixture trees.
 mkdir -p "$T/envtree" "$T/deeptree/pkg/sub" "$T/dirtree/rc-dummy-dir" "$T/nestedtree/rc-dummy-keydir"
@@ -79,12 +81,6 @@ printf 'x\n' > "$T/dirtree/rc-dummy-dir/config"
 printf 'x\n' > "$T/nestedtree/rc-dummy-keydir/$S"
 
 conf() { printf 'image: rip-cage:latest\nmounts:\n%s\n' "$2" > "$1"; }
-run() {  # as rc up: parse the rows once (a parse refusal stops there), then enforce
-  local _r
-  _out=""; _r=$(_protected_paths_conf_bind_mounts "$1" 2>"$T/err"); _rc=$?
-  if [[ $_rc -eq 0 ]]; then _out=$(_protected_paths_enforce "$1" "$_r" "" 2>"$T/err"); _rc=$?; fi
-  _err=$(cat "$T/err")
-}
 # guest_cover GUEST -- the output carries the token pair for GUEST.
 guest_cover() { grep -qxF -- "$1" <<<"$(printf '%s\n' "$_out" | grep -A1 -x -- '--rc-guest-file-cover')"; }
 

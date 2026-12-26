@@ -47,18 +47,14 @@ export XDG_CONFIG_HOME="${T}/xdg"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 # shellcheck source=cli/lib/protected_paths.sh
 source "${REPO_ROOT}/cli/lib/protected_paths.sh"
+# shellcheck source=tests/_protected-paths-lib.sh
+source "${REPO_ROOT}/tests/_protected-paths-lib.sh"   # run
 
 mkdir -p "$T/x/a:b" "$T/x/a" "$T/plain"
 printf 'MARKER\n' > "$T/x/a:b/.env"
 printf 'ok\n' > "$T/plain/visible.txt"
 
 conf() { printf 'image: rip-cage:latest\nnetwork:\n  policy: none\n  allow:\n    - "api.anthropic.com:tcp:443"\nmounts:\n%s\n' "$2" > "$1"; }
-run() {  # as rc up: parse the rows once (a parse refusal stops there), then enforce
-  local _r
-  _out=""; _r=$(_protected_paths_conf_bind_mounts "$1" 2>"$T/err"); _rc=$?
-  if [[ $_rc -eq 0 ]]; then _out=$(_protected_paths_enforce "$1" "$_r" "" 2>"$T/err"); _rc=$?; fi
-  _err=$(cat "$T/err")
-}
 
 refused() {  # NAME CONF_FILE
   run "$2"
