@@ -625,21 +625,24 @@ _pull_or_build_local() {
 
 # _msb_pull_published — provision $IMAGE without docker (rip-cage-am8h): pull
 # the published image straight into msb's cache with `msb image pull`, then give
-# it the name cages boot from. Returns 1, reason on stderr, if either fails.
+# it the name cages boot from. Reason on stderr when it fails: returns 2 when the
+# registry's answer will not change (no such tag, or refused), else 1.
 #
 # RETRY: ghcr downloads through msb break in transit ('error decoding response
 # body', a connection reset), often dozens of times for one image; msb keeps the
 # finished layers, so each retry resumes. Every failure is retried up to
-# RC_MSB_PULL_ATTEMPTS, except an answer that will not change: no such tag, or
-# not authorized. One line per failure, so a long pull is visible and can be
-# interrupted.
+# RC_MSB_PULL_ATTEMPTS, except an answer that will not change (no such tag, or
+# not authorized) and a full disk. One line per failure, so a long pull is
+# visible and can be interrupted.
 #
 # TAG: msb has no tag verb. save | load --tag is its way to add a name; pipefail
 # (rc's strict mode) makes a failed save fail the pipe.
 _msb_pull_published() {
   local _ref="${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}" _err _try
   local _max="${RC_MSB_PULL_ATTEMPTS:-60}" _delay="${RC_MSB_PULL_RETRY_DELAY:-2}"
+  local _gone='manifest unknown|name unknown|[Nn]ot authorized'
   [[ "$_max" =~ ^[1-9][0-9]*$ ]] || { echo "Error: RC_MSB_PULL_ATTEMPTS must be a positive whole number (got '${_max}')." >&2; return 1; }
+  [[ "$_delay" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "Error: RC_MSB_PULL_RETRY_DELAY must be a number of seconds (got '${_delay}')." >&2; return 1; }
   if [[ "$OUTPUT_FORMAT" == "json" ]]; then
     jq -nc --arg image "$_ref" '{status:"pulling", image:$image, message:"Pulling pre-built image with msb (docker is not available; first run only, can take several minutes)"}' >&2
   else
@@ -648,8 +651,9 @@ _msb_pull_published() {
   for (( _try = 1; ; _try++ )); do
     _err=$(msb image pull --quiet "$_ref" 2>&1 >/dev/null) && break
     _err=$(tail -n1 <<<"$_err")
-    if [[ "$_err" =~ (manifest\ unknown|name\ unknown|[Nn]ot\ authorized) ]] || (( _try >= _max )); then
+    if [[ "$_err" =~ $_gone || "$_err" =~ [Nn]o\ space\ left ]] || (( _try >= _max )); then
       echo "Error: could not pull ${_ref} with msb (attempt ${_try} of ${_max}): ${_err:-no output}" >&2
+      [[ "$_err" =~ $_gone ]] && return 2
       return 1
     fi
     echo "Pull attempt ${_try} of ${_max} failed (${_err:-no output}); retrying, finished layers are kept..." >&2

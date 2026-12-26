@@ -164,11 +164,13 @@ resolve_name() {
 
 # _container_multiplexer — read the rc.session.multiplexer label from a running container.
 # Defaults to "none" when the label is absent (pre-1f59.1 cages or label not set).
+# Returns 1, printing nothing, when msb could not be read: that is not "none",
+# and a recreate that took it for one would drop the setting (rip-cage-6cfa).
 # Args: $1 = container name
 _container_multiplexer() {
   local _cname="$1"
   local _mux
-  _mux=$(_msb_label "$_cname" "rc.session.multiplexer" 2>/dev/null || true)
+  _mux=$(_msb_label "$_cname" "rc.session.multiplexer" 2>/dev/null) || return 1
   echo "${_mux:-none}"
 }
 

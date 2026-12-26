@@ -21,6 +21,8 @@ set -uo pipefail
 #   O1  ":ro,uid=1000,gid=1000" classifies as ro (a real msb ro mount)
 #   O2  ":uid=1000,gid=1000" classifies as rw, guest unpolluted
 #   K1  plain "host:/guest" and "host:/guest:ro" read unchanged
+#   K2  a .env under a plain path gets a cover from _protected_paths_enforce,
+#       which the ':' refusals above never reach
 #
 # Sources cli/lib/protected_paths.sh directly; no docker, no msb.
 
@@ -106,6 +108,12 @@ conf "$T/k1.yaml" "  - \"$T/plain:/w\"
 _rows=$(_protected_paths_conf_bind_mounts "$T/k1.yaml")
 _want="$T/plain"$'\t'"/w"$'\t'"rw"$'\n'"$T/plain"$'\t'"/r"$'\t'"ro"$'\n'"$T/plain"$'\t'"/v"$'\t'"rw"
 if [[ "$_rows" == "$_want" ]]; then pass "K1 plain host:/guest[:ro|rw] rows unchanged"; else fail "K1 rows changed: $_rows"; fi
+
+# --- K2: past the parse step, enforce covers the file -----------------------
+printf 'MARKER\n' > "$T/x/a/.env"
+conf "$T/k2.yaml" "  - \"$T/x/a:/ref\""
+run "$T/k2.yaml"
+if [[ $_rc -eq 0 ]] && grep -qF ':/ref/.env' <<<"$_out"; then pass "K2 a plain mount holding .env gets a cover at /ref/.env"; else fail "K2 no cover (rc $_rc, out: $_out, err: $_err)"; fi
 
 # N1-N3 (rip-cage-azco): nosuid is a bare msb mount option operator configs may
 # carry (the msb #2121 workaround through msb 0.8.4; the template dropped it in
