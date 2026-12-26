@@ -114,10 +114,10 @@ _git_classify_repos() {
       # The deepest mount owns its subtree.
       _deeper=false
       while IFS= read -r _t; do
-        [[ -n "${_t}" && "${_t}" == "${_guest%/}/"* ]] && _git_under_ro_target "${_p}" "${_t}" && { _deeper=true; break; }
+        [[ -n "${_t}" && "${_t}" == "${_guest%/}/"* ]] && _git_at_or_under "${_p}" "${_t}" && { _deeper=true; break; }
       done <<< "${_targets}"
       [[ "${_deeper}" == true ]] && continue
-      if _git_under_ro_target "${_p}" "${_tmpfs}"; then
+      if _git_at_or_under "${_p}" "${_tmpfs}"; then
         _skipped+="skip"$'\t'"${_host}/${_rdir}"$'\t'"${_p}"$'\n'
         continue
       fi
@@ -257,7 +257,7 @@ _git_exec_covers() {
         return 1
       fi
       _g="${_guest%/}/${_rel}"
-      _git_under_ro_target "${_g}" "${_shadow}" && continue
+      _git_at_or_under "${_g}" "${_shadow}" && continue
       _pg="${_g%/.git}"
       if [[ -d "${_entry}" ]] && _git_set_has "${_pg}" "${_hide_g}"; then
         # One hide per (repo, guest path); nothing else for it.
@@ -268,8 +268,8 @@ _git_exec_covers() {
         fi
         continue
       fi
-      _git_under_ro_target "${_pg}" "${_hide_g}" && continue
-      _git_under_ro_target "${_pg}" "${_skip_g}" && continue
+      _git_at_or_under "${_pg}" "${_hide_g}" && continue
+      _git_at_or_under "${_pg}" "${_skip_g}" && continue
       _queue+="$(dirname "${_entry}")"$'\n'
       if [[ -f "${_entry}" ]]; then
         _gitfiles+="${_entry}"$'\t'"${_g}"$'\n'
@@ -303,9 +303,9 @@ _git_exec_covers() {
         _rel="${_entry#"${_host}/"}"
         [[ "${_rel}" == "${_entry}" ]] && continue
         _g="${_guest%/}/${_rel}"
-        _git_under_ro_target "${_g}" "${_shadow}" && continue
-        _git_under_ro_target "${_g%/.git}" "${_hide_g}" && continue
-        _git_under_ro_target "${_g%/.git}" "${_skip_g}" && continue
+        _git_at_or_under "${_g}" "${_shadow}" && continue
+        _git_at_or_under "${_g%/.git}" "${_hide_g}" && continue
+        _git_at_or_under "${_g%/.git}" "${_skip_g}" && continue
         _gitfiles+="${_entry}"$'\t'"${_g}"$'\n'
         _queue+="${_root}/${_p}"$'\n'
       done < <(git config -f "${_root}/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null | cut -d' ' -f2-)
@@ -328,10 +328,9 @@ _git_set_has() {
   return 1
 }
 
-# _git_under_ro_target GUEST_PATH TARGETS -- true when GUEST_PATH is at or
-# under one of TARGETS (newline-separated guest paths). Any set will do, not
-# only read-only targets: callers also pass tmpfs, hide, skip and shadow sets.
-_git_under_ro_target() {
+# _git_at_or_under GUEST_PATH TARGETS -- true when GUEST_PATH is at or under
+# one of TARGETS (newline-separated guest paths).
+_git_at_or_under() {
   local _t
   while IFS= read -r _t; do
     [[ -n "${_t}" && ( "$1" == "${_t}" || "$1" == "${_t}/"* ) ]] && return 0

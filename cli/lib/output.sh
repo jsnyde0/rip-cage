@@ -39,21 +39,13 @@ log() {
 }
 
 
-# _prereq_error <tool> -- the package has the tool's name on both platforms.
-# Prints a helpful "not found + how to install" message and exits.
-_prereq_error() {
-  local tool="$1"
-  echo "Error: '$tool' is required but not installed." >&2
-  echo "  macOS:  brew install ${tool}" >&2
-  echo "  Linux:  sudo apt install ${tool}" >&2
-  exit 1
-}
-
-
-# check_jq — verifies jq is installed (required for --output json).
+# check_jq — verifies jq is installed; if not, says how to install it and exits.
 check_jq() {
   if ! command -v jq &>/dev/null; then
-    _prereq_error "jq"
+    echo "Error: 'jq' is required but not installed." >&2
+    echo "  macOS:  brew install jq" >&2
+    echo "  Linux:  sudo apt install jq" >&2
+    exit 1
   fi
 }
 

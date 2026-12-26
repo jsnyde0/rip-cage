@@ -1441,14 +1441,14 @@ _protected_paths_enforce() {
       fi
 
       _guest_target="${_guest%/}/${_rel}"
-      _git_under_ro_target "${_guest_target}" "${_hide_g}" && continue
+      _git_at_or_under "${_guest_target}" "${_hide_g}" && continue
       _skipped_here=false
       while IFS= read -r _t; do
         [[ -n "${_t}" && "${_guest_target}" == "${_t}/"* ]] && _skipped_here=true
       done <<< "${_skip_g}"
       [[ "${_skipped_here}" == true ]] && continue
       # Under a deeper mount's target: that mount's own scan covers it.
-      [[ -n "${_shadow}" ]] && _git_under_ro_target "${_guest_target}" "${_shadow}" && continue
+      [[ -n "${_shadow}" ]] && _git_at_or_under "${_guest_target}" "${_shadow}" && continue
 
       # Only directories get a tmpfs; the file covers and the refusal that
       # follow are not this mode's business.
