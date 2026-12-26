@@ -66,6 +66,11 @@
 #   T21 leftover rip-cage-x-* images are listed on one line, never removed
 #   T22 NEGATIVE CONTROL for T21: silent with no scratch image or no msb;
 #       run-host.sh prints the image line right after the cage warning
+#   T23 a cage whose owner process is alive survives the sweep and keeps its
+#       line; the same cage is swept once that owner is SIGKILLed (rip-cage-95hi)
+#   T24 a reused pid (same pid, other start time) does not protect a cage
+#   T25 a name registered while the sweep runs keeps its line
+#   T26 test-pi-install.sh never borrows a cage another live test owns
 
 set -uo pipefail
 
@@ -815,6 +820,113 @@ if [[ -n "$rh_img_line" && -n "$rh_warn_line2" && "$rh_img_line" -eq $((rh_warn_
   pass "T22b: run-host.sh prints the image line right after the leftover-cage warning"
 else
   fail "T22b: the image line is not wired next to the cage warning in run-host.sh" "img=${rh_img_line} warn=${rh_warn_line2}"
+fi
+
+# ---------------------------------------------------------------------------
+# T23-T26: a cage whose owner is still running is not stranded (rip-cage-95hi).
+# ---------------------------------------------------------------------------
+# start_owner <registry> <name>: a live test. Registers <name> through the real
+# lib, then stays up as pid $OWNER_PID until killed.
+start_owner() {
+  RC_TEST_CAGE_REGISTRY="$1" bash -c '
+    SCRIPT_DIR="'"${SWEEP_ROOT}/tests"'"
+    source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
+    scratch_cage_register "'"$2"'"
+    trap - EXIT INT TERM
+    : > "$RC_TEST_CAGE_REGISTRY.ready"
+    exec sleep 60
+  ' >/dev/null 2>&1 &
+  OWNER_PID=$!
+  local _i=0
+  while [[ ! -e "$1.ready" && "$_i" -lt 100 ]]; do sleep 0.1; _i=$((_i + 1)); done
+}
+# SIGKILL, as the low-memory reaper does: no trap runs. `wait` reaps it.
+kill_owner() { kill -KILL "$OWNER_PID" 2>/dev/null; wait "$OWNER_PID" 2>/dev/null; }
+
+echo ""
+echo "=== T23: a cage whose owner is ALIVE survives the sweep; the same cage is swept once the owner is dead (rip-cage-95hi) ==="
+REG23="${WORK}/reg23"
+LOG23="${WORK}/log23"
+: > "$LOG23"
+start_owner "$REG23" "T-tmp.live23"
+t23_out=$(run_registry_sweep "$REG23" "$LOG23" "T-tmp.live23")
+if [[ -e "${REG23}.ready" ]] && ! grep -qF "destroy" "$LOG23" && grep -qxF "T-tmp.live23" "$REG23"; then
+  pass "T23: a live test's cage is not destroyed and keeps its registry line"
+else
+  fail "T23: the sweep took a live test's cage" "calls='$(tr '\n' ';' < "$LOG23")' reg='$(cat "$REG23")' said='${t23_out}'"
+fi
+# Registered but not created yet (tests register before `rc up`): msb says it
+# does not exist, and the line must still stay.
+run_registry_sweep "$REG23" "$LOG23" "" >/dev/null
+if grep -qxF "T-tmp.live23" "$REG23"; then
+  pass "T23b: a live test's cage that msb does not know yet keeps its line"
+else
+  fail "T23b: the line of a cage about to be created was dropped" "$(cat "$REG23")"
+fi
+kill_owner
+: > "$LOG23"
+run_registry_sweep "$REG23" "$LOG23" "T-tmp.live23" >/dev/null
+if [[ "$(grep -cF "rc destroy T-tmp.live23" "$LOG23")" -eq 1 && ! -s "$REG23" && ! -s "${REG23}-owners" ]]; then
+  pass "T23c: the owner was SIGKILLed, so the same cage is swept and both records are gone"
+else
+  fail "T23c: a stranded cage was not swept clean" "calls='$(tr '\n' ';' < "$LOG23")' reg='$(cat "$REG23")' owners='$(cat "${REG23}-owners" 2>&1)'"
+fi
+
+echo ""
+echo "=== T24: a REUSED pid is not the owner: live pid, other start time -> swept ==="
+REG24="${WORK}/reg24"
+LOG24="${WORK}/log24"
+: > "$LOG24"
+echo "T-tmp.reuse24" > "$REG24"
+printf 'T-tmp.reuse24\t%s\t%s\n' "$$" "not-this-process" > "${REG24}-owners"
+run_registry_sweep "$REG24" "$LOG24" "T-tmp.reuse24" >/dev/null
+if grep -qF "rc destroy T-tmp.reuse24" "$LOG24" && [[ ! -s "$REG24" ]]; then
+  pass "T24: a recorded pid now held by another process does not protect the cage"
+else
+  fail "T24: a reused pid kept a stranded cage alive" "calls='$(tr '\n' ';' < "$LOG24")' reg='$(cat "$REG24")'"
+fi
+
+echo ""
+echo "=== T25: a cage registered WHILE the sweep runs keeps its line ==="
+# The stub rc registers a second name during the sweep's destroy call, as a
+# test starting on the same host would.
+REG25="${WORK}/reg25"
+LOG25="${WORK}/log25"
+: > "$LOG25"
+echo "T-tmp.old25" > "$REG25"
+RACE_ROOT="${WORK}/race"
+mkdir -p "${RACE_ROOT}/tests"
+ln -sf "${REPO_ROOT}/tests/_scratch-cage-lib.sh" "${RACE_ROOT}/tests/_scratch-cage-lib.sh"
+cat > "${RACE_ROOT}/rc" <<'STUBEOF'
+#!/usr/bin/env bash
+echo "rc $*" >> "$RC_STUB_LOG"
+echo "T-tmp.new25" >> "$RC_TEST_CAGE_REGISTRY"
+STUBEOF
+chmod +x "${RACE_ROOT}/rc"
+SWEEP_ROOT="$RACE_ROOT" run_registry_sweep "$REG25" "$LOG25" "T-tmp.old25" >/dev/null
+if [[ "$(grep -c "rc destroy" "$LOG25")" -eq 1 && "$(cat "$REG25")" == "T-tmp.new25" ]]; then
+  pass "T25: the swept name is gone and the name added mid-sweep is still there"
+else
+  fail "T25: the sweep overwrote a concurrent registration" "calls='$(tr '\n' ';' < "$LOG25")' reg='$(cat "$REG25")'"
+fi
+
+echo ""
+echo "=== T26: test-pi-install.sh does not borrow a cage another live test owns ==="
+# That cage may be mid-boot or carry another image, so asserting on it says
+# nothing about pi. T6 is the control: the same file does pick an unowned cage.
+REG26="${WORK}/reg26"
+LOG26="${WORK}/log26"
+: > "$LOG26"
+start_owner "$REG26" "T-tmp.busy26"
+t26_out=$(
+  PATH="${FAKE_BIN}:$PATH" RC_TEST_CAGE_REGISTRY="$REG26" RC_STUB_LOG="$LOG26" \
+  RC_STUB_RUNNING="T-tmp.busy26" bash "${PI_ROOT}/tests/test-pi-install.sh" 2>&1
+)
+kill_owner
+if grep -q "SKIP: no harness-created running cage" <<<"$t26_out" && ! grep -qF "msb exec" "$LOG26"; then
+  pass "T26: a live test's cage is skipped and never exec'd"
+else
+  fail "T26: test-pi-install.sh used a live test's cage" "$(cat "$LOG26")"
 fi
 
 echo ""

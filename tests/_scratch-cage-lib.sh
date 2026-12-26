@@ -70,6 +70,14 @@ _SCRATCH_CAGE_NAMES=()
 # Consumers today: tests/test-pi-install.sh, which uses it to refuse a foreign
 # running cage, and scratch_cage_sweep_registry below, which destroys what a
 # killed run stranded.
+#
+# OWNERS (rip-cage-95hi). A second file, <registry>-owners, says which process
+# registered each name: "<name><TAB><pid><TAB><start time>". A name whose owner
+# still runs belongs to a live test on this host, not to a killed run, so both
+# consumers leave it alone. The registry itself stays one bare name per line,
+# because readers and older checkouts match it by whole line. A name with no
+# owner line (written by an older checkout) counts as unowned.
+#
 # _scratch_cage_root — the scratch root the registry and the name guard read:
 # RC_TEST_TMPDIR, else the root _host-sandbox-lib.sh resolved when it was
 # sourced (before a live test re-points HOME at a fake home), else
@@ -89,20 +97,57 @@ _scratch_cage_registry_path() {
 # (tmp.*-proj, rc-reload-live-*, "null", ...) from ~/.cache/rc-t/created-cages
 # (backup: created-cages.bak) so the sweep stops printing its refusal per run.
 #
-# _scratch_cage_registry_add <name> — append one name. Best-effort: a
-# registry that cannot be written must never fail a test (it only costs the
-# foreign-cage discrimination, which every consumer treats as "skip", never
-# as "proceed anyway").
+# _scratch_cage_proc_start <pid> — a string naming WHEN <pid> started, so a
+# reused pid is told apart from the process that had it before. Fails when no
+# such process runs. Linux reads field 22 of /proc/<pid>/stat, counted after the
+# last ")" because the command name may hold spaces; `ps` there derives the time
+# from the boot clock and can shift by a second. macOS has no /proc: use ps.
+_scratch_cage_proc_start() {
+  local _stat _f
+  if [[ -r /proc/self/stat ]]; then
+    _stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+    read -r -a _f <<<"${_stat##*)}"
+    _stat="${_f[19]:-}"
+  else
+    _stat=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null) || return 1
+  fi
+  [[ -n "$_stat" ]] || return 1
+  echo "$_stat"
+}
+
+# _scratch_cage_owner_alive <name> — true when a process recorded as <name>'s
+# owner is still that same running process.
+_scratch_cage_owner_alive() {
+  local _of _n _pid _start _now
+  _of="$(_scratch_cage_registry_path)-owners"
+  [[ -f "$_of" ]] || return 1
+  while IFS=$'\t' read -r _n _pid _start; do
+    [[ "$_n" == "$1" && "$_pid" =~ ^[0-9]+$ ]] || continue
+    _now=$(_scratch_cage_proc_start "$_pid") || continue
+    [[ "$_now" == "$_start" ]] && return 0
+  done < "$_of"
+  return 1
+}
+
+# _scratch_cage_registry_add <name> — append one name, owned by this shell ($$
+# is the test's own pid even inside a subshell). The owner goes in first, so no
+# sweep sees the name without it. Best-effort: a registry that cannot be
+# written must never fail a test (it only costs the foreign-cage
+# discrimination, which every consumer treats as "skip", never as "proceed
+# anyway").
 _scratch_cage_registry_add() {
-  local _rf _rd
+  local _rf _rd _start
   _rf=$(_scratch_cage_registry_path)
   _rd=$(dirname "$_rf")
   mkdir -p "$_rd" 2>/dev/null || return 0
+  if _start=$(_scratch_cage_proc_start "$$"); then
+    printf '%s\t%s\t%s\n' "$1" "$$" "$_start" >> "${_rf}-owners" 2>/dev/null || true
+  fi
   echo "$1" >> "$_rf" 2>/dev/null || true
 }
 
-# _scratch_cage_registry_remove <name> — drop every line equal to <name>.
-# Exact whole-line equality (grep -x -F), never a prefix or a glob.
+# _scratch_cage_registry_remove <name> — drop every line equal to <name>, then
+# its owner lines (first field equal to <name>). Exact whole-line equality (grep -x -F), never a prefix or a glob.
 # grep exits 1 when NO line survives, the normal case for the last name, so
 # its status is read with `|| _grc=$?`: a bare grep under the caller's `set -e`
 # aborted the exit trap and leaked ${_rf}.$$ (rip-cage-b8kd.64). Only exit 2,
@@ -114,7 +159,11 @@ _scratch_cage_registry_remove() {
   _tmp="${_rf}.$$"
   grep -vxF "$1" "$_rf" > "$_tmp" 2>/dev/null || _grc=$?
   if [[ "$_grc" -le 1 ]] && mv "$_tmp" "$_rf" 2>/dev/null; then
-    return 0
+    [[ -f "${_rf}-owners" ]] || return 0
+    if _RC_NAME="$1" awk -F'\t' '($1 "") != (ENVIRON["_RC_NAME"] "")' "${_rf}-owners" > "$_tmp" 2>/dev/null \
+       && mv "$_tmp" "${_rf}-owners" 2>/dev/null; then
+      return 0
+    fi
   fi
   rm -f "$_tmp" 2>/dev/null || true
   return 0
@@ -209,31 +258,40 @@ _scratch_cage_exists() {
 # Per registry line:
 #   - fails the prefix guard  -> REFUSED, named loudly on stderr, line KEPT
 #     (a tampered registry must stay visible, not be quietly tidied away)
+#   - owner still running      -> left alone, line KEPT, named on stderr
+#     (rip-cage-95hi: another test on this host is using the cage or is about
+#     to create it, so this is checked before existence)
 #   - cage no longer exists   -> line dropped SILENTLY (the common case after
 #     a clean run; warning about it would cry wolf every single run)
 #   - cage exists             -> `rc destroy <exact name>`, named on
 #     stderr; line dropped on success, KEPT on failure (it is still out there)
 #
+# Works from a snapshot and removes names one at a time, so a name another test
+# registers while a destroy runs keeps its line.
+#
 # Never a gate: a sweep that cannot do its job costs hygiene, never a test
 # result. Returns 0 unconditionally.
 scratch_cage_sweep_registry() {
-  local _rf _tmp _name _out _rc
+  local _rf _names _name _out _rc
   _rf=$(_scratch_cage_registry_path)
   [[ -f "$_rf" ]] || return 0
   # No msb means no way to tell a live cage from a stale line, and dropping
   # lines on that guess would throw away the record. Leave the file alone.
   command -v msb >/dev/null 2>&1 || return 0
 
-  _tmp="${_rf}.sweep.$$"
-  : > "$_tmp" 2>/dev/null || return 0
-  while IFS= read -r _name || [[ -n "$_name" ]]; do
+  _names=$(cat "$_rf" 2>/dev/null) || return 0
+  while IFS= read -r _name; do
     [[ -z "$_name" ]] && continue
     if ! _scratch_cage_name_is_ours "$_name"; then
       echo "_scratch-cage-lib.sh: REFUSING to sweep '${_name}' -- not a name this harness creates; the registry has been corrupted, hand-edited, or written by an older checkout. Line kept for inspection; destroy it yourself if you mean to." >&2
-      echo "$_name" >> "$_tmp"
+      continue
+    fi
+    if _scratch_cage_owner_alive "$_name"; then
+      echo "_scratch-cage-lib.sh: leaving scratch cage '${_name}' alone: the test that registered it is still running" >&2
       continue
     fi
     if ! _scratch_cage_exists "$_name"; then
+      _scratch_cage_registry_remove "$_name"
       continue
     fi
     # `|| _rc=$?` rather than a bare `_rc=$?` on the next line: this function's
@@ -243,12 +301,11 @@ scratch_cage_sweep_registry() {
     _out=$("$_SCRATCH_CAGE_RC" destroy "$_name" 2>&1) || _rc=$?
     if [[ "$_rc" -ne 0 ]]; then
       echo "_scratch-cage-lib.sh: WARNING: failed to sweep stranded scratch cage '${_name}' (exit ${_rc}): ${_out}" >&2
-      echo "$_name" >> "$_tmp"
     else
+      _scratch_cage_registry_remove "$_name"
       echo "_scratch-cage-lib.sh: swept stranded scratch cage from an earlier run: ${_name}" >&2
     fi
-  done < "$_rf"
-  mv "$_tmp" "$_rf" 2>/dev/null || rm -f "$_tmp" 2>/dev/null
+  done <<<"$_names"
   return 0
 }
 

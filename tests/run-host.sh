@@ -1324,7 +1324,8 @@ _host_sandbox_setup
 #      (a SIGKILL runs no EXIT trap, so they outlive the run that made them).
 #      Names come only from the registry file this harness itself wrote, and
 #      each one must still carry a harness scratch prefix to be touched at
-#      all. Both guards, and why rip-cage-neu7.9 permits this at all, are in
+#      all. A cage whose registering test is still running is left alone
+#      (rip-cage-95hi). The guards, and why rip-cage-neu7.9 permits this at all, are in
 #      tests/_scratch-cage-lib.sh's own header.
 #   2. _warn_leftover_scratch_cages — READ-ONLY. It ENUMERATES, so it may
 #      never destroy (neu7.9). It is the backstop for what the sweep refuses

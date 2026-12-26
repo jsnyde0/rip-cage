@@ -59,7 +59,8 @@ fi
 # So the cage must be one we can vouch for:
 #   1. RC_TEST_CONTAINER  — the operator named it explicitly.
 #   2. the harness's created-cage registry (tests/_scratch-cage-lib.sh),
-#      intersected with what `rc ls` reports running.
+#      intersected with what `rc ls` reports running, minus any cage whose
+#      owning test is still running.
 #   3. otherwise SKIP.
 # A foreign running cage is never selected — it cannot reach step 2, because
 # only scratch_cage_register writes that file.
@@ -79,6 +80,8 @@ if [[ -z "$CONTAINER" ]]; then
   if [[ -f "$_registry" ]]; then
     while IFS= read -r _candidate; do
       [[ -z "$_candidate" ]] && continue
+      # rip-cage-95hi: another live test's cage may be mid-boot or on another image.
+      _scratch_cage_owner_alive "$_candidate" && continue
       if cage_is_running "$_candidate"; then
         CONTAINER="$_candidate"
         break
