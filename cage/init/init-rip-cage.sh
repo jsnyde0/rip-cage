@@ -8,11 +8,9 @@ set -euo pipefail
 # --- Host-bridge probe (rip-cage-woox) --------------------------------------
 # Extracted here, at the very top of the file before any side-effecting init
 # work runs, so a host-side test can source ONLY the function definitions
-# above the RC_INIT_LIB_ONLY guard (these two, plus the daemon block, which
-# also precedes it) and unit-test the resolution order with a stubbed
-# resolver -- without executing the rest
-# of this script (floor probe, git identity, init hooks,
-# etc.) on the bare host. Real invocation is unchanged in place further down
+# above the RC_INIT_LIB_ONLY guard and unit-test the resolution order with a
+# stubbed resolver -- without executing the rest of this script (floor probe,
+# git identity, init hooks, etc.) on the bare host. Real invocation is unchanged in place further down
 # (originally ADR-016 D2's "7a. Host-bridge preflight probe").
 #
 # _rc_host_bridge_resolves: thin wrapper around `getent hosts` so a test can

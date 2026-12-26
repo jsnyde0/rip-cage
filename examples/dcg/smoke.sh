@@ -388,7 +388,7 @@ if [[ "$SENTINEL_OK" == "true" ]]; then
 
       if [[ "${#PARSED_NAMES[@]}" -eq 0 ]]; then
         check "DCG-PI-PARITY-5c allToolNames parse yielded tool names (sentinel)" "fail" \
-          "allToolNames parse yielded no tools — pi dist format changed (multi-line Set?); re-verify dcg-gate exec-field coverage"
+          "allToolNames parse yielded no tools — pi dist format changed; re-verify dcg-gate exec-field coverage"
       elif [[ "$PARSED_HAS_BASH" == "false" ]]; then
         check "DCG-PI-PARITY-5c allToolNames parsed set contains bash (sentinel)" "fail" \
           "allToolNames parse yielded no 'bash' — pi dist format changed; re-verify dcg-gate exec-field coverage"

@@ -5,7 +5,7 @@
 # buildx 0.38.1 / docker 29.9.2, that build-arg wins over this line. rc build
 # refusing --build-arg (rip-cage-zqjz.2) is what closes that vector. The pin
 # also guarantees COPY --chmod (rip-cage-z59s). Bump it
-# like the other pins below: by hand, digest from
+# by hand (the weekly job does not cover it), digest from
 # `docker buildx imagetools inspect docker/dockerfile:<x.y>`.
 
 # The base of the floor and of the as-agent builder, pinned by digest (ADR-005 D3): a

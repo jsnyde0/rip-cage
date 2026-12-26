@@ -226,8 +226,7 @@ _doctor_bd_version_compare() {
 # every one of those as "source missing" and WARNed on every single healthy
 # macOS cage forever: exactly the cry-wolf desensitization the ops docs warn
 # about. Only once the destination is confirmed DEAD do we look at the host
-# source to give an honest, differentiated diagnosis instead of always
-# claiming atomic-rename.
+# source to give an honest, differentiated diagnosis.
 #
 # Enumerates ALL bind mounts on the container (not hardcoded to any one
 # path; the possession-era credentials-file mounts this once covered are
@@ -246,16 +245,14 @@ _doctor_bd_version_compare() {
 #                                file protected-paths refuses to mount.)
 #   "DEAD_OTHER <dst> <src>"   — destination dead; host source exists but is
 #                                NOT a regular file (socket, FIFO, etc.).
-#                                NOT the atomic-rename hazard (that requires
-#                                a plain file source) — reported with plain
-#                                wording instead of misdiagnosing a rename.
 #   "MISSING <dst> <src>"      — destination dead; host source does not
-#                                exist at ALL (deleted, not renamed). Also
-#                                distinct from the atomic-rename hazard.
+#                                exist at ALL (deleted, not renamed).
+#   "UNREADABLE"               — msb inspect gave no readable mount list; the
+#                                only line printed.
 # Directory-sourced mounts print nothing (skipped before any probe).
 #
 # Pure enumeration only — never aborts on a dead handle (a probe, not a
-# guard); exits 0 whenever the mount list itself was readable, matching
+# guard); always exits 0, matching
 # cmd_doctor's existing convention that only container-not-found aborts.
 # rip-cage-rj68 (S6): REWRITTEN onto msb. `msb inspect NAME --format json`'s
 # `.config.mounts[]` array carries `type` ("Bind"/"Tmpfs"/...), `host`, and
@@ -341,12 +338,12 @@ _doctor_format_dead_mounts() {
     local ojoined
     ojoined=$(printf '%s, ' "${dead_other_list[@]}")
     ojoined="${ojoined%, }"
-    echo "WARN — mount destination unreachable, host source exists but is not a regular file (socket/FIFO/other): ${ojoined} (not the atomic-rename hazard)"
+    echo "WARN — mount destination unreachable, host source exists but is not a regular file (socket/FIFO/other): ${ojoined}"
   elif [[ ${#missing_list[@]} -gt 0 ]]; then
     local mjoined
     mjoined=$(printf '%s, ' "${missing_list[@]}")
     mjoined="${mjoined%, }"
-    echo "WARN — mount source no longer exists on host: ${mjoined} (deleted, not renamed — not the atomic-rename dead-handle hazard)"
+    echo "WARN — mount source no longer exists on host: ${mjoined} (deleted, not renamed)"
   else
     echo "OK — ${healthy_count} single-file mount(s) healthy"
   fi
