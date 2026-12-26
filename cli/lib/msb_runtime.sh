@@ -212,6 +212,8 @@ _msb_sandbox_state() {
     Stopped|Crashed) echo "exited" ;;
     "")
       echo ""
+      # An answer without a status is still an answer: the cage exists.
+      [[ -z "$raw" ]] || return 2
       listed=$(msb list --format json 2>/dev/null) || return 2
       listed=$(jq -r '.[].name' <<<"$listed" 2>/dev/null) || return 2
       if grep -qxF -- "$name" <<<"$listed"; then return 2; fi

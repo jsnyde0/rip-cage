@@ -163,6 +163,10 @@ c5 "list is empty" 1 '[]'
 c5 "list names it" 2 "$LISTED"
 c5 "list fails" 2 FAIL
 c5 "list is not JSON" 2 'oops'
+# inspect answered, so the cage exists, even though its document has no status
+printf '{"config":{"labels":{}}}\n' > "$T/nostatus.json"
+_got=$(FAKE_MSB_INSPECT_FILE="$T/nostatus.json" MSB_LIST_OUT='[]' _msb_sandbox_state "$CNAME"); _rc=$?
+if [[ "$_rc" -eq 2 && -z "$_got" ]]; then pass "C5 inspect answers without a status -> 2"; else fail "C5 inspect answers without a status: got '${_got}' rc=${_rc}, want 2"; fi
 
 echo "=== C6: rc up stops when the state of a cage cannot be read ==="
 mk_inspect Running

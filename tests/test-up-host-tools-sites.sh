@@ -306,13 +306,23 @@ rm -f "$T/conf/a.tools.yaml" "$T/conf/r.tools.yaml"
 site2_both "C6: the state root contains a cover source: refused" "RC_STATE_DIR=$HOME/.cache" -- --conf "$T/conf/a.yaml" "$T/ws" :: "Error:" "authority directory" "$COVER_SRC"
 
 # socket path rechecked with the FINAL cage name (site 1 saw the shorter one)
-printf '{"config":{"labels":{"rc.source.path":"/somewhere/else"}}}\n' > "$T/other.json"
+# Only $NAME exists, for another path; the disambiguated name does not. The shared
+# fake answers every name alike, so C7 puts a per-name `msb inspect` in front of it.
+printf '{"status":"Stopped","config":{"labels":{"rc.source.path":"/somewhere/else"}}}\n' > "$T/other.json"
+mkdir -p "$T/c7bin"
+# shellcheck disable=SC2016  # expanded by the fake at call time
+{
+  printf '#!/usr/bin/env bash\nif [[ "$1" == inspect ]]; then\n'
+  printf '  echo "msb $*" >> %q\n  [[ "$2" == %q ]] || exit 1\n  cat %q; exit 0\nfi\n' "$LOG" "$NAME" "$T/other.json"
+  printf 'exec %q "$@"\n' "$FAKE_BIN/msb"
+} > "$T/c7bin/msb"
+chmod +x "$T/c7bin/msb"
 mk_decl "$T/conf/a.tools.yaml"
 PAD=$(( 107 - 16 - ${#NAME} - ${#T} - 1 ))   # root length such that <root>/<NAME>/host-tool.sock is exactly 107 bytes
 LONGROOT="${T}/$(printf 'a%.0s' $(seq 1 "$PAD"))"
 run_up "RC_STATE_DIR=$LONGROOT" -- up --dry-run --conf "$T/conf/a.yaml" "$T/ws"
 if [[ "$EX" -eq 0 && "$(dry_argv)" == *"host-tool.sock:7700"* ]]; then pass "C7: control: the pre-disambiguation socket path is exactly at the limit and passes"; else fail "C7 control: ${OUT}"; fi
-site2_both "C7: the socket path is rechecked with the disambiguated cage name" "RC_STATE_DIR=$LONGROOT" "FAKE_MSB_INSPECT_FILE=$T/other.json" -- --conf "$T/conf/a.yaml" "$T/ws" :: "Error:" "RC_STATE_DIR" "${NAME}-"
+site2_both "C7: the socket path is rechecked with the disambiguated cage name" "RC_STATE_DIR=$LONGROOT" "PATH=$T/c7bin:$PATH" -- --conf "$T/conf/a.yaml" "$T/ws" :: "Error:" "RC_STATE_DIR" "${NAME}-"
 
 # JSON mode code
 mk_decl "$T/conf/a.tools.yaml" "$COVER_SRC"
