@@ -1346,8 +1346,9 @@ scratch_cage_sweep_registry
 _warn_leftover_scratch_cages
 scratch_image_list_leftovers
 
-# EXIT/INT/TERM handler: config-fixture cleanup ONLY. rip-cage-neu7.9: the
-# former scratch-cage sweep is NOT run here — it ran an enumerate-and-destroy
+# EXIT/INT/TERM handler: removes the config fixture and the image guard dir,
+# nothing else. rip-cage-neu7.9: the former scratch-cage sweep is NOT run
+# here — it ran an enumerate-and-destroy
 # pass on every EXIT/INT/TERM (the highest run-frequency call site of the
 # dangerous shape). Individual tests self-reap their own cages by explicit
 # name (tests/_scratch-cage-lib.sh's register-array trap); this cleanup path

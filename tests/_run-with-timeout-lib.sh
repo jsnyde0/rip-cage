@@ -24,11 +24,13 @@ run_with_timeout() {
   RWT_CMD_PID=$cmd_pid
 
   # The watchdog takes its sleep with it when killed; left alone, the sleep
-  # would hold the suite's stdout open for the rest of the timeout.
+  # would hold the suite's stdout open for the rest of the timeout. A TERM can
+  # land before _s is set, so the trap also leaves a flag that is read after.
   (
-    _s=""
-    trap '[[ -n "$_s" ]] && kill "$_s" 2>/dev/null; exit 0' TERM
+    _s="" _stop=""
+    trap '_stop=1; [[ -n "$_s" ]] && kill "$_s" 2>/dev/null' TERM
     sleep "$timeout_secs" & _s=$!
+    [[ -n "$_stop" ]] && kill "$_s" 2>/dev/null
     wait "$_s" && kill "$cmd_pid" 2>/dev/null
   ) &
   local watchdog_pid=$!
