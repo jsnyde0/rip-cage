@@ -1274,14 +1274,7 @@ _up_check_multiplexer_available() {
   local _conf="$1" _kind="${2:-}" _path="${3:-<path>}" _name="${4:-}"
   local _mux="${RC_MULTIPLEXER:-none}"
   if [[ "$_kind" == "stored" ]]; then
-    # The inner call sets _why_json when the image could not be read.
-    local _why_json="which the image no longer declares — run: RC_MULTIPLEXER=<name|none> rc up --replace ${_path}"
     _mux=$(_container_multiplexer "$_name")
-    if ! RC_MULTIPLEXER="$_mux" _up_check_multiplexer_available "$_conf" "stored-value" "$_path"; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage ${_name} was created with multiplexer '${_mux}', ${_why_json}" "MULTIPLEXER_NOT_IN_IMAGE"
-      return 1
-    fi
-    return 0
   fi
   [[ -z "$_mux" || "$_mux" == "none" ]] && return 0
 
@@ -1291,10 +1284,10 @@ _up_check_multiplexer_available() {
     # Cannot read the image, so cannot tell. Fail closed: an operator who asked
     # for a multiplexer by name gets told to build the image that would carry
     # it, rather than a cage that boots and then cannot attach.
-    if [[ "$_kind" == "stored-value" ]]; then
-      _why_json="but image '${_img}' could not be read to check that it still declares it — run: rc build   (then retry)"
+    if [[ "$_kind" == "stored" ]]; then
       echo "Error: cage was created with multiplexer '${_mux}', but image '${_img}' could not be read to check that it still declares it." >&2
       echo "       Run: rc build   (then retry)" >&2
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage ${_name} was created with multiplexer '${_mux}', but image '${_img}' could not be read to check that it still declares it — run: rc build   (then retry)" "MULTIPLEXER_NOT_IN_IMAGE"
       return 1
     fi
     echo "Error: multiplexer '${_mux}' was requested via RC_MULTIPLEXER, but image '${_img}' could not be read to check what it carries." >&2
@@ -1309,11 +1302,12 @@ _up_check_multiplexer_available() {
     return 0
   fi
 
-  if [[ "$_kind" == "stored-value" ]]; then
+  if [[ "$_kind" == "stored" ]]; then
     echo "Error: cage was created with multiplexer '${_mux}', but image '${_img}' no longer declares it — its boot descriptor declares: ${_declared:-(none)}." >&2
     echo "       Recreating the cage keeps '${_mux}', and attach would fail on the missing hook." >&2
     echo "       Recreate it with a multiplexer the image declares (or none): RC_MULTIPLEXER=<name|none> rc up --replace ${_path}" >&2
     echo "       Refusing before any stop/remove/create, so the existing cage is untouched (ADR-001 fail-loud)." >&2
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage ${_name} was created with multiplexer '${_mux}', which the image no longer declares — run: RC_MULTIPLEXER=<name|none> rc up --replace ${_path}" "MULTIPLEXER_NOT_IN_IMAGE"
     return 1
   fi
   echo "Error: multiplexer '${_mux}' was requested via RC_MULTIPLEXER, but image '${_img}' does not declare it — its boot descriptor declares: ${_declared:-(none)}." >&2
@@ -2274,7 +2268,7 @@ _up_prepare_conf_secret_env() {
 #
 # Reads globals: _UP_CAGE_CONF, _UP_MSB_REPLACE, _UP_RUN_ARGS,
 # _UP_PROTECTED_COVERS.
-# Returns 0; 3 if the mount/env translator fails.
+# Returns 0; non-zero if the mount/env translator fails.
 _up_build_msb_create_argv() {
   local _name="$1"
 
@@ -2282,7 +2276,7 @@ _up_build_msb_create_argv() {
   [[ "${_UP_MSB_REPLACE:-false}" == "true" ]] && _UP_MSB_ARGV+=(--replace)
 
   local _translate_out _line
-  _translate_out=$(_up_translate_docker_args_to_msb "${_UP_RUN_ARGS[@]+"${_UP_RUN_ARGS[@]}"}") || return 3
+  _translate_out=$(_up_translate_docker_args_to_msb "${_UP_RUN_ARGS[@]+"${_UP_RUN_ARGS[@]}"}") || return 1
   if [[ -n "$_translate_out" ]]; then
     while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_translate_out"
   fi
@@ -3802,10 +3796,10 @@ _up_image_sync() {
   # Provisioning fires only on the new-container (absent) path; see below.
   # See _image_is_current / _pull_or_build / ADR-008 D6. rip-cage-rj68 (S6):
   # ALSO requires the image be present in msb's LOCAL cache — the actual
-  # runtime `msb create` boots from below — not just docker's, since
-  # `rc up`'s own provisioning always ends with the docker-save/msb-load
-  # conversion step (_build_msb_load, S1, called just after _pull_or_build
-  # succeeds — rip-cage-0v47) that puts it there; a docker image present but
+  # runtime `msb create` boots from below — not just docker's. `rc up`'s own
+  # provisioning ends with the image there: msb pulls it itself when docker
+  # does not answer, else _build_msb_load converts docker's copy right after
+  # _pull_or_build (rip-cage-0v47). A docker image present but
   # never `rc build`- or `rc up`-provisioned into msb (e.g. a stale
   # pre-cutover local image, or one built by a plain `docker build` outside
   # rc entirely) must still trigger provisioning.
@@ -3857,9 +3851,8 @@ _up_image_sync() {
   # under --dry-run the elif below runs the same read-only comparator and only
   # SAYS it would resync on drift (status 1). The emitter stays in the real
   # branch: its status-3/4 warnings are about a load that ran, and a dry run
-  # runs none. (Host-side prep -- the
-  # state-dir host sources, the worktree gitfile -- still runs under --dry-run;
-  # docker's and msb's image stores are what stay untouched.)
+  # runs none. (Host-side prep -- the state-dir host sources, the worktree
+  # gitfile -- writes nothing under --dry-run either.)
   #
   # rip-cage-sygz.4: both branches need docker's copy to compare against and
   # to resync from, so they run only when docker answers and its copy is at
@@ -4297,8 +4290,8 @@ _up_attach_running() {
 # Called once, as a plain statement, so errexit stays on inside it. It shares
 # cmd_up's locals by dynamic scope.
 _up_resume_stopped() {
-    # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage with
-    # eligible config drift (flipped from tsf2.9's opt-in --reload/RC_UP_CONVERGE
+    # rip-cage-y0u0: converge-on-up is DEFAULT-ON for a STOPPED cage whose
+    # config changed (flipped from tsf2.9's opt-in --reload/RC_UP_CONVERGE
     # after a soak period — human sign-off 2026-07-21). Unless --no-reload opts
     # out, cold-recreate against the now-current cage config INSTEAD of
     # resuming with stale creation-time rules. --reload remains accepted as an
