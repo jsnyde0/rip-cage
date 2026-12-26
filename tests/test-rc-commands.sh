@@ -892,6 +892,7 @@ cat > "${E49_BIN}/msb" <<'E49_SHIM'
 printf '%s\n' "$*" >> "${E49_LOG}"
 case "${1:-}" in
   --version) echo "msb 0.8.5-test-shim"; exit 0 ;;
+  list) echo '[]'; exit 0 ;;  # rip-cage-6s5a: no cages, so the failed inspect below reads as absent
 esac
 : > "${E49_SENTINEL}"
 echo "test shim: msb was invoked with: $*" >&2
@@ -1349,6 +1350,7 @@ cat > "${T63_BIN}/msb" <<'T63_SHIM'
 printf '%s\n' "$*" >> "${T63_LOG}"
 case "${1:-}" in
   --version) echo "msb 0.8.5-test-shim"; exit 0 ;;
+  list) echo '[]'; exit 0 ;;  # rip-cage-6s5a: no cages, so the failed inspect below reads as absent
   image) [[ "${2:-}" == "list" ]] && { echo "[{\"reference\":\"${RC_IMAGE}\"}]"; exit 0; } ;;
   create) : > "${T63_CREATED}" ;;
 esac

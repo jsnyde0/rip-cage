@@ -324,7 +324,7 @@ _g2_proj="${_unrelated_cwd}/proj"
 mkdir -p "$_g2_proj" "${_unrelated_cwd}/bin"
 cat > "${_unrelated_cwd}/bin/msb" <<'G2_SHIM'
 #!/usr/bin/env bash
-case "${1:-}" in --version) echo "msb 0.8.5-test-shim"; exit 0 ;; esac
+case "${1:-}" in --version) echo "msb 0.8.5-test-shim"; exit 0 ;; list) echo '[]'; exit 0 ;; esac  # list: rip-cage-6s5a, no cages
 [[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m
 exit 1
 G2_SHIM
