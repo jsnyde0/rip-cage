@@ -242,6 +242,14 @@ multiplexer entry, and a cage composed with herdr-pi boots that copy. Edit both;
   per-agent warning; re-run `herdr integration install pi` (or `claude`) by hand.
 - **Socket not found on attach**: the relocated socket only exists once `start`
   has run — confirm the cage actually booted past init before attaching.
+- **Right-click, Close in the cage closes the host tab**: you ran `rc up` inside
+  a herdr on the host. The host herdr answers a right-click with its own pane
+  menu, so its "Close pane" closes the pane running `rc up`, and the cage's tab
+  stays. Pick "Send right-clicks to pane" in that menu, or run
+  `herdr pane input --current --right-click pane` in the host pane before
+  `rc up`. The setting belongs to that one host pane. This is herdr's default
+  behaviour, not `rc`'s (reproduced with two nested herdr 0.9.4 instances,
+  rip-cage-pws8).
 
 ## Swapping in a different multiplexer
 
