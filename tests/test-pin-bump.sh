@@ -122,7 +122,7 @@ grep -qxF "ARG GOLANG_IMAGE=golang:999999.0.1-trixie@sha256:$(printf 'a%.0s' {1.
   && pass "B13 the Go image gets the newest stable Go, its suffix kept, and that tag's digest" \
   || fail "B13 golang" "$(grep GOLANG_IMAGE= "${WORK}/cur/cage/Dockerfile")"
 
-_url=https://github.com/ogulcancelik/herdr/releases/download/v999999.0.1/herdr-linux
+_url=https://github.com/herdrdev/herdr/releases/download/v999999.0.1/herdr-linux
 _bad=""
 for r in herdr herdr-owner; do
   s="${WORK}/cur/examples/${r}/Dockerfile.snippet"
@@ -133,7 +133,7 @@ for r in herdr herdr-owner; do
   done
 done
 [[ -z "$_bad" ]] && pass "B8 both herdr snippets get the new URL and each arch its artifact's hash" || fail "B8 herdr" "$_bad"
-grep -qF 'github.com/ogulcancelik/herdr v999999.0.1' "${WORK}/cur/examples/herdr/Dockerfile.snippet" \
+grep -qF 'github.com/herdrdev/herdr v999999.0.1' "${WORK}/cur/examples/herdr/Dockerfile.snippet" \
   && grep -qF '**herdr v999999.0.1**' "${WORK}/cur/examples/herdr/README.md" \
   && pass "B9 the herdr snippet comment and README name the new version" || fail "B9 herdr prose" "old version left"
 for t in default-stage-recipe-drift herdr-owner-recipe; do

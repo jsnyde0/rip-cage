@@ -56,7 +56,7 @@ NPM_PACKAGE = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 IMAGE = re.compile(r"([a-z]+):([a-z0-9.-]+)@" + DIGEST.pattern)
 GO_TAG = re.compile(rf"({VERSION.pattern})(-[a-z]+)")
-HERDR_URL = re.compile(r"github\.com/ogulcancelik/herdr/releases/download/v([^/\s\"']+)/")
+HERDR_URL = re.compile(r"github\.com/herdrdev/herdr/releases/download/v([^/\s\"']+)/")
 HERDR_ARCHES = ("aarch64", "x86_64")
 HERDR_README = "examples/herdr/README.md"
 INDEX_TYPES = ("application/vnd.oci.image.index.v1+json",
@@ -232,7 +232,7 @@ def replace(name, texts, path, pattern, repl):
 def herdr_hashes(new):
     hashes = {}
     for arch in HERDR_ARCHES:
-        url = f"https://github.com/ogulcancelik/herdr/releases/download/v{new}/herdr-linux-{arch}"
+        url = f"https://github.com/herdrdev/herdr/releases/download/v{new}/herdr-linux-{arch}"
         try:
             body = fetch(url)[0]
         except Exception as error:
@@ -263,7 +263,7 @@ def rewrite(root, rows, texts, paths):
         old = "|".join(re.escape(v) for v in current)
         replace(name, texts, readme, rf"(\*\*herdr v)(?:{old})(\*\*)", lambda m: m[1] + new + m[2])
         replace(name, texts, root / "examples/herdr/Dockerfile.snippet",
-                rf"(ogulcancelik/herdr v)(?:{old})(?=\. )", lambda m: m[1] + new)
+                rf"(herdrdev/herdr v)(?:{old})(?=\. )", lambda m: m[1] + new)
         for path in sorted(paths[name]):
             replace(name, texts, path, HERDR_URL.pattern,
                     lambda m: m[0].replace(f"/v{m[1]}/", f"/v{new}/"))

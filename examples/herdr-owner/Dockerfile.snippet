@@ -12,7 +12,7 @@ RUN test -u /usr/local/lib/rip-cage/as-agent
 RUN ARCH=$(uname -m) \
     && if [ "$ARCH" = "aarch64" ]; then TARGET=aarch64; EXPECTED_SHA=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c; \
        else TARGET=x86_64; EXPECTED_SHA=14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d; fi \
-    && curl -fsSL "https://github.com/ogulcancelik/herdr/releases/download/v0.9.5/herdr-linux-${TARGET}" -o /tmp/herdr \
+    && curl -fsSL "https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-${TARGET}" -o /tmp/herdr \
     && echo "${EXPECTED_SHA}  /tmp/herdr" | sha256sum -c - \
     && install -m 755 /tmp/herdr /usr/local/bin/herdr \
     && rm -f /tmp/herdr
