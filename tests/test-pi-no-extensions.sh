@@ -49,6 +49,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/_cage-lookup-lib.sh
 source "${SCRIPT_DIR}/_cage-lookup-lib.sh"
+# shellcheck source=tests/_run-with-timeout-lib.sh
+source "${SCRIPT_DIR}/_run-with-timeout-lib.sh"
 FAILURES=0
 TOTAL=0
 PROBE_SUFFIX=$$
@@ -67,32 +69,6 @@ fail() {
   TOTAL=$((TOTAL + 1))
   echo "FAIL  [$TOTAL] $1${2:+  — $2}"
   FAILURES=$((FAILURES + 1))
-}
-
-# Portable timeout: run a command in background; kill if it exceeds N seconds.
-# Sets global RWT_EXIT to the exit code (124 = timeout).
-RWT_EXIT=0
-# PIDs of the in-flight command and its watchdog, for the INT/TERM handler.
-RWT_CMD_PID=""
-RWT_WATCHDOG_PID=""
-run_with_timeout() {
-  local timeout_secs="$1" outfile="$2"
-  shift 2
-  RWT_EXIT=0
-  "$@" >"$outfile" 2>&1 &
-  local cmd_pid=$!
-  RWT_CMD_PID=$cmd_pid
-  ( sleep "$timeout_secs" && kill "$cmd_pid" 2>/dev/null ) &
-  local watchdog_pid=$!
-  RWT_WATCHDOG_PID=$watchdog_pid
-  wait "$cmd_pid" 2>/dev/null && RWT_EXIT=$? || RWT_EXIT=$?
-  kill "$watchdog_pid" 2>/dev/null || true
-  wait "$watchdog_pid" 2>/dev/null || true
-  RWT_CMD_PID=""
-  RWT_WATCHDOG_PID=""
-  if ! kill -0 "$cmd_pid" 2>/dev/null && [[ $RWT_EXIT -gt 128 ]]; then
-    RWT_EXIT=124
-  fi
 }
 
 echo "=== Pi --no-extensions Regression Probe (rip-cage-sn1h) ==="
@@ -264,8 +240,7 @@ echo "-- Section E: Evil extension NOT loaded via wrapper --"
 # SC2329 disabled: invoked from the INT/TERM traps below.
 # shellcheck disable=SC2329
 _on_signal() {
-  [[ -n "$RWT_CMD_PID" ]] && kill "$RWT_CMD_PID" 2>/dev/null
-  [[ -n "$RWT_WATCHDOG_PID" ]] && kill "$RWT_WATCHDOG_PID" 2>/dev/null
+  rwt_kill_inflight
   exit "$1"
 }
 trap '_cleanup_probe' EXIT
