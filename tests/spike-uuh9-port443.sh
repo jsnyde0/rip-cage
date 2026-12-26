@@ -143,7 +143,7 @@ fi
 
 echo ""
 echo "=== Sweep: detecting (never destroying) any leftover rc-t-uuh9-* cages from a prior run ==="
-# rip-cage-ej6s (mirrors tests/run-host.sh's _warn_leftover_scratch_cages,
+# rip-cage-ej6s (mirrors _warn_leftover_scratch_cages in tests/_scratch-cage-lib.sh,
 # the rip-cage-neu7.9 fix for the exact same incident shape): this used to
 # enumerate every msb sandbox and destroy any name-prefix match -- an
 # enumerate-and-destroy sweep over cages this run did NOT itself create,
@@ -215,7 +215,7 @@ fi
 
 EGRESS_JSON='{"allowed_hosts":["api.anthropic.com","github.com"],"credentials":[]}'
 mapfile -t FLAGS < <(HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" bash -c "source '${RC}' 2>/dev/null; _msb_flags_generate '${EGRESS_JSON}'")
-if [[ "${#FLAGS[@]}" -gt 0 ]] && grep -qF "allow@api.anthropic.com" <<<"${FLAGS[@]}"; then
+if [[ "${#FLAGS[@]}" -gt 0 ]] && grep -qF "allow@api.anthropic.com" <<<"$(printf '%s\n' "${FLAGS[@]}")"; then
   pass "Setup: real generator produced --net-rule allow@api.anthropic.com from the real auto-seeded defaults"
 else
   fail "Setup: generator did not produce the expected default net-rules" "egress_json=${EGRESS_JSON} flags=${FLAGS[*]:-<empty>}"
@@ -339,7 +339,7 @@ fi
 # ===========================================================================
 echo ""
 echo "=== Q1-github443: git floor host (github.com) real-data probe over :443 ==="
-if grep -qxF "github.com" <<<"${DEFAULT_HOSTS[@]}"; then
+if grep -qxF "github.com" <<<"$(printf '%s\n' "${DEFAULT_HOSTS[@]}")"; then
   GH_PROBE=$(msb exec "$CAGE_Q1" -- sh -c "curl -sS -o /dev/null -w '%{http_code} %{size_download}' --max-time 8 https://github.com" 2>/tmp/spike-uuh9-q1-gh.err)
   echo "curl result: ${GH_PROBE}"
   GH_CODE="${GH_PROBE%% *}"
