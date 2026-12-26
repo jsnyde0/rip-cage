@@ -3786,7 +3786,8 @@ _up_image_sync() {
   # msb's copy carries rc's version label or docker's copy does (the second
   # leg keeps today's resync-from-docker below for an operator who ran a plain
   # `docker build`). Docker is read only when its daemon answers; when the
-  # image is absent, _up_provision_image demands docker via check_docker.
+  # image is absent, _up_provision_image pulls with docker, or with msb
+  # when docker does not answer (rip-cage-am8h).
   #
   # rip-cage-dgwm: the image judged is the one msb boots, the config's own
   # image: key (ADR-031 D2). When that is not $IMAGE (the image rc build and
@@ -4102,15 +4103,16 @@ _up_dry_run_plan_stopped() {
 # Called once, as a plain statement, so errexit stays on inside it. It shares
 # cmd_up's locals by dynamic scope.
 _up_dry_run_report() {
-    # rip-cage-sygz.4: a create that must provision the image needs docker;
-    # say so in the plan as the real run would (check_docker reads, never writes).
+    # rip-cage-sygz.4 / rip-cage-am8h: a create that must provision the image
+    # uses docker, or an msb pull when docker does not answer; the plan says
+    # which, as the real run would (both checks read, never write).
     # rip-cage-dgwm: an absent config image rc does not make is provisioned
     # by `msb pull`, never docker; the plan names that pull instead.
-    local _cfg_pull=false
+    local _cfg_pull=false _msb_pull=false
     [[ "$would_action" == "would_create" && "$_image_absent" == "true" \
       && "${_UP_BOOT_IMAGE:-$IMAGE}" != "$IMAGE" ]] && _cfg_pull=true
     if [[ "$would_action" == "would_create" && "$_image_absent" == "true" && "$_cfg_pull" == false ]]; then
-      check_docker
+      if _up_can_msb_pull; then _msb_pull=true; else check_docker; fi
     fi
     # A create or converge assembles the same argv the human dry-run does, so
     # it counts the devices here. Past the ceiling the plan object below
@@ -4148,6 +4150,7 @@ _up_dry_run_json_plan() {
     if [[ "$_cfg_pull" == true || -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
       local _pull_ref="${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION}" _bof=true
       [[ "$_cfg_pull" == true ]] && { _pull_ref="$_UP_BOOT_IMAGE"; _bof=false; }
+      [[ "$_msb_pull" == true ]] && _bof=false
       jq -nc --arg image "$_pull_ref" --argjson bof "$_bof" --argjson hidden_repos "$(_up_hidden_repos_json)" \
         '{dry_run: true, would_pull: true, would_build_on_fail: $bof, image: $image, action: "would_pull_and_create", hidden_repos: $hidden_repos}'
     else
@@ -4170,7 +4173,9 @@ _up_dry_run_report_human() {
   if [[ "$_cfg_pull" == true ]]; then
     echo "Would pull ${_UP_BOOT_IMAGE} with msb (this cage config's image:, not in msb's cache) and create container"
   elif [[ "$would_action" == "would_create" ]] && [[ "$_image_absent" == "true" ]]; then
-    if [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
+    if [[ "$_msb_pull" == true ]]; then
+      echo "Would pull ${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION} with msb (docker is not available, so there is no local-build fallback) and create container"
+    elif [[ -n "${RIP_CAGE_IMAGE_REGISTRY}" ]]; then
       echo "Would pull ${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION} (with local-build fallback) and create container"
     else
       echo "Would build rip-cage image and create container"
@@ -4414,9 +4419,19 @@ _up_provision_image() {
       _up_provision_config_image
       return 0
     fi
-    # rip-cage-sygz.4: the one place `rc up` needs docker -- the image is not
-    # in msb, and pulling or building it is docker's job. check_docker exits
-    # with the same prerequisite message the old dispatcher preflight gave.
+    # rip-cage-am8h: with no docker, msb pulls the published image itself. It
+    # lands in the store cages boot from, so there is nothing to load after.
+    if _up_can_msb_pull; then
+      _msb_pull_published && return 0
+      if [[ "$OUTPUT_FORMAT" == "json" ]]; then
+        json_error "Image provisioning failed: msb could not pull the published image (see stderr), and building it locally needs docker, which is not available" "IMAGE_PULL_FAILED"
+      fi
+      echo "Error: image provisioning failed. Run 'rc up' again to resume the pull, or start docker and rc up will pull or build with it." >&2
+      exit 1
+    fi
+    # rip-cage-sygz.4: the one place `rc up` needs docker -- docker answered
+    # above, or the pull is opted out and only docker can build. check_docker
+    # exits with the same prerequisite message the old dispatcher preflight gave.
     check_docker
     if ! _pull_or_build; then
       if [[ "$OUTPUT_FORMAT" == "json" ]]; then

@@ -205,7 +205,7 @@ echo "=== (f) Boundary validation: every lib/ function is a genuine cross-module
 # The three _msb_flags_* have no caller in rc or cli/ at all: a test-only
 # library whose retirement is rip-cage-eovq.
 _LIB_RULE_KNOWN="resolve_name_for_destroy _container_multiplexer _rc_uptime_from_state \
-_rc_source_path_missing_hint _docker_usable check_docker _git_classify_repos _git_exec_covers \
+_rc_source_path_missing_hint check_docker _git_classify_repos _git_exec_covers \
 _rc_socket_path_check _rc_python3_check _host_tools_gatekeeper_start \
 _host_tools_gatekeeper_restart _host_tools_state_dir_remove _host_tools_presence_drift \
 _host_tools_doctor_state _msb_flags_generate _msb_flags_prepare_secret_env \

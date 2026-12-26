@@ -47,6 +47,7 @@ bash -c "source \"\$(command -v rc)\"; container_name \"\$(cd <project> && pwd -
 | `mount ...: Not a directory (os error 20)` | a **symlink** in a bind source | msb does not follow host-side symlinks. On macOS `/tmp` and `/var` are symlinks — rewrite that path with `cd <p> && pwd -P` |
 | a mount source that does not exist | a declared path is absent on this host | delete the line, or create the path |
 | image not found | the `image:` tag was never built, or names another tag | `rc build`, or fix the line — **cage-image** |
+| `could not pull ghcr.io/...` (JSON `IMAGE_PULL_FAILED`) | no Docker, and msb's download of the published image failed | broken download or offline: `rc up` again, it resumes. `manifest unknown`: no image is published for this rc version, so start Docker and `rc build` |
 | a named secret variable | a `secrets:` entry with no host-side value | put the value in `~/.config/rip-cage/secrets/<NAME>`, or export it before `rc up` |
 | `agent relay socket path is too long` | `$HOME` is a deep temporary path | msb derives a unix socket path from `$HOME` and hits the 104-byte limit. Use a real `$HOME`, or point `MSB_HOME` at the normal one |
 

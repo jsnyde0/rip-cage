@@ -14,7 +14,8 @@ docker --version && msb --version && rc --version
 ```
 
 *Done when:* all three print. `docker` builds the image, `msb` runs the cage,
-`rc` wires them together. If `msb` is missing, install microsandbox first —
+`rc` wires them together. No `docker`? Fine for the stock image: skip step 2,
+and `rc up` pulls the published one through msb. If `msb` is missing, install microsandbox first —
 `rc` refuses without it.
 
 ---

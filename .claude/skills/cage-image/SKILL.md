@@ -215,7 +215,8 @@ against.
 
 ## microsandbox itself
 
-The image is `docker build`-produced and msb-run. For anything about msb's own
+Your image is `docker build`-produced and msb-run, so building needs Docker;
+running the stock image does not (`rc up` pulls it through msb). For anything about msb's own
 image handling — loading, caching, inspecting — read the maintained skill at
 `~/code/personal/superradcompany-skills/microsandbox/SKILL.md` rather than a
 copy.

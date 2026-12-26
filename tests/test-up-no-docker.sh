@@ -3,8 +3,8 @@
 set -uo pipefail
 
 # tests/test-up-no-docker.sh -- host-tier proof for rip-cage-sygz.4: `rc up`
-# boots a cage from an image msb already holds with NO docker at all, and asks
-# for docker only when msb lacks the image.
+# boots a cage from an image msb already holds with NO docker at all, and, when
+# msb lacks it, pulls the published one with `msb image pull` (rip-cage-am8h).
 #
 # The REAL rc runs behind the fake msb (tests/_fake-runtime-lib.sh). "No
 # docker" is a PATH with no `docker` binary on it (every other host tool is
@@ -12,13 +12,22 @@ set -uo pipefail
 # fake docker whose daemon is down.
 #
 #   A1  docker absent, image cached in msb at rc's version -> cage created, no docker call
-#   A2  negative control: docker absent, image absent from msb -> today's
-#       DOCKER_NOT_INSTALLED message, no msb create
-#   A3  docker absent, msb holds the image at a different version -> docker
-#       prerequisite (re-provisioning needs docker), no msb create
+#   A2  docker absent, image absent from msb -> msb image pull of the published
+#       image, tagged as rip-cage:latest in msb, cage created
+#   A3  docker absent, msb holds the image at a different version -> the same pull
 #   B1  docker daemon down, image cached in msb -> cage created
-#   B2  negative control: docker daemon down, image absent from msb -> today's
-#       "Docker daemon is not reachable" message, no msb create
+#   B2  docker daemon down, image absent from msb -> msb pull, cage created
+#
+# rip-cage-am8h: the msb pull of the published image.
+#   F1  the first 3 pulls fail in transit -> retried, 4th lands, cage created
+#   F2  negative control: every pull fails -> stops at RC_MSB_PULL_ATTEMPTS, no create
+#   F3  a missing tag or a refused registry is not retried: one attempt, no create
+#   F4  the pull lands but msb load of the tag fails -> refused, no create
+#   F5  RIP_CAGE_IMAGE_REGISTRY="" (build locally) with no docker -> today's
+#       docker prerequisite message, no pull, no create
+#   F6  docker usable -> docker pull as before, no msb image pull
+#   F7  --dry-run with no docker -> the plan names the msb pull and no build
+#       fallback, pulls nothing
 #
 # rip-cage-hzod: the image's boot descriptor is read from msb's copy.
 #   C1  docker absent, RC_MULTIPLEXER=<declared> -> created with it, read via msb run
@@ -135,20 +144,36 @@ else
   fail "A1: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
 fi
 
+PUB="ghcr.io/jsnyde0/rip-cage:${RC_VER}"
+export RC_MSB_PULL_RETRY_DELAY=0
+pulls() { grep -c '^msb image pull' "$LOG" || true; }
+# The published image pulled, then given the name cages boot from, then booted.
+# save and load run in one pipe, so which of the two logs first is not fixed.
+line_of() { grep -n "$1" "$LOG" | tail -1 | cut -d: -f1; }
+pulled_and_created() {
+  local _pull _save _load _create
+  _pull=$(line_of "^msb image pull .*${PUB}\$")
+  _save=$(line_of "^msb image save .*${PUB}\$")
+  _load=$(line_of '^msb load .*--tag rip-cage:latest$')
+  _create=$(line_of '^msb create ')
+  [[ -n "$_pull" && -n "$_save" && -n "$_load" && -n "$_create" ]] || return 1
+  (( _pull < _save && _pull < _load && _save < _create && _load < _create ))
+}
+
 image_absent
 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
-if [[ "$EX" -ne 0 ]] && grep -q "'docker' is required but not installed" <<<"$OUT" && ! created; then
-  pass "A2: image absent from msb, no docker -> the docker prerequisite message (exit ${EX}), no create"
+if [[ "$EX" -eq 0 ]] && pulled_and_created && [[ "$(pulls)" -eq 1 ]]; then
+  pass "A2: image absent from msb, no docker -> pulled with msb, tagged rip-cage:latest, cage created (exit ${EX})"
 else
-  fail "A2: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+  fail "A2: exit ${EX}, pulls=$(pulls); log: $(cat "$LOG"); out: ${OUT}"
 fi
 
 image_cached "0.0.0-stale"
 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
-if [[ "$EX" -ne 0 ]] && grep -q "'docker' is required but not installed" <<<"$OUT" && ! created; then
-  pass "A3: msb holds an image at another version, no docker -> the docker prerequisite message (exit ${EX}), no create"
+if [[ "$EX" -eq 0 ]] && pulled_and_created; then
+  pass "A3: msb holds an image at another version, no docker -> pulled with msb, cage created (exit ${EX})"
 else
-  fail "A3: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+  fail "A3: exit ${EX}, pulls=$(pulls); log: $(cat "$LOG"); out: ${OUT}"
 fi
 
 echo "=== B: docker installed, daemon down ==="
@@ -162,10 +187,10 @@ fi
 
 image_absent
 run_up "$PATH_DOWN" -- up --conf "$CONF" "$T/ws"
-if [[ "$EX" -ne 0 ]] && grep -q "Docker daemon is not reachable" <<<"$OUT" && ! created; then
-  pass "B2: image absent from msb, daemon down -> the daemon-unreachable message (exit ${EX}), no create"
+if [[ "$EX" -eq 0 ]] && pulled_and_created && ! grep -qE '^docker (pull|build|tag|save)' "$LOG"; then
+  pass "B2: image absent from msb, daemon down -> pulled with msb, cage created (exit ${EX})"
 else
-  fail "B2: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+  fail "B2: exit ${EX}, pulls=$(pulls); log: $(cat "$LOG"); out: ${OUT}"
 fi
 
 echo "=== C: no docker, multiplexer read from msb's copy of the image (rip-cage-hzod) ==="
@@ -297,6 +322,79 @@ else
   fail "E5: exit ${EX}, created=$(created && echo yes || echo no); log: $(cat "$LOG"); out: ${OUT}"
 fi
 unset FAKE_MSB_PULL_EXIT
+
+echo "=== F: the msb pull of the published image (rip-cage-am8h) ==="
+image_absent
+FAKE_MSB_IMAGE_PULL_FAILS=3 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -eq 0 ]] && pulled_and_created && [[ "$(pulls)" -eq 4 ]] && grep -q "error decoding response body" <<<"$OUT"; then
+  pass "F1: 3 transient failures are retried and named, the 4th pull lands, cage created (exit ${EX})"
+else
+  fail "F1: exit ${EX}, pulls=$(pulls); log: $(cat "$LOG"); out: ${OUT}"
+fi
+
+RC_MSB_PULL_ATTEMPTS=5 FAKE_MSB_IMAGE_PULL_FAILS=999 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 5 ]] && grep -q "could not pull ${PUB}" <<<"$OUT"; then
+  pass "F2: negative control: a pull that never lands stops at the bound (5 attempts, exit ${EX}), no create"
+else
+  fail "F2: exit ${EX}, pulls=$(pulls), created=$(created && echo yes || echo no); out: ${OUT}"
+fi
+RC_MSB_PULL_ATTEMPTS=2 FAKE_MSB_IMAGE_PULL_FAILS=999 run_up "$PATH_NODOCKER" -- --output json up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && grep -h '"code"' <<<"$OUT" | tail -1 | jq -e '.code == "IMAGE_PULL_FAILED"' >/dev/null 2>&1; then
+  pass "F2b: the same failure under --output json carries code IMAGE_PULL_FAILED (exit ${EX})"
+else
+  fail "F2b: exit ${EX}; out: ${OUT}"
+fi
+
+for _perm in "error: registry error: OCI API errors: [OCI API error: manifest unknown]" \
+             "error: registry error: Not authorized: url https://ghcr.io/v2/x/manifests/1"; do
+  FAKE_MSB_IMAGE_PULL_STDERR="$_perm" FAKE_MSB_IMAGE_PULL_FAILS=999 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+  if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 1 ]] && grep -qF "$_perm" <<<"$OUT"; then
+    pass "F3: not retried: ${_perm##*error: } (exit ${EX}), no create"
+  else
+    fail "F3: ${_perm}: exit ${EX}, pulls=$(pulls); out: ${OUT}"
+  fi
+done
+
+FAKE_MSB_LOAD_EXIT=1 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 1 ]]; then
+  pass "F4: pulled but the tag did not land -> refused (exit ${EX}), no create"
+else
+  fail "F4: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+fi
+
+RIP_CAGE_IMAGE_REGISTRY="" run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 0 ]] && grep -q "'docker' is required but not installed" <<<"$OUT"; then
+  pass "F5: pull opted out, no docker -> the docker prerequisite message (exit ${EX}), no pull, no create"
+else
+  fail "F5: exit ${EX}, pulls=$(pulls); out: ${OUT}"
+fi
+RIP_CAGE_IMAGE_REGISTRY="" run_up "$PATH_DOWN" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 0 ]] && grep -q "Docker daemon is not reachable" <<<"$OUT"; then
+  pass "F5b: pull opted out, daemon down -> the daemon-unreachable message (exit ${EX}), no pull, no create"
+else
+  fail "F5b: exit ${EX}, pulls=$(pulls); out: ${OUT}"
+fi
+
+run_up "${FAKE_BIN}:${UPBIN}:${NODOCKER}" -- up --conf "$CONF" "$T/ws"
+if grep -q "^docker pull ${PUB}" "$LOG" && [[ "$(pulls)" -eq 0 ]]; then
+  pass "F6: docker answers -> docker pull, as before; msb is not asked to pull"
+else
+  fail "F6: exit ${EX}, pulls=$(pulls); log: $(cat "$LOG"); out: ${OUT}"
+fi
+
+run_up "$PATH_NODOCKER" -- up --dry-run --conf "$CONF" "$T/ws"
+if [[ "$EX" -eq 0 ]] && ! created && [[ "$(pulls)" -eq 0 ]] && grep -q "Would pull ${PUB} with msb" <<<"$OUT"; then
+  pass "F7: --dry-run plans the msb pull and pulls nothing (exit ${EX})"
+else
+  fail "F7: exit ${EX}, pulls=$(pulls); out: ${OUT}"
+fi
+run_up "$PATH_NODOCKER" -- --output json up --dry-run --conf "$CONF" "$T/ws"
+if [[ "$EX" -eq 0 && "$(pulls)" -eq 0 ]] \
+    && grep '^{' <<<"$OUT" | tail -1 | jq -e --arg i "$PUB" '.would_pull == true and .would_build_on_fail == false and .image == $i' >/dev/null 2>&1; then
+  pass "F7b: --output json --dry-run plans the pull with no build fallback (exit ${EX})"
+else
+  fail "F7b: exit ${EX}, pulls=$(pulls); out: ${OUT}"
+fi
 
 echo ""
 if [[ "$FAILURES" -eq 0 ]]; then echo "ALL PASS"; exit 0; fi

@@ -106,8 +106,13 @@ An older config may still name one shared `rc-mise-cache`. Rename that line to
 
 ## `msb image` — the other half of the image story
 
-The image is `docker build`-produced and loaded into msb's own cache. The two
-stores can drift, and `rc` warns when they do:
+The image reaches msb's own cache one of two ways. With Docker running, `rc`
+pulls or builds it there and loads it into msb. With no Docker, `rc up` runs
+`msb image pull` on the published image, retrying a broken download ("Pull
+attempt N of 60 failed ... retrying" is normal; `rc up` again resumes). `rc
+build` always needs Docker.
+
+With Docker, the two stores can drift, and `rc` warns when they do:
 
 ```bash
 docker save rip-cage:latest | msb load --tag rip-cage:latest

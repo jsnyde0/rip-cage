@@ -78,6 +78,10 @@ fake_runtime_bin() {
   #   FAKE_MSB_CREATE_EXIT    exit code of `msb create`
   #   FAKE_MSB_CREATE_STDERR  text `msb create` prints on stderr before it exits
   #   FAKE_MSB_PULL_EXIT      exit code of `msb pull` (rip-cage-dgwm)
+  #   FAKE_MSB_IMAGE_PULL_FAILS  how many `msb image pull` calls fail before one
+  #                           succeeds, counted in CALL_LOG (rip-cage-am8h);
+  #                           each failure prints FAKE_MSB_IMAGE_PULL_STDERR
+  #   FAKE_MSB_LOAD_EXIT      exit code of `msb load` (rip-cage-am8h)
   #   FAKE_MSB_NO_VOLUMES     when set, `msb volume inspect` exits 1 (no volumes)
   #   FAKE_MSB_START_EXIT     exit code of `msb start`
   #   FAKE_MSB_INSPECT_FILE   (above) also makes `msb inspect` exit 1 when that
@@ -98,6 +102,11 @@ fi
 [[ "${1:-}" == "start" ]] && exit "${FAKE_MSB_START_EXIT:-0}"
 if [[ "${1:-}" == "create" ]]; then [[ -n "${FAKE_MSB_CREATE_STDERR:-}" ]] && printf '%s\n' "${FAKE_MSB_CREATE_STDERR}" >&2; exit "${FAKE_MSB_CREATE_EXIT:-0}"; fi
 [[ "${1:-}" == "pull" ]] && exit "${FAKE_MSB_PULL_EXIT:-0}"
+if [[ "${1:-} ${2:-}" == "image pull" ]]; then
+  [[ "$(grep -c '^msb image pull' "$FAKE_LOG")" -gt "${FAKE_MSB_IMAGE_PULL_FAILS:-0}" ]] && exit 0
+  echo "${FAKE_MSB_IMAGE_PULL_STDERR:-error: error decoding response body}" >&2; exit 1
+fi
+[[ "${1:-}" == "load" ]] && { cat >/dev/null; exit "${FAKE_MSB_LOAD_EXIT:-0}"; }
 [[ "${1:-}" == "volume" && "${2:-}" == "inspect" && -n "${FAKE_MSB_NO_VOLUMES:-}" ]] && exit 1
 if [[ "${1:-}" == "remove" && -n "${FAKE_MSB_REMOVE_PROBE_PIDFILE:-}" ]]; then
   if [[ -e "${FAKE_MSB_REMOVE_PROBE_PIDFILE}" ]]; then echo "probe: gatekeeper.pid present" >> "$FAKE_LOG"; else echo "probe: gatekeeper.pid absent" >> "$FAKE_LOG"; fi
