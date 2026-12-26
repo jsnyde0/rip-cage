@@ -37,7 +37,7 @@ The 0.7.8 floor before it came from the template's header scoping. The shipped t
 
 ### The token, and where it lives
 
-The credential is the **long-lived** token from `claude setup-token`, not the short-lived access token a keychain login holds. A keychain token refreshes through a refresh-token flow that a static placeholder swap cannot carry — there is no refresh request to intercept, so it cannot work here.
+The shipped default is the **long-lived** token from `claude setup-token`: saved once, nothing to refresh, so it suits an unattended cage. The steps below set it up. A regular `/login` token also works, for about 8 hours at a time ([below](#a-regular-login-token)).
 
 Get one, once, on the host, then save it to `$XDG_CONFIG_HOME/rip-cage/secrets/CCTOK` (typically `~/.config/rip-cage/secrets/CCTOK`), mode `0600`, host-side, outside every cage mount ([ADR-031](../decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D5(a)):
 
@@ -64,6 +64,21 @@ A no-prompt check of **every secret the cage config declares**. `rc auth [--conf
 rc checks no value's shape (the setup-token shape check was retired 2026-12-15, ADR-031 D3): a wrong Claude token shows as a 401 on the first call. The `cage-config` skill's done condition runs one real prompt to catch it.
 
 `rc up` runs the same check on every declared secret before any msb call (`--dry-run` included), and fails loud rather than handing an unauthenticated cage to a walk-away run.
+
+### A regular `/login` token
+
+The access token of an ordinary host `/login` rides the same `CCTOK` swap (measured by `rip-cage-i98t`, 2026-10-27, Linux, msb 0.7.8: a real turn completed and the guest held only the placeholder). It lasts **8 hours**, and the cage cannot renew it, because the refresh token stays on the host. Claude Code on the host renews the login; you then hand the cage the new value:
+
+```bash
+# start with the host's current login (Linux path; the macOS keychain was not measured)
+CCTOK=$(jq -r .claudeAiOauth.accessToken ~/.claude/.credentials.json) rc up <project>
+
+# later, once the host has renewed it: swap the value on the running cage, no restart
+CCTOK=$(jq -r .claudeAiOauth.accessToken ~/.claude/.credentials.json) \
+  msb modify <cage> --secret CCTOK@api.anthropic.com
+```
+
+An exported `CCTOK` wins over the secrets file. The `msb modify` above names no substitution option, so the config's header scoping is kept (`msb modify --help`, 0.8.5). rc ships no refresher: a run longer than the token's remaining life needs you, or a host-side timer of yours, to do the second step. A value the API rejects shows as a 401 on the next call; how a session behaves at the moment of expiry was not measured.
 
 ### Switching accounts
 
