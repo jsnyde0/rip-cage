@@ -23,11 +23,15 @@ set -uo pipefail
 #   F2  negative control: every pull fails -> stops at RC_MSB_PULL_ATTEMPTS, no create
 #   F3  a missing tag or a refused registry is not retried: one attempt, no create
 #   F4  the pull lands but msb load of the tag fails -> refused, no create
+#   F4b the pull lands but msb image save fails -> refused, no create
 #   F5  RIP_CAGE_IMAGE_REGISTRY="" (build locally) with no docker -> today's
 #       docker prerequisite message, no pull, no create
 #   F6  docker usable -> docker pull as before, no msb image pull
 #   F7  --dry-run with no docker -> the plan names the msb pull and no build
 #       fallback, pulls nothing
+#   F8  (rip-cage-50fg) a bad RC_MSB_PULL_ATTEMPTS or RC_MSB_PULL_RETRY_DELAY is
+#       refused by name before any pull
+#   F9  a full disk is not retried
 #
 # rip-cage-hzod: the image's boot descriptor is read from msb's copy.
 #   C1  docker absent, RC_MULTIPLEXER=<declared> -> created with it, read via msb run
@@ -126,10 +130,11 @@ image_absent() {
 }
 
 OUT=''; EX=0
-run_up() { # PATH -- ARGS...
-  local _p="$1"; shift; shift
+run_up() { # PATH --|NAME=VALUE ARGS...   (NAME=VALUE is set for this run only)
+  local _p="$1" _set="$2"; shift; shift
+  [[ "$_set" != -- ]] || _set="PATH=$_p"
   : > "$LOG"
-  OUT=$(cd "$T/cwd" && env PATH="$_p" "$RC" "$@" 2>&1 </dev/null)
+  OUT=$(cd "$T/cwd" && env PATH="$_p" "$_set" "$RC" "$@" 2>&1 </dev/null)
   EX=$?
 }
 created() { grep -q '^msb create' "$LOG"; }
@@ -332,8 +337,10 @@ else
   fail "F1: exit ${EX}, pulls=$(pulls); log: $(cat "$LOG"); out: ${OUT}"
 fi
 
-RC_MSB_PULL_ATTEMPTS=5 FAKE_MSB_IMAGE_PULL_FAILS=999 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
-if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 5 ]] && grep -q "could not pull ${PUB}" <<<"$OUT"; then
+# "unknown" in a passing network error must not read as an unknown tag.
+FAKE_MSB_IMAGE_PULL_STDERR="error: dns error: unknown host" RC_MSB_PULL_ATTEMPTS=5 FAKE_MSB_IMAGE_PULL_FAILS=999 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 5 ]] && grep -q "could not pull ${PUB}" <<<"$OUT" \
+    && grep -q "again to resume the pull" <<<"$OUT"; then
   pass "F2: negative control: a pull that never lands stops at the bound (5 attempts, exit ${EX}), no create"
 else
   fail "F2: exit ${EX}, pulls=$(pulls), created=$(created && echo yes || echo no); out: ${OUT}"
@@ -348,8 +355,9 @@ fi
 for _perm in "error: registry error: OCI API errors: [OCI API error: manifest unknown]" \
              "error: registry error: Not authorized: url https://ghcr.io/v2/x/manifests/1"; do
   FAKE_MSB_IMAGE_PULL_STDERR="$_perm" FAKE_MSB_IMAGE_PULL_FAILS=999 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
-  if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 1 ]] && grep -qF "$_perm" <<<"$OUT"; then
-    pass "F3: not retried: ${_perm##*error: } (exit ${EX}), no create"
+  if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 1 ]] && grep -qF "$_perm" <<<"$OUT" \
+      && grep -q "running rc up again will not help" <<<"$OUT" && ! grep -q "again to resume" <<<"$OUT"; then
+    pass "F3: not retried, and says a rerun will not help:${_perm##*error: } (exit ${EX}), no create"
   else
     fail "F3: ${_perm}: exit ${EX}, pulls=$(pulls); out: ${OUT}"
   fi
@@ -360,6 +368,13 @@ if [[ "$EX" -ne 0 ]] && ! created && [[ "$(pulls)" -eq 1 ]]; then
   pass "F4: pulled but the tag did not land -> refused (exit ${EX}), no create"
 else
   fail "F4: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
+fi
+
+FAKE_MSB_IMAGE_SAVE_EXIT=1 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 ]] && ! created && grep -q '^msb image save' "$LOG" && grep -q "could not store it as 'rip-cage:latest'" <<<"$OUT"; then
+  pass "F4b: pulled but msb image save failed -> refused (exit ${EX}), no create"
+else
+  fail "F4b: exit ${EX}, created=$(created && echo yes || echo no); out: ${OUT}"
 fi
 
 RIP_CAGE_IMAGE_REGISTRY="" run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
@@ -394,6 +409,22 @@ if [[ "$EX" -eq 0 && "$(pulls)" -eq 0 ]] \
   pass "F7b: --output json --dry-run plans the pull with no build fallback (exit ${EX})"
 else
   fail "F7b: exit ${EX}, pulls=$(pulls); out: ${OUT}"
+fi
+
+for _bad in RC_MSB_PULL_ATTEMPTS=0 RC_MSB_PULL_ATTEMPTS=many RC_MSB_PULL_RETRY_DELAY=soon RC_MSB_PULL_RETRY_DELAY=-1; do
+  run_up "$PATH_NODOCKER" "$_bad" up --conf "$CONF" "$T/ws"
+  if [[ "$EX" -ne 0 && "$(pulls)" -eq 0 ]] && ! created && grep -q "${_bad%%=*} must be .*(got '${_bad#*=}')" <<<"$OUT"; then
+    pass "F8: ${_bad} is refused by name (exit ${EX}), no pull"
+  else
+    fail "F8: ${_bad}: exit ${EX}, pulls=$(pulls); out: ${OUT}"
+  fi
+done
+
+FAKE_MSB_IMAGE_PULL_STDERR="error: No space left on device (os error 28)" FAKE_MSB_IMAGE_PULL_FAILS=999 run_up "$PATH_NODOCKER" -- up --conf "$CONF" "$T/ws"
+if [[ "$EX" -ne 0 && "$(pulls)" -eq 1 ]] && ! created && grep -q "No space left" <<<"$OUT" && ! grep -q "will not help" <<<"$OUT"; then
+  pass "F9: a full disk stops at the first attempt and is named (exit ${EX})"
+else
+  fail "F9: exit ${EX}, pulls=$(pulls); out: ${OUT}"
 fi
 
 echo ""

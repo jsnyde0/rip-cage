@@ -22,6 +22,9 @@ set -uo pipefail
 #       cage still plans a create
 #   C7  whichever inspect of a real rc up is the first to fail, a cage that
 #       exists is never created over or removed
+#   C8  (rip-cage-6cfa) whichever single inspect fails while a recreate is due
+#       (changed config, or --replace), a create always carries the cage's
+#       stored multiplexer; an attach never calls an unread one "none"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
@@ -141,6 +144,7 @@ if [[ "\${1:-}" == inspect ]]; then
 fi
 if [[ "\${1:-}" == list ]]; then
   [[ "\${MSB_LIST_OUT:-FAIL}" == FAIL ]] && exit 1
+  [[ -e "$T/inspect.json.removed" ]] && { echo '[]'; exit 0; }
   printf '%s\n' "\${MSB_LIST_OUT}"; exit 0
 fi
 exec "$FAKE_BIN/msb" "\$@"
@@ -206,6 +210,36 @@ for _st in Running Stopped; do
     if [[ -z "$_bad" ]]; then pass "C7 ${_st}, ${_how} N fails: ${_total} points, never created over or removed"; else fail "C7 ${_st}, ${_how} N fails: created or removed at N =${_bad} (of ${_total})"; fi
   done
 done
+
+echo "=== C8: a failed inspect never loses the stored multiplexer ==="
+# Two names, so the image has no default that could stand in for a lost one.
+jq '.multiplexers = [{"name":"fakemux","start":"true","attach":"true"},{"name":"othermux","start":"true","attach":"true"}]' "$FAKE_DOCKER_BOOT_DESCRIPTOR_FILE" > "$T/mux-boot.json" || fail "C8 setup: descriptor"
+export FAKE_DOCKER_BOOT_DESCRIPTOR_FILE="$T/mux-boot.json" FAKE_MSB_BOOT_DESCRIPTOR_FILE="$T/mux-boot.json"
+c8() { # LABEL STATUS CONF_SHA WANT_CREATES [UP_FLAG]
+  local _n _total _bad="" _creates
+  mk_inspect "$2"
+  jq --arg s "$3" '.config.labels["rc.session.multiplexer"]="fakemux" | .config.labels["rc.cage-conf-sha"]=$s' "$T/inspect.json" > "$T/mux-inspect.json"
+  mv "$T/mux-inspect.json" "$T/inspect.json"
+  rm -f "$T/inspects"
+  MSB_LIST_OUT="$LISTED" run_up up ${5:+"$5"} --conf "$C" "$PROJ"
+  _total=$(grep -c . "$T/inspects")
+  _creates=$(grep -c '^msb create .*rc.session.multiplexer=fakemux' "$LOG")
+  if [[ "$EX" -ne 0 || "$_creates" -ne "$4" || "$_total" -lt 3 ]]; then
+    fail "C8 $1 control: ex=${EX} creates=${_creates} inspects=${_total}: ${OUT}"; return
+  fi
+  for (( _n = 1; _n <= _total; _n++ )); do
+    rm -f "$T/inspects"
+    INSPECT_FAIL_ONCE=1 INSPECT_FAIL_FROM="$_n" MSB_LIST_OUT="$LISTED" run_up up ${5:+"$5"} --conf "$C" "$PROJ"
+    if [[ "$OUT" == *"multiplexer=none"* ]] \
+        || [[ "$(grep -c '^msb create' "$LOG")" -ne "$(grep -c '^msb create .*rc.session.multiplexer=fakemux' "$LOG")" ]]; then
+      _bad="${_bad} ${_n}"
+    fi
+  done
+  if [[ -z "$_bad" ]]; then pass "C8 $1: ${_total} failure points, multiplexer never lost"; else fail "C8 $1: lost at inspect${_bad} (of ${_total})"; fi
+}
+c8 "converge" Stopped stale-hash 1
+c8 "--replace" Running "$(sha_of "$C")" 1 --replace
+c8 "attach" Running "$(sha_of "$C")" 0
 
 echo
 if [[ "$FAILURES" -eq 0 ]]; then echo "All tests passed"; exit 0; fi

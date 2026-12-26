@@ -1274,7 +1274,7 @@ _up_check_multiplexer_available() {
   local _conf="$1" _kind="${2:-}" _path="${3:-<path>}" _name="${4:-}"
   local _mux="${RC_MULTIPLEXER:-none}"
   if [[ "$_kind" == "stored" ]]; then
-    _mux=$(_container_multiplexer "$_name")
+    _mux=$(_container_multiplexer "$_name") || _up_refuse_unreadable_state "$_name" "$_path"
   fi
   [[ -z "$_mux" || "$_mux" == "none" ]] && return 0
 
@@ -3328,6 +3328,12 @@ Continuing anyway — bd calls inside the container will fail until resolved."
 _up_attach_multiplexer() {
   local name="$1" mux="$2" path="$3"
   case "$mux" in
+    "")
+      # _container_multiplexer could not read it (rip-cage-6cfa). The cage is up,
+      # so only a caller that wanted the attach gets a failure.
+      echo "Container $name is running, but its multiplexer could not be read from msb. Attach with: rc up $path" >&2
+      if [[ -t 0 && -t 1 ]]; then return 1; fi
+      ;;
     none)
       [[ -n "$rc_up_new_session" || -n "$rc_up_session_name" ]] && \
         echo "warning: --new/--session ignored under multiplexer=none" >&2
@@ -3699,7 +3705,7 @@ _up_provision_config_image() {
     json_error "image '${_img}' (this cage config's image:) is not in msb's image cache and 'msb pull' failed; load it with 'docker save ${_img} | msb load --tag ${_img}'" "CONFIG_IMAGE_ABSENT"
   fi
   echo "Error: image '${_img}' (this cage config's image:) is not in msb's image cache, 'msb pull ${_img}' failed, and it is not the image rc pulls or builds (${IMAGE})." >&2
-  echo "  Load it into msb, then retry:" >&2
+  echo "  If the download broke off, run rc up again. Otherwise load it into msb, then retry:" >&2
   echo "    docker save ${_img} | msb load --tag ${_img}     # an image you built locally" >&2
   echo "  Or build it: RC_IMAGE=${_img} rc build --file <your Dockerfile>" >&2
   exit 1
@@ -4012,7 +4018,7 @@ _up_replace_existing() {
       # rip-cage-sfo3: unset RC_MULTIPLEXER keeps the stored multiplexer
       # through --replace, as through converge; only an explicit
       # RC_MULTIPLEXER=<x> changes it (what 1yqa's refusal tells the operator).
-      _UP_KEEP_MUX=$(_container_multiplexer "$name")
+      _UP_KEEP_MUX=$(_container_multiplexer "$name") || _up_refuse_unreadable_state "$name" "$path"
       # The stop precondition runs BEFORE the announcement and the stop, so a
       # refusal leaves the running cage and its session untouched.
       _up_host_tools_stop_precheck "$name" || exit 1
@@ -4047,7 +4053,7 @@ _up_check_existing_cage() {
   if [[ -n "${RC_MULTIPLEXER:-}" ]] \
       && { [[ "$state" == "running" ]] || [[ "$state" == "exited" ]]; }; then
     local _stored_mux
-    _stored_mux=$(_container_multiplexer "$name")
+    _stored_mux=$(_container_multiplexer "$name") || _up_refuse_unreadable_state "$name" "$path"
     if [[ "$RC_MULTIPLEXER" != "$_stored_mux" ]]; then
       if [[ "$OUTPUT_FORMAT" == "json" ]]; then
         json_error "Cage ${name} was created with multiplexer '${_stored_mux}'; RC_MULTIPLEXER='${RC_MULTIPLEXER}' is fixed at create and cannot apply to an existing cage. Run: RC_MULTIPLEXER=${RC_MULTIPLEXER} rc up --replace ${path} (named volumes and host mounts survive, only the guest's ephemeral overlay does not); or unset RC_MULTIPLEXER to keep '${_stored_mux}'." "MULTIPLEXER_FIXED_AT_CREATE"
@@ -4313,7 +4319,7 @@ _up_resume_stopped() {
         _up_resolve_resume_image_drift_stopped "$name" "$path" "true"
         _up_warn_transcript_loss "$name"
         local _up_conv_mux
-        _up_conv_mux=$(_container_multiplexer "$name")
+        _up_conv_mux=$(_container_multiplexer "$name") || _up_refuse_unreadable_state "$name" "$path"
         # rip-cage-7njt: the recreate keeps the stored multiplexer, so the
         # rebuilt image must still declare it; refuse before stop/remove.
         _up_check_multiplexer_available "$_UP_CAGE_CONF" stored "$path" "$name" || exit 1
@@ -4438,7 +4444,15 @@ _up_provision_image() {
     # rip-cage-am8h: with no docker, msb pulls the published image itself. It
     # lands in the store cages boot from, so there is nothing to load after.
     if _up_can_msb_pull; then
-      _msb_pull_published && return 0
+      local _pull_rc=0
+      _msb_pull_published || _pull_rc=$?
+      [[ "$_pull_rc" -eq 0 ]] && return 0
+      if [[ "$_pull_rc" -eq 2 ]]; then
+        local _pull_msg="the registry has no image ${RIP_CAGE_IMAGE_REGISTRY}:${RC_VERSION} that rc may pull (this version is not published there, or access was refused), so running rc up again will not help. Start docker and rc up will build the image locally"
+        [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Image provisioning failed: ${_pull_msg}" "IMAGE_PULL_FAILED"
+        echo "Error: image provisioning failed: ${_pull_msg}." >&2
+        exit 1
+      fi
       if [[ "$OUTPUT_FORMAT" == "json" ]]; then
         json_error "Image provisioning failed: msb could not pull the published image (see stderr), and building it locally needs docker, which is not available" "IMAGE_PULL_FAILED"
       fi
