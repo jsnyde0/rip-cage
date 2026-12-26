@@ -45,7 +45,6 @@ done
 
 H="${T}/home"
 mkdir -p "$H/.config/rip-cage" "$H/code"
-[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
 _git() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
 
 # _dry_run WS -> OUT, RCODE, ARGV

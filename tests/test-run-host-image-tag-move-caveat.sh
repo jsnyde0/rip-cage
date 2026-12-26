@@ -157,7 +157,7 @@ FAKEEOF
 }
 
 # _run_probe id1 id2 -- runs run-host.sh under the fake docker/msb with
-# --only pointed at a basename no registered test file matches, so
+# a --batch number no registered test file falls in, so
 # _run_all_tests attempts zero real subprocesses. Echoes "EXIT=<code>" as
 # the last line of output so callers can split stdout from the exit code
 # from a single captured string.

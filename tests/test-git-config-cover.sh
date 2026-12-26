@@ -97,7 +97,6 @@ mkdir -p "$H/.claude/projects" "$H/.claude/sessions" "$H/.config/rip-cage/secret
 echo '{}' > "$H/.claude.json"
 printf '%s' "$DUMMY_TOKEN" > "$H/.config/rip-cage/secrets/CCTOK"
 chmod 600 "$H/.config/rip-cage/secrets/CCTOK"
-[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
 
 for _r in "$WS" "$OTHER" "${TREE}/pkg" "${TREE}/ropkg" "$ROREPO"; do
   mkdir -p "$_r" && git -C "$_r" init -q

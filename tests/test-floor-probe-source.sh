@@ -691,7 +691,7 @@ run_reach() {
     --ro-bind "${C}/home" /home --bind "${C}/workspace" /workspace \
     --ro-bind "${C}/stubs" /stubs --ro-bind "${C}/tools" /tools --ro-bind "${C}/fixtures" /fixtures \
     --ro-bind "${REACH:-${S}/probe-reach.sh}" /probe.sh --proc /proc --dev /dev --tmpfs /tmp "$@" --remount-ro / --remount-ro /dev \
-    --setenv HOME /home/agent --setenv MISE_TRUSTED_CONFIG_PATHS /workspace \
+    --setenv HOME /home/agent \
     --setenv PATH /stubs:/usr/local/bin:/tools /usr/bin/bash /probe.sh 2>"${S}/err")
   RC=$?
 }

@@ -74,7 +74,6 @@ PI_KEY="--$(printf '%s' "${WS#/}" | tr '/' '-')--"
 echo '{}' > "$H/.claude.json"
 printf '%s' "$DUMMY_TOKEN" > "$H/.config/rip-cage/secrets/CCTOK"
 chmod 600 "$H/.config/rip-cage/secrets/CCTOK"
-[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
 
 # _conf_from_template OUT [extra sed args...] -- the template with its
 # placeholders filled, then any extra sed edits.

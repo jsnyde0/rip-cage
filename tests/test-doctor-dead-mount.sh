@@ -17,7 +17,7 @@
 # all (e.g. the ssh-agent-forwarding socket, materialized only inside the
 # container's mount namespace on macOS/OrbStack). Only a DEAD destination
 # triggers a look at the host source, to give an honest, differentiated
-# diagnosis instead of always claiming atomic-rename.
+# diagnosis instead of one fixed cause.
 #
 # Tests two pure helpers extracted from rc via the awk-extraction idiom (same
 # as test-doctor-version-skew.sh / test-ls-mode-source.sh), with `msb`
@@ -49,9 +49,8 @@
 #       against its destination (no stat storm), no false positive.
 #   D4  destination dead AND host source genuinely deleted (not renamed) ->
 #       distinct wording (WARN prefix + "deleted, not renamed" phrasing
-#       asserted directly, not via absence of an "atomic rename"/
-#       "atomic-rename" string variant -- that diagnosis requires the host
-#       path to still resolve to a regular file).
+#       asserted directly; the dead-handle FAIL requires the host path to
+#       still resolve to a regular file).
 #   D5  Mounts array with MULTIPLE single-file binds, mixed dead/healthy ->
 #       both dead destinations reported (join-logic at cli/doctor.sh:_doctor_format_dead_mounts), the
 #       healthy one in the same array is not flagged; same stub also proves
@@ -63,7 +62,7 @@
 #       macOS cage WARNed forever on the ssh-agent-socket mount.
 #   D7  destination dead AND host source exists but is NOT a regular file
 #       (a FIFO, standing in for a socket) -> plain WARN wording, distinct
-#       from both the atomic-rename FAIL and the "deleted, not renamed" WARN
+#       from both the dead-handle FAIL and the "deleted, not renamed" WARN
 #       (source here is neither a plain file nor missing -- it exists as a
 #       non-regular file).
 #   D8  dead handle -> DEAD even when the guest answers every `test -s`:
@@ -302,7 +301,7 @@ rm -rf "${D3_STUB_DIR}"
 
 # ---------------------------------------------------------------------------
 # D4: host source genuinely deleted (not renamed) -- distinct wording, must
-# NOT claim "atomic rename" (that diagnosis requires the host path to still
+# NOT read as the dead-handle FAIL (which requires the host path to still
 # resolve to a file; a plain deletion is a different, honest story).
 # ---------------------------------------------------------------------------
 echo ""
@@ -344,7 +343,7 @@ D4_FMT=$(PATH="${D4_STUB_DIR}:$PATH" bash -c "
 ")
 
 if [[ "$D4_FMT" == WARN* ]]; then
-  pass "D4a deleted-source case reports WARN (not FAIL — distinct severity from the atomic-rename hazard)"
+  pass "D4a deleted-source case reports WARN (not FAIL — distinct severity from a dead handle)"
 else
   fail "D4a deleted-source case reports WARN" "got: $D4_FMT"
 fi
@@ -558,7 +557,7 @@ rm -rf "${D6_STUB_DIR}"
 # ---------------------------------------------------------------------------
 # D7: destination dead, host source EXISTS but is NOT a regular file (a FIFO,
 # standing in for a socket that IS host-visible, e.g. on native Linux
-# Docker). Must get plain wording distinct from both the atomic-rename FAIL
+# Docker). Must get plain wording distinct from both the dead-handle FAIL
 # and the "deleted, not renamed" WARN -- the source here is neither a plain
 # file nor genuinely missing.
 # ---------------------------------------------------------------------------

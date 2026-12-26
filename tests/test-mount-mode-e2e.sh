@@ -47,6 +47,8 @@ source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 # shellcheck source=tests/_cage-lookup-lib.sh
 source "${SCRIPT_DIR}/_cage-lookup-lib.sh"
 REPO_ROOT="${SCRIPT_DIR}/.."
+# shellcheck source=cli/lib/container.sh
+source "${REPO_ROOT}/cli/lib/container.sh"   # container_name
 RC="${REPO_ROOT}/rc"
 FAILURES=0
 
@@ -208,7 +210,7 @@ _re1_ro_dir=$(cd "$_re1_ro_dir" && pwd -P)
 # One extra mount, read-only. The :ro suffix IS the subject of this case.
 _re1_mounts=$(printf '  - "%s:/home/agent/ro-asset:ro"' "$_re1_ro_dir")
 
-_re1_cage="$(basename "$_re1_tmpdir")-rc-mount-mode-e2e-re1"
+_re1_cage=$(container_name "${_re1_tmpdir}/rc-mount-mode-e2e-re1")
 scratch_cage_register "$_re1_cage"  # parent shell, before the call — see _spin_up_cage's note above
 _re1_cage=$(_spin_up_cage "re1" "$_re1_mounts" "$_re1_tmpdir")
 
@@ -277,7 +279,7 @@ _re2_rw_dir=$(cd "$_re2_rw_dir" && pwd -P)
 # write lands on the host, so the absence of the suffix is the fixture.
 _re2_mounts=$(printf '  - "%s:/home/agent/rw-asset"' "$_re2_rw_dir")
 
-_re2_cage="$(basename "$_re2_tmpdir")-rc-mount-mode-e2e-re2"
+_re2_cage=$(container_name "${_re2_tmpdir}/rc-mount-mode-e2e-re2")
 scratch_cage_register "$_re2_cage"  # parent shell, before the call — see _spin_up_cage's note above
 _re2_cage=$(_spin_up_cage "re2" "$_re2_mounts" "$_re2_tmpdir")
 
@@ -349,7 +351,7 @@ _re3_rw_dir=$(cd "$_re3_rw_dir" && pwd -P)
 _re3_mounts=$(printf '  - "%s:/home/agent/ro-guard:ro"\n  - "%s:/home/agent/rw-skill"' \
   "$_re3_ro_dir" "$_re3_rw_dir")
 
-_re3_cage="$(basename "$_re3_tmpdir")-rc-mount-mode-e2e-re3"
+_re3_cage=$(container_name "${_re3_tmpdir}/rc-mount-mode-e2e-re3")
 scratch_cage_register "$_re3_cage"  # parent shell, before the call — see _spin_up_cage's note above
 _re3_cage=$(_spin_up_cage "re3" "$_re3_mounts" "$_re3_tmpdir")
 

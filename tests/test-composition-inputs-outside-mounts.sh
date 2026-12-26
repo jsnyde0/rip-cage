@@ -63,7 +63,6 @@ done
 
 H="${T}/home"
 mkdir -p "$H/.config/rip-cage" "$H/ws" "$T/lists" "$T/proj" "$T/cfg" "$T/other"
-[[ -e "${HOME}/.docker" ]] && ln -sfn "${HOME}/.docker" "${H}/.docker"
 cp "${REPO_ROOT}/share/rip-cage/protected-paths" "$T/lists/pp"
 
 # _write_conf PATH EXTRA-MOUNT-LINE...  (the workspace mount is always there)

@@ -48,7 +48,7 @@ resolve() {
     bash -c 'source "$1"; _rc_claude_resolve_key' _ "$FN"
 }
 R=$(resolve "/tmp/proj C.d_x" "-stale-key")
-[[ "$R" == "-tmp-proj-C-d-x" ]] && pass "F1 RC_HOST_WORKSPACE wins over RC_HOST_PROJECT_KEY" || fail "F1 got '${R}'"
+[[ "$R" == "-tmp-proj-C-d-x" ]] && pass "F1 RC_HOST_WORKSPACE gives the key; a stale RC_HOST_PROJECT_KEY beside it is not read" || fail "F1 got '${R}'"
 R=$(resolve "" "-old-rc-key")
 [[ -z "$R" ]] && pass "F2 the retired RC_HOST_PROJECT_KEY alone gives an empty key" || fail "F2 got '${R}'"
 R=$(resolve "" "")

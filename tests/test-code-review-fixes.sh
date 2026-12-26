@@ -6,7 +6,7 @@
 # cli/build.sh), so the guard never fired and the body ran regardless.
 # It was also the WRONG precondition either way: this file is a KEEP-class
 # host-side static-source-grep test (docs/2026-07-11-msb-test-classification.md)
-# that never needs Docker for C1/C2/I1-I4/L2-static/syntax-check -- the only
+# that never needs Docker for C1/I1-I4/L2-static/syntax-check -- the only
 # genuinely Docker-dependent sub-checks (L2 live paused/legacy-container
 # probes) already have their OWN local Docker+daemon guard further down
 # (`command -v docker &>/dev/null && docker info &>/dev/null`, with a SKIP
@@ -15,7 +15,7 @@
 # `rc` dependencies with no existing skip-guard convention in this suite).
 set -uo pipefail
 
-# Tests for code review fixes (C1, C2, I1, I2, I3, I4)
+# Tests for code review fixes (C1, I1, I2, I3, I4)
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
 RC="${REPO_ROOT}/rc"

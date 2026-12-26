@@ -105,7 +105,7 @@ STUB
 test_t1_scrub examples "$WRAPPER_EXAMPLES"
 
 # The herdr multiplexer's hooks, read from the boot fragment.
-hook() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["multiplexers"][0][sys.argv[2]])' "$HERDR_BOOT" "$1" 2>/dev/null; }
+hook() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["multiplexers"][0][sys.argv[2]])' "${2:-$HERDR_BOOT}" "$1" 2>/dev/null; }
 
 # =============================================================================
 # T3 -- durable state mount: the README tells the operator to mount a per-cage
@@ -502,7 +502,7 @@ STUB
         mkdir -p "${home}/.config/herdr"
         chmod 0555 "${home}/.config/herdr" ;;
     esac
-    start_hook=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["multiplexers"][0]["start"])' "$fragment")
+    start_hook=$(hook start "$fragment")
     start_hook=${start_hook//\/tmp\//${home}/tmp/}
     out=$(env -i PATH="${stubs}:/usr/bin:/bin" HOME="$home" PI_CODING_AGENT_DIR="${home}/pi-agent" sh -c "$start_hook" 2>&1)
 

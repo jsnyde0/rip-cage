@@ -84,12 +84,8 @@ fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 # the locally-cached `alpine` image, carrying the same rc.source.path label
 # a real cage gets, plus two named `rc-state-*`/`rc-history-*` volumes
 # (msb's own volume primitive — `msb volume create`/`remove`, no docker
-# volume equivalent). `run_sweep()` below is the msb-side mirror of
-# run-host.sh's `_sweep_scratch_cages` (same discriminator: enumerate every
-# sandbox via `msb list --format json`, read each one's rc.source.path
-# label via `msb inspect`, destroy only those under a swept temp root) —
-# kept in lockstep with that function intentionally (comment there points
-# back here).
+# volume equivalent). The detector under test is the lib's own
+# _warn_leftover_scratch_cages, sourced below; it names cages, never destroys.
 # Cases 1-5 start real sandboxes, which --host-only must not do (ADR-013 D6).
 _skip_live=""
 if [[ -n "${RC_HOST_ONLY:-}" ]]; then
