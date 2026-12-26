@@ -15,6 +15,13 @@ set -uo pipefail
 #   C3  plain rc up --dry-run over a Crashed cage plans a resume, no refusal
 #   C4  rc up --replace --dry-run over a Paused cage is still refused as
 #       CONTAINER_STATE_UNSUPPORTED (the unknown fallback stays live)
+#   C5  (rip-cage-6s5a) _msb_sandbox_state returns 1 only when `msb list` answers
+#       and omits the name; a failed inspect with no such witness returns 2
+#   C6  rc up on an existing cage whose state cannot be read stops with
+#       CONTAINER_STATE_UNREADABLE and makes no mutating msb call; an absent
+#       cage still plans a create
+#   C7  whichever inspect of a real rc up is the first to fail, a cage that
+#       exists is never created over or removed
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
@@ -120,6 +127,81 @@ run_up --output json up --replace --dry-run --conf "$C" "$PROJ"
 if [[ "$EX" -ne 0 && "$OUT" == *"CONTAINER_STATE_UNSUPPORTED"* && "$OUT" == *"state=unknown"* ]] && ! mutating_calls >/dev/null; then
   pass "C4 Paused: CONTAINER_STATE_UNSUPPORTED state=unknown, cage untouched"
 else fail "C4 (ex=${EX}): ${OUT}"; fi
+
+# ============================================================================
+# An msb in front of the fake: `inspect` fails from call number INSPECT_FAIL_FROM
+# on, or only that one call with INSPECT_FAIL_ONCE=1 (counted in $T/inspects), `list` prints MSB_LIST_OUT or fails on FAIL.
+WRAP="$T/wrap"; mkdir -p "$WRAP"
+cat > "$WRAP/msb" <<WRAPPER
+#!/usr/bin/env bash
+if [[ "\${1:-}" == inspect ]]; then
+  echo x >> "$T/inspects"
+  n=\$(wc -l < "$T/inspects"); from="\${INSPECT_FAIL_FROM:-999999}"
+  if [[ "\$n" -eq "\$from" || ( "\$n" -gt "\$from" && -z "\${INSPECT_FAIL_ONCE:-}" ) ]]; then echo "error: database is locked" >&2; exit 1; fi
+fi
+if [[ "\${1:-}" == list ]]; then
+  [[ "\${MSB_LIST_OUT:-FAIL}" == FAIL ]] && exit 1
+  printf '%s\n' "\${MSB_LIST_OUT}"; exit 0
+fi
+exec "$FAKE_BIN/msb" "\$@"
+WRAPPER
+chmod +x "$WRAP/msb"
+export PATH="${WRAP}:${PATH}"
+# shellcheck source=cli/lib/container.sh
+CNAME=$(source "${REPO_ROOT}/cli/lib/container.sh"; container_name "$PROJ")
+[[ -n "$CNAME" ]] || fail "setup: no cage name for $PROJ"
+LISTED="[{\"name\":\"${CNAME}\",\"status\":\"Running\"}]"
+
+echo "=== C5: a failed inspect is absent only when msb list says so ==="
+c5() { # LABEL WANT_RC LIST_OUT
+  rm -f "$T/inspects"
+  _got=$(INSPECT_FAIL_FROM=1 MSB_LIST_OUT="$3" _msb_sandbox_state "$CNAME"); _rc=$?
+  if [[ "$_rc" -eq "$2" && -z "$_got" ]]; then pass "C5 $1 -> $2"; else fail "C5 $1: got '${_got}' rc=${_rc}, want $2"; fi
+}
+c5 "list omits it" 1 '[{"name":"other"}]'
+c5 "list is empty" 1 '[]'
+c5 "list names it" 2 "$LISTED"
+c5 "list fails" 2 FAIL
+c5 "list is not JSON" 2 'oops'
+
+echo "=== C6: rc up stops when the state of a cage cannot be read ==="
+mk_inspect Running
+for _l in "$LISTED" FAIL; do
+  rm -f "$T/inspects"
+  INSPECT_FAIL_FROM=1 MSB_LIST_OUT="$_l" run_up up --conf "$C" "$PROJ"
+  if [[ "$EX" -ne 0 && "$OUT" == *"could not read the state of cage ${CNAME}"*"rc up ${PROJ}"* ]] && ! mutating_calls >/dev/null; then
+    pass "C6 human (list: ${_l:0:4}): refused, says to run rc up again, no mutating msb call"
+  else fail "C6 human (list: ${_l:0:4}, ex=${EX}): ${OUT} | calls: $(mutating_calls | tr '\n' ';')"; fi
+done
+rm -f "$T/inspects"
+INSPECT_FAIL_FROM=1 MSB_LIST_OUT="$LISTED" run_up --output json up --conf "$C" "$PROJ"
+if [[ "$EX" -ne 0 && "$OUT" == *'"code":"CONTAINER_STATE_UNREADABLE"'* ]] && ! mutating_calls >/dev/null; then
+  pass "C6 --output json: CONTAINER_STATE_UNREADABLE"
+else fail "C6 json (ex=${EX}): ${OUT}"; fi
+rm -f "$T/inspects"
+INSPECT_FAIL_FROM=1 MSB_LIST_OUT='[]' run_up up --dry-run --conf "$C" "$PROJ"
+if [[ "$EX" -eq 0 && "$OUT" == *"Would create"* ]]; then pass "C6 control: an absent cage still plans a create"; else fail "C6 control (ex=${EX}): ${OUT}"; fi
+
+echo "=== C7: no inspect failure point leads to a create or remove ==="
+for _st in Running Stopped; do
+  mk_inspect "$_st"
+  rm -f "$T/inspects"
+  MSB_LIST_OUT="$LISTED" run_up up --conf "$C" "$PROJ"
+  _total=$(wc -l < "$T/inspects")
+  if [[ "$_total" -lt 2 ]]; then fail "C7 ${_st}: expected several inspect calls, saw ${_total}: ${OUT}"; continue; fi
+  for _once in "" 1; do
+    _bad=""
+    _n=1
+    while [[ "$_n" -le "$_total" ]]; do
+      rm -f "$T/inspects"
+      INSPECT_FAIL_ONCE="$_once" INSPECT_FAIL_FROM="$_n" MSB_LIST_OUT="$LISTED" run_up up --conf "$C" "$PROJ"
+      if grep -qE '^msb (create|remove)' "$LOG"; then _bad="${_bad} ${_n}"; fi
+      _n=$((_n + 1))
+    done
+    _how="every inspect from"; [[ -n "$_once" ]] && _how="only inspect"
+    if [[ -z "$_bad" ]]; then pass "C7 ${_st}, ${_how} N fails: ${_total} points, never created over or removed"; else fail "C7 ${_st}, ${_how} N fails: created or removed at N =${_bad} (of ${_total})"; fi
+  done
+done
 
 echo
 if [[ "$FAILURES" -eq 0 ]]; then echo "All tests passed"; exit 0; fi

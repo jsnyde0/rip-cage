@@ -1111,6 +1111,13 @@ _up_converge_needed() {
     return 1
   fi
 
+  # One read answers every label question below, and a failed read refuses: a
+  # missing label means "recreate", so an unread one must not look missing
+  # (rip-cage-6s5a).
+  local _MSB_INSPECT_SNAPSHOT="" _snap
+  _snap=$(_msb_inspect_json "$_name") || _up_refuse_unreadable_state "$_name" "${path:-}"
+  _MSB_INSPECT_SNAPSHOT="$_snap"
+
   # A changed hidden-repo set is a changed config (ADR-002 D11): the hide is a
   # create-time mount. Say why before the recreate,
   # whichever other key (presence, config hash) also differs.
@@ -3746,6 +3753,29 @@ _up_refuse_unrecognized_state() {
   echo "Error: ${_msg}" >&2
 }
 
+# _up_refuse_unreadable_state NAME PATH -- msb could not say whether the cage
+# exists. Stop here: creating would hide the user's existing cage behind an
+# empty one (rip-cage-6s5a, human ruling 2026-12-26). Exits 1.
+_up_refuse_unreadable_state() {
+  local _msg="could not read the state of cage $1 from msb, so rc cannot tell whether it already exists. Nothing was created or changed. Run it again: rc up $2  — if it keeps failing, check: msb inspect $1"
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_msg" "CONTAINER_STATE_UNREADABLE"
+  echo "Error: ${_msg}" >&2
+  exit 1
+}
+
+# _up_read_state NAME PATH -- set cmd_up's `state` and `_inspect_exit` (by
+# dynamic scope) from one read: 0 the cage exists, 1 it is absent. A read that
+# settles neither refuses. The `if` keeps set -e from firing on absent.
+_up_read_state() {
+  if state=$(_msb_sandbox_state "$1"); then
+    _inspect_exit=0
+  else
+    _inspect_exit=$?
+    state=""
+    [[ "$_inspect_exit" -eq 1 ]] || _up_refuse_unreadable_state "$1" "$2"
+  fi
+}
+
 # _up_stop_after_failed_init NAME PATH ACTION WHAT -- stop the gatekeeper and
 # the cage, and report WHAT failed. Text mode exits 1 here; in JSON mode the
 # caller returns 1. Graceful stop ONLY (ADR-029 D4 lifecycle corollary):
@@ -3902,11 +3932,13 @@ _up_resolve_cage() {
 
   # Check for existing container
   local existing_path
-  existing_path=$(_msb_label "$name" "rc.source.path" || true)
+  _up_read_state "$name" "$path"
 
-  if [[ -n "$existing_path" ]]; then
-    # Container exists
-    if [[ "$existing_path" != "$path" ]]; then
+  if [[ "$_inspect_exit" -eq 0 ]]; then
+    # Container exists. A label that cannot be read must not pass for "no
+    # label": the cage may belong to another path (rip-cage-6s5a).
+    existing_path=$(_msb_label "$name" "rc.source.path") || _up_refuse_unreadable_state "$name" "$path"
+    if [[ -n "$existing_path" && "$existing_path" != "$path" ]]; then
       # Different path — disambiguate with hash suffix
       local hash
       hash=$(printf '%s' "$path" | cksum | cut -d' ' -f1)
@@ -3914,6 +3946,7 @@ _up_resolve_cage() {
       name="${name}-${hash}"
       name_disambiguated=true
       log "Warning: container '$( container_name "$path" )' exists for different path. Using: $name"
+      _up_read_state "$name" "$path"
     fi
   fi
 
@@ -3938,19 +3971,9 @@ _up_resolve_cage() {
   else
     local _ghr_tok
     for _ghr_tok in ${_UP_PROTECTED_COVERS[@]+"${_UP_PROTECTED_COVERS[@]}"}; do
-      [[ "$_ghr_tok" == *":/workspace/.git/hooks:ro" ]] && { git_hooks_ro=true; break; }
+      # `if`, not `&&`: this loop ends the function, and errexit is on.
+      if [[ "$_ghr_tok" == *":/workspace/.git/hooks:ro" ]]; then git_hooks_ro=true; break; fi
     done
-  fi
-
-  # Check container state — distinguish "container absent" from "inspect failed".
-  # _msb_sandbox_state exits non-zero when the sandbox does not exist; it
-  # exits 0 when the sandbox exists (running or exited/stopped). Use 'if' to
-  # capture exit code without triggering set -e on failure.
-  if state=$(_msb_sandbox_state "$name"); then
-    _inspect_exit=0
-  else
-    _inspect_exit=$?
-    state=""
   fi
 }
 

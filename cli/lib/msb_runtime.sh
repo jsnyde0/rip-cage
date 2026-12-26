@@ -176,8 +176,11 @@ _check_msb_backend_local() {
 # stdout. Returns non-zero (no output) when the sandbox does not exist —
 # every reader below (_msb_sandbox_state, _msb_label, _msb_exists) composes
 # on this single call shape, matching docker.sh's `docker inspect` idiom.
+# A caller that must judge several labels of one cage from ONE read sets
+# `local _MSB_INSPECT_SNAPSHOT=<json>`; every read below it answers from that.
 _msb_inspect_json() {
   local name="$1"
+  if [[ -n "${_MSB_INSPECT_SNAPSHOT:-}" ]]; then printf '%s\n' "$_MSB_INSPECT_SNAPSHOT"; return 0; fi
   msb inspect "$name" --format json 2>/dev/null
 }
 
@@ -185,24 +188,35 @@ _msb_inspect_json() {
 # _msb_sandbox_state NAME -- echoes "running" or "exited" for a real sandbox
 # (msb's Running/Stopped, translated onto the docker.State.Status vocabulary
 # cli/up.sh's existing state-branch logic already reads, so that logic keeps
-# working unchanged), or "" with a non-zero return when the sandbox is
-# absent. msb's Crashed (the VM died without a stop) also reads "exited"
-# (rip-cage-4ev0): every resume is a fresh kernel boot, and `msb start`
+# working unchanged). msb's Crashed (the VM died without a stop) also reads
+# "exited" (rip-cage-4ev0): every resume is a fresh kernel boot, and `msb start`
 # resumes a Crashed sandbox exactly like a Stopped one (measured live on msb
 # 0.7.8), so plain rc up resumes it and --replace recreates it. Any other
 # reported status prints "unknown" (defensive — e.g. msb's user Paused, or a
 # status a future release adds, must not silently be misread as
 # running/exited).
+#
+# With no status to read it echoes "" and returns 1 when the sandbox is absent,
+# 2 when that could not be established (rip-cage-6s5a). `msb inspect` fails the
+# same way for a missing sandbox and for a transient error, so absence needs a
+# second witness: `msb list` succeeds and does not name it. A caller that
+# creates on "absent" must refuse on 2.
 _msb_sandbox_state() {
   local name="$1"
-  local raw
-  raw=$(_msb_inspect_json "$name") || { echo ""; return 1; }
-  local status
-  status=$(jq -r '.status // empty' <<<"$raw" 2>/dev/null)
+  local raw status="" listed
+  if raw=$(_msb_inspect_json "$name"); then
+    status=$(jq -r '.status // empty' <<<"$raw" 2>/dev/null) || status=""
+  fi
   case "$status" in
     Running) echo "running" ;;
     Stopped|Crashed) echo "exited" ;;
-    "") echo ""; return 1 ;;
+    "")
+      echo ""
+      listed=$(msb list --format json 2>/dev/null) || return 2
+      listed=$(jq -r '.[].name' <<<"$listed" 2>/dev/null) || return 2
+      if grep -qxF -- "$name" <<<"$listed"; then return 2; fi
+      return 1
+      ;;
     *) echo "unknown" ;;
   esac
 }
