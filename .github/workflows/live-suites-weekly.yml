@@ -55,6 +55,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle  # the trigger returns before the new mode is applied
           test -r /dev/kvm && test -w /dev/kvm
 
       - name: Load pinned CI tool versions
@@ -84,6 +85,7 @@ jobs:
         run: timeout 120 docker info >/dev/null
 
       - name: rc build -> rip-cage:latest (docker build + msb load)
+        id: build
         run: ./rc build
 
       - name: Pull docker:dind into msb
@@ -94,23 +96,23 @@ jobs:
           done
           echo "::error::msb could not pull docker:dind"; exit 1
 
-      # Every suite runs even when an earlier one is red.
+      # Once the image is built, every suite runs even when an earlier one is red.
       - name: Port-443 suite, all but the model turn
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
           bash tests/spike-uuh9-port443.sh --no-model-turn 2>&1 | tee "$RUNNER_TEMP/port443.log"
           if grep '^SKIP' "$RUNNER_TEMP/port443.log"; then echo "::error::the suite skipped"; exit 1; fi
 
       - name: ssh-retirement suite, no-login half
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
           bash tests/test-msb-ssh-retirement-effect-probes.sh --no-login 2>&1 | tee "$RUNNER_TEMP/ssh.log"
           if grep '^SKIP' "$RUNNER_TEMP/ssh.log"; then echo "::error::the suite skipped"; exit 1; fi
 
       - name: Docker-in-cage suite
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 25
         run: |
           set -o pipefail
