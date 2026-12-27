@@ -228,6 +228,11 @@ _git_classify_repos() {
 #   ro     the whole directory read-only: no database, so no bd state to write,
 #          and an empty redirect file there would break the host's bd (it reads
 #          one as "this worktree has its own .beads")
+#   link   a symlink that resolves on the host: _up_beads_argv refuses it
+#   dangling  a symlink that resolves to nothing on the host: "no .beads yet",
+#          so no mount and nothing created, only the BD_NO_HOOKS warning. A
+#          guest can already make a .beads where none exists, so refusing this
+#          one would protect nothing
 #
 # COSTS, accepted by the human ruling: in-cage git cannot write repo config, so
 # `git push -u`, `--set-upstream-to` and `--track` push or branch but record
@@ -300,6 +305,10 @@ _git_exec_covers() {
         _git_at_or_under "${_g}" "${_hide_g}" && continue
         _git_at_or_under "${_g}" "${_skip_g}" && continue
         _git_at_or_under "${_g}" "${_beads_ro}" && continue
+        if [[ -L "${_entry}" && ! -e "${_entry}" ]]; then
+          printf '%s\n' --rc-beads "dangling"$'\t'"${_entry}"$'\t'"${_g}"
+          continue
+        fi
         if [[ "${_entry}${_g}" == *:* ]]; then
           echo "Error: ${_entry} has ':' in its path. The host's bd runs hooks from a .beads directory, and rc cannot make this one read-only: msb rejects ':' in a mount path and has no escape for it. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: rename the folder, or mount the folder it is in read-only." >&2
           return 1
@@ -460,7 +469,8 @@ _beads_exec_covers() {
 # lines of the final `msb create` argv name and the host lacks. Called right
 # before that create, after every check that can refuse it. Exclusive create:
 # mkdir and noclobber both refuse a name that appears in between. A .beads that
-# became a symlink since the scan refuses: the files would land elsewhere.
+# became a symlink since the scan refuses: the files would land elsewhere. A
+# refusal leaves its reason in _BEADS_REFUSAL, for the JSON error.
 _beads_create_missing() {
   local _t _prev="" _p _created=""
   for _t in "$@"; do
@@ -469,12 +479,14 @@ _beads_create_missing() {
       case "${_p}" in
         */.beads/hooks|*/.beads/redirect|*/.beads/.env|*/.beads/config.yaml|*/.beads/config.local.yaml)
           if [[ -L "${_p%/*}" || -L "${_p}" ]]; then
-            echo "Error: ${_p} or its .beads directory became a symlink while rc was starting. Refusing to launch (ADR-002 D11, fail closed). Check what is there, then rerun." >&2
+            _BEADS_REFUSAL="${_p} or its .beads directory became a symlink while rc was starting. Refusing to launch (ADR-002 D11, fail closed). Check what is there, then rerun."
+            echo "Error: ${_BEADS_REFUSAL}" >&2
             return 1
           fi
           if [[ ! -e "${_p}" ]]; then
             if [[ "${_p##*/}" == hooks ]]; then mkdir "${_p}" 2>/dev/null; else ( set -C; : > "${_p}" ) 2>/dev/null; fi || {
-              echo "Error: rc could not create ${_p} empty, and it can only make a path that exists read-only. Create it on the host (hooks is a directory, the rest are empty files) and rerun. Refusing to launch (ADR-002 D11, fail closed)." >&2
+              _BEADS_REFUSAL="rc could not create ${_p} empty, and it can only make a path that exists read-only. Create it on the host (hooks is a directory, the rest are empty files) and rerun. Refusing to launch (ADR-002 D11, fail closed)."
+              echo "Error: ${_BEADS_REFUSAL}" >&2
               return 1
             }
             _created+=" ${_p}"

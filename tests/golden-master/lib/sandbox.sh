@@ -174,7 +174,9 @@ gm_capture() {
   # this one namespace so it closes the whole RC_*/RIP_CAGE_* leak class
   # without touching locale. GM_DOCKER_* (forwarded below) is a DIFFERENT,
   # deliberately-forwarded namespace (shim knobs) -- left untouched.
-  local -a _env_unset=()
+  # BD_NO_HOOKS too: rc up warns when it is off, so the snapshots would differ
+  # on a host that sets it, as rc tells operators to (rip-cage-p4ss.14).
+  local -a _env_unset=(-u BD_NO_HOOKS)
   local _leak_var
   for _leak_var in $(compgen -e 2>/dev/null | grep -E '^(RC_|RIP_CAGE_)' || true); do
     _env_unset+=(-u "$_leak_var")

@@ -1,3 +1,6 @@
+Warning: this cage can make its own <GM_ROOT>/workspace/.beads, and could make a bd create, update or close on this host run a script as you. To stop that, add this line to your shell's startup file, then restart running programs that use bd (terminals, editors, agents):
+           export BD_NO_HOOKS=1
+         It also turns off .beads/hooks scripts of your own (docs/reference/safety-stack.md).
 Would create host directory <GM_ROOT>/home/.claude/projects/<GM_ROOT_SLUG>-workspace (agent state)
 Would create host directory <GM_ROOT>/home/.claude/sessions/gm (agent state)
 Would create host directory <GM_ROOT>/home/.pi/agent/sessions/-<GM_ROOT_SLUG>-workspace-- (agent state)

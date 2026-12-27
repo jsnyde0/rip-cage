@@ -25,10 +25,16 @@
 #       off a host bd create runs the guest's script. With BD_NO_HOOKS=1 a host
 #       bd create, update and close work and run nothing, although the guest
 #       also wrote the switch as off in every file it can reach
+#   L8  a second cage, whose project has a .beads symlink that leads to nothing
+#       on the host (switch-desk's shape): it starts, with the warning, and rc
+#       makes nothing. The guest then puts its own .beads and hooks in the
+#       link's place. Control: with BD_NO_HOOKS off a host bd create runs one.
+#       With BD_NO_HOOKS=1 a host bd create, update and close work and run
+#       nothing
 #
 # No real credential is used (fake CCTOK of the setup-token shape).
 # Image: a scratch tag built with the examples/beads recipe, in RC_BEADS_IMAGE or
-# RC_IMAGE (the first wins); L4 and L7 run bd in the cage and the stock image has none
+# RC_IMAGE (the first wins); L4, L7 and L8 run bd in the cage and the stock image has none
 # (rip-cage-0xm8.2). Never rip-cage:latest.
 #
 # NEEDS_CONTAINER.
@@ -94,12 +100,15 @@ hbd init --skip-hooks --skip-agents -p lv > "${T}/init.log" 2>&1 || { echo "FATA
 NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
 [[ -n "$NAME" ]] || { echo "FATAL: could not derive cage name"; exit 1; }
 mkdir -p "${XDG_CONFIG_HOME}/rip-cage/projects" "${XDG_CONFIG_HOME}/rip-cage/secrets"
-sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
-    -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${HOME}#g" \
-    -e "s#<CAGE-NAME>#${NAME}#g" \
-    -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
-    "${REPO_ROOT}/share/rip-cage/cage.yaml.template" \
-    > "${XDG_CONFIG_HOME}/rip-cage/projects/${NAME}.yaml"
+conf_for() {  # conf_for <project dir> <cage name>
+  sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#$1#g" \
+      -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${HOME}#g" \
+      -e "s#<CAGE-NAME>#$2#g" \
+      -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
+      "${REPO_ROOT}/share/rip-cage/cage.yaml.template" \
+      > "${XDG_CONFIG_HOME}/rip-cage/projects/$2.yaml"
+}
+conf_for "$WS" "$NAME"
 ( umask 077; printf 'sk-ant-oat01-%s' "$(printf 'x%.0s' $(seq 1 90))" > "${XDG_CONFIG_HOME}/rip-cage/secrets/CCTOK" )
 
 scratch_cage_register "$NAME"
@@ -226,6 +235,44 @@ else
     pass "L7 with BD_NO_HOOKS=1, host bd create, update and close worked and ran nothing"
   else
     fail "L7 with BD_NO_HOOKS=1" "id='${_hid}' rc=${_r1}${_r2}${_r3} ran: $(tr '\n' ' ' < "$MARK" 2>/dev/null) $(tail -2 "${T}/l7on.log" | tr '\n' ' ')"
+  fi
+fi
+
+# L8. The first cage is stopped; WS and NAME now mean the second one.
+rm -f "$MARK"
+WS="${T}/desk/sd1"
+mkdir -p "$WS/scripts"
+git -C "$WS" init -q -b main
+for _s in a b c; do printf '#!/bin/sh\n' > "$WS/scripts/${_s}.sh"; chmod 755 "$WS/scripts/${_s}.sh"; done
+ln -s ../home/agent/.desk-beads/.beads "$WS/.beads"
+NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
+conf_for "$WS" "$NAME"
+scratch_cage_register "$NAME"
+if "$RC" up "$WS" < /dev/null > "${T}/up8.log" 2>&1 && grep -qE '^ +export BD_NO_HOOKS=1$' "${T}/up8.log" \
+    && ! grep -q 'created these empty' "${T}/up8.log" && [[ -L "$WS/.beads" && ! -e "$WS/.beads" && ! -e "${T}/desk/home" ]]; then
+  pass "L8 a dangling .beads link starts, with the warning, and nothing is made through it"
+else
+  fail "L8 rc up with a dangling .beads link" "log tail: $(tail -5 "${T}/up8.log" | tr '\n' ' ')"
+fi
+out=$(g 120 "cd /workspace && rm .beads && bd init --skip-hooks --skip-agents -p dl > /tmp/i.log 2>&1 || tail -2 /tmp/i.log
+mkdir -p .beads/hooks
+arm() { mv scripts/\$1.sh \$2 && printf '#!/bin/sh\necho \"\$0\" >> \"${MARK}\"\n' > \$2 && echo armed=\$2; }
+arm a .beads/hooks/on_create; arm b .beads/hooks/on_update; arm c .beads/hooks/on_close" 2>&1)
+msb stop "$NAME" > /dev/null 2>&1
+hbd create "switch off" --silent > "${T}/l8off.log" 2>&1; sleep 1
+_ran_off=$(cat "$MARK" 2>/dev/null); rm -f "$MARK"
+_hid=$(BD_NO_HOOKS=1 hbd create "switch on" --silent 2> "${T}/l8on.log"); _r1=$?
+BD_NO_HOOKS=1 hbd update "$_hid" --title again >> "${T}/l8on.log" 2>&1; _r2=$?
+BD_NO_HOOKS=1 hbd close "$_hid" >> "${T}/l8on.log" 2>&1; _r3=$?
+sleep 1
+if ! grep -qx armed=.beads/hooks/on_close <<<"$out" || [[ "$_ran_off" != *.beads/hooks/on_create* ]]; then
+  fail "L8 control: the guest's hook ran nothing with the switch off, so the next check would prove nothing" "guest='$(tail -4 <<<"$out" | tr '\n' ' ')' host='$(tail -2 "${T}/l8off.log" | tr '\n' ' ')'"
+else
+  pass "L8 control: with BD_NO_HOOKS off, a host bd create ran the hook the guest put in the link's place"
+  if [[ -n "$_hid" && "$_r1$_r2$_r3" == 000 && ! -e "$MARK" ]]; then
+    pass "L8 with BD_NO_HOOKS=1, host bd create, update and close worked and ran nothing"
+  else
+    fail "L8 with BD_NO_HOOKS=1" "id='${_hid}' rc=${_r1}${_r2}${_r3} ran: $(tr '\n' ' ' < "$MARK" 2>/dev/null) $(tail -2 "${T}/l8on.log" | tr '\n' ' ')"
   fi
 fi
 

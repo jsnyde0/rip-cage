@@ -20,12 +20,14 @@ unset BD_NO_HOOKS
 #       workspace's own underneath gets no line
 #   E9  an empty redirect file is no redirect
 #   E10 a config line mounting a .beads directly: covers, no pin
-#   E11 refused: hooks as a symlink, .beads as a symlink (JSON code too)
+#   E11 refused: hooks as a symlink, .beads as a symlink that resolves on the
+#       host; the JSON error carries the reason and the fix, not only the code
 #   E12 the real path creates the missing ones empty, once, and keeps content;
 #       building the argv alone creates nothing
 #   E13 the BD_NO_HOOKS warning: said with the exact line when the switch is off
 #       and a .beads is shared read-write (also by redirect, by worktree, and in
-#       JSON mode, on stderr); silent when it is on, or nothing is writable
+#       JSON mode, on stderr), or the project has none yet and is writable;
+#       silent when it is on, or nothing is writable
 #   E14 refused: a rw config line whose source lies inside a .beads, or spells
 #       it .beads/. ; read-only is fine
 #   E15 a .beads that became a symlink after the scan: nothing is created
@@ -34,6 +36,9 @@ unset BD_NO_HOOKS
 #   E17 a .beads under a protected folder (.aws, a tmpfs) gets no mount
 #   E18 a ':' in the path of a .beads refuses
 #   E22 a config line below a protected folder's tmpfs keeps its covers
+#   E23 a .beads symlink that dangles on the host (switch-desk's shape) is "no
+#       .beads yet": launches, no cover, nothing created, and the warning; the
+#       same link refuses once its target exists
 #   E19 a root .beads without a database: ro in a linked worktree, writable in
 #       a --separate-git-dir repo (its .git is a file too)
 
@@ -66,11 +71,12 @@ chmod +x "${BIN}/docker" "${BIN}/msb"
 _beads() { mkdir -p "$1/.beads"; printf '{"dolt_mode":"embedded"}\n' > "$1/.beads/metadata.json"; }
 
 GFLAGS=()
+WSMODE=""  # ":ro" makes the workspace line read-only
 # _run WS [EXTRA_MOUNT...] -- dry-run WS; sets OUT, RCODE, ARGV
 _run() {
   local _ws="$1" _m _conf="${T}/cage.yaml"; shift
   {
-    printf 'image: "rip-cage:latest"\nmounts:\n  - "%s:/workspace"\n' "$_ws"
+    printf 'image: "rip-cage:latest"\nmounts:\n  - "%s:/workspace%s"\n' "$_ws" "$WSMODE"
     for _m in "$@"; do printf '  - "%s"\n' "$_m"; done
     printf 'network:\n  policy: none\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
   } > "$_conf"
@@ -177,14 +183,20 @@ if [[ $RCODE -ne 0 ]] && grep -qF "Error: ${W}/.beads is a symlink" <<<"$OUT"; t
 else
   fail "E11 symlinked .beads (rc ${RCODE}): $(_tail)"
 fi
-GFLAGS=(--output json)
-_run "$W"
-GFLAGS=()
-if [[ $RCODE -ne 0 ]] && grep -q BEADS_COVER_REFUSED <<<"$OUT"; then
-  pass "E11 the JSON refusal carries BEADS_COVER_REFUSED"
-else
-  fail "E11 JSON (rc ${RCODE}): $(_tail)"
-fi
+# _json_refused LABEL WS TEXT... -- the one JSON object names the code, and its
+# error holds every TEXT.
+_json_refused() {
+  local _l="$1" _j _x _miss=""; GFLAGS=(--output json); _run "$2"; GFLAGS=(); shift 2
+  _j=$(grep '^{' <<<"$OUT")
+  for _x in "$@"; do jq -e --arg x "$_x" '.error | contains($x)' <<<"$_j" >/dev/null 2>&1 || _miss+=" '${_x}'"; done
+  if [[ $RCODE -ne 0 && -z "$_miss" && "$(jq -r .code <<<"$_j" 2>/dev/null)" == BEADS_COVER_REFUSED ]]; then
+    pass "$_l"
+  else
+    fail "$_l (rc ${RCODE}) missing:${_miss} json: ${_j:0:300}"
+  fi
+}
+_json_refused "E11 the JSON refusal of a symlinked .beads carries the reason and the fix" "$W" "$W/.beads is a symlink" "Fix: "
+_json_refused "E11 the JSON refusal of a symlinked hooks does too" "${T}/ws11" "${T}/ws11/.beads/hooks" "Replace each with a plain one"
 
 W="${T}/ws12"; _beads "$W"; echo 'issue-prefix: x' > "$W/.beads/config.yaml"
 _real() {
@@ -224,8 +236,13 @@ for _v in 0 false yes ""; do BD_NO_HOOKS="$_v" _run "$W"; _warns "E13 BD_NO_HOOK
 for _v in 1 true; do BD_NO_HOOKS="$_v" _run "$W"; _quiet "E13 BD_NO_HOOKS=${_v}: silent"; done
 GFLAGS=(--output json); _run "$W"; GFLAGS=()
 _warns "E13 JSON mode warns too"
-W="${T}/ws13n"; mkdir -p "$W"; _run "$W"; _quiet "E13 no .beads: silent"
+W="${T}/ws13n"; mkdir -p "$W"; _run "$W"; _warns "E13 a writable project with no .beads: warns"
+if [[ $RCODE -eq 0 && ! -e "$W/.beads" && "$ARGV" != *.beads* ]]; then pass "E13 and it launches with nothing created or covered"; else fail "E13 no .beads (rc ${RCODE}): $(_tail)"; fi
+BD_NO_HOOKS=1 _run "$W"; _quiet "E13 no .beads, switch on: silent"
+WSMODE=:ro
+_run "$W"; _quiet "E13 no .beads, project read-only: silent"
 _run "$W" "${T}/third:/third:ro"; _quiet "E13 a .beads under a read-only mount: silent"
+WSMODE=""
 _run "$W" "${T}/second:/second"; _warns "E13 a second read-write mount's .beads: warns"
 _run "${H}/code/ws8"; _warns "E13 a redirect: warns"
 W="${H}/code/ws13m"; mkdir -p "$W"; git -C "$W" init -q; _beads "$W"; mkdir "$W/.beads/embeddeddolt"
@@ -311,6 +328,22 @@ fi
 W="${T}/ws22"; mkdir -p "$W/.aws"; _beads "${T}/awsproj"; mkdir "${T}/awsproj/.beads/embeddeddolt"
 _run "$W" "${T}/awsproj:/workspace/.aws/proj"
 _five "E22 a config line below a protected folder keeps its covers" "${T}/awsproj/.beads" /workspace/.aws/proj/.beads
+
+# E23: switch-desk's link, which resolves only inside its sandbox.
+W="${T}/desk/sd1"; mkdir -p "$W"; ln -s ../home/agent/.desk-beads/.beads "$W/.beads"
+_run "$W"
+_fine "E23 a dangling .beads link launches"
+if [[ "$ARGV" != *.beads* && "$OUT" != *" empty: the host"* ]]; then pass "E23 it gets no cover and nothing is named for creation"; else fail "E23 cover or creation: $(_tail)"; fi
+_warns "E23 a dangling link: warns"
+BD_NO_HOOKS=1 _run "$W"; _quiet "E23 a dangling link, switch on: silent"
+rm -f "${BIN}/create.log"; _real_up "$W"
+if [[ -s "${BIN}/create.log" ]] && [[ -L "$W/.beads" && ! -e "$W/.beads" && ! -e "${T}/desk/home" ]] && ! grep -q 'created these empty' <<<"$OUT"; then
+  pass "E23 the real launch reaches msb create and makes nothing through the link"
+else
+  fail "E23 real launch (rc ${RCODE}): $(_tail)"
+fi
+mkdir -p "${T}/desk/home/agent/.desk-beads/.beads"
+_run "$W"; _refused "E23 the same link refuses once it resolves on the host" "$W/.beads is a symlink"
 
 echo
 if [[ $FAILURES -gt 0 ]]; then echo "FAILED: $FAILURES check(s)"; exit 1; fi

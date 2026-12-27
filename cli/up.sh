@@ -2321,7 +2321,7 @@ _up_beads_argv() {
     IFS=$'\t' read -r _kind _h _g <<< "${_e}"
     case "${_phase}:${_kind}" in
       *:link)
-        echo "Error: ${_h} is a symlink inside a read-write mount. A guest could replace it with its own directory, whose hooks the host's bd would run, and rc cannot cover a symlink. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: make it a real directory holding a redirect file that names the target (bd follows it), or mount that folder read-only." >&2
+        echo "Error: ${_h} is a symlink inside a read-write mount, and it leads to something on this host. A guest could replace it with its own directory, whose hooks the host's bd would run, and rc cannot cover a symlink. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: make it a real directory holding a redirect file that names the target (bd follows it), or mount that folder read-only." >&2
         return 1 ;;
       dirs:full) printf '%s\n' -v "${_h}:${_g}" ;;
       dirs:ro) printf '%s\n' -v "${_h}:${_g}:ro" ;;
@@ -2334,12 +2334,14 @@ _up_beads_argv() {
 
 # _up_warn_beads_hooks PATH -- rip-cage-p4ss.14 (ADR-002 D11). The .beads covers
 # cannot close every way a guest can make the host's bd run a script; BD_NO_HOOKS
-# in the host's environment does. Say so when this cage can write a .beads and
-# the switch is off here. "On" is what bd takes as true (Go's ParseBool).
+# in the host's environment does. Say so when the switch is off here and this
+# cage can write a .beads, or make one: a link that dangles on the host, or a
+# writable project that has none. "On" is what bd takes as true (Go's ParseBool).
 # Reads wt_detected and wt_main_git from cmd_up: a worktree gets the main repo's
 # .beads, and a redirect its target, neither of which the mount scan lists.
+# Reads _UP_MOUNT_ROWS (HOST, GUEST, MODE) for the project with no .beads.
 _up_warn_beads_hooks() {
-  local _e _dir=""
+  local _e _dir="" _can="write in" _h _g _m
   case "${BD_NO_HOOKS:-}" in 1|t|T|true|TRUE|True) return 0 ;; esac
   for _e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
     [[ "$_e" == full$'\t'* || "$_e" == mount$'\t'* ]] || continue
@@ -2347,8 +2349,20 @@ _up_warn_beads_hooks() {
   done
   if [[ -z "$_dir" && -s "$1/.beads/redirect" ]]; then _dir="$1/.beads"; fi
   if [[ -z "$_dir" && "${wt_detected:-}" == "true" && -d "${wt_main_git%/.git}/.beads" ]]; then _dir="${wt_main_git%/.git}/.beads"; fi
+  if [[ -z "$_dir" ]]; then
+    _can="make its own"
+    for _e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
+      [[ "$_e" == dangling$'\t'* ]] || continue
+      _dir="${_e#*$'\t'}"; _dir="${_dir%%$'\t'*}"; break
+    done
+  fi
+  if [[ -z "$_dir" && ! -e "$1/.beads" && ! -L "$1/.beads" ]]; then
+    while IFS=$'\t' read -r _h _g _m; do
+      if [[ -n "$_h" && "$_m" == rw && "$1/" == "${_h%/}/"* ]]; then _dir="$1/.beads"; break; fi
+    done <<< "${_UP_MOUNT_ROWS:-}"
+  fi
   [[ -n "$_dir" ]] || return 0
-  echo "Warning: this cage can write in ${_dir}, and could make a bd create, update or close on this host run a script as you. To stop that, add this line to your shell's startup file, then restart running programs that use bd (terminals, editors, agents):" >&2
+  echo "Warning: this cage can ${_can} ${_dir}, and could make a bd create, update or close on this host run a script as you. To stop that, add this line to your shell's startup file, then restart running programs that use bd (terminals, editors, agents):" >&2
   echo "           export BD_NO_HOOKS=1" >&2
   echo "         It also turns off .beads/hooks scripts of your own (docs/reference/safety-stack.md)." >&2
 }
@@ -2447,8 +2461,10 @@ _up_build_msb_create_argv() {
     [[ "$_bd_hidden" == true ]] && continue
     _bd_dirs+=("$_bd_e")
   done
+  # A refusal's reason and fix are on stderr; JSON mode runs the phase again
+  # (it changes nothing) to carry them in the error object too.
   if ! _bd_out=$(_up_beads_argv dirs ${_bd_dirs[@]+"${_bd_dirs[@]}"}); then
-    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Beads cover refused the cage config ${_UP_CAGE_CONF}" "BEADS_COVER_REFUSED"
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Beads cover refused the cage config ${_UP_CAGE_CONF}: $(_up_beads_argv dirs "${_bd_dirs[@]}" 2>&1 >/dev/null | sed -n 's/^Error: //p')" "BEADS_COVER_REFUSED"
     exit 1
   fi
   if [[ -n "$_bd_out" ]]; then
@@ -2494,7 +2510,7 @@ _up_build_msb_create_argv() {
     _BEADS_COVERED+="${_line##*:}"$'\n'
   done
   if ! _bd_out=$(_up_beads_argv covers ${_bd_dirs[@]+"${_bd_dirs[@]}"}); then
-    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Beads cover refused the cage config ${_UP_CAGE_CONF}" "BEADS_COVER_REFUSED"
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Beads cover refused the cage config ${_UP_CAGE_CONF}: $(_up_beads_argv covers "${_bd_dirs[@]}" 2>&1 >/dev/null | sed -n 's/^Error: //p')" "BEADS_COVER_REFUSED"
     exit 1
   fi
   if [[ -n "$_bd_out" ]]; then
@@ -2731,7 +2747,7 @@ _up_start_container() {
   fi
 
   if ! _beads_create_missing "${_UP_MSB_ARGV[@]}"; then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Beads cover refused the launch of $_name (see stderr)" "BEADS_COVER_REFUSED"
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Beads cover refused the launch of $_name: ${_BEADS_REFUSAL:-see stderr}" "BEADS_COVER_REFUSED"
     return 1
   fi
 
@@ -4616,7 +4632,7 @@ _up_resume_stopped() {
     local _res_h
     while IFS= read -r _res_h; do
       _beads_create_missing -v "${_res_h}:/:ro" && continue
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Beads cover refused to resume cage ${name} (see stderr)" "BEADS_COVER_REFUSED"
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Beads cover refused to resume cage ${name}: ${_BEADS_REFUSAL:-see stderr}" "BEADS_COVER_REFUSED"
       exit 1
     done < <(_msb_inspect_json "$name" 2>/dev/null | jq -r '.config.mounts[]?.host // empty' 2>/dev/null)
     # The gatekeeper first (site 3 above passed): stop any still alive for this
