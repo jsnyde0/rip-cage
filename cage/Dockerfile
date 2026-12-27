@@ -71,9 +71,12 @@ RUN printf '%s\n' \
 # iptables/ip6tables-legacy + dnsutils were installed for the in-cage egress
 # firewall/DNS-resolver engine (rip_cage_router.py/rip_cage_dns.py,
 # init-firewall.sh) -- retired per ADR-029 D2 (containment is msb's job now).
+# libicu76 is bd-real's runtime library; its build headers stay in go-builder.
+# Not the `ssh` metapackage: it pulls in openssh-server, which no cage runs
+# (rip-cage-0xm8.1.1).
 RUN apt-get update && apt-get install -y \
-    curl wget git ssh openssh-client zsh jq sudo \
-    build-essential pkg-config libicu-dev libzstd-dev \
+    curl wget git openssh-client zsh jq sudo \
+    build-essential pkg-config libicu76 \
     python3 python3-venv perl ca-certificates gnupg \
     openssl procps xxd \
     && rm -rf /var/lib/apt/lists/*
