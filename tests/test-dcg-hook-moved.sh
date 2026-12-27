@@ -51,8 +51,7 @@ grep -qF 'Hooks verified' "$README" && grep -qF 'DCG binary not found' "$README"
   && pass "R1 README names the two log lines that disappear on stock" || fail "R1 README" "does not name the behaviour change"
 
 # The hook's own "is Claude Code wired" jq program, taken from the hook file, over the recipe's
-# real settings and broken variants of them (rip-cage-rsh9.9). File owner and mode are the live
-# test's, D5-D7.
+# real settings and broken variants of them (rip-cage-rsh9.9).
 WIRED_JQ=$(sed -n "s/^_cc_wired_jq='\(.*\)'\$/\1/p" "$HOOK")
 [[ -n "$WIRED_JQ" ]] && pass "W0 wiring check extracted" || fail "W0 wiring check" "no _cc_wired_jq line in the hook"
 _wired() { # WANT NAME EDIT -- EDIT is a jq edit of the shipped managed-settings.json
@@ -69,6 +68,27 @@ _wired false "another command" '.hooks.PreToolUse[0].hooks[0].command = "/bin/tr
 _wired false "guard on PostToolUse only" '.hooks = {PostToolUse: .hooks.PreToolUse}'
 _wired false "disableAllHooks" '.disableAllHooks = true'
 _wired false "no hooks" '{}'
+
+# The hook's owner-and-mode loop over the settings file and its folder, taken from the hook file,
+# with stat faked. In a cage the floor probe refuses an agent-owned file before any hook runs
+# (tests/test-dcg-hook-live.sh D7), so this is the only place the hook's own check is seen to refuse.
+OWNER_LOOP=$(sed -n '/^for _cc_path in /,/^done$/p' "$HOOK")
+[[ "$OWNER_LOOP" == *_cc_owner* ]] && pass "O0 owner check extracted" || fail "O0 owner check" "no _cc_path loop in the hook"
+_owned() { # WANT NAME DIR-OWNER DIR-MODE FILE-OWNER FILE-MODE
+  local _got=0
+  # shellcheck disable=SC2016  # script text for the child bash
+  DO="$3" DM="$4" FO="$5" FM="$6" bash -c 'stat() { case "$3:$4" in
+      %U:/etc/claude-code) echo "$DO" ;; %a:/etc/claude-code) echo "$DM" ;;
+      %U:*) echo "$FO" ;; %a:*) echo "$FM" ;; esac; }
+    _cc_settings=/etc/claude-code/managed-settings.json
+    '"${OWNER_LOOP:-exit 1}" >/dev/null 2>&1 || _got=$?
+  if [[ "$_got" -eq "$1" ]]; then pass "O $2 -> exit $1"; else fail "O $2" "wanted $1, got $_got"; fi
+}
+_owned 0 "root-owned, 755 folder, 644 file" root 755 root 644
+_owned 100 "agent owns the file" root 755 agent 644
+_owned 100 "agent owns the folder" agent 755 root 644
+_owned 100 "group-writable file" root 755 root 664
+_owned 100 "world-writable folder" root 757 root 644
 
 # The fail-closed prologue, taken from the hook file itself (never retyped), run in front of
 # small bodies. An unbound variable inside a function must exit 100, which an ERR trap alone

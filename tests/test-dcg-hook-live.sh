@@ -21,11 +21,13 @@
 #   D5  managed-settings.json missing    -> boot refused, hook exit 100, message names the file.
 #   D6  managed-settings.json without the dcg-guard hook -> boot refused, says it does not run it.
 #   D7  managed-settings.json agent-owned -> boot refused, names the owner (D5-D7: rip-cage-rsh9.9).
+#       The FLOOR PROBE refuses this one: it checks a guard file's owner before any hook runs. The
+#       hook's own owner check is the second layer; tests/test-dcg-hook-moved.sh covers it.
 #
 # RED CONTROL. RC_DCGHOOK_OMIT_HOOK=1 leaves the 80-dcg-guard COPY out of every composition,
 # which is what an image built from the old snippet looks like (the guard files, no boot-time
-# check; the floor does not require a recipe's piece, ADR-025 D2). D1-D7 then go red: the
-# healthy image prints no verified lines and the faulty ones boot. Run it once to see the suite fail.
+# check; the floor does not require a recipe's piece, ADR-025 D2). D1-D6 then go red: the
+# healthy image prints no verified lines and the faulty ones boot (D7 stays green: the floor's). Run it once to see the suite fail.
 #
 # Tier: NEEDS_CONTAINER. Self-skips when docker or msb is absent, or when there is no base
 # image to extend. RC_DCGHOOK_BASE_TAG (default: RC_IMAGE, else rip-cage:latest) names the
@@ -198,7 +200,17 @@ case_run noccset noccset && { expect_hook_refusal noccset '/etc/claude-code/mana
 echo "=== D6: managed-settings.json does not run dcg-guard ==="
 case_run unwired unwired && { expect_hook_refusal unwired 'does not run /usr/local/lib/rip-cage/bin/dcg-guard' D6; drop_cage; }
 echo "=== D7: managed-settings.json owned by the agent ==="
-case_run ccowner ccowner && { expect_hook_refusal ccowner "managed-settings.json is owned by 'agent'" D7; drop_cage; }
+if case_run ccowner ccowner; then
+  L="${WORK}/ccowner-up.log"
+  if [[ "$UP_RC" -ne 0 ]] && grep -qE 'FAIL.*guard-file /etc/claude-code/managed-settings\.json .*owned by agent:' "$L" \
+     && grep -q 'the containment floor probe failed in the cage' "$L"; then
+    pass "D7: rc up refused (exit ${UP_RC}), floor probe naming the agent-owned managed-settings.json"
+  else
+    fail "D7: expected the floor probe to refuse the agent-owned managed-settings.json (rc up exit ${UP_RC})"
+    grep -E 'ERROR|FAIL|80-dcg-guard|Initialization complete' "$L" | head -8 >&2
+  fi
+  drop_cage
+fi
 
 echo
 if [[ "$FAILURES" -eq 0 ]]; then echo "All dcg hook live cases passed."; exit 0; fi
