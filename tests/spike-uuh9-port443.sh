@@ -363,7 +363,9 @@ echo "=== Gap A: functionally exercising every un-contacted floor host on :443 =
 echo ""
 echo "--- Gap A: api.github.com (real JSON body expected) ---"
 if grep -qxF "api.github.com" <<<"$(printf '%s\n' "${DEFAULT_HOSTS[@]}")"; then
-GH_API_PROBE=$(msb exec "$CAGE_Q1" -- sh -c "curl -sS -o /dev/null -w '%{http_code} %{size_download}' --max-time 8 https://api.github.com/" 2>/tmp/spike-uuh9-q1-ghapi.err)
+# /rate_limit, not /: GitHub answers / with a 403 once the 60 anonymous calls an
+# hour are spent, and a CI runner shares its address. /rate_limit still answers.
+GH_API_PROBE=$(msb exec "$CAGE_Q1" -- sh -c "curl -sS -o /dev/null -w '%{http_code} %{size_download}' --max-time 8 https://api.github.com/rate_limit" 2>/tmp/spike-uuh9-q1-ghapi.err)
 echo "curl result: ${GH_API_PROBE}"
 GH_API_CODE="${GH_API_PROBE%% *}"
 GH_API_SIZE="${GH_API_PROBE##* }"
