@@ -105,6 +105,8 @@ Commands:
                         it never picks one for you.
   test [name]                                  Run in-container safety stack tests
   test --host                                  Run all host-side tests (host-only; not usable inside container)
+                                               --host, --e2e and --e2e-security need a full checkout:
+                                               a Homebrew install does not ship the suite
   test --e2e                                   Full lifecycle e2e test (slow; RC_E2E_REBUILD=1 to rebuild image)
   test --e2e-security                          Injection-exfil integration probes (slow; real cages)
   doctor [name]                                Per-container diagnostic — labels + live probes

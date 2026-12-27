@@ -176,6 +176,15 @@ docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)"
 docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)-floor"
 #   ^ each must list BOTH linux/amd64 and linux/arm64
 
+# :latest and :floor must be this version (no output from diff):
+diff <(docker manifest inspect ghcr.io/jsnyde0/rip-cage:latest) <(docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)")
+diff <(docker manifest inspect ghcr.io/jsnyde0/rip-cage:floor) <(docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)-floor")
+#   A difference is right only when this version is not the highest (a patch to an older line).
+#   The release run's warning names the higher tag. If that tag was a typo, it holds both back on
+#   every later release too: move them by hand, once per release, until a real version passes it:
+#   docker buildx imagetools create -t ghcr.io/jsnyde0/rip-cage:latest "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)"
+#   docker buildx imagetools create -t ghcr.io/jsnyde0/rip-cage:floor "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)-floor"
+
 # On a clean macOS box (ideally a different arch than you built on), the README's install
 # lines, trust step included (a clean box has not trusted the tap):
 brew tap jsnyde0/rip-cage
@@ -201,6 +210,8 @@ The v0.9.0 tag's first CI run **failed and published nothing**: the native arm64
 Never reuse the tag, even when the run published nothing. GitHub refuses to delete or move a `v*` tag (ruleset 24729982), and the release guard refuses a version whose image already exists. Land the fix on `main`, bump `VERSION` to the next patch, and start again at step 1.
 
 A job that failed on a passing cause (a runner or network fault) can be re-run from the Actions page, as long as the merge job has not pushed `:$VERSION`. Once it has, the guard refuses the re-run: cut the patch version.
+
+Never re-run a release run of v0.16.0 or earlier: it uses the workflow from before the guard, and would overwrite that version's images and move `:latest` back.
 
 > Same-class trap on the lint gate: the v0.4.x line burned **three tags** when CI's apt-installed shellcheck 0.9.0 emitted info findings local 0.11.0 did not — fixed by the pinned-image local==CI invariant (ADR-008 D4). The pre-tag full-suite gate (step 2) is what keeps these from surfacing post-tag.
 

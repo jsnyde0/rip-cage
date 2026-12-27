@@ -148,6 +148,8 @@ Everything a docker flag used to express belongs in the Dockerfile, which is you
 | `rc test --e2e` | Full lifecycle end to end (slow; `RC_E2E_REBUILD=1` to rebuild first). |
 | `rc test --e2e-security` | Injection-exfil integration probes against real cages (slow). |
 
+`--host`, `--e2e` and `--e2e-security` need a full rip-cage checkout; a Homebrew install does not ship the suite.
+
 The host-tool checks run when the cage's `rc.host-tools` label selects them: with a declared line, the client's list matches the running gatekeeper's `tools.json`, an unlisted verb and tool exit 2, the declared vsock port answers while its neighbour is refused and egress stays denied (a sample of the route, not a proof of msb's isolation); without one, `host-tool --list` exits 5. Nothing on the host is stopped, and no declared verb is called.
 
 The suite runs against **your** composed image, not a reference image someone else built. Checks that depend on a recipe you did not compose report `SKIP` with a reason rather than failing.

@@ -45,7 +45,8 @@ done
 move_latest=false
 if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   highest=$({ git tag -l 'v*' | sed -n -E 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p'; echo "$version"; } | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
-  [[ "$highest" != "$version" ]] || move_latest=true
+  if [[ "$highest" == "$version" ]]; then move_latest=true
+  else echo "::warning::release-guard: :latest and :floor stay where they are, because tag v${highest} is higher than v${version}. If v${highest} was a mistake, move them by hand (release ceremony, step 9)"; fi
 fi
 echo "release-guard: ${version} at ${commit} is on main and unpublished; move_latest=${move_latest}"
 [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "move_latest=${move_latest}" >> "$GITHUB_OUTPUT"

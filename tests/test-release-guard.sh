@@ -21,13 +21,17 @@ trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin" "$W/work" "$W/d"
 
 # Fake ghcr.io: STATUS_<tag with . and - as _> overrides the 404 a manifest request answers.
+# CURL_FAIL=token|manifest makes that request fail the way curl does when it cannot connect.
 cat > "$W/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
 cat >/dev/null
 url="${!#}"
 case "$url" in
-  https://ghcr.io/token*) echo '{"token":"t"}' ;;
+  https://ghcr.io/token*)
+    [[ "${CURL_FAIL:-}" != token ]] || exit 7
+    echo "${TOKEN_REPLY-{\"token\":\"t\"\}}" ;;
   https://ghcr.io/v2/o/r/manifests/*)
+    [[ "${CURL_FAIL:-}" != manifest ]] || { printf 000; exit 7; }
     tag="${url##*/}"; var="STATUS_$(printf '%s' "$tag" | tr '.-' '__')"
     echo "$tag" >> "$ASKED"; printf '%s' "${!var:-404}" ;;
   *) echo "unexpected url: $url" >&2; exit 2 ;;
@@ -65,11 +69,18 @@ guard 1.11.0 "$MAIN"; allows "G1 fresh highest version on main: allowed, moves l
 [[ "$(paste -sd' ' "$W/asked")" == "1.11.0 1.11.0-floor" ]] && pass "G1 both image tags were asked about" || fail "G1 tags asked" "$(cat "$W/asked")"
 guard 1.10.0 "$MAIN"; allows "G2 its own tag already in the clone (the real case): moves latest" true
 guard 1.9.0 "$MAIN"; allows "G3 lower than v1.10.0 (numeric, not text order): allowed, latest stays" false
+grep -q '^::warning::.*v1\.10\.0 is higher than v1\.9\.0' "$W/out" && pass "G3 warns, naming the higher tag" || fail "G3 warning" "$(cat "$W/out")"
 guard 1.11.0-rc1 "$MAIN"; allows "G4 pre-release: allowed, latest stays" false
+grep -q '::warning::' "$W/out" && fail "G4 no warning for a pre-release" "$(cat "$W/out")" || pass "G4 no warning for a pre-release"
 guard 1.11.0 "$OFF_MAIN"; refuses "G5 commit not on main" "not on origin/main"
 guard 1.11.0 "$MAIN" STATUS_1_11_0=200; refuses "G6 version image exists" "o/r:1.11.0 is already published"
 guard 1.11.0 "$MAIN" STATUS_1_11_0_floor=200; refuses "G7 floor image exists" "o/r:1.11.0-floor is already published"
-guard 1.11.0 "$MAIN" STATUS_1_11_0=503; refuses "G8 registry error is not 'unpublished'" "answered 503"
+for _s in 401 403 503; do
+  guard 1.11.0 "$MAIN" STATUS_1_11_0=$_s; refuses "G8 answer $_s is not 'unpublished'" "answered $_s"
+done
+guard 1.11.0 "$MAIN" CURL_FAIL=manifest; refuses "G8 manifest request fails" "could not ask the registry"
+guard 1.11.0 "$MAIN" CURL_FAIL=token; refuses "G8 token request fails" "could not get a registry token"
+guard 1.11.0 "$MAIN" TOKEN_REPLY='{}'; refuses "G8 reply without a token" "returned no token"
 guard 1.11 "$MAIN"; refuses "G9 malformed version" "is not a version"
 "${G[@]}" update-ref -d refs/remotes/origin/main
 guard 1.11.0 "$MAIN"; refuses "G10 no origin/main in the clone" "fetch-depth: 0"
