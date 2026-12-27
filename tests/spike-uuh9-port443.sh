@@ -8,9 +8,11 @@
 # touches the Dockerfile, the shipped config template, cli/up.sh or this
 # script -- it is ADR-029 D4's cited evidence for the FIRM
 # port-tight egress default. Do not edit its --q2-only CLI surface without
-# also updating that workflow. NOT wired into tests/run-host.sh (Q1 needs a
-# live authed credential and burns real tokens; the workflow above is its
-# harness, not the local host suite).
+# also updating that workflow. --no-model-turn (Q1's network probes plus Q2, no
+# login) runs weekly in .github/workflows/live-suites-weekly.yml
+# (rip-cage-zwi7). NOT wired into tests/run-host.sh: the full run needs a live
+# credential and burns real tokens, so it is a hand-run step of
+# docs/reference/release-ceremony.md (2b).
 #
 # Every cage boots from a native msb config file (`msb --conf`), the path
 # `rc up` launches by. Edits no shipped config: Q1 reads the template's own
@@ -32,15 +34,15 @@
 #     with ZERO denials against any of those hosts (read live from
 #     share/rip-cage/cage.yaml.template -- not a hand-typed list, since the
 #     actual defaults may differ from any assumed set). Also probes
-#     github.com (if the template still lists it) on
-#     :443 for real bidirectional data.
+#     github.com and api.github.com on :443 for real bidirectional data; a
+#     template that no longer lists one fails by name, not as a dead network.
+#     --no-model-turn replaces the turn with one request to every default host.
 # Q2 (acceptance 2): a non-443 port to an ALLOWED host is BLOCKED, proven
 #     via a same-host baseline (:80 real data under an all-ports rule) +
 #     positive control (:443 real data under the port-scoped rule) +
 #     block probe (:80 zero bytes under the port-scoped rule).
 #
-# NEEDS_MSB; Q1 also needs yq and a real, authenticated host Claude Code
-# token (the shipped CCTOK secret file). Self-skips (exit 0, SKIP: ...) when any
+# NEEDS_MSB; Q1 also needs yq, and its model turn a real host Claude Code token (the shipped CCTOK secret file). Self-skips (exit 0, SKIP: ...) when any
 # prerequisite is missing -- never fakes a PASS.
 
 set -uo pipefail
@@ -61,13 +63,16 @@ set -uo pipefail
 # point (.github/workflows/linux-kvm-port-tight-proof.yml).
 _usage() {
   cat <<'USAGE'
-Usage: bash tests/spike-uuh9-port443.sh [--q2-only]
+Usage: bash tests/spike-uuh9-port443.sh [--q2-only | --no-model-turn]
 
 ADR-029 D6 permanent regression guard: does scoping the default egress
 allowlist's net-rules to tcp:443 break any legitimate default traffic?
 
   --q2-only   Run ONLY the credential-free Q2 port-scope proof. This is the
               entry point CI uses; it skips Q1 and spends no model tokens.
+  --no-model-turn
+              Run everything but the `claude -p` turn: no login is read and no
+              tokens are spent. The weekly CI run uses it.
   --help,-h   Print this and exit 0 without running anything.
 
 With NO flags this runs the FULL suite: it boots real cages AND spends a
@@ -78,9 +83,11 @@ USAGE
 }
 
 Q2_ONLY=0
+MODEL_TURN=1
 for _arg in "$@"; do
   case "$_arg" in
-    --q2-only) Q2_ONLY=1 ;;
+    --q2-only) Q2_ONLY=1; MODEL_TURN=0 ;;
+    --no-model-turn) MODEL_TURN=0 ;;
     --help|-h) _usage; exit 0 ;;
     *) echo "ERROR: unrecognised argument '$_arg' -- refusing to run." >&2
        echo "" >&2
@@ -92,7 +99,7 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
 RC="${REPO_ROOT}/rc"
-IMAGE="rip-cage:latest"
+IMAGE="${RC_IMAGE:-rip-cage:latest}"
 RUN_ID="$$"
 FAILURES=0
 TOTAL=0
@@ -127,7 +134,7 @@ if ! grep -qF "\"reference\": \"${IMAGE}\"" <<<"$(msb image list --format json 2
   exit 0
 fi
 CRED_FILE="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/secrets/CCTOK"
-if [[ "$Q2_ONLY" -ne 1 ]] && [[ ! -s "$CRED_FILE" ]]; then
+if [[ "$MODEL_TURN" -eq 1 ]] && [[ ! -s "$CRED_FILE" ]]; then
   echo "SKIP: no Claude token at ${CRED_FILE} (run: claude setup-token) -- skipping $(basename "$0")"
   exit 0
 fi
@@ -141,7 +148,7 @@ if [[ "$Q2_ONLY" -eq 1 ]]; then
   echo "=== --q2-only: skipping Q1 (real claude -p turn, needs a live credential) ==="
 fi
 
-if [[ "$Q2_ONLY" -ne 1 ]]; then
+if [[ "$MODEL_TURN" -eq 1 ]]; then
 REAL_CLAUDE_MTIME_BEFORE=$(stat -c "%Y" "$CRED_FILE" 2>/dev/null || stat -f "%m" "$CRED_FILE")
 fi
 
@@ -231,6 +238,9 @@ net_conf "${SCRATCH}/q1.yaml" "${ALLOW_LINES[@]+"${ALLOW_LINES[@]}"}"
 
 # The Claude login rides the shipped path: the guest holds a placeholder and msb
 # puts the real token on requests to api.anthropic.com ("\x24" is YAML for "$").
+Q1_TOKEN=""
+if [[ "$MODEL_TURN" -eq 1 ]]; then
+Q1_TOKEN="$(<"$CRED_FILE")"
 cat >> "${SCRATCH}/q1.yaml" <<'YAML'
 secrets:
   CCTOK:
@@ -241,6 +251,7 @@ secrets:
 env:
   CLAUDE_CODE_OAUTH_TOKEN: "\x24MSB_CCTOK"
 YAML
+fi
 
 # ===========================================================================
 # Q1 setup: boot the port-scoped defaults cage.
@@ -248,7 +259,7 @@ YAML
 echo ""
 echo "=== Q1 setup: booting defaults-only cage with PORT-SCOPED (:tcp:443) net-rules ==="
 scratch_cage_register "$CAGE_Q1"
-if CCTOK="$(<"$CRED_FILE")" msb run -d --name "$CAGE_Q1" --replace --timeout 90s --log-level trace --conf "${SCRATCH}/q1.yaml" \
+if CCTOK="$Q1_TOKEN" msb run -d --name "$CAGE_Q1" --replace --timeout 90s --log-level trace --conf "${SCRATCH}/q1.yaml" \
   --label "rc.source.path=${SPIKE_SOURCE_LABEL}" \
   -w /home/agent "$IMAGE" -- sleep 300 >/tmp/spike-uuh9-q1-boot.err 2>&1; then
   pass "Q1 setup: port-scoped defaults cage boots"
@@ -257,9 +268,29 @@ else
 fi
 
 # ===========================================================================
-# Q1-turn: real claude -p turn on the port-scoped defaults cage.
+# Q1-turn: real claude -p turn on the port-scoped defaults cage. With
+# --no-model-turn: one request to every default host instead, so the denial
+# scan below reads a log those hosts were exercised in.
 # ===========================================================================
 echo ""
+if [[ "$MODEL_TURN" -ne 1 ]]; then
+echo "=== Q1-touch: one HTTPS request to each default host, plus an unlisted control ==="
+for _h in "${DEFAULT_HOSTS[@]}"; do
+  _touch=$(msb exec "$CAGE_Q1" -- curl -sS -o /dev/null -w '%{http_code}' --max-time 8 "https://${_h}/" 2>/tmp/spike-uuh9-q1-touch.err)
+  if [[ "$_touch" =~ ^[1-5][0-9][0-9]$ ]]; then
+    pass "Q1-touch: ${_h} answered over :443 (HTTP ${_touch})"
+  else
+    fail "Q1-touch: ${_h} gave no HTTP answer over :443" "code=${_touch} err=$(cat /tmp/spike-uuh9-q1-touch.err)"
+  fi
+done
+# The control: an unlisted host must leave a denial line, or "no denials" means nothing.
+msb exec "$CAGE_Q1" -- curl -sS -o /dev/null --max-time 8 https://example.com/ >/dev/null 2>&1
+if grep -qF "denied by network policy domain=example.com" <<<"$(msb logs "$CAGE_Q1" --source system --trace 2>/dev/null)"; then
+  pass "Q1-touch control: an unlisted host (example.com) leaves a denial line in the same log"
+else
+  fail "Q1-touch control: example.com left no denial line, so the scan below cannot see a denial" ""
+fi
+else
 echo "=== Q1-turn: real claude -p turn on the port-scoped (:443) defaults cage ==="
 SENTINEL="UUH9-PORT443-SPIKE-OK-${RUN_ID}"
 Q1_OUT=$(msb exec "$CAGE_Q1" -- sh -c "claude -p 'reply with exactly: ${SENTINEL}'" 2>/tmp/spike-uuh9-q1-turn.err)
@@ -269,6 +300,7 @@ if [[ "$Q1_RC" -eq 0 && "$Q1_OUT" == *"$SENTINEL"* ]]; then
 else
   fail "Q1-turn: expected the real claude completion to echo the sentinel" "rc=${Q1_RC} out='${Q1_OUT}' err=$(cat /tmp/spike-uuh9-q1-turn.err)"
 fi
+fi # MODEL_TURN
 
 # ===========================================================================
 # Q1-denials: zero denial-log lines for any of the REAL live default hosts.
@@ -330,6 +362,7 @@ echo "=== Gap A: functionally exercising every un-contacted floor host on :443 =
 
 echo ""
 echo "--- Gap A: api.github.com (real JSON body expected) ---"
+if grep -qxF "api.github.com" <<<"$(printf '%s\n' "${DEFAULT_HOSTS[@]}")"; then
 GH_API_PROBE=$(msb exec "$CAGE_Q1" -- sh -c "curl -sS -o /dev/null -w '%{http_code} %{size_download}' --max-time 8 https://api.github.com/" 2>/tmp/spike-uuh9-q1-ghapi.err)
 echo "curl result: ${GH_API_PROBE}"
 GH_API_CODE="${GH_API_PROBE%% *}"
@@ -373,6 +406,9 @@ if [[ -z "$GAPA_HIT" ]]; then
 else
   fail "Gap-A denials: api.github.com WAS denied" "$GAPA_HIT"
 fi
+else
+  fail "Gap-A api.github.com: not in this run's live default host set -- probe not meaningful, reporting rather than papering over" "live_hosts=${DEFAULT_HOSTS[*]}"
+fi # api.github.com listed
 
 "$RC" destroy "$CAGE_Q1" >/dev/null 2>&1 && scratch_cage_deregister "$CAGE_Q1"
 fi # Q2_ONLY
@@ -561,9 +597,9 @@ echo "--------------------------------------------------------------------------
 
 # ===========================================================================
 # Safety corroboration: the host token file is untouched. Only meaningful when Q1
-# ran (Q2 never reads it).
+# ran its model turn (nothing else reads it).
 # ===========================================================================
-if [[ "$Q2_ONLY" -ne 1 ]]; then
+if [[ "$MODEL_TURN" -eq 1 ]]; then
 echo ""
 REAL_CLAUDE_MTIME_AFTER=$(stat -c "%Y" "$CRED_FILE" 2>/dev/null || stat -f "%m" "$CRED_FILE")
 if [[ "$REAL_CLAUDE_MTIME_BEFORE" == "$REAL_CLAUDE_MTIME_AFTER" ]]; then

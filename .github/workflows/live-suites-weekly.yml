@@ -1,0 +1,129 @@
+name: Live suites, weekly (Linux x86_64 / KVM)
+
+# Three live suites that otherwise ran only by hand and went stale unnoticed
+# (rip-cage-zwi7). Each step runs the part that needs no login:
+#   tests/test-dind-compose-disk-kind-live.sh       all of it
+#   tests/spike-uuh9-port443.sh                     --no-model-turn
+#   tests/test-msb-ssh-retirement-effect-probes.sh  --no-login
+# The legs that need a login (the claude -p turn; the GitHub push and PR) are a
+# hand-run step of docs/reference/release-ceremony.md (2b).
+#
+# Not in live-cage-kvm.yml's LIVE_SUBSET: that job runs on every push, and the
+# dind suite pulls docker:dind and postgres from Docker Hub each time.
+#
+# The suites exit 0 on a missing prerequisite, so each step also fails on a
+# SKIP line. No secret is read. A push or PR that edits a suite or this file
+# runs it too.
+
+on:
+  schedule:
+    - cron: '43 5 * * 2'
+  workflow_dispatch: {}
+  pull_request:
+    branches: [main]
+    paths:
+      - tests/test-dind-compose-disk-kind-live.sh
+      - tests/spike-uuh9-port443.sh
+      - tests/test-msb-ssh-retirement-effect-probes.sh
+      - .github/workflows/live-suites-weekly.yml
+  push:
+    branches: [main]
+    paths:
+      - tests/test-dind-compose-disk-kind-live.sh
+      - tests/spike-uuh9-port443.sh
+      - tests/test-msb-ssh-retirement-effect-probes.sh
+      - .github/workflows/live-suites-weekly.yml
+
+permissions:
+  contents: read
+
+env:
+  # As in live-cage-kvm.yml (rip-cage-8kvw).
+  RC_DOCKER_PREFLIGHT_TIMEOUT: '30'
+
+jobs:
+  live-suites:
+    name: dind, port-443, ssh-retirement (no login)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # KVM prelude, tool pins, msb install and Docker warm-up: as in live-cage-kvm.yml.
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Load pinned CI tool versions
+        run: grep -E '^[A-Z_]+=' .github/ci-tool-versions.env >> "$GITHUB_ENV"
+
+      - name: Install mikefarah yq (pinned)
+        run: |
+          sudo curl -fsSL --retry 5 --retry-all-errors -o /usr/local/bin/yq \
+            "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          sudo chmod +x /usr/local/bin/yq
+          yq --version | grep -q "version ${YQ_VERSION}\$"
+
+      - name: Install msb (microsandbox CLI)
+        run: |
+          for attempt in 1 2 3 4; do
+            if curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/msb-install.sh" https://install.microsandbox.dev \
+              && MSB_INSTALL_VERSION="$MSB_VERSION" sh "$RUNNER_TEMP/msb-install.sh"; then
+              break
+            fi
+            if [ "$attempt" = 4 ]; then echo "::error::msb ${MSB_VERSION} install failed after 4 attempts" >&2; exit 1; fi
+            sleep $(( attempt * 15 ))
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/msb" --version | grep -qx "msb ${MSB_VERSION}"
+
+      - name: Warm up Docker
+        run: timeout 120 docker info >/dev/null
+
+      - name: rc build -> rip-cage:latest (docker build + msb load)
+        run: ./rc build
+
+      - name: Pull docker:dind into msb
+        run: |
+          for attempt in 1 2 3; do
+            msb pull docker:dind && exit 0
+            sleep $(( attempt * 20 ))
+          done
+          echo "::error::msb could not pull docker:dind"; exit 1
+
+      # Every suite runs even when an earlier one is red.
+      - name: Port-443 suite, all but the model turn
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          bash tests/spike-uuh9-port443.sh --no-model-turn 2>&1 | tee "$RUNNER_TEMP/port443.log"
+          if grep '^SKIP' "$RUNNER_TEMP/port443.log"; then echo "::error::the suite skipped"; exit 1; fi
+
+      - name: ssh-retirement suite, no-login half
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          bash tests/test-msb-ssh-retirement-effect-probes.sh --no-login 2>&1 | tee "$RUNNER_TEMP/ssh.log"
+          if grep '^SKIP' "$RUNNER_TEMP/ssh.log"; then echo "::error::the suite skipped"; exit 1; fi
+
+      - name: Docker-in-cage suite
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          bash tests/test-dind-compose-disk-kind-live.sh 2>&1 | tee "$RUNNER_TEMP/dind.log"
+          if grep '^SKIP' "$RUNNER_TEMP/dind.log"; then echo "::error::the suite skipped"; exit 1; fi
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-suites-logs
+          path: |
+            ${{ runner.temp }}/*.log
+            /tmp/spike-uuh9-*
+          if-no-files-found: warn
+          retention-days: 90

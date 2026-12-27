@@ -81,7 +81,15 @@ RC_IMAGE=rip-cage-release:live RC_BEADS_IMAGE=rip-cage-release:beads bash tests/
   --ledger "docs/release-ledgers/v$(cat VERSION)-local-live.txt"
 ```
 
-5. Commit the ledger as the last commit before the tag: `git add docs/release-ledgers/ && git commit -m "release: v$(cat VERSION) local live-cage ledger"`. Its `#RUN commit=` header names the tested commit, which is the ledger commit's parent. Step 4 tags the ledger commit.
+5. **Run the login legs of two live suites by hand.** `.github/workflows/live-suites-weekly.yml` runs everything in them that needs no login, plus the docker-in-cage suite, every Tuesday; confirm its last run on `main` is green (`gh run list --workflow live-suites-weekly.yml --branch main --limit 3`). What is left needs your logins:
+
+```bash
+RC_IMAGE=rip-cage-release:live bash tests/spike-uuh9-port443.sh                        # one real claude -p turn, on secrets/CCTOK
+RC_IMAGE=rip-cage-release:live bash tests/test-msb-ssh-retirement-effect-probes.sh     # pushes to, and opens a PR on, a throwaway private repo of your gh account
+```
+
+   Done when each ends with `all N probes passed` / `all N tests passed`; a `SKIP:` line means a login is missing, not a pass. Name both results in the ledger commit's message.
+6. Commit the ledger as the last commit before the tag: `git add docs/release-ledgers/ && git commit -m "release: v$(cat VERSION) local live-cage ledger"`. Its `#RUN commit=` header names the tested commit, which is the ledger commit's parent. Step 4 tags the ledger commit.
 
 Done when every row is PASS, or each SKIP/FAIL row is named in the ledger commit's message with its reason (for example `test-pi-no-extensions.sh` always self-skips under the shipped OPEN pi default), and `git rev-parse HEAD~1` equals the header's `commit=`.
 

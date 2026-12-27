@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# MANUAL-ONLY PROBE -- marker: manual-only-probe(live msb cage) -- needs a live msb and a loaded rip-cage image, so no automated tier runs it; run by hand with 'bash tests/test-msb-ssh-retirement-effect-probes.sh'. Whether to wire it into NEEDS_CONTAINER or delete it is rip-cage-b8kd.14's call (rip-cage-1as6.10).
+# Runs weekly with --no-login in .github/workflows/live-suites-weekly.yml
+# (rip-cage-zwi7); the full run is a hand-run step of
+# docs/reference/release-ceremony.md (2b).
 # tests/test-msb-ssh-retirement-effect-probes.sh -- LIVE effect-based proof
 # that the ssh cluster (agent-forwarding default ADR-017, socket discovery
 # ADR-018, identity routing ADR-020, host+key allowlist + hook + filtered
@@ -35,7 +37,13 @@
 #          the PR is proven real by an independent host-side `gh pr view`
 #          read [criterion 1]
 #
-# NEEDS_CONTAINER + NEEDS_MSB + `gh` authenticated as a real GitHub account
+#   HTTPS  --no-login only: git in the cage reads a public repo's HEAD over
+#          HTTPS, equal to the host's own read
+#
+# --no-login binds a made-up token and runs SOCK, the env half of TOKEN, and
+# HTTPS. It touches no GitHub account. PUSH and PR need the real login.
+#
+# NEEDS_CONTAINER + NEEDS_MSB + (unless --no-login) `gh` authenticated as a real GitHub account
 # with `repo` scope + network access to github.com/api.github.com. Self-skips
 # (exit 0, SKIP: ...) when any prerequisite is missing -- never fakes a PASS.
 #
@@ -49,7 +57,15 @@
 
 set -uo pipefail
 
-IMAGE="rip-cage:latest"
+LOGIN=1
+case "$#:${1:-}" in
+  0:) ;;
+  1:--no-login) LOGIN=0 ;;
+  *) echo "Usage: bash tests/$(basename "$0") [--no-login]   (no flag: pushes to a throwaway private GitHub repo and opens a PR there)" >&2
+     exit 2 ;;
+esac
+
+IMAGE="${RC_IMAGE:-rip-cage:latest}"
 RUN_ID="$$"
 FAILURES=0
 TOTAL=0
@@ -73,6 +89,9 @@ if ! grep -qF "\"reference\": \"${IMAGE}\"" <<<"$(msb image list --format json 2
   echo "SKIP: ${IMAGE} not loaded into msb -- skipping $(basename "$0") (run: rc build, then msb load)"
   exit 0
 fi
+if (( ! LOGIN )); then
+  GH_TOKEN_REAL="madeup-not-a-token-${RUN_ID}"
+else
 if ! command -v gh >/dev/null 2>&1; then
   echo "SKIP: gh CLI not available -- skipping $(basename "$0")"
   exit 0
@@ -108,6 +127,7 @@ if ! gh repo view "$REPO_FULL" >/dev/null 2>&1; then
     exit 0
   fi
 fi
+fi # LOGIN
 
 CONF_DIR=$(mktemp -d) || { echo "FAIL: mktemp failed"; exit 1; }
 CAGE="f1qo-ssh-retire-probe-${RUN_ID}"
@@ -115,6 +135,9 @@ BRANCH="s5-probe-${RUN_ID}"
 
 cleanup() {
   msb remove -f "$CAGE" >/dev/null 2>&1 || true
+  rm -f /tmp/5s1q-*.err /tmp/5s1q-*.out
+  rm -rf "$CONF_DIR"
+  (( LOGIN )) || return 0
   # Close the PR (if opened) and delete the remote branch -- repo itself is
   # NOT deleted (missing delete_repo scope in this environment; documented
   # above and in the bead report).
@@ -125,8 +148,6 @@ cleanup() {
   else
     gh api -X DELETE "repos/${REPO_FULL}/git/refs/heads/${BRANCH}" >/dev/null 2>&1 || true
   fi
-  rm -f /tmp/5s1q-*.err /tmp/5s1q-*.out
-  rm -rf "$CONF_DIR"
 }
 trap cleanup EXIT
 
@@ -197,6 +218,42 @@ if [[ -z "$SENTINEL_OUT" ]]; then
   pass "SOCK: no ssh-cluster sentinel file present in-guest (ssh-agent-status/ssh-allowed-keys/github-identity/ssh-config-source all absent)"
 else
   fail "SOCK: an ssh-cluster sentinel file is still present in-guest" "$SENTINEL_OUT"
+fi
+
+# ===========================================================================
+# TOKEN (env half): the guest holds the msb placeholder, never the host's value.
+# ===========================================================================
+echo ""
+echo "=== TOKEN: the guest env holds the placeholder ==="
+# shellcheck disable=SC2016  # single-quoted: must expand INSIDE the guest shell, not the host shell
+TOKEN_ENV=$(msb exec "$CAGE" -- sh -c 'printf "%s" "${GH_TOKEN:-}"' 2>/tmp/5s1q-token.err)
+# shellcheck disable=SC2016  # the literal placeholder text
+if [[ "$TOKEN_ENV" == '$MSB_GH_TOKEN' ]]; then
+  pass "TOKEN: GH_TOKEN in-guest is the msb placeholder"
+elif [[ "$TOKEN_ENV" == *"$GH_TOKEN_REAL"* ]]; then
+  fail "TOKEN: the host's token value reached the guest env" ""
+else
+  fail "TOKEN: GH_TOKEN in-guest is not the msb placeholder" "length ${#TOKEN_ENV}, err=$(cat /tmp/5s1q-token.err)"
+fi
+
+if (( ! LOGIN )); then
+  echo ""
+  echo "=== HTTPS (--no-login): git in the cage reads a public GitHub repo ==="
+  PUBLIC_REPO="https://github.com/jsnyde0/rip-cage.git"
+  HOST_HEAD=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$PUBLIC_REPO" HEAD 2>/dev/null | cut -f1)
+  GUEST_HEAD=$(msb exec "$CAGE" -- sh -c "GIT_TERMINAL_PROMPT=0 git ls-remote ${PUBLIC_REPO} HEAD" 2>/tmp/5s1q-https.err | cut -f1)
+  if [[ "$HOST_HEAD" =~ ^[0-9a-f]{40}$ && "$GUEST_HEAD" == "$HOST_HEAD" ]]; then
+    pass "HTTPS: git ls-remote in the cage returns the HEAD the host reads (${GUEST_HEAD})"
+  else
+    fail "HTTPS: git ls-remote in the cage did not match the host's read" "host='${HOST_HEAD}' guest='${GUEST_HEAD}' err=$(cat /tmp/5s1q-https.err)"
+  fi
+  echo ""
+  if (( FAILURES > 0 )); then
+    echo "=== $(basename "$0") --no-login: ${FAILURES}/${TOTAL} failure(s) ==="
+    exit 1
+  fi
+  echo "=== $(basename "$0") --no-login: all ${TOTAL} tests passed (PUSH and PR not run) ==="
+  exit 0
 fi
 
 # ===========================================================================

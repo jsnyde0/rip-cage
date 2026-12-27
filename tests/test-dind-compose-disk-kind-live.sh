@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# MANUAL-ONLY PROBE -- marker: manual-only-probe(live msb cage) -- needs a live msb and a loaded rip-cage image, so no automated tier runs it; run by hand with 'bash tests/test-dind-compose-disk-kind-live.sh'. Whether to wire it into NEEDS_CONTAINER or delete it is rip-cage-b8kd.14's call (rip-cage-1as6.10).
+# Runs weekly in .github/workflows/live-suites-weekly.yml (rip-cage-zwi7), not in
+# tests/run-host.sh: it needs docker:dind in msb and pulls postgres from Docker Hub.
 # tests/test-dind-compose-disk-kind-live.sh -- LIVE effect-based proof for
 # the DinD/compose disk-kind docker-data volume surface (rip-cage-75rq, S11
 # of the msb migration epic rip-cage-tsf2).
