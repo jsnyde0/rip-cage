@@ -144,6 +144,12 @@ def main():
         plain = os.path.join(mise, "sub", "plain")
         open(plain, "w").close()
         os.symlink(outside, os.path.join(mise, "escape"))
+        # A FILE symlink to a single-link outside file: neither fwalk nor the
+        # hardlink check drops it, so only O_NOFOLLOW on the file open does.
+        lone = os.path.join(outside, "lone")
+        open(lone, "w").close()
+        fsym = os.path.join(mise, "fsym")
+        os.symlink(lone, fsym)
         hl = os.path.join(mise, "hl")
         os.link(victim, hl)
         other_fs = os.path.join(mise, "otherfs")
@@ -169,9 +175,33 @@ def main():
         case("recursive: plain file handed over", plain in done)
         case("recursive: hardlink skipped", hl in skipped and hl not in done)
         case("recursive: symlink not followed", os.path.join(mise, "escape") not in done)
+        case("recursive: file symlink skipped, not handed over", fsym in skipped and fsym not in done)
         case("recursive: nothing outside the tree touched", not any(p.startswith(outside) for p in done))
         case("recursive: another filesystem is not entered",
              other_fs in skipped and os.path.join(other_fs, "inner") not in done)
+
+        # The chown lands on the inode that was checked, not on whatever the name
+        # says by then: swap the file for a symlink at the last moment, and record
+        # the inode the chown call resolves to (rip-cage-rsh9.16).
+        race = os.path.join(root, "home", "agent", "race")
+        os.makedirs(race)
+        swapped = os.path.join(race, "f")
+        open(swapped, "w").close()
+        checked_ino = os.stat(swapped).st_ino
+        hits = []
+        real_chown = os.chown
+
+        def swapping_chown(path, _uid, _gid, *, dir_fd=None, follow_symlinks=True):
+            os.rename(swapped, os.path.join(outside, "moved"))
+            os.symlink(lone, swapped)
+            hits.append(os.stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks).st_ino)
+
+        os.chown = swapping_chown
+        try:
+            mod.apply(root, ["home", "agent", "race"], -1, -1, True)
+        finally:
+            os.chown = real_chown
+        case("recursive: a file swapped after the check is not what gets chowned", hits == [checked_ino])
 
         # The ownership-mismatch guard: a recursive top already ours is not walked.
         done, skipped = mod.apply(root, mise_parts, uid, gid, True)
