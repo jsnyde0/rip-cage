@@ -479,7 +479,7 @@ _beads_create_missing() {
       case "${_p}" in
         */.beads/hooks|*/.beads/redirect|*/.beads/.env|*/.beads/config.yaml|*/.beads/config.local.yaml)
           if [[ -L "${_p%/*}" || -L "${_p}" ]]; then
-            _BEADS_REFUSAL="${_p} or its .beads directory became a symlink while rc was starting. Refusing to launch (ADR-002 D11, fail closed). Check what is there, then rerun."
+            _BEADS_REFUSAL="${_p} or its .beads directory is a symlink now, and was not when this cage's mounts were worked out. Refusing to launch (ADR-002 D11, fail closed). Fix: put the real one back and rerun, or, if the symlink is meant, run rc up --replace."
             echo "Error: ${_BEADS_REFUSAL}" >&2
             return 1
           fi

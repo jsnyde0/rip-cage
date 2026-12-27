@@ -39,6 +39,8 @@ unset BD_NO_HOOKS
 #   E23 a .beads symlink that dangles on the host (switch-desk's shape) is "no
 #       .beads yet": launches, no cover, nothing created, and the warning; the
 #       same link refuses once its target exists
+#   E24 a .beads swapped for a symlink during a real launch: refused before msb
+#       create, and the JSON error carries the reason and the fix
 #   E19 a root .beads without a database: ro in a linked worktree, writable in
 #       a --separate-git-dir repo (its .git is a file too)
 
@@ -266,19 +268,24 @@ else
   pass "E15 a .beads swapped for a symlink refuses and creates nothing"
 fi
 
-# _real_up WS: rc up for real against the fake msb. It fails later (no cage
+# _real_up WS [SWAP_WS]: rc up for real against the fake msb. It fails later (no cage
 # ever runs); only what is on the host afterwards counts.
 _real_up() {
   _run "$1"
   OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="${T}/cage.yaml" PATH="${BIN}:${PATH}" \
-        timeout 60 bash "$RC" up "$1" 2>&1 </dev/null); RCODE=$?
+        SWAP_WS="${2:-}" timeout 60 bash "$RC" ${GFLAGS[@]+"${GFLAGS[@]}"} up "$1" 2>&1 </dev/null); RCODE=$?
 }
 cat > "${BIN}/msb" <<'FAKE'
 #!/usr/bin/env bash
 case "${1:-}" in
   --version) echo "msb 0.8.5" ;;
   context) echo '{"kind":"local","source":"default"}' ;;
-  inspect) echo "error: sandbox not found" >&2; exit 1 ;;
+  inspect)
+    # E24: runs after the mount scan; swaps the .beads of SWAP_WS for a symlink.
+    if [[ -n "${SWAP_WS:-}" && ! -L "$SWAP_WS/.beads" ]]; then
+      mv "$SWAP_WS/.beads" "$SWAP_WS/was"; mkdir "$SWAP_WS/landing"; ln -s landing "$SWAP_WS/.beads"
+    fi
+    echo "error: sandbox not found" >&2; exit 1 ;;
   create) echo "created" >> "$(dirname "$0")/create.log"; exit 1 ;;
 esac
 exit 0
@@ -300,6 +307,15 @@ if [[ -f "${BIN}/create.log" && -f "$W/.beads/redirect" && -d "$W/.beads/hooks" 
   pass "E16 a launch that reaches msb create has made them"
 else
   fail "E16 below the ceiling (rc ${RCODE}): $(_tail)"
+fi
+
+W="${T}/ws24"; _beads "$W"; rm -f "${BIN}/create.log"
+GFLAGS=(--output json); _real_up "$W" "$W"; GFLAGS=()
+if [[ $RCODE -ne 0 && ! -f "${BIN}/create.log" && -L "$W/.beads" && -z "$(ls -A "$W/landing")" ]] \
+    && grep '^{' <<<"$OUT" | jq -e --arg p "$W/.beads/" '.code == "BEADS_COVER_REFUSED" and (.error | contains($p) and contains("is a symlink now") and contains("Fix: "))' >/dev/null 2>&1; then
+  pass "E24 a .beads swapped during the launch refuses, and the JSON error carries the reason and the fix"
+else
+  fail "E24 (rc ${RCODE}): $(_tail)"
 fi
 
 W="${T}/ws17"; mkdir -p "$W"; _beads "$W/.aws"; mkdir "$W/.aws/.beads/embeddeddolt"

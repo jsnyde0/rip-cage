@@ -50,7 +50,7 @@ The host's own tools read files inside the project too, and some of those files 
 
 As a second layer, `rc up` makes five paths in each `.beads` read-only. This stops the direct ways, not all of them. When one is missing, `rc up` creates it empty in your project right before the cage is created, and names it: `.beads/hooks/` (a folder), `.beads/redirect`, `.beads/.env`, `.beads/config.yaml` and `.beads/config.local.yaml`. bd reads an empty one as absent. In a git repo only `config.local.yaml` shows up as untracked. A project without a `.beads` gets none.
 
-`rc up` refuses when it cannot make those paths safe, for example when `.beads` is a symlink to a folder that exists on the host. With `--output json` the code is `BEADS_COVER_REFUSED`, and `error` carries the reason and the fix. A `.beads` symlink that leads to nothing on the host is treated as no `.beads` yet: the cage starts, nothing is mounted or created for it, and the warning above is printed.
+`rc up` refuses when `.beads` is a symlink to something that exists on the host, or when one of the five is a symlink, has the wrong type or cannot be created. With `--output json` the code is then `BEADS_COVER_REFUSED`, and `error` carries the reason and the fix. A `.beads` symlink that leads to nothing on the host is treated as no `.beads` yet: the cage starts, nothing is mounted or created for it, and the warning above is printed.
 
 **Still open, switch or not:** after a cage has worked in a repo, a host `bd dolt push` or `bd dolt pull` can run a command the cage chose, through Dolt's own state. Run those two only when you trust what ran in the cage.
 
