@@ -45,8 +45,10 @@
 # build` does for the real image (cli/build.sh's _build_msb_load) before
 # `msb create` can see it -- ported below, still gated the same way.
 #
-# Image: RC_IMAGE, an explicit scratch tag built with the examples/beads recipe
-# (the stock image has no bd, so D1 fails on it, rip-cage-0xm8.2), never rip-cage:latest
+# Image: a scratch tag built with the examples/beads recipe (the stock image has no
+# bd, so D1 fails on it, rip-cage-0xm8.2), in RC_DOCTOR_BEADS_IMAGE or RC_IMAGE; the
+# first wins, so a run over many live files can keep RC_IMAGE on the stock build. Never
+# rip-cage:latest
 # (rip-cage-b8kd.8.3, the rule tests/test-auth-secret-live.sh holds). D1 runs
 # a real `rc up` and D2 a real `msb create`, both on RC_IMAGE, and rc up can
 # pull and re-tag the image it names. Both checks below come before any rc
@@ -62,13 +64,14 @@ RC="${SCRIPT_DIR}/../rc"
 # shellcheck source=tests/_scratch-cage-lib.sh
 source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 
+if [[ -n "${RC_DOCTOR_BEADS_IMAGE:-}" ]]; then export RC_IMAGE="$RC_DOCTOR_BEADS_IMAGE"; fi
 if [[ -z "${RC_IMAGE:-}" ]]; then
-  echo "SKIP: RC_IMAGE is unset or empty -- this test boots real cages and needs an explicit scratch tag other than rip-cage:latest. Build one: RC_IMAGE=<tag> rc build --file cage/Dockerfile"
+  echo "SKIP: RC_IMAGE is unset or empty -- this test boots real cages and needs an explicit scratch tag other than rip-cage:latest. Build one with the beads recipe: docs/reference/release-ceremony.md step 2b"
   exit 0
 fi
 # rip-cage-b8kd.44: every spelling of the production tag, not just the literal.
 if scratch_image_is_production "$RC_IMAGE"; then
-  echo "FAIL: RC_IMAGE=${RC_IMAGE} names the operator's production tag (rip-cage:latest) -- this test never boots a cage on it. Build a scratch tag: RC_IMAGE=<tag> rc build --file cage/Dockerfile"
+  echo "FAIL: RC_IMAGE=${RC_IMAGE} names the operator's production tag (rip-cage:latest) -- this test never boots a cage on it. Build a scratch tag with the beads recipe: docs/reference/release-ceremony.md step 2b"
   exit 1
 fi
 
@@ -149,7 +152,7 @@ else
   if [[ "$d1_ws" == "OK — bd status OK"* ]]; then
     pass "D1 workspace-resolution probe OK on correct cage ($d1_ws)"
   else
-    fail "D1 workspace-resolution probe OK on correct cage" "got: $d1_ws (RC_IMAGE needs examples/beads)"
+    fail "D1 workspace-resolution probe OK on correct cage" "got: $d1_ws (the image needs examples/beads)"
   fi
 
   d1_ver=$(echo "$D1_JSON" | jq -r '.probes.bd_version_skew // empty' 2>/dev/null)

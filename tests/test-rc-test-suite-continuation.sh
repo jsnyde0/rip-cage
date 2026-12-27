@@ -40,7 +40,7 @@
 #   T7 the host beads preflight crashes with no output (function overridden
 #      in a sourced rc) -> a FAIL beads-host-dolt line and exit 1, in both
 #      arms (rip-cage-1as6.13).
-#   T7c-d a failing preflight on a cage whose image has no bd is a skip, and
+#   T7c-e a failing preflight on a cage whose image has no bd is a skip, and
 #      stays a FAIL when the image has bd (rip-cage-0xm8.2).
 #
 # rip-cage-ely4.12 added the floor probe as the suite that runs FIRST; it is
@@ -338,6 +338,14 @@ if [[ "$T7D_EXIT" -ne 0 ]] && grep -Eq '^FAIL .*beads-host-dolt .*not running' <
   pass "T7d bd in the image: the failing host preflight still fails rc test"
 else
   fail "T7d bd in the image: the failing host preflight still fails rc test" "exit $T7D_EXIT; output: $T7D_OUT"
+fi
+T7E_EXIT=0
+T7E_OUT=$(RTC_BD_ANSWER=no-bd _run_rc_test_preflight_crash json 2>/dev/null) || T7E_EXIT=$?
+if [[ "$T7E_EXIT" -eq 0 ]] && [[ "$(jq -r '.overall' <<<"$T7E_OUT" 2>/dev/null)" == "pass" ]] \
+   && jq -e '.checks[] | select(.status == "pass" and .name == "beads-host-dolt")' <<<"$T7E_OUT" >/dev/null 2>&1; then
+  pass "T7e json arm: no bd in the image is a skip, overall pass"
+else
+  fail "T7e json arm: no bd in the image is a skip, overall pass" "exit $T7E_EXIT; output: $T7E_OUT"
 fi
 unset RTC_PREFLIGHT_LINE
 

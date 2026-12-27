@@ -67,6 +67,8 @@ Do NOT block `bd dolt stop`. It is harmless inside containers because:
 
 **Firmness: FLEXIBLE**
 
+> **Moved 2026-12-27 (`rip-cage-0xm8.2`):** the in-cage checks below run from the recipe, `examples/beads/beads-smoke.sh`, through `rc test`.
+
 Add verification for the wrapper in both test suites:
 
 **test-safety-stack.sh** (runs inside container):

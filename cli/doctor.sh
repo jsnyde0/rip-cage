@@ -761,13 +761,15 @@ _doctor_format_workspace_resolution_probe() {
   if _msb_exec "$name" -- sh -c 'git -C /workspace rev-parse --is-inside-work-tree' >/dev/null 2>&1; then
     _has_git=1
   fi
-  local _bd _git _bd_state _git_state _bd_leg _git_leg
+  local _bd _git _bd_state _git_state _bd_leg _git_leg _hint=""
   _bd=$(_doctor_status_leg "$name" "$_has_beads" "$_bd_skip" bd status)
   _git=$(_doctor_status_leg "$name" "$_has_git" "not a git repo (skipped)" git status)
   _bd_state=${_bd%%|*}; _bd_leg=${_bd#*|}
   _git_state=${_git%%|*}; _git_leg=${_git#*|}
   if [[ "$_bd_state" == "fail" || "$_git_state" == "fail" ]]; then
-    echo "FAIL — ${_bd_leg}; ${_git_leg} (likely fix: baked bd doesn't match the release that wrote this store — rebuild the image with a matching BEADS_VERSION, examples/beads)"
+    # The hint is bd's alone: a git failure must not send anyone to rebuild the image.
+    [[ "$_bd_state" != "fail" ]] || _hint=" (likely fix for bd: the image's bd doesn't match the release that wrote this store — rebuild the image with a matching BEADS_VERSION, examples/beads)"
+    echo "FAIL — ${_bd_leg}; ${_git_leg}${_hint}"
   elif [[ "$_bd_state" == "ok" || "$_git_state" == "ok" ]]; then
     echo "OK — ${_bd_leg}; ${_git_leg}"
   else

@@ -59,17 +59,25 @@ bash tests/run-host.sh --host-only # the FULL ordered host suite — NOT a per-c
 
 ### 2b. Local live run — the live-cage files CI does not run, ledger committed
 
-CI runs the credential-free live-cage files on every push (`.github/workflows/live-cage-kvm.yml`, [ADR-013](../decisions/ADR-013-test-coverage.md) D5). The rest of NEEDS_CONTAINER — the files needing a real login, plus the few needing something a hosted runner lacks (host `bd`, a herdr image, a running cage) — runs here, on the maintainer's host, before tagging. That workflow's header names each of them and why; the list below is read from it, never copied.
+CI runs the credential-free live-cage files on every push (`.github/workflows/live-cage-kvm.yml`, [ADR-013](../decisions/ADR-013-test-coverage.md) D5). The rest of NEEDS_CONTAINER — the files needing a real login, plus the few needing something a hosted runner lacks (host `bd`, an image with the beads or herdr recipe, a running cage) — runs here, on the maintainer's host, before tagging. That workflow's header names each of them and why; the list below is read from it, never copied.
 
 1. Confirm the live-cage job is green on the commit you are about to tag: `gh run list --workflow live-cage-kvm.yml --branch main --limit 3`.
-2. Build a scratch image (the live files refuse `rip-cage:latest`): `RC_IMAGE=rip-cage-release:live ./rc build --file cage/Dockerfile`.
+2. Build a scratch image (the live files refuse `rip-cage:latest`): `RC_IMAGE=rip-cage-release:live ./rc build --file cage/Dockerfile`. `test-doctor-runnability.sh` also needs `bd`, which that image does not carry, so build a second one on top of it with the beads recipe:
+
+```bash
+mkdir /tmp/rip-cage-release-beads   # fails if left over: look, then remove it
+cp -r examples/beads/. /tmp/rip-cage-release-beads/
+{ echo "FROM rip-cage-release:live"; cat examples/beads/Dockerfile.snippet; } > /tmp/rip-cage-release-beads/Dockerfile
+RC_IMAGE=rip-cage-release:beads ./rc build --file /tmp/rip-cage-release-beads/Dockerfile
+```
+
 3. Give each file what its banner asks for: your real `secrets/CCTOK`, `RC_HEADLESS_CAGE` / `RC_TEST_CONTAINER` naming an authed cage (with the claude recipe composed for the `test-cc-*` probes), `RC_TEST_IMAGE` at an image carrying `examples/herdr`, host `bd` on PATH. Read the banner, not this list.
 4. Run them into a ledger under `docs/release-ledgers/`:
 
 ```bash
 LOCAL_LIVE="$(grep -oE '^#[[:space:]]+test-[A-Za-z0-9._-]+\.sh[[:space:]]' .github/workflows/live-cage-kvm.yml | awk '{print $2}' | paste -sd,)"
 mkdir -p docs/release-ledgers
-RC_IMAGE=rip-cage-release:live bash tests/run-host.sh --only "$LOCAL_LIVE" \
+RC_IMAGE=rip-cage-release:live RC_DOCTOR_BEADS_IMAGE=rip-cage-release:beads bash tests/run-host.sh --only "$LOCAL_LIVE" \
   --ledger "docs/release-ledgers/v$(cat VERSION)-local-live.txt"
 ```
 

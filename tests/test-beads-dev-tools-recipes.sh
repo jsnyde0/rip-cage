@@ -50,7 +50,7 @@ for l in 'COPY --chmod=0755 bd-wrapper.sh /usr/local/bin/bd' \
          'COPY --chmod=0555 init.d/40-beads /etc/rip-cage/init.d/40-beads' \
          'RUN install -d -m 0755 /etc/claude-code /etc/claude-code/managed-settings.d' \
          'COPY --chmod=0644 claude-hooks.json /etc/claude-code/managed-settings.d/40-beads.json' \
-         'COPY --chmod=0755 smoke.sh /usr/local/lib/rip-cage/recipe-tests/beads-smoke.sh'; do
+         'COPY --chmod=0755 beads-smoke.sh /usr/local/lib/rip-cage/recipe-tests/beads-smoke.sh'; do
   grep -qxF -- "$l" "$_snip" && pass "S5 beads has: ${l}" || fail "S5 beads snippet" "line missing: $l"
 done
 jq -e '[.hooks.SessionStart, .hooks.PreCompact | .[0].hooks[0].command] | length == 2 and all(test("bd prime"))' \
@@ -94,18 +94,24 @@ eval "$(_fn _doctor_format_workspace_resolution_probe)"
 _rc_sanitize() { printf '%s' "$1"; }
 CAGE_HAS_BD=0   # 0 no, 1 yes, broken = the exec fails
 BD_STATUS_RC=0
+GIT_STATUS_RC=0
 _msb_exec() {
   case "$*" in
     *"command -v bd"*) case "$CAGE_HAS_BD" in 0) echo no-bd ;; 1) echo has-bd ;; *) return 1 ;; esac ;;
     *"bd status") echo "bd says ${BD_STATUS_RC}"; return "$BD_STATUS_RC" ;;
+    *"git status") echo "git says ${GIT_STATUS_RC}"; return "$GIT_STATUS_RC" ;;
     *) return 0 ;;
   esac
 }
 _out=$(_doctor_format_workspace_resolution_probe c)
 [[ "$_out" == OK* && "$_out" == *"no bd"*"examples/beads"* ]] && pass "D1 no bd in the image is a skip that names the recipe" || fail "D1" "$_out"
+GIT_STATUS_RC=1
+_out=$(_doctor_format_workspace_resolution_probe c)
+[[ "$_out" == FAIL*"git status failed"* && "$_out" != *BEADS_VERSION* ]] && pass "D5 a git failure is not blamed on bd" || fail "D5" "$_out"
+GIT_STATUS_RC=0
 CAGE_HAS_BD=1; BD_STATUS_RC=1
 _out=$(_doctor_format_workspace_resolution_probe c)
-[[ "$_out" == FAIL* ]] && pass "D2 a bd that cannot read the store still fails" || fail "D2" "$_out"
+[[ "$_out" == FAIL*BEADS_VERSION* ]] && pass "D2 a bd that cannot read the store still fails and names the version fix" || fail "D2" "$_out"
 BD_STATUS_RC=0
 _out=$(_doctor_format_workspace_resolution_probe c)
 [[ "$_out" == "OK — bd status OK"* ]] && pass "D3 a bd that reads the store is OK" || fail "D3" "$_out"
