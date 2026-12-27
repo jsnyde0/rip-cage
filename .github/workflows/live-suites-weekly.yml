@@ -58,6 +58,14 @@ jobs:
           sudo udevadm settle  # the trigger returns before the new mode is applied
           test -r /dev/kvm && test -w /dev/kvm
 
+      # Some GitHub runners answer api.github.com with 127.0.0.2, a relay on the
+      # runner. msb refuses a loopback answer (DNS rebind protection), so the
+      # cage could not resolve the host. Give msb the upstream servers instead.
+      - name: Use the upstream DNS servers, not the runner's local resolver
+        run: |
+          sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+          grep '^nameserver' /etc/resolv.conf
+
       - name: Load pinned CI tool versions
         run: grep -E '^[A-Z_]+=' .github/ci-tool-versions.env >> "$GITHUB_ENV"
 
