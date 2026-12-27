@@ -166,7 +166,7 @@ _doctor_host() {
 # Extracts the numeric x.y.z from each raw `bd --version` string (ignoring a
 # trailing build-provenance suffix like "(dev)" or "(Homebrew)" — comparing
 # on provenance would WARN on every single cage, since the in-cage bd is
-# always built from source and the host bd is whatever the operator's package
+# a release binary and the host bd is whatever the operator's package
 # manager shipped; that's noise, not skew) and echoes exactly one of:
 #   ok <host_norm> <cage_norm>     -- numeric versions match
 #   warn <host_norm> <cage_norm>   -- numeric versions differ
@@ -734,6 +734,15 @@ _doctor_status_leg() {
   fi
 }
 
+# _cage_lacks_bd NAME — 0 only when the cage itself answers that it has no bd. A failed
+# exec, or a bd that is there but does not run, is not absence: the caller goes on and
+# reports what bd does (rip-cage-0xm8.2). rc test uses it too.
+_cage_lacks_bd() {
+  local _ans
+  _ans=$(_msb_exec "$1" -- sh -c 'if [ -e /usr/local/bin/bd ] || command -v bd >/dev/null; then echo has-bd; else echo no-bd; fi' 2>/dev/null) || return 1
+  [[ "${_ans%$'\r'}" == no-bd ]]
+}
+
 # _doctor_format_workspace_resolution_probe NAME — rip-cage-2cks D2. Guards
 # rip-cage-aq70: bd reading a store written by a different bd release can
 # schema-error even though the workspace mount is fine. Uses `bd status` (not
@@ -743,10 +752,10 @@ _doctor_status_leg() {
 _doctor_format_workspace_resolution_probe() {
   local name="$1" _has_beads=0 _has_git=0 _bd_skip="no .beads/ in workspace (skipped)"
   if _msb_exec "$name" -- test -d /workspace/.beads >/dev/null 2>&1; then
-    if _msb_exec "$name" -- sh -c 'command -v bd' >/dev/null 2>&1; then
-      _has_beads=1
-    else
+    if _cage_lacks_bd "$name"; then
       _bd_skip="the workspace has a .beads/ but this image has no bd (skipped; examples/beads adds it)"
+    else
+      _has_beads=1
     fi
   fi
   if _msb_exec "$name" -- sh -c 'git -C /workspace rev-parse --is-inside-work-tree' >/dev/null 2>&1; then

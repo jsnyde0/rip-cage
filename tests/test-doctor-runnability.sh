@@ -45,7 +45,8 @@
 # build` does for the real image (cli/build.sh's _build_msb_load) before
 # `msb create` can see it -- ported below, still gated the same way.
 #
-# Image: RC_IMAGE, an explicit scratch tag, never rip-cage:latest
+# Image: RC_IMAGE, an explicit scratch tag built with the examples/beads recipe
+# (the stock image has no bd, so D1 fails on it, rip-cage-0xm8.2), never rip-cage:latest
 # (rip-cage-b8kd.8.3, the rule tests/test-auth-secret-live.sh holds). D1 runs
 # a real `rc up` and D2 a real `msb create`, both on RC_IMAGE, and rc up can
 # pull and re-tag the image it names. Both checks below come before any rc
@@ -145,10 +146,10 @@ else
   fi
 
   d1_ws=$(echo "$D1_JSON" | jq -r '.probes.workspace_resolution // empty' 2>/dev/null)
-  if [[ "$d1_ws" == OK* ]]; then
+  if [[ "$d1_ws" == "OK — bd status OK"* ]]; then
     pass "D1 workspace-resolution probe OK on correct cage ($d1_ws)"
   else
-    fail "D1 workspace-resolution probe OK on correct cage" "got: $d1_ws"
+    fail "D1 workspace-resolution probe OK on correct cage" "got: $d1_ws (RC_IMAGE needs examples/beads)"
   fi
 
   d1_ver=$(echo "$D1_JSON" | jq -r '.probes.bd_version_skew // empty' 2>/dev/null)

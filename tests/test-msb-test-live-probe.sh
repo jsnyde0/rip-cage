@@ -8,7 +8,7 @@
 # exec` bypass) -- cli/test.sh was still docker-only after S6 (rip-cage-
 # rj68) rewired create/resume/reload/doctor onto msb (workspace-mount
 # source discovery via `docker inspect -f '{{ range .Mounts }}...'` and
-# four `docker exec` calls into the baked in-guest safety-stack/skills/bd/
+# four `docker exec` calls into the baked in-guest safety-stack/skills/
 # recipe-smoke scripts); this test proves the rewrite this bead makes.
 #
 # Coverage:
