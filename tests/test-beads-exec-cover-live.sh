@@ -27,7 +27,9 @@
 #       also wrote the switch as off in every file it can reach
 #
 # No real credential is used (fake CCTOK of the setup-token shape).
-# Image: RC_IMAGE, an explicit scratch tag, never rip-cage:latest.
+# Image: a scratch tag built with the examples/beads recipe, in RC_BEADS_IMAGE or
+# RC_IMAGE (the first wins); L4 and L7 run bd in the cage and the stock image has none
+# (rip-cage-0xm8.2). Never rip-cage:latest.
 #
 # NEEDS_CONTAINER.
 set -uo pipefail
@@ -43,8 +45,9 @@ fail() { echo "FAIL $1${2:+ -- $2}"; FAILS=$((FAILS + 1)); }
 
 # shellcheck source=tests/_scratch-cage-lib.sh
 source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
+if [[ -n "${RC_BEADS_IMAGE:-}" ]]; then export RC_IMAGE="$RC_BEADS_IMAGE"; fi
 if [[ -z "${RC_IMAGE:-}" ]]; then
-  echo "SKIP: RC_IMAGE must be set to an explicit scratch tag other than rip-cage:latest. Build one: RC_IMAGE=<tag> rc build --file cage/Dockerfile"
+  echo "SKIP: RC_IMAGE must be set to an explicit scratch tag other than rip-cage:latest. Build one with the beads recipe: docs/reference/release-ceremony.md step 2b"
   exit 0
 fi
 if scratch_image_is_production "$RC_IMAGE"; then
@@ -57,7 +60,7 @@ command -v bd >/dev/null 2>&1 || { echo "SKIP: bd not on PATH (the host side of 
 msb image inspect "$IMAGE" --format json >/dev/null 2>&1 || { echo "SKIP: image ${IMAGE} not in msb's cache"; exit 0; }
 docker image inspect "$IMAGE" >/dev/null 2>&1 || { echo "SKIP: image ${IMAGE} not in docker's store (refusing to let rc up pull)"; exit 0; }
 if ! ( RC_IMAGE="$IMAGE" bash -c "source '${RC}' 2>/dev/null; _image_is_current" ); then
-  echo "SKIP: ${IMAGE} is not current per rc's own _image_is_current check. Rebuild: RC_IMAGE=${IMAGE} rc build --file cage/Dockerfile"
+  echo "SKIP: ${IMAGE} is not current per rc's own _image_is_current check. Rebuild it with the beads recipe: docs/reference/release-ceremony.md step 2b"
   exit 0
 fi
 

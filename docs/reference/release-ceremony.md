@@ -62,7 +62,7 @@ bash tests/run-host.sh --host-only # the FULL ordered host suite — NOT a per-c
 CI runs the credential-free live-cage files on every push (`.github/workflows/live-cage-kvm.yml`, [ADR-013](../decisions/ADR-013-test-coverage.md) D5). The rest of NEEDS_CONTAINER — the files needing a real login, plus the few needing something a hosted runner lacks (host `bd`, an image with the beads or herdr recipe, a running cage) — runs here, on the maintainer's host, before tagging. That workflow's header names each of them and why; the list below is read from it, never copied.
 
 1. Confirm the live-cage job is green on the commit you are about to tag: `gh run list --workflow live-cage-kvm.yml --branch main --limit 3`.
-2. Build a scratch image (the live files refuse `rip-cage:latest`): `RC_IMAGE=rip-cage-release:live ./rc build --file cage/Dockerfile`. `test-doctor-runnability.sh` also needs `bd`, which that image does not carry, so build a second one on top of it with the beads recipe:
+2. Build a scratch image (the live files refuse `rip-cage:latest`): `RC_IMAGE=rip-cage-release:live ./rc build --file cage/Dockerfile`. `test-doctor-runnability.sh` and `test-beads-exec-cover-live.sh` also need `bd`, which that image does not carry, so build a second one on top of it with the beads recipe:
 
 ```bash
 mkdir /tmp/rip-cage-release-beads   # fails if left over: look, then remove it
@@ -77,7 +77,7 @@ RC_IMAGE=rip-cage-release:beads ./rc build --file /tmp/rip-cage-release-beads/Do
 ```bash
 LOCAL_LIVE="$(grep -oE '^#[[:space:]]+test-[A-Za-z0-9._-]+\.sh[[:space:]]' .github/workflows/live-cage-kvm.yml | awk '{print $2}' | paste -sd,)"
 mkdir -p docs/release-ledgers
-RC_IMAGE=rip-cage-release:live RC_DOCTOR_BEADS_IMAGE=rip-cage-release:beads bash tests/run-host.sh --only "$LOCAL_LIVE" \
+RC_IMAGE=rip-cage-release:live RC_BEADS_IMAGE=rip-cage-release:beads bash tests/run-host.sh --only "$LOCAL_LIVE" \
   --ledger "docs/release-ledgers/v$(cat VERSION)-local-live.txt"
 ```
 

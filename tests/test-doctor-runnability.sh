@@ -46,7 +46,7 @@
 # `msb create` can see it -- ported below, still gated the same way.
 #
 # Image: a scratch tag built with the examples/beads recipe (the stock image has no
-# bd, so D1 fails on it, rip-cage-0xm8.2), in RC_DOCTOR_BEADS_IMAGE or RC_IMAGE; the
+# bd, so D1 fails on it, rip-cage-0xm8.2), in RC_BEADS_IMAGE or RC_IMAGE; the
 # first wins, so a run over many live files can keep RC_IMAGE on the stock build. Never
 # rip-cage:latest
 # (rip-cage-b8kd.8.3, the rule tests/test-auth-secret-live.sh holds). D1 runs
@@ -64,7 +64,7 @@ RC="${SCRIPT_DIR}/../rc"
 # shellcheck source=tests/_scratch-cage-lib.sh
 source "${SCRIPT_DIR}/_scratch-cage-lib.sh"
 
-if [[ -n "${RC_DOCTOR_BEADS_IMAGE:-}" ]]; then export RC_IMAGE="$RC_DOCTOR_BEADS_IMAGE"; fi
+if [[ -n "${RC_BEADS_IMAGE:-}" ]]; then export RC_IMAGE="$RC_BEADS_IMAGE"; fi
 if [[ -z "${RC_IMAGE:-}" ]]; then
   echo "SKIP: RC_IMAGE is unset or empty -- this test boots real cages and needs an explicit scratch tag other than rip-cage:latest. Build one with the beads recipe: docs/reference/release-ceremony.md step 2b"
   exit 0
