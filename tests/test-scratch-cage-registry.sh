@@ -68,7 +68,8 @@
 #       run-host.sh prints the image line right after the cage warning
 #   T23 a cage whose owner process is alive survives the sweep and keeps its
 #       line; the same cage is swept once that owner is SIGKILLed (rip-cage-95hi)
-#   T24 a reused pid (same pid, other start time) does not protect a cage
+#   T24 a reused pid (same pid, other start time) does not protect a cage;
+#       T24b nor does an owners file with no line for that cage
 #   T25 a name registered while the sweep runs keeps its line
 #   T26 test-pi-install.sh never borrows a cage another live test owns
 
@@ -884,6 +885,19 @@ if grep -qF "rc destroy T-tmp.reuse24" "$LOG24" && [[ ! -s "$REG24" ]]; then
   pass "T24: a recorded pid now held by another process does not protect the cage"
 else
   fail "T24: a reused pid kept a stranded cage alive" "calls='$(tr '\n' ';' < "$LOG24")' reg='$(cat "$REG24")'"
+fi
+
+# T24b: the owners file exists and names a live owner, but of another cage.
+: > "$LOG24"
+echo "T-tmp.noline24" > "$REG24"
+start_owner "$REG24" "T-tmp.other24"
+run_registry_sweep "$REG24" "$LOG24" "T-tmp.noline24" >/dev/null
+kill_owner
+if grep -qF "rc destroy T-tmp.noline24" "$LOG24" && ! grep -qxF "T-tmp.noline24" "$REG24" \
+    && ! grep -qF "rc destroy T-tmp.other24" "$LOG24"; then
+  pass "T24b: a name with no owners line is swept; the live owner's cage is not"
+else
+  fail "T24b: a name with no owners line was kept, or a live owner's cage was swept" "calls='$(tr '\n' ';' < "$LOG24")' reg='$(cat "$REG24")'"
 fi
 
 echo ""
