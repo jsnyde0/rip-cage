@@ -19,8 +19,9 @@
 #                                before the first apt-get install, so no package
 #                                lays them down (copyright files are kept)
 #   W5  bd-real's debug info     the go-builder links with -s -w
-#   (W6 left unused: libicu-dev/libzstd-dev stay until rip-cage-0xm8.1 rules
-#    on the C build toolchain, ADR-027 D5.)
+#   W6  libicu-dev, libzstd-dev, openssh-server   bd's build headers stay in the
+#                                go-builder stage, and no cage runs an ssh server
+#                                (rip-cage-0xm8.1.1)
 #   W7  koffi, ~24 MB of native prebuilds   pi 1.x no longer depends on it; it
 #                                comes back only with the retired pi package
 #
@@ -87,6 +88,15 @@ if [[ "$out" == "0" ]]; then
   pass "W5 bd-real has no .debug_* sections"
 else
   fail "W5 bd-real has no .debug_* sections" "$out"
+fi
+
+echo "=== W6: no bd build headers and no ssh server ==="
+# git is the known-installed package: a dead `docker run` is not absence.
+out=$(_root 'dpkg-query -W -f "\${db:Status-Abbrev} \${Package}\n" git libicu-dev libzstd-dev openssh-server 2>/dev/null | grep "^ii"; echo PROBED')
+if [[ "$out" == "ii  git"$'\n'PROBED ]]; then
+  pass "W6 libicu-dev, libzstd-dev and openssh-server are not installed"
+else
+  fail "W6 libicu-dev, libzstd-dev and openssh-server are not installed" "$out"
 fi
 
 echo "=== W7: pi brings no koffi and no retired @mariozechner package ==="
