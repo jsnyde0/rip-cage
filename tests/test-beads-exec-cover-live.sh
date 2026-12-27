@@ -240,7 +240,7 @@ fi
 
 # L8. The first cage is stopped; WS and NAME now mean the second one.
 rm -f "$MARK"
-WS="${T}/desk/sd1"
+WS="${T}/sd1"
 mkdir -p "$WS/scripts"
 git -C "$WS" init -q -b main
 for _s in a b c; do printf '#!/bin/sh\n' > "$WS/scripts/${_s}.sh"; chmod 755 "$WS/scripts/${_s}.sh"; done
@@ -249,7 +249,7 @@ NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
 conf_for "$WS" "$NAME"
 scratch_cage_register "$NAME"
 if "$RC" up "$WS" < /dev/null > "${T}/up8.log" 2>&1 && grep -qE '^ +export BD_NO_HOOKS=1$' "${T}/up8.log" \
-    && ! grep -q 'created these empty' "${T}/up8.log" && [[ -L "$WS/.beads" && ! -e "$WS/.beads" && ! -e "${T}/desk/home" ]]; then
+    && ! grep -q 'created these empty' "${T}/up8.log" && [[ -L "$WS/.beads" && ! -e "$WS/.beads" && ! -e "${T}/home/agent" ]]; then
   pass "L8 a dangling .beads link starts, with the warning, and nothing is made through it"
 else
   fail "L8 rc up with a dangling .beads link" "log tail: $(tail -5 "${T}/up8.log" | tr '\n' ' ')"
