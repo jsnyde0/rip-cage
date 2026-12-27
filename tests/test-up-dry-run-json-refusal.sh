@@ -37,6 +37,7 @@ mkdir -p "$BIN" "$H/.config/rip-cage" "$H/.claude" "$H/code/main/.beads"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${BIN}/docker"
 cat > "${BIN}/msb" <<'FAKEEOF'
 #!/usr/bin/env bash
+[[ "${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }
 [[ "${1:-}" == "context" ]] && echo '{"kind":"local","source":"default"}'
 exit 0
 FAKEEOF

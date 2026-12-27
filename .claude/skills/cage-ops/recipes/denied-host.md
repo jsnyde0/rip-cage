@@ -17,11 +17,12 @@ Read the egress posture line. When a DNS-stage denial has been logged it prints,
 per host:
 
 ```
-<host> (add "<host>:tcp:443" under network.allow)  [config: <path> — then: rc up --replace]
+<host> (add "<host>:tcp:443" under network.allow)  [the cage asked for these names: check you know a host before you add it]  [config: <path> — then: rc up --replace]
 ```
 
-That is the hostname, the exact line, and the file. You do not have to guess any
-of the three.
+That is the hostname, the exact line, and the file. The hostname is the cage's
+choice, though: injected text can make an agent look up any name. Add it only if
+you know the host and why the work needs it.
 
 The same information, one step earlier, straight from the cage's own log:
 

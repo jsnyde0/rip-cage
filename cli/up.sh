@@ -1317,6 +1317,52 @@ _up_check_multiplexer_available() {
 }
 
 
+# _up_warn_weak_allow_rules CONF
+#
+# rip-cage-p4ss.9: name each network.allow rule that gets less checking than
+# "<hostname>:tcp:443". Warn, never refuse (ruled 2026-12-27): each shape has a
+# real use, and default-deny holds for everything not listed. The shapes:
+#   - a group (private, host, public ...) or host.microsandbox.internal
+#   - an IP or CIDR: no DNS check, no request-authority check
+#   - a domain suffix: every name under it, so its DNS lookups can carry data out
+#   - any port but 443, or none named: no TLS interception, so no authority check
+# `strict: false` is named only while a secret is bound. With none bound it is
+# the line rc itself prescribes, and the config does not work without it.
+_up_warn_weak_allow_rules() {
+  local _conf="$1" _rule _target _rest _why _out="" _strict _nsecrets
+  while IFS= read -r _rule; do
+    [[ -z "$_rule" ]] && continue
+    _why=""; _target="$_rule"; _rest=""
+    # Split off ":<proto>[:<ports>]". An IPv6 target holds colons of its own.
+    if [[ "$_rule" =~ ^(.*[^:]):(tcp|udp|icmp|icmpv4|icmpv6|any)(:([0-9,-]+))?$ ]]; then
+      _target="${BASH_REMATCH[1]}"; _rest="${BASH_REMATCH[2]}:${BASH_REMATCH[4]}"
+    fi
+    if [[ "$_target" == "*."* || "$_target" == .* || "$_target" == suffix=* ]]; then
+      _why="every name under this suffix, and a DNS lookup of one can carry data out"
+    elif [[ "$_target" == */* || "$_target" == *:* || "$_target" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+      _why="an address, so no DNS or request-host check applies"
+    elif [[ "$_target" == "host.microsandbox.internal" ]]; then
+      _why="reaches services on this host"
+    elif [[ "$_target" != *.* ]]; then
+      _why="a whole group of addresses, not one host"
+    fi
+    if [[ "$_rest" != "tcp:443" ]]; then
+      _why="${_why:+${_why}; }not tcp:443, so msb does not check which host the request names"
+    fi
+    [[ -n "$_why" ]] && _out+="         ${_rule}: ${_why}"$'\n'
+  done < <(yq -r '.network.allow // [] | .[]' "$_conf" 2>/dev/null)
+  _strict=$(yq -r '.network.strict' "$_conf" 2>/dev/null) || _strict=""
+  _nsecrets=$(yq -r '.secrets // {} | length' "$_conf" 2>/dev/null) || _nsecrets=0
+  if [[ "$_strict" == "false" && "$_nsecrets" != "0" ]]; then
+    _out+="         strict: false: msb does not check which host a request names. A secret is bound here, so the check would work; drop the line unless a host needs it"$'\n'
+  fi
+  [[ -z "$_out" ]] && return 0
+  echo "Warning: cage config ${_conf} opens more than a plain \"<hostname>:tcp:443\" rule does:" >&2
+  printf '%s' "$_out" | _rc_sanitize_stream >&2
+  echo "         Keep each one only if the cage needs it (docs/reference/egress.md#rules-that-open-more-than-one-host)." >&2
+}
+
+
 # _up_check_network_policy CONF
 #
 # rip-cage-ely4.7.7: refuse, before any msb call, a cage config that does not
@@ -1363,6 +1409,7 @@ _up_check_network_policy() {
     if [[ ( "$_strict" == "null" || -z "$_strict" ) && "$_nsecrets" == "0" ]]; then
       echo "Warning: cage config ${_conf} binds no secret and does not set network.strict. msb 0.7.3+ defaults strict to true, which then refuses HTTPS to every hostname in network.allow at the TLS handshake. Add this line under network: strict: false (opts out of msb's request-authority check)" >&2
     fi
+    _up_warn_weak_allow_rules "$_conf"
     return 0
   fi
 
@@ -3463,6 +3510,11 @@ _up_preflight_config() {
     exit 1
   fi
 
+  if ! _protected_paths_conf_rc_dir_mount "$_UP_CAGE_CONF" "$_up_mount_rows"; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} gives the cage write access to the folder rc runs from (see stderr)" "RC_DIR_INSIDE_MOUNT"
+    exit 1
+  fi
+
   if ! _protected_paths_conf_secrets_dir_mount "$_UP_CAGE_CONF" "$_up_mount_rows"; then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Cage config ${_UP_CAGE_CONF} mounts the secrets directory (see stderr)" "SECRETS_DIR_INSIDE_MOUNT"
     exit 1
@@ -3579,6 +3631,8 @@ _up_preflight_config() {
   # The covers this produces are appended to the create argv; a refusal here
   # exits non-zero with nothing spawned.
   local _covers_out
+  # Global: the covers for the mounts rc generates itself use the same file.
+  _PP_COVER_KEY="${_conf_name}.$(printf '%s' "$path" | cksum | cut -d' ' -f1)"
   if ! _covers_out=$(_protected_paths_enforce "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_repo_class"); then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Protected-paths check refused the cage config ${_UP_CAGE_CONF}" "PROTECTED_PATH_REFUSED"
     exit 1
@@ -3946,6 +4000,18 @@ _up_resolve_cage() {
       name_disambiguated=true
       log "Warning: container '$( container_name "$path" )' exists for different path. Using: $name"
       _up_read_state "$name" "$path"
+      # The suffix is four digits, so two paths can share it (rip-cage-p4ss.11).
+      # A longer one would rename existing cages and orphan their state, so
+      # refuse instead when the suffixed name is a third project's cage.
+      if [[ "$_inspect_exit" -eq 0 ]]; then
+        existing_path=$(_msb_label "$name" "rc.source.path") || _up_refuse_unreadable_state "$name" "$path"
+        if [[ -n "$existing_path" && "$existing_path" != "$path" ]]; then
+          local _taken="rc gives ${path} the cage name '${name}', because another project has the shorter one, but that name already belongs to the cage of ${existing_path}. Nothing was created or changed. Rename or move one of the two project folders, or remove the other cage with: rc destroy ${name}"
+          [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_taken" "CAGE_NAME_TAKEN"
+          echo "Error: ${_taken}" >&2
+          exit 1
+        fi
+      fi
     fi
   fi
 

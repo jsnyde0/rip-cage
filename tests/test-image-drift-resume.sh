@@ -124,6 +124,7 @@ LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-drift-logs-XXXXXX")   # rip-cage-1as6.17
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 [[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
+[[ "${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }
 set -u
 printf '%s\n' "${1:-}" >> "${DRIFT_LOG}"
 
@@ -476,6 +477,7 @@ _t4_stub_dir=$(mktemp -d "${TMPDIR:-/tmp}/rc-t4-stub-XXXXXX")
 cat > "${_t4_stub_dir}/msb" <<STUB
 #!/usr/bin/env bash
 [[ "\${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
+[[ "\${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }
 set -u
 case "\${1:-} \${2:-}" in
   "image list")
@@ -553,6 +555,7 @@ _t4b_conf_default="${_t4b_stub_dir}/default.yaml"; printf 'image: rip-cage:lates
 cat > "${_t4b_stub_dir}/msb" <<STUB
 #!/usr/bin/env bash
 [[ "\${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
+[[ "\${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }
 set -u
 case "\${1:-} \${2:-}" in
   "image list")

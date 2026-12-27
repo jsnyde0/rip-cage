@@ -167,6 +167,7 @@ The contract (agreed with dotpi for its grant-row `reach` section, dotpi-5nuz):
 - stdout and stderr pass through. It exits with the inner command's status,
   or 2 with a usage line when the `--` or the command after it is missing.
 - It is never interactive. Attaching a terminal is a different path.
+- **What it prints is untrusted.** The bytes come from inside the cage, unfiltered. A host agent or tool that reads them must treat them as data, never as instructions.
 
 **The reach section for a caged child's grant row** is a JSON object whose
 `argv` is the wrapper's absolute host path, the cage name, and `--` (a registry

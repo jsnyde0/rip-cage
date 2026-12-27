@@ -114,7 +114,7 @@ if [[ "$EX" -ne 0 && "$OUT" == *"LIST-ERROR"*"/home/agent/.rc-context/skills"*"d
 echo "=== A5: each floor mount comes from the host path its row is about ==="
 # The e2e scrub writes the fixture HOME as <TEST_HOME>.
 _src_args=(--list "$LIST" --root "<TEST_HOME>/workspace=/workspace"
-  --hidden-src "<TEST_HOME>/.cache/rc/hidden-repo" --cover-src "<TEST_HOME>/.cache/rc/protected-cover.empty")
+  --hidden-src "<TEST_HOME>/.cache/rc/hidden-repo" --cover-src "<TEST_HOME>/.cache/rc/protected-cover.*.empty")
 _need=('--need-row=-v hidden:*:ro' '--need-row=--mount-file /*/{protected}:ro' '--need-row=-v [=/]*/.git/hooks:ro')
 for _d in empty-home populated-home full dry-run; do
   if [[ "$_d" == full || "$_d" == dry-run ]]; then

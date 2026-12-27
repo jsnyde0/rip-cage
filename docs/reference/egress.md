@@ -31,6 +31,32 @@ Measured on 0.7.3:
 
 `rc up` warns, naming the line, when a config binds no secret and does not set `strict`. msb accepts the key from 0.6.18 on; older msb refuses a config that carries it.
 
+### Rules that open more than one host
+
+`"<hostname>:tcp:443"` is the only rule shape with every check on it: msb answers DNS for that name alone, intercepts the TLS session while a secret is bound, and compares the request's real host with the rule. `rc up` names each entry that has less. It warns and never refuses, because each shape has a real use.
+
+| Rule | What it gives up |
+|---|---|
+| An IP or CIDR (`149.154.160.0/20:tcp:443`) | No DNS check and no request-host check. |
+| Any port but 443, or no port (`example.org:tcp:80`, `example.org`) | No TLS interception, so no request-host check. On port 80 the traffic is also plain text. |
+| A suffix (`*.example.org:tcp:443`) | Every name under it. A lookup of `<data>.example.org` reaches that domain's own DNS server, so names can carry data out. |
+| A group (`private`, `host`, `public`) or `host.microsandbox.internal` | Your LAN, or services on this machine. |
+| `strict: false` while a secret is bound | The request-host check, for every rule. With no secret bound it is the right line, and `rc up` stays quiet. |
+
+Measured on msb 0.8.5 (2026-12-27) in a scratch cage with four hostname rules on port 443, aimed at this host's own addresses, with a listener running and a second cage that allowed `private` and `host` as the control:
+
+| Target | Default-deny cage | Control cage |
+|---|---|---|
+| The host's LAN address | refused, under 1 ms | connected |
+| `host.microsandbox.internal` | refused, 4 ms | connected |
+| The cage's own gateway | refused, under 1 ms | timed out |
+| `169.254.169.254` (cloud metadata) | msb answers 403 `network_policy_denied` | the same 403 |
+| Another running cage | refused, under 1 ms | timed out, though that cage's listener answered locally |
+| An allowed address under another name (`curl --resolve evil.example:443:<pypi address>`) | 403 | not run |
+| An allowed name with a false `Host` header | connection cut | not run |
+
+A denied name never reached the upstream resolver: a logging DNS server saw only allowed names, while msb logged the denied ones.
+
 **The config's `allow` list is the only source.** The tools manifest used to union its own egress declarations into this set; that union is gone with the manifest ([ADR-031](../decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D4), so what an operator reads in the config is exactly what msb enforces. The curated defaults every coding agent needs ship in the config template rather than being merged in behind your back.
 
 `rc` never emits `--net-default`. That flag **replaces** the allow list a `--conf` file carries, which is how every cage once briefly ended up reaching nothing.

@@ -127,6 +127,7 @@ chmod +x "${STUB_DIR}/docker"
 cat > "${STUB_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 [[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
+[[ "${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }
 set -u
 case "${1:-}" in
   image)
@@ -140,6 +141,11 @@ case "${1:-}" in
     _name="${2:-}"
     if [[ "$_name" == "${CN_EXISTING_NAME:-}" ]]; then
       printf '{"status":"Stopped","config":{"manifest_digest":"","labels":{"rc.source.path":"%s"}}}' "${CN_EXISTING_PATH:-}"
+      exit 0
+    fi
+    # A third project's cage already holds the suffixed name (T4).
+    if [[ -n "${CN_THIRD_PATH:-}" && "$_name" == "${CN_EXISTING_NAME:-}"-* ]]; then
+      printf '{"status":"Stopped","config":{"manifest_digest":"","labels":{"rc.source.path":"%s"}}}' "$CN_THIRD_PATH"
       exit 0
     fi
     exit 1
@@ -190,6 +196,27 @@ test_t1_collision_precondition() {
 # path when project B's derived name collides with an existing container
 # whose rc.source.path label belongs to project A.
 # ===========================================================================
+
+# T4 -- the suffixed name belongs to a third project: refuse, never adopt that
+# cage (rip-cage-p4ss.11). Control: the same name held by THIS project is fine.
+test_t4_suffixed_name_taken() {
+  setup_sandbox
+  local out code _third
+  for _third in /some/third/proj/foo "$WS_B"; do
+    code=0
+    out=$(PATH="${STUB_DIR}:${PATH}" HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" \
+      RC_CAGE_CONF="$(cage_conf_for "$WS_B")" CN_EXISTING_NAME="proj-foo" CN_EXISTING_PATH="$WS_A" \
+      CN_THIRD_PATH="$_third" "$RC" --output json --dry-run up "$WS_B" 2>&1) || code=$?
+    if [[ "$_third" == "$WS_B" ]]; then
+      if [[ "$out" != *CAGE_NAME_TAKEN* ]]; then pass "T4b" "a suffixed cage of this project is not refused"; else fail "T4b" "own cage refused" "$out"; fi
+    elif [[ "$code" -ne 0 && "$out" == *CAGE_NAME_TAKEN* && "$out" == *"$_third"* ]]; then
+      pass "T4a" "a suffixed name held by another project is refused, naming it"
+    else
+      fail "T4a" "suffixed name of another project was not refused" "exit=$code out=$out"
+    fi
+  done
+  teardown_sandbox
+}
 
 test_t2_disambiguation_fires() {
   setup_sandbox
@@ -282,6 +309,7 @@ test_t3_distinct_state_history_volumes() {
 echo "=== test-container-name.sh — container_name() collision-hash disambiguation regression ==="
 test_t1_collision_precondition
 test_t2_disambiguation_fires
+test_t4_suffixed_name_taken
 test_t3_distinct_state_history_volumes
 
 echo ""

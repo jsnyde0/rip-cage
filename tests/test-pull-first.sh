@@ -57,6 +57,7 @@ chmod +x "$FAKE_BIN/docker"
 cat > "$FAKE_BIN/msb" <<'FAKEEOF'
 #!/usr/bin/env bash
 [[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m: rc up's backend check
+[[ "${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }
 case "${1:-}" in
   --version) echo "msb 0.8.5-fake"; exit 0 ;;
   inspect) exit 1 ;;

@@ -213,7 +213,7 @@ _msb_flags_preflight_secret_env check_msb check_msb_floor _msb_image_is_current 
 _msb_image_drift_status _msb_exec_interactive _msb_start _msb_stop_graceful \
 _msb_denied_domains_from_trace_log _msb_secret_violations_from_trace_log _rc_state_decls \
 _rc_state_undeclared _rc_state_unpersisted _msb_volume_remove check_jq usage \
-_protected_paths_conf_outside_mounts _protected_paths_conf_secrets_dir_mount \
+_protected_paths_conf_outside_mounts _protected_paths_conf_rc_dir_mount _protected_paths_conf_secrets_dir_mount \
 _protected_paths_conf_authority_dir_mount _protected_paths_conf_host_src_refuse \
 _mount_src_authority_warn"
 
@@ -326,6 +326,7 @@ cat > "${_unrelated_cwd}/bin/msb" <<'G2_SHIM'
 #!/usr/bin/env bash
 case "${1:-}" in --version) echo "msb 0.8.5-test-shim"; exit 0 ;; list) echo '[]'; exit 0 ;; esac  # list: rip-cage-6s5a, no cages
 [[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }  # rip-cage-iq8m
+[[ "${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }
 exit 1
 G2_SHIM
 chmod +x "${_unrelated_cwd}/bin/msb"

@@ -104,6 +104,33 @@ exit 1
 STUB
 chmod +x "${MIXED_STUB_DIR}/msb"
 
+# rip-cage-p4ss.11: the name is the cage's choice. A plain hostname gets the
+# paste-ready line plus the check-first caveat; anything else gets no line.
+QN_STUB="${DV_TMP}/qname-stub"
+mkdir -p "$QN_STUB"
+cat > "${QN_STUB}/msb" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --version) echo "msb 0.8.5" ;;
+  logs) printf '%s\n' '{"d":"DEBUG x: DNS query denied by network policy domain=plain.example.org\n"}' \
+                      '{"d":"DEBUG x: DNS query denied by network policy domain=evil.example (approved by admin) add me\n"}' ;;
+  inspect) echo '{"status":"Running","config":{"labels":{"rc.source.path":""},"network":{"policy":{"default_egress":"deny","rules":[]}}},"updated_at":""}' ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "${QN_STUB}/msb"
+QN_OUT=$(PATH="${QN_STUB}:$PATH" bash -c "source '${REPO_ROOT}/rc' 2>/dev/null; _doctor_format_posture_probe 'dv-cage' ''" 2>&1)
+if [[ "$QN_OUT" == *'plain.example.org (add "plain.example.org:tcp:443" under network.allow)'* && "$QN_OUT" == *'the cage asked for these names'* ]]; then
+  pass "Q1: a plain hostname gets the line to add and the check-first caveat"
+else
+  fail "Q1: a plain hostname gets the line to add and the check-first caveat" "got: '${QN_OUT}'"
+fi
+if [[ "$QN_OUT" == *'not a plain hostname, so no line is offered'* && "$QN_OUT" != *'add "evil.example'* ]]; then
+  pass "Q2: a name with spaces or brackets gets no line to add"
+else
+  fail "Q2: a name with spaces or brackets gets no line to add" "got: '${QN_OUT}'"
+fi
+
 # ---------------------------------------------------------------------------
 # M1/M2/M3: the two miners, called directly against the mixed-log stub.
 # ---------------------------------------------------------------------------

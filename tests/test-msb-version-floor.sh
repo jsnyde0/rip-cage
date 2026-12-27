@@ -78,6 +78,25 @@ for _v in 0.8.5 0.8.10 0.9.0 1.0.0; do
   fi
 done
 
+# 4b. A version rc cannot read is refused, quoting what msb printed
+#     (rip-cage-rsh9.13). The real 0.8.5 line, `msb 0.8.5`, passes in case 4.
+for _v in "nightly" "0.9" ""; do
+  _bad_bin="${SCRATCH}/bad-bin"; mkdir -p "$_bad_bin"
+  printf '#!/usr/bin/env bash\n[[ "${1:-}" == "--version" ]] && echo "msb %s"\nexit 0\n' "$_v" > "${_bad_bin}/msb"
+  chmod +x "${_bad_bin}/msb"
+  for _fmt in human json; do
+    RC_EXIT=0; _oargs=(); [[ "$_fmt" == json ]] && _oargs=(--output json)
+    OUT=$(cd "${SCRATCH}/proj" && PATH="${_bad_bin}:${FAKE_BIN}:${PATH}" HOME="${SCRATCH}/home" XDG_CONFIG_HOME="${SCRATCH}/home/.config" \
+      "$RC" --dry-run ${_oargs[@]+"${_oargs[@]}"} up "${SCRATCH}/proj" 2>&1) || RC_EXIT=$?
+    if [[ "$RC_EXIT" -ne 0 && "$OUT" == *"printed: 'msb ${_v}"* && "$OUT" == *"0.8.5"* ]] \
+       && [[ "$_fmt" == human || "$OUT" == *MSB_VERSION_UNREADABLE* ]]; then
+      pass "msb '${_v}' (${_fmt}): rc up refuses, quoting the raw string"
+    else
+      fail "msb '${_v}' (${_fmt}): exit=${RC_EXIT} out=${OUT}"
+    fi
+  done
+done
+
 # 5. Only rc up checks the floor: rc destroy on an old msb never names it.
 _rc 0.8.3 destroy no-such-cage
 if [[ "$ERR" != *"floor"* ]]; then

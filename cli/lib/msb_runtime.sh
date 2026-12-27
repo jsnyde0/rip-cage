@@ -131,10 +131,11 @@ _msb_backend_refusal() {
 # shipped template runs strict with a secret bound, where such an msb passes
 # non-HTTP bytes and substitutes secrets into them, and a program built in
 # the cage onto a mount does not run (see RC_MSB_MIN_VERSION).
-# At or above the floor (or unparsed) it also refuses a non-local msb backend
+# At or above the floor it also refuses a non-local msb backend
 # (_check_msb_backend_local).
-# One `msb update` clears it. A version string rc cannot parse warns
-# and proceeds — an unfamiliar format is not evidence of an old msb. Only
+# One `msb update` clears it. A version string rc cannot parse is refused too
+# (rip-cage-rsh9.13, ruled 2026-12-27): the floor guards a secret leak, so a
+# floor rc cannot check is not met. The refusal quotes what msb printed. Only
 # `rc up` checks the floor: destroy, test and doctor stay usable on any msb.
 check_msb_floor() {
   local _verdict _ver
@@ -143,9 +144,14 @@ check_msb_floor() {
   case "$_verdict" in
     ok\ *) _check_msb_backend_local; return 0 ;;
     unknown)
-      echo "Warning: could not read an msb version from 'msb --version'; rip-cage needs msb >= ${RC_MSB_MIN_VERSION} (${RC_MSB_FLOOR_ISSUE})." >&2
-      _check_msb_backend_local
-      return 0
+      local _raw _umsg
+      _raw=$(_rc_sanitize "${_RC_MSB_VERSION_RAW:-}")
+      _umsg="could not read an x.y.z version from 'msb --version', which printed: '${_raw:0:200}'. rip-cage needs msb ${RC_MSB_MIN_VERSION} or newer, because an older msb can leak a bound secret (${RC_MSB_FLOOR_ISSUE}), and it refuses when it cannot tell. Reinstall or update msb ('msb update')."
+      if [[ "${OUTPUT_FORMAT:-human}" == "json" ]]; then
+        json_error "$_umsg" "MSB_VERSION_UNREADABLE"
+      fi
+      echo "Error: $_umsg" >&2
+      exit 1
       ;;
   esac
   local _msg="msb ${_ver} is below rip-cage's floor ${RC_MSB_MIN_VERSION}: below 0.8.4, inside an intercepted TLS connection it forwards non-HTTP bytes to an allowed host and substitutes bound secrets into them (superradcompany/microsandbox#2186), the exact shape the shipped config template runs (strict on, a secret bound); below 0.8.5, a program built in the cage onto a mount fails with Permission denied (#2121). Upgrade with 'msb update' (it restarts running cages)."

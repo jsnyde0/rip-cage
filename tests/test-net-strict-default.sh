@@ -50,7 +50,7 @@ FAKEEOF
 done
 # rip-cage-iq8m: the fake msb answers rc up's backend check (msb context .kind = local).
 # shellcheck disable=SC2016  # single-quoted on purpose: the fake expands it at call time
-{ head -n 1 "${BIN}/msb"; echo '[[ "${1:-}" == "context" ]] && { echo '"'"'{"kind":"local","source":"default"}'"'"'; exit 0; }'; tail -n +2 "${BIN}/msb"; } > "${BIN}/msb.new" && mv "${BIN}/msb.new" "${BIN}/msb" && chmod +x "${BIN}/msb"
+{ head -n 1 "${BIN}/msb"; echo '[[ "${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }'; echo '[[ "${1:-}" == "context" ]] && { echo '"'"'{"kind":"local","source":"default"}'"'"'; exit 0; }'; tail -n +2 "${BIN}/msb"; } > "${BIN}/msb.new" && mv "${BIN}/msb.new" "${BIN}/msb" && chmod +x "${BIN}/msb"
 
 H="${T}/home"
 WS="${T}/ws"
@@ -140,6 +140,39 @@ for _case in "c:false" "d:true"; do
   if grep -qF "$WARN" <<<"$OUT"; then fail "(${_k}) strict warning fired although strict is set"; else pass "(${_k}) no strict warning when strict is set"; fi
   _no_side_effects "(${_k})"
 done
+
+echo ""
+echo "=== (e) weak allow rules are named, never refused (rip-cage-p4ss.9) ==="
+WEAK='opens more than a plain'
+_dry_run "$CONF_A"
+if grep -qF "$WEAK" <<<"$OUT"; then fail "(e) the shipped template trips the weak-rule warning: $(grep -A4 -F "$WEAK" <<<"$OUT")"; else pass "(e) no weak-rule warning on the template"; fi
+# RULE|words the warning must give for it
+for _case in \
+  '149.154.160.0/20:tcp:443|an address' \
+  '1.1.1.1:tcp:443|an address' \
+  'fd00::/8:tcp:443|an address' \
+  'example.org:tcp:80|not tcp:443' \
+  'example.org|not tcp:443' \
+  'example.org:udp:443|not tcp:443' \
+  '*.example.org:tcp:443|every name under this suffix' \
+  'private:tcp:443|a whole group' \
+  'host|a whole group' \
+  'host.microsandbox.internal:tcp:443|reaches services on this host' \
+  '149.154.160.0/20:tcp:80|an address, so no DNS or request-host check applies; not tcp:443'; do
+  _rule="${_case%%|*}"; _words="${_case#*|}"
+  RULE="$_rule" yq '.network.allow += [strenv(RULE)]' "$CONF_A" > "${T}/e.yaml"
+  _dry_run "${T}/e.yaml"
+  if [[ $RCODE -eq 0 ]] && grep -qF "         ${_rule}: ${_words}" <<<"$OUT"; then
+    pass "(e) ${_rule}: warned, not refused"
+  else
+    fail "(e) ${_rule}: exit ${RCODE}, wanted '${_words}': $(grep -A3 -F "$WEAK" <<<"$OUT")"
+  fi
+done
+yq '.network.strict = false' "$CONF_A" > "${T}/f.yaml"
+_dry_run "${T}/f.yaml"
+if [[ $RCODE -eq 0 ]] && grep -qF 'strict: false: msb does not check' <<<"$OUT"; then pass "(f) strict: false with a secret bound: warned, not refused"; else fail "(f) strict: false with a secret bound: exit ${RCODE}"; fi
+_dry_run "${T}/c.yaml"
+if [[ $RCODE -eq 0 ]] && ! grep -qF "$WEAK" <<<"$OUT"; then pass "(f) strict: false with no secret, the line rc prescribes: quiet"; else fail "(f) strict: false with no secret warned or failed (exit ${RCODE})"; fi
 
 echo ""
 if [[ $FAILURES -eq 0 ]]; then echo "=== all passed ==="; exit 0; fi

@@ -28,9 +28,10 @@ set -uo pipefail
 #   K0  control: the same links with the tree not mounted           -> exit 0
 #   C   control: every list sits outside every mount                  -> exit 0
 #
-# Not covered here (blocked on a design call, see rip-cage-rsh9.8): the SHIPPED
-# list and rc's own install dir ($SCRIPT_DIR) against a config that mounts the
-# rip-cage checkout -- the dogfooding setup.
+#   R   write access to the folder rc runs from: the folder, its parent, a
+#       folder inside it, a symlink to it (rip-cage-rsh9.8, ruled 2026-12-27)
+#                                                 -> refused, naming the clone fix
+#   R0  control: that folder read-only, and a second clone writable -> exit 0
 #
 # Every `rc up` is --dry-run behind fake docker + msb PATH shims under a temp
 # HOME and XDG_CONFIG_HOME.
@@ -59,7 +60,7 @@ for _tool in docker msb; do
 done
 # rip-cage-iq8m: the fake msb answers rc up's backend check (msb context .kind = local).
 # shellcheck disable=SC2016  # single-quoted on purpose: the fake expands it at call time
-{ head -n 1 "${BIN}/msb"; echo '[[ "${1:-}" == "context" ]] && { echo '"'"'{"kind":"local","source":"default"}'"'"'; exit 0; }'; tail -n +2 "${BIN}/msb"; } > "${BIN}/msb.new" && mv "${BIN}/msb.new" "${BIN}/msb" && chmod +x "${BIN}/msb"
+{ head -n 1 "${BIN}/msb"; echo '[[ "${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }'; echo '[[ "${1:-}" == "context" ]] && { echo '"'"'{"kind":"local","source":"default"}'"'"'; exit 0; }'; tail -n +2 "${BIN}/msb"; } > "${BIN}/msb.new" && mv "${BIN}/msb.new" "${BIN}/msb" && chmod +x "${BIN}/msb"
 
 H="${T}/home"
 mkdir -p "$H/.config/rip-cage" "$H/ws" "$T/lists" "$T/proj" "$T/cfg" "$T/other"
@@ -238,6 +239,31 @@ done
 echo "=== K0: the same links, with their tree not mounted ==="
 _dry_run "$T/ktree/dir/free.yaml" RC_PROTECTED_PATHS="$T/ktree/pp" RC_PROJECTION_ROWS="$T/ktree/pr" RC_AGENT_CONFIG_PATHS="$T/ktree/dir/acp"
 if [[ $RCODE -eq 0 ]] && ! grep -q '^Error:' <<<"$OUT"; then pass "K0 exits 0 with no Error line"; else fail "K0 wrongly refused (exit ${RCODE}): $(grep -m2 '^Error' <<<"$OUT")"; fi
+
+echo "=== R: write access to the folder rc runs from ==="
+# A copy of rc in its own folder, so its parent holds nothing else.
+for _d in "$T/instparent/rip-cage" "$T/clone"; do
+  mkdir -p "$_d"
+  cp -R "${REPO_ROOT}/rc" "${REPO_ROOT}/cli" "${REPO_ROOT}/share" "${REPO_ROOT}/cage" "${REPO_ROOT}/VERSION" "$_d/"
+done
+ln -s "$T/instparent/rip-cage" "$T/other/rc-link"
+_rc_save="$RC"; RC="$T/instparent/rip-cage/rc"
+for _r in instparent/rip-cage instparent instparent/rip-cage/share other/rc-link; do
+  _write_conf "$T/cfg/r.yaml" "$T/$_r:/src"
+  _dry_run "$T/cfg/r.yaml"
+  if [[ $RCODE -ne 0 ]] && grep -q '^Error:.*the folder this rc runs from.*second clone' <<<"$OUT"; then
+    pass "R ($_r) refused (exit ${RCODE}), naming the second-clone fix"
+  else
+    fail "R ($_r) not refused (exit ${RCODE}): $(tail -2 <<<"$OUT")"
+  fi
+done
+echo "=== R0: the same folder read-only, and a second clone writable ==="
+for _r in "instparent/rip-cage:/src:ro" "clone:/src"; do
+  _write_conf "$T/cfg/r.yaml" "$T/$_r"
+  _dry_run "$T/cfg/r.yaml"
+  if [[ $RCODE -eq 0 ]] && ! grep -q '^Error:' <<<"$OUT"; then pass "R0 ($_r) exits 0"; else fail "R0 ($_r) wrongly refused (exit ${RCODE}): $(grep -m2 '^Error' <<<"$OUT")"; fi
+done
+RC="$_rc_save"
 
 echo "=== C: list outside every mount ==="
 _write_conf "$T/cfg/c2.yaml" "$T/other:/other"

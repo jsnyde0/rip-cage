@@ -69,8 +69,12 @@ and prints, per denied host, the exact line to add and the config file to add
 it to:
 
 ```
-<host> (add "<host>:tcp:443" under network.allow)  [config: ~/.config/rip-cage/projects/<cage>.yaml — then: rc up --replace]
+<host> (add "<host>:tcp:443" under network.allow)  [the cage asked for these names: check you know a host before you add it]  [config: ~/.config/rip-cage/projects/<cage>.yaml — then: rc up --replace]
 ```
+
+Any process in the cage can look up any name, so the list is a request, not
+advice. Add a host only if you know what it is and why the work needs it. A name
+that is not a plain hostname is shown with no line to add.
 
 Reading the raw log yourself is the same information one step earlier:
 

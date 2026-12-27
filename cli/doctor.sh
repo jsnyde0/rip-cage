@@ -72,7 +72,8 @@ _doctor_host() {
         _msb_version_status="FAIL — ${_msb_version} is below the floor ${RC_MSB_MIN_VERSION}; rc up refuses (${RC_MSB_FLOOR_ISSUE})"
         ;;
       *)
-        _msb_version_status="WARNING — could not read a version from 'msb --version' (floor ${RC_MSB_MIN_VERSION})"
+        _msb_floor_bad=1
+        _msb_version_status="FAIL — could not read a version from 'msb --version' (floor ${RC_MSB_MIN_VERSION}); rc up refuses"
         ;;
     esac
   fi
@@ -524,14 +525,24 @@ _doctor_format_posture_probe() {
     # at. With one unmerged config file there is no other layer to be
     # surprised by: the cage config's own `network.allow` list is the whole
     # answer, so the hint is the exact line to paste into it.
+    #
+    # THE NAME IS THE CAGE'S CHOICE (rip-cage-p4ss.11): any process in the cage
+    # can look up any name, so a paste-ready line is offered only for a plain
+    # hostname, and the summary says who asked. Anything else is shown
+    # sanitized, with no line.
     local _cage_conf
     _cage_conf=$(_msb_label "$name" "rc.cage-conf" 2>/dev/null || true)
     local _d _parts=()
     while IFS= read -r _d; do
       [[ -z "$_d" ]] && continue
-      _parts+=("${_d} (add \"${_d}:tcp:443\" under network.allow)")
+      if [[ -z "$(printf '%s' "$_d" | LC_ALL=C tr -d 'A-Za-z0-9.-')" ]]; then
+        _parts+=("${_d} (add \"${_d}:tcp:443\" under network.allow)")
+      else
+        _parts+=("$(_rc_sanitize "$_d") (not a plain hostname, so no line is offered)")
+      fi
     done <<<"$denied"
     local IFS_SAVE="$IFS"; IFS=','; denied_summary="${_parts[*]}"; IFS="$IFS_SAVE"
+    denied_summary="${denied_summary}  [the cage asked for these names: check you know a host before you add it]"
     if [[ -n "$_cage_conf" ]]; then
       denied_summary="${denied_summary}  [config: ${_cage_conf} — then: rc up --replace]"
     fi

@@ -545,7 +545,8 @@ def check_sources(matcher, rows, args):
             want = [near[0] + guest[len(near[1]):]] if near else []
         else:
             want = [args.cover_src if flag == "--mount-file" else args.hidden_src]
-        if src not in want:
+        # One cover file per cage (rip-cage-rsh9.13): --cover-src may hold a `*`.
+        if not any(src == w or (w == args.cover_src and w and fnmatch.fnmatchcase(src, w)) for w in want):
             bad += 1
             print(f"FLOOR-SOURCE {token}: a floor row's mount comes from {src}, want {' or '.join(map(str, want)) or 'a path under a known root'}")
     need = args.need_row + [r["token"] for r in rows if args.need_git_rows and r["kind"] == "floor"

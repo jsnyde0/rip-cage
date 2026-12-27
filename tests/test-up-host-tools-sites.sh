@@ -179,11 +179,12 @@ if [[ -n "$CREATE" && "$(count_word "$CREATE" "--vsock")" == 0 && "$CREATE" == *
 echo "=== B: presence converge on a stopped cage ==="
 sha_of() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
 # mk_inspect STATUS HOST_TOOLS_LABEL(present|absent|none) [MOUNT...] -> $T/inspect.json
+# MK_PATH: the project the cage belongs to (default $T/ws).
 mk_inspect() {
   local _status="$1" _ht="$2"; shift 2
   local _mounts_json
   _mounts_json=$(printf '%s\n' "$@" | jq -R 'select(length > 0) | {host: .}' | jq -s '.')
-  jq -n --arg st "$_status" --arg ht "$_ht" --arg dg "$DIGEST" --arg path "$T/ws" --arg sha "$(sha_of "$T/conf/a.yaml")" --argjson mounts "$_mounts_json" '
+  jq -n --arg st "$_status" --arg ht "$_ht" --arg dg "$DIGEST" --arg path "${MK_PATH:-$T/ws}" --arg sha "$(sha_of "$T/conf/a.yaml")" --argjson mounts "$_mounts_json" '
     {status: $st, config: {manifest_digest: $dg, labels: ({"rc.source.path": $path, "rc.cage-conf-sha": $sha, "rc.session.multiplexer": "none"}
         + (if $ht == "none" then {} else {"rc.host-tools": $ht} end)), mounts: $mounts}}' > "$T/inspect.json"
 }
@@ -237,7 +238,8 @@ if [[ "$EX" -eq 0 ]] && has_call "start" && ! has_call "remove"; then pass "B2: 
 # ============================================================================
 echo "=== C: site 2 (the final create argv) ==="
 unset FAKE_MSB_INSPECT_FILE FAKE_MSB_IMAGE_LIST_FILE
-COVER_SRC="${HOME}/.cache/rc/protected-cover.empty"
+# One cover file per cage, keyed on the config name and the project path.
+COVER_SRC="${HOME}/.cache/rc/protected-cover.${NAME}.$(printf '%s' "$T/ws" | cksum | cut -d' ' -f1).empty"
 site2_both() { # LABEL [VAR=val ...] -- UP_ARGS... :: NEEDLE...
   local _label="$1"; shift
   local -a _envs=() _args=() _needles=()
@@ -288,7 +290,7 @@ site2_both "C4: RC_PYTHON3 under a computed mount source" "RC_PYTHON3=$T/rd/.bea
 
 # converge + a site-2-only refusal: the old cage is gone and the text says so
 mk_decl "$T/conf/r.tools.yaml"
-mk_inspect Stopped absent
+MK_PATH="$T/ws2" mk_inspect Stopped absent
 export FAKE_MSB_INSPECT_FILE="$T/inspect.json" FAKE_MSB_IMAGE_LIST_FILE="$T/images.json"
 run_up "RC_PYTHON3=$T/rd/.beads/py" -- up --conf "$T/conf/r.yaml" "$T/ws2"
 assert_refused "C9: converge then site-2 refusal says the previous cage was removed and not recreated" "create" "Error:" "python3" "removed and not recreated" "named volumes are intact"
@@ -296,7 +298,7 @@ if has_call "remove"; then pass "C9: the converge did remove the old cage (fake 
 # ...the same for a LOADER defect found only against a computed mount: the
 # loader's Error: stays the only one, plus the plain state line
 mk_decl "$T/conf/r.tools.yaml" "$T/rd/.beads/x"
-mk_inspect Stopped absent
+MK_PATH="$T/ws2" mk_inspect Stopped absent
 run_up -- up --conf "$T/conf/r.yaml" "$T/ws2"
 assert_refused "C9b: converge then a site-2 LOADER refusal prints the plain state line" "create" "Error:" "host-tool declaration" "inside mount source $T/rd/.beads" "rc up: the cage was not created — the previous cage was removed and not recreated" "named volumes are intact"
 unset FAKE_MSB_INSPECT_FILE FAKE_MSB_IMAGE_LIST_FILE

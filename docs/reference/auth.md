@@ -35,6 +35,8 @@ rip-cage needs **msb 0.8.5 or newer**. Before 0.8.5 (from 0.7.16), a program bui
 
 The 0.7.8 floor before it came from the template's header scoping. The shipped template scopes CCTOK to the `Authorization` header with `substitution.header_fields`, a key msb ships from 0.7.8 ([superradcompany/microsandbox#1639](https://github.com/superradcompany/microsandbox/pull/1639)); an older msb refuses that config or substitutes into every header, where a host that echoes a header hands the real token back ([secret-posture.md](secret-posture.md#the-header-echo-leak), rip-cage-2a7t). The earlier floor, 0.7.4, came from msb 0.7.3: on it the `--secret` substitution drops any TLS request whose body contains a `%` — the guest sees `unexpected eof` and claude reports `API Error: Connection dropped (ECONNRESET)` — and claude's real requests always carry one, so a CCTOK-bound cage cannot make a single model call ([superradcompany/microsandbox#1664](https://github.com/superradcompany/microsandbox/issues/1664), fixed in 0.7.4). `rc up` refuses an older msb and names the upgrade, `msb update`, which restarts running cages. `rc doctor --host` shows the installed version against the floor. The floor is one constant, `RC_MSB_MIN_VERSION` in `cli/lib/msb_runtime.sh`.
 
+`rc up` also refuses when it cannot read a version out of `msb --version` (`MSB_VERSION_UNREADABLE`), and quotes what msb printed. The floor guards a secret leak, so a version rc cannot check does not pass.
+
 ### The token, and where it lives
 
 The shipped default is the **long-lived** token from `claude setup-token`: saved once, nothing to refresh, so it suits an unattended cage. The steps below set it up. A regular `/login` token also works, for about 8 hours at a time ([below](#a-regular-login-token)).

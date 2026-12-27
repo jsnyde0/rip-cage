@@ -822,8 +822,9 @@ _protected_paths_conf_outside_mounts() {
   # The protected-paths list is the fourth composition input: the file this run
   # resolved must lie outside every mount too, or a cage that mounts its
   # directory (or the file) edits the line that protects a credential. A list
-  # that resolves under rc's own install directory is the shipped default and
-  # is judged separately (rip-cage-rsh9.8, the $SCRIPT_DIR question); an
+  # that resolves under rc's own install directory is the shipped default: a
+  # writable mount that reaches it is refused by
+  # _protected_paths_conf_rc_dir_mount, a read-only one is allowed. An
   # unresolvable list is _protected_paths_enforce's refusal, not this one's.
   #
   # The projection-rows list (rip-cage-3egg) and the agent-config-paths list
@@ -845,7 +846,7 @@ _protected_paths_conf_outside_mounts() {
     _l="$("${_fn}" 2>/dev/null)" || continue
     [[ -n "${_l}" ]] || continue
     _protected_paths_walk_path "${_l}" >/dev/null || continue
-    # Links on the way to rc's own install are the $SCRIPT_DIR question above.
+    # Links on the way to rc's own install: the rc-folder check covers them.
     [[ -n "${SCRIPT_DIR:-}" && "${_l}" == "${SCRIPT_DIR}"/* ]] && _PP_LINKS=()
     # One entry per location an edit could reach: each link, then the file.
     for _lr in ${_PP_LINKS[@]+"${_PP_LINKS[@]}"} "${_PP_RES}"; do
@@ -879,6 +880,41 @@ _protected_paths_conf_outside_mounts() {
         return 1
       fi
     done
+  done <<< "${_mounts}"
+  return 0
+}
+
+# --------------------------------------------------------------------------
+# _protected_paths_conf_rc_dir_mount CONF_FILE [ROWS]
+#
+# Refuse (non-zero, reason on stderr) when CONF_FILE mounts, with write access,
+# a place that equals, contains, or lies inside the folder rc runs from
+# ($SCRIPT_DIR), by full realpath (ADR-031 D5(a); rip-cage-rsh9.8, ruled
+# 2026-12-27). That folder holds rc, the shipped lists and the base Dockerfile:
+# an agent that can write there edits what the host runs on its next rc call.
+# A read-only mount of it stays allowed. Own JSON error code
+# (RC_DIR_INSIDE_MOUNT, cli/up.sh). An unresolvable SCRIPT_DIR refuses: the
+# check cannot be made.
+# --------------------------------------------------------------------------
+_protected_paths_conf_rc_dir_mount() {
+  local _conf="$1" _sd="" _mounts _host _guest _mode _real
+  _mounts="$(_protected_paths_conf_rows "$@")" || return 1
+  [[ -z "${_mounts}" ]] && return 0
+  if [[ -n "${SCRIPT_DIR:-}" ]]; then
+    _sd="$(_protected_paths_walk_path "${SCRIPT_DIR}")" || _sd=""
+  fi
+  if [[ -z "${_sd}" ]]; then
+    echo "Error: rc could not resolve the folder it runs from (${SCRIPT_DIR:-unset}), so it cannot tell whether ${_conf} gives the cage write access to it. Refusing to launch before any msb call (ADR-031 D5(a))." >&2
+    return 1
+  fi
+  while IFS=$'\t' read -r _host _guest _mode; do
+    [[ -z "${_host}" || "${_mode}" == "ro" ]] && continue
+    # On a dangling link the walker still prints its best lexical resolution.
+    _real="$(_protected_paths_walk_path "${_host}")" || true
+    if [[ "${_real}" == "/" || "${_real}" == "${_sd}" || "${_real}" == "${_sd}"/* || "${_sd}" == "${_real}"/* ]]; then
+      echo "Error: the cage config ${_conf} mounts ${_host} with write access, and that is, contains, or lies inside ${_sd}, the folder this rc runs from. Refusing to launch before any msb call: an agent inside the cage could edit the code and the lists the host runs on its next rc call (ADR-031 D5(a)). To work on rip-cage in a cage, mount a second clone of it (git clone ${_sd} <another folder>) and keep running rc from ${_sd}. If the cage only needs to read it, add :ro to that mount line." >&2
+      return 1
+    fi
   done <<< "${_mounts}"
   return 0
 }
@@ -1156,12 +1192,22 @@ _mount_src_authority_warn() {
 # _protected_paths_breadcrumb
 #
 # Echo the path of the rc-owned empty file used as a read-only cover over a
-# protected FILE. One shared breadcrumb serves every cover: it carries no
-# content by definition, so there is nothing to keep apart.
+# protected FILE. One file per cage (rip-cage-rsh9.13): rc up sets _PP_COVER_KEY
+# from the project path, so a cage that ever got write access to its own cover
+# source could not put content in front of another cage's credentials. A file
+# that is no longer empty is replaced, never reused. Without a key (a direct
+# call) the name is the plain protected-cover.empty. The files are zero bytes,
+# one per project path, and rc destroy leaves them.
 # --------------------------------------------------------------------------
 _protected_paths_breadcrumb() {
   local _dir="${HOME}/.cache/rc"
-  local _file="${_dir}/protected-cover.empty"
+  local _file="${_dir}/protected-cover${_PP_COVER_KEY:+.${_PP_COVER_KEY}}.empty"
+  if [[ -s "${_file}" || -L "${_file}" ]]; then
+    rm -f "${_file}" || {
+      echo "Error: the protected-path cover ${_file} is not an empty file and could not be replaced." >&2
+      return 1
+    }
+  fi
   if [[ ! -f "${_file}" ]]; then
     mkdir -p "${_dir}" || {
       echo "Error: could not create ${_dir} for the protected-path cover breadcrumb." >&2
