@@ -143,6 +143,13 @@ agent can no longer drop its own pi extensions into
 should stay on the open default; reach for the locked variant only when that
 tradeoff is acceptable for your threat model.
 
+**Accepted residual (`pi-real`)**: the guard loads only when pi starts through its launch line.
+The agent can run `/usr/local/lib/rip-cage/bin/pi-real` directly, or pi's `dist/cli.js` under
+`node`, and get a nested pi with no guard. `pi-real` stays executable by the agent on purpose: the
+launch wrapper runs as the agent, so any privileged step it could use to reach `pi-real` is one the
+agent can call too, and the `node` route would stay open anyway. The guard is a speed bump; the
+mount layer and the microVM boundary are what hold (rip-cage-rsh9.12).
+
 ## Claude Code wiring
 
 Claude Code reaches the guard through a different mechanism — a `PreToolUse`
@@ -154,7 +161,8 @@ installs it, so composing DCG alone guards the base image's `claude`. Composing
 [`examples/claude/`](../claude/) as well changes nothing here: its session
 wrapper runs the same binary, which reads the same managed settings. If another
 recipe also ships a `managed-settings.json`, the later `COPY` wins — merge both
-hook lists into one file in your own Dockerfile directory.
+hook lists into one file in your own Dockerfile directory. A file that no
+longer runs `dcg-guard` refuses the boot (init hook, below).
 
 ## Composing with another pi launch extension (e.g. herdr)
 
@@ -167,12 +175,14 @@ example of hand-combining two `-e` contributions into one `launch` string.
 ## Boot-time verification (init hook `80-dcg-guard`)
 
 The snippet installs `/etc/rip-cage/init.d/80-dcg-guard`, root-owned 0555. At every boot it
-checks the `dcg` binary, the `dcg-guard` wrapper, the pinned `config.toml` (must parse), and,
+checks the `dcg` binary, the `dcg-guard` wrapper, the pinned `config.toml` (must parse), that
+`/etc/claude-code/managed-settings.json` exists, is root-owned and runs `dcg-guard` on Bash, and,
 for pi with `dcg-gate.ts` present, that the gate file and `/etc/rip-cage/pi` are root-owned,
 `pi` is the root-owned launch wrapper, and `tools[pi].launch` carries
 `-e /etc/rip-cage/pi/dcg-gate.ts`. Any failed check, unexpected error, or TERM/INT/HUP/PIPE signal exits 100
 (only SIGKILL escapes), which refuses the boot and names the hook. A healthy composition prints
-`dcg-guard wrapper verified ...` (and `pi-cage guard verified ...` with pi).
+`dcg-guard wrapper verified ...` and `Claude Code guard verified ...` (and
+`pi-cage guard verified ...` with pi).
 
 Behaviour change from the checks living in init: a stock image (no dcg recipe) has no hook, so
 two log lines are gone: `INFO: DCG binary not found at /usr/local/bin/dcg ...` and

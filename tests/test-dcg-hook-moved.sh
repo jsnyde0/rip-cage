@@ -44,11 +44,31 @@ _hits=$(grep -n -i -E 'dcg|\bpi\b|PI_CODING' "$INIT" || true)
 for m in 'dcg-guard wrapper verified' 'pi-cage guard verified' 'Hooks verified' 'DCG binary not found' '_pi_loads_gate'; do
   if grep -qF -- "$m" "$INIT"; then fail "M1 init no longer has '$m'" "still in init"; else pass "M1 init no longer has '$m'"; fi
 done
-for m in 'dcg-guard wrapper verified' 'pi-cage guard verified' '_pi_loads_gate' 'cmp -s' '-e /etc/rip-cage/pi/dcg-gate.ts'; do
+for m in 'dcg-guard wrapper verified' 'Claude Code guard verified' 'pi-cage guard verified' '_pi_loads_gate' 'cmp -s' '-e /etc/rip-cage/pi/dcg-gate.ts'; do
   grep -qF -- "$m" "$HOOK" && pass "M2 hook has '$m'" || fail "M2 hook has '$m'" "absent"
 done
 grep -qF 'Hooks verified' "$README" && grep -qF 'DCG binary not found' "$README" \
   && pass "R1 README names the two log lines that disappear on stock" || fail "R1 README" "does not name the behaviour change"
+
+# The hook's own "is Claude Code wired" jq program, taken from the hook file, over the recipe's
+# real settings and broken variants of them (rip-cage-rsh9.9). File owner and mode are the live
+# test's, D5-D7.
+WIRED_JQ=$(sed -n "s/^_cc_wired_jq='\(.*\)'\$/\1/p" "$HOOK")
+[[ -n "$WIRED_JQ" ]] && pass "W0 wiring check extracted" || fail "W0 wiring check" "no _cc_wired_jq line in the hook"
+_wired() { # WANT NAME EDIT -- EDIT is a jq edit of the shipped managed-settings.json
+  local _got
+  _got=$(jq "$3" "${REPO}/examples/dcg/managed-settings.json" | jq -r "${WIRED_JQ:-error}" 2>/dev/null)
+  if [[ "$_got" == "$1" ]]; then pass "W $2 -> $1"; else fail "W $2" "wanted $1, got '${_got}'"; fi
+}
+_wired true "shipped settings" '.'
+_wired true "another recipe's hook merged in" '.hooks.PreToolUse += [{matcher: "Write", hooks: [{type: "command", command: "/x"}]}]'
+_wired true "matcher Bash|Write" '.hooks.PreToolUse[0].matcher = "Bash|Write"'
+_wired true "no matcher, so every tool" 'del(.hooks.PreToolUse[0].matcher)'
+_wired false "matcher Write only" '.hooks.PreToolUse[0].matcher = "Write"'
+_wired false "another command" '.hooks.PreToolUse[0].hooks[0].command = "/bin/true"'
+_wired false "guard on PostToolUse only" '.hooks = {PostToolUse: .hooks.PreToolUse}'
+_wired false "disableAllHooks" '.disableAllHooks = true'
+_wired false "no hooks" '{}'
 
 # The fail-closed prologue, taken from the hook file itself (never retyped), run in front of
 # small bodies. An unbound variable inside a function must exit 100, which an ERR trap alone
@@ -60,8 +80,9 @@ trap 'rm -f "$PRO" "$PRO.run"' EXIT
 _run() { # WANT NAME BODY
   local _got=0
   { cat "$PRO"; printf '%s\n' "$3"; } > "$PRO.run"
-  # A signal ignored when bash starts cannot be trapped; CI runners start with SIGPIPE ignored.
-  env --default-signal=PIPE bash "$PRO.run" >/dev/null 2>&1 </dev/null || _got=$?
+  # A signal ignored when bash starts cannot be trapped: CI runners start with SIGPIPE ignored,
+  # and a job started with & has SIGINT ignored.
+  env --default-signal=PIPE,INT bash "$PRO.run" >/dev/null 2>&1 </dev/null || _got=$?
   if [[ "$_got" -eq "$1" ]]; then pass "P $2 -> exit $1"; else fail "P $2" "wanted $1, got $_got"; fi
 }
 # shellcheck disable=SC2016  # the body is script text for the child bash, not for this shell

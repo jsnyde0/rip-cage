@@ -28,11 +28,18 @@ The composition seams between layers were the primary target, as the bead asked.
 | 6 | `rip-cage-rsh9.6` | med | credentials x mount | The default allowlist holds open exfil channels: datadog log intake, github.com in full, registry publish. Only an attacker token in the injected text is needed. DNS-tunnel question open. |
 | 7 | `rip-cage-rsh9.7` | med | mount | Protected-paths matcher holes: exact names only, silent depth-2 truncation, final-component symlinks and case variants pass refusal. |
 | 8 | `rip-cage-rsh9.8` | med | mount | The D5(a) location rule is enforced only for the msb config, not for the list, Dockerfile or rc install. A symlinked config passes. |
-| 9 | `rip-cage-rsh9.9` | med | guards (DCG-side) | The floor probe passes with DCG absent or with pi's gate dropped from a merged launch. The headless-throttle remedy is a documented way to drop it. |
+| 9 | `rip-cage-rsh9.9` | med | guards (DCG-side) | The floor probe passes with DCG absent or with pi's gate dropped from a merged launch. The headless-throttle remedy is a documented way to drop it. **Disposition 2026-12-27:** fixed, in the dcg recipe's own boot hook (the floor names no tool, ADR-005 D12). It refuses the boot when pi's launch lacks the gate, or when Claude Code's managed settings are missing, agent-writable or do not run `dcg-guard`. An image without the recipe still boots with no guard, by design (ADR-025 D2). |
 | 10 | `rip-cage-rsh9.10` | med | guards (DCG-side) | Only the core pack is enabled and only Bash is hooked. Interpreter, variable-built and file-staged commands pass. Should be documented as a speed bump. |
 | 11 | `rip-cage-rsh9.11` | med | credentials | The placeholder works on any api.anthropic.com endpoint, not just model calls. `--on-secret-violation` is never pinned. |
-| 12 | `rip-cage-rsh9.12` | low | guards (DCG-side) | The pi gate fails open on any error, and `pi-real` is directly executable. |
+| 12 | `rip-cage-rsh9.12` | low | guards (DCG-side) | The pi gate fails open on any error, and `pi-real` is directly executable. **Disposition 2026-12-27:** gate half fixed (`8f0f25e`): any error blocks. `pi-real` stays executable by the agent, an accepted residual named in `examples/dcg/README.md`. |
 | 13 | `rip-cage-rsh9.13` | low | credentials, mount | Bundle: secret-file checks cover only CCTOK, an unknown msb version fails open, the cover breadcrumb is shared, and there is no regression check for the token in trace logs. |
+
+Filed after this review, from follow-up work:
+
+| Bead | Finding |
+|---|---|
+| `rip-cage-rsh9.15` | `rc up` reads the attach hook from the live guest's `boot.json`. **Disposition 2026-12-27:** closed, not a gap. The hook runs inside the guest, and planting it needs guest root. |
+| `rip-cage-rsh9.16` | Two regressions in the folder-handoff step would pass its tests: following a file symlink, and changing the owner by name. **Disposition 2026-12-27:** fixed (`e705997`). Each now turns a test red. |
 
 Each bead carries file:line evidence, the gap, a fix direction and its own `## Verification target`.
 

@@ -13,15 +13,18 @@
 # compiling dcg from source costs minutes and the hook only tests that the binary is
 # executable. The guard's own blocking is proven by examples/dcg/smoke.sh under `rc test`.
 #
-#   D1  healthy composition: boots, prints both "verified" lines, the hook completes; a second
+#   D1  healthy composition: boots, prints the three "verified" lines, the hook completes; a second
 #       init run (resume) is stable.
 #   D2  dcg-guard wrapper missing        -> boot refused, hook exit 100, message names the wrapper.
 #   D3  pi launch line without -e gate   -> boot refused, hook exit 100, message names tools[pi].launch.
 #   D4  malformed config.toml            -> boot refused, hook exit 100, message says malformed TOML.
+#   D5  managed-settings.json missing    -> boot refused, hook exit 100, message names the file.
+#   D6  managed-settings.json without the dcg-guard hook -> boot refused, says it does not run it.
+#   D7  managed-settings.json agent-owned -> boot refused, names the owner (D5-D7: rip-cage-rsh9.9).
 #
 # RED CONTROL. RC_DCGHOOK_OMIT_HOOK=1 leaves the 80-dcg-guard COPY out of every composition,
 # which is what an image built from the old snippet looks like (the guard files, no boot-time
-# check; the floor does not require a recipe's piece, ADR-025 D2). D1-D4 then go red: the
+# check; the floor does not require a recipe's piece, ADR-025 D2). D1-D7 then go red: the
 # healthy image prints no verified lines and the faulty ones boot. Run it once to see the suite fail.
 #
 # Tier: NEEDS_CONTAINER. Self-skips when docker or msb is absent, or when there is no base
@@ -72,12 +75,13 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # compose <slug> <fault> -- write $WORK/<slug>/ (Dockerfile + the recipe's files). <fault> is
-# one of: none, nowrap, nolaunch, badtoml.
+# one of: none, nowrap, nolaunch, badtoml, noccset, unwired, ccowner.
 compose() {
   local _slug="$1" _fault="$2" _d="${WORK}/$1" _hookcopy="" _fix=""
   mkdir -p "$_d/init.d"
   cp "$RECIPE/dcg-guard" "$RECIPE/config.toml" "$RECIPE/ripcage-testsentinel-rule.yaml" \
-     "$RECIPE/rip-cage-extra-rules.yaml" "$RECIPE/dcg-gate.ts" "$RECIPE/boot-fragment.json" "$_d/"
+     "$RECIPE/rip-cage-extra-rules.yaml" "$RECIPE/dcg-gate.ts" "$RECIPE/boot-fragment.json" \
+     "$RECIPE/managed-settings.json" "$_d/"
   cp "$RECIPE/init.d/80-dcg-guard" "$_d/init.d/"
   if [[ "${RC_DCGHOOK_OMIT_HOOK:-}" != 1 ]]; then
     _hookcopy='COPY --chmod=0555 init.d/80-dcg-guard /etc/rip-cage/init.d/80-dcg-guard'
@@ -86,6 +90,9 @@ compose() {
     nowrap)   _fix='RUN rm -f /usr/local/lib/rip-cage/bin/dcg-guard' ;;
     nolaunch) _fix='RUN jq '"'"'(.tools[] | select(.name=="pi") | .launch) = "/usr/local/lib/rip-cage/bin/pi-real"'"'"' /etc/rip-cage/boot.json > /tmp/b.json && cat /tmp/b.json > /etc/rip-cage/boot.json && rm -f /tmp/b.json' ;;
     badtoml)  _fix='RUN printf "= = not toml" > /usr/local/lib/rip-cage/dcg/config.toml' ;;
+    noccset)  _fix='RUN rm -f /etc/claude-code/managed-settings.json' ;;
+    unwired)  _fix='RUN echo "{}" > /etc/claude-code/managed-settings.json' ;;
+    ccowner)  _fix='RUN chown agent /etc/claude-code/managed-settings.json' ;;
   esac
   cat > "$_d/Dockerfile" <<DOCKER
 FROM ${BASE_TAG}
@@ -99,6 +106,9 @@ COPY rip-cage-extra-rules.yaml /usr/local/lib/rip-cage/dcg/rip-cage-extra-rules.
 RUN chown -R root:root /usr/local/lib/rip-cage/dcg && chmod 0644 /usr/local/lib/rip-cage/dcg/config.toml
 COPY dcg-gate.ts /etc/rip-cage/pi/dcg-gate.ts
 RUN chown root:root /etc/rip-cage/pi /etc/rip-cage/pi/dcg-gate.ts && chmod 0755 /etc/rip-cage/pi && chmod 0644 /etc/rip-cage/pi/dcg-gate.ts
+RUN mkdir -p /etc/claude-code && chown root:root /etc/claude-code && chmod 0755 /etc/claude-code
+COPY managed-settings.json /etc/claude-code/managed-settings.json
+RUN chown root:root /etc/claude-code/managed-settings.json && chmod 0644 /etc/claude-code/managed-settings.json
 COPY boot-fragment.json /tmp/dcg-boot.json
 RUN rc-boot-merge /tmp/dcg-boot.json && rm -f /tmp/dcg-boot.json
 ${_hookcopy}
@@ -162,10 +172,10 @@ echo "=== D1: healthy composition boots and verifies ==="
 if case_run healthy none; then
   L="${WORK}/healthy-up.log"
   if [[ "$UP_RC" -eq 0 ]] && grep -q 'dcg-guard wrapper verified' "$L" \
-     && grep -q 'pi-cage guard verified' "$L"; then
-    pass "healthy: rc up exit 0 and both verified lines printed"
+     && grep -q 'Claude Code guard verified' "$L" && grep -q 'pi-cage guard verified' "$L"; then
+    pass "healthy: rc up exit 0 and all three verified lines printed"
   else
-    fail "healthy: rc up exit ${UP_RC}; expected both verified lines"; grep -E 'ERROR|FAIL|verified|80-dcg-guard' "$L" | head -12 >&2
+    fail "healthy: rc up exit ${UP_RC}; expected all three verified lines"; grep -E 'ERROR|FAIL|verified|80-dcg-guard' "$L" | head -12 >&2
   fi
   msb exec "$LIVE_CAGE" -- /usr/local/bin/init-rip-cage.sh >"${WORK}/healthy-init2.log" 2>&1
   _r2=$?
@@ -183,6 +193,12 @@ echo "=== D3: pi launch line without -e gate ==="
 case_run nolaunch nolaunch && { expect_hook_refusal nolaunch "does not carry '-e /etc/rip-cage/pi/dcg-gate.ts'" D3; drop_cage; }
 echo "=== D4: malformed config.toml ==="
 case_run badtoml badtoml && { expect_hook_refusal badtoml 'malformed TOML' D4; drop_cage; }
+echo "=== D5: Claude Code managed-settings.json missing ==="
+case_run noccset noccset && { expect_hook_refusal noccset '/etc/claude-code/managed-settings.json not found' D5; drop_cage; }
+echo "=== D6: managed-settings.json does not run dcg-guard ==="
+case_run unwired unwired && { expect_hook_refusal unwired 'does not run /usr/local/lib/rip-cage/bin/dcg-guard' D6; drop_cage; }
+echo "=== D7: managed-settings.json owned by the agent ==="
+case_run ccowner ccowner && { expect_hook_refusal ccowner "managed-settings.json is owned by 'agent'" D7; drop_cage; }
 
 echo
 if [[ "$FAILURES" -eq 0 ]]; then echo "All dcg hook live cases passed."; exit 0; fi
