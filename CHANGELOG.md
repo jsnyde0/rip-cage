@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`rc up` and `rc auth` refuse a second path** (rip-cage-34in.13). `rc up a b` started the cage for `b` and `rc auth a b` checked only `b`, without a word about `a`. Both now stop with `UNEXPECTED_ARGUMENT` (exit 2 in text, 1 with `--output json`), before any cage is looked at.
+- **`rc doctor` no longer blames the config when it cannot get into the cage** (rip-cage-34in.14). When commands could not run in a running cage, the auth row said a variable was not set, the file-mount row said a mount was dead, and the cwd row said to recreate the cage. Every row that needs to run a command there now says `could not check: no exec into the cage`. The exit status is still 1.
 - **A resumed cage no longer kills a process that reuses an old daemon's pid** (rip-cage-pnog). `/tmp` outlives a stop, so a boot-descriptor daemon's pidfile did too, and the next init sent TERM to whatever held that pid. When that was init itself, `rc up` exited 1 and stopped the cage. A pidfile from an earlier boot is now dropped, never signalled. Rebuild with `rc build` to get it.
 - **`rc up --output json` says why any boot step failed** (rip-cage-ud0t). `init_reason` was set only when a folder handover was refused. It now carries the last refusal line of whichever step stopped the boot, such as a floor probe `FAIL` or an init hook's refusal, and that step's own messages reach stderr.
 - **The floor probe checks a loader include whose folder part is a wildcard** (rip-cage-pzsz). For `include /etc/ld.so.conf.d/*/x.conf` it now checks each matching folder and the folder they sit in, and refuses the boot when it cannot read one. Only an image that declares a user runs this check.

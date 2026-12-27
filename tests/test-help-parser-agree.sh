@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/test-help-parser-agree.sh -- rip-cage-r69f.21: what `rc --help` says and
 # what the parser does agree. H1..H8 are the bead's eight points: H1-H4 read the
-# help text (H4 also runs it), H5-H8 assert exit status plus stderr or JSON.
+# help text (H4 also runs it), H5-H9 assert exit status plus stderr or JSON.
 # Fake docker + msb (tests/_fake-runtime-lib.sh), host-only; needs jq and yq.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -165,6 +165,18 @@ for _v in test doctor; do
 done
 run doctor --host extra
 text_refusal "H8 text: doctor --host with an extra argument" 2 "unexpected argument 'extra'"
+# H9 (rip-cage-34in.13): up and auth take one path. Given two, they kept the
+# last, so the wrong project's cage started or its secrets read OK.
+mkdir -p "${T}/proj/other"
+for _v in up auth; do
+  run --output json "$_v" "${T}/proj/other" "$WS"
+  json_refusal "H9 JSON: $_v with two paths" UNEXPECTED_ARGUMENT
+  run "$_v" "${T}/proj/other" "$WS"
+  text_refusal "H9 text: $_v with two paths" 2 "rc $_v: unexpected argument '${WS}'"
+  # rc's preflight (msb --version, msb context) runs before any verb.
+  if ! grep '^msb' "$CALLS" | grep -qvE '^msb (--version|context )'; then pass "H9 $_v with two paths asks msb about no cage"
+  else fail "H9 $_v with two paths asks msb about no cage" "$(tr '\n' ';' <"$CALLS")"; fi
+done
 # A copy of rc whose tests/ holds only stubs: if the refusal is lost, the stub
 # runs and prints prose, never the real host suite.
 # reads-only-probe(run-host.sh): the name below is a stub this test writes into

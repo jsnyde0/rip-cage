@@ -199,7 +199,14 @@ cmd_auth() {
         [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc auth: unknown flag '$1'" "UNKNOWN_FLAG"
         echo "Error: rc auth: unknown flag '$1'. Usage: rc auth [--conf FILE] [PATH]" >&2
         exit 2 ;;
-      *) _path="$1"; shift ;;
+      *)
+        # Keeping only the last of two paths would print OK for the wrong project.
+        if [[ -n "$_path" ]]; then
+          [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc auth: unexpected argument '$1'" "UNEXPECTED_ARGUMENT"
+          echo "Error: rc auth: unexpected argument '$1'. It takes one path, and already has '${_path}'." >&2
+          exit 2
+        fi
+        _path="$1"; shift ;;
     esac
   done
   [[ -n "$_path" ]] || _path="."

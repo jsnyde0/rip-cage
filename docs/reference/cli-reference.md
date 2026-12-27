@@ -195,7 +195,7 @@ Top-level keys of `rc doctor <name> --output json`:
 
 The `posture` probe is where a recently-denied host surfaces: `rc doctor` mines the cage's trace log for `DNS query denied by network policy domain=<host>` and prints the exact config line to add. See [egress.md](egress.md).
 
-**Exit status** (text and JSON alike): `rc doctor <name>` exits non-zero when any probe row is `FAIL`, so a caller can branch on it; `WARN`, `INFO` and `n/a` rows exit 0. A beads probe whose exec into the cage fails reads `FAIL`, not `INFO — no beads/dolt server`.
+**Exit status** (text and JSON alike): `rc doctor <name>` exits non-zero when any probe row is `FAIL`, so a caller can branch on it; `WARN`, `INFO` and `n/a` rows exit 0. When no exec reaches a running cage, every row that needs one (`beads_server`, `auth`, `dead_mounts`, `skills_mount`, `cwd`, `workspace_resolution`, `bd_version_skew`) reads `FAIL — could not check: no exec into the cage`.
 
 ## `rc doctor --host --output json` — host fields
 

@@ -25,6 +25,9 @@ set -uo pipefail
 #   C8  (rip-cage-6cfa) whichever single inspect fails while a recreate is due
 #       (changed config, or --replace), a create always carries the cage's
 #       stored multiplexer; an attach never calls an unread one "none"
+#   C9  (rip-cage-1u2c) two readers C8 cannot tell apart from a later read: the
+#       stored-multiplexer check refuses an unread label, and an attach handed
+#       '' says the multiplexer could not be read and execs nothing
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="${SCRIPT_DIR}/.."
@@ -240,6 +243,27 @@ c8() { # LABEL STATUS CONF_SHA WANT_CREATES [UP_FLAG]
 c8 "converge" Stopped stale-hash 1
 c8 "--replace" Running "$(sha_of "$C")" 1 --replace
 c8 "attach" Running "$(sha_of "$C")" 0
+
+echo "=== C9: an unread multiplexer is refused by the check and named by the attach ==="
+c9() { # CALL... -> OUT, EX; one rc function in a sourced rc, inspects failing from C9_FROM on
+  : > "$LOG"
+  rm -f "$T/inspects"
+  # shellcheck disable=SC2016  # expanded by the inner bash
+  OUT=$(cd "$T/cwd" && INSPECT_FAIL_FROM="${C9_FROM:-1}" MSB_LIST_OUT="$LISTED" \
+    bash -c 'source "$1" >/dev/null 2>&1; OUTPUT_FORMAT=human; shift; "$@"' _ "$RC" "$@" 2>&1 </dev/null)
+  EX=$?
+}
+mk_inspect Stopped
+c9 _up_check_multiplexer_available "$C" stored "$PROJ" "$CNAME"
+if [[ "$EX" -eq 1 && "$OUT" == *"could not read the state of cage ${CNAME}"* && "$OUT" != *"already exists"* ]]; then
+  pass "C9 stored check: an unread label is refused, and the text does not doubt that the cage exists"
+else fail "C9 stored check (ex=${EX}): ${OUT}"; fi
+C9_FROM=999999 c9 _up_check_multiplexer_available "$C" stored "$PROJ" "$CNAME"
+if [[ "$EX" -eq 0 && -s "$T/inspects" ]]; then pass "C9 stored check control: a readable label passes"; else fail "C9 stored check control (ex=${EX}): ${OUT}"; fi
+c9 _up_attach_multiplexer "$CNAME" "" "$PROJ"
+if [[ "$EX" -eq 0 && "$OUT" == *"its multiplexer could not be read from msb"*"rc up ${PROJ}"* ]] && ! grep -q '^msb exec' "$LOG"; then
+  pass "C9 attach '': says it could not be read, execs nothing"
+else fail "C9 attach '' (ex=${EX}): ${OUT} | calls: $(tr '\n' ';' < "$LOG")"; fi
 
 echo
 if [[ "$FAILURES" -eq 0 ]]; then echo "All tests passed"; exit 0; fi
