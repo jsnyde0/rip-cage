@@ -11,6 +11,10 @@
 #   T2  positive control: `msb logs` returns lines (so the grep sees a log at all)
 #   T3  no fake secret value in `msb logs --source system` output
 #   T4  no fake secret value in `msb inspect` output
+#   T5  the template's pinned violation mode reached msb (rip-cage-rsh9.11)
+#   T6  the placeholder sent to an allowed but unbound host (github.com) gets
+#       msb's 403, and the log names the block under block-and-log
+#   T7  Claude Code starts and never asks for the metrics host (rip-cage-rsh9.6)
 #
 # Image: RC_IMAGE, REQUIRED to be an explicit scratch tag, never
 # rip-cage:latest. Build one: RC_IMAGE=<tag> rc build --file cage/Dockerfile
@@ -121,6 +125,28 @@ elif [[ $insp_rc -ne 0 ]] || ! grep -qF "$NAME" "$INSPECT"; then
   fail "T4 msb inspect" "exit ${insp_rc} or output does not name the cage, so absence is not proven"
 else
   pass "T4 no fake secret value in msb inspect output"
+fi
+
+va=$(jq -r '.config.network.secrets.violation_action // "absent"' "$INSPECT" 2>/dev/null)
+if [[ "$va" == "block-and-log" ]]; then pass "T5 msb runs violation_action block-and-log"; else fail "T5 violation_action" "got '${va}'"; fi
+
+# shellcheck disable=SC2016  # expanded in the guest, where it is the placeholder
+_v=$(perl -e 'alarm shift; exec @ARGV' 60 msb exec "$NAME" -- sh -c 'curl -s -m 15 -H "Authorization: Bearer $CLAUDE_CODE_OAUTH_TOKEN" https://github.com/' < /dev/null 2>&1)
+# The token is fake, so the call is refused; by then Claude Code has started and
+# sent whatever it sends at startup.
+_c=$(perl -e 'alarm shift; exec @ARGV' 90 msb exec "$NAME" -u agent -w /workspace -- claude -p hi < /dev/null 2>&1 | tail -3)
+perl -e 'alarm shift; exec @ARGV' 60 msb logs "$NAME" --source system < /dev/null > "$LOGS" 2>&1
+if [[ "$_v" == *secret_policy_denied* ]] && grep -q 'secret violation: placeholder detected .*action=block-and-log.*host=github.com' "$LOGS"; then
+  pass "T6 placeholder toward github.com blocked (secret_policy_denied) and logged"
+else
+  fail "T6 placeholder toward an unbound host" "guest saw: ${_v:0:200}; violation lines: $(grep -c 'secret violation: placeholder' "$LOGS")"
+fi
+if ! grep -qiE '401|authenticat' <<<"$_c"; then
+  fail "T7 Claude Code did not reach the API, so its startup traffic is not proven" "$_c"
+elif grep -q 'domain=[^ ]*datadoghq' "$LOGS"; then
+  fail "T7 Claude Code asked for the metrics host although DISABLE_TELEMETRY is set"
+else
+  pass "T7 Claude Code ran (fake token refused) and never asked for a datadoghq host"
 fi
 
 echo ""

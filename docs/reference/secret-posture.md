@@ -135,6 +135,16 @@ This is **prompt-injection-relevant** ([ADR-024](../decisions/ADR-024-prompt-inj
 
 ---
 
+## Use by proxy
+
+**The cage cannot read a bound credential, but it can use it.** A binding names a host, not an endpoint. Any process in the cage can send the placeholder to the allowed host and msb swaps in the real value, whatever the path. For the Claude login that means every `api.anthropic.com` endpoint the token is good for, not only model calls. msb has no per-path rule. The full fix is a proxy that exposes only the endpoints you mean ([`examples/mitmproxy/`](../../examples/mitmproxy/) is the starting point); short of that, bind a credential with the narrowest scope its provider offers.
+
+**A placeholder sent anywhere else is blocked and logged.** The template pins this with one top-level line, `secret_violation_action: block-and-log`, which covers every `secrets:` entry. It is msb's default today; the line keeps an msb upgrade from changing it. Measured on msb 0.8.5: the guest gets a 403 `secret_policy_denied`, and the log line is the one `rc doctor` reports as a `SECRET-VIOLATION`. A config written from an older template has no such line and follows msb's default; add it above `secrets:`.
+
+On msb 0.8.5 a fake token sent as `Authorization: Bearer` to four `api.anthropic.com` paths, one of them unknown, was not echoed back in any response. That is a sample, not a proof for every endpoint.
+
+---
+
 ## Capability outlives possession
 
 Non-possession changes *where the credential's bytes are visible*; it does not change *how long the upstream credential itself remains valid*. A guest that never holds the real key is still, from the bound host's perspective, wielding a fully capable credential for as long as that credential is valid upstream — msb `--secret` doesn't shorten a token's lifetime, revoke it, or scope it down.

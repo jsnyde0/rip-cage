@@ -69,6 +69,22 @@ else
   fail "(b) entries=${entries} (want >=3); unscoped: ${unscoped:-none}"
 fi
 
+# (d) the violation mode is pinned (rip-cage-rsh9.11), (e) the metrics host that
+# accepts posts under anyone's key is off the list and Claude Code is told not
+# to try it (rip-cage-rsh9.6). Whole-line matches: a commented line is no pin.
+if grep -qx 'secret_violation_action: block-and-log' "$TEMPLATE"; then
+  pass "(d) template pins secret_violation_action: block-and-log"
+else
+  fail "(d) template does not pin secret_violation_action: block-and-log"
+fi
+if grep -qE '^[^#]*datadoghq' "$TEMPLATE"; then
+  fail "(e) template allows a datadoghq host"
+elif ! grep -qx '  DISABLE_TELEMETRY: "1"' "$TEMPLATE"; then
+  fail "(e) template does not set DISABLE_TELEMETRY"
+else
+  pass "(e) no datadoghq host, and DISABLE_TELEMETRY is set"
+fi
+
 # (c) the scanner is red-capable.
 first_hf=$(grep -n 'header_fields:' "$TEMPLATE" | head -1 | cut -d: -f1)
 if [[ -n "$first_hf" ]] && [[ -n "$(sed "${first_hf}d" "$TEMPLATE" | _unscoped_entries)" ]]; then

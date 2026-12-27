@@ -38,7 +38,6 @@ to add, and adding one is not how you fix a name that will not resolve.
 |---|---|
 | `api.anthropic.com` | the agent cannot talk to the model at all — nothing else matters |
 | `mcp-proxy.anthropic.com` | MCP servers reached through the proxy fail |
-| `http-intake.logs.us5.datadoghq.com` | Claude Code's telemetry endpoint stalls |
 | `github.com`, `api.github.com` | `git` over HTTPS and `gh` both fail |
 | `objects.githubusercontent.com`, `codeload.github.com` | release assets and tarball fetches fail even though `github.com` resolves |
 | `registry.npmjs.org` | `npm install` fails |
@@ -51,6 +50,33 @@ The pattern worth internalising: **an index host and a content host are two
 different names.** PyPI, crates.io and GitHub each need both, and allowing only
 the first produces a confusing half-failure where a tool finds the package and
 then hangs or errors on the download.
+
+Claude Code's metrics host, `http-intake.logs.us5.datadoghq.com`, is left out on
+purpose: it accepts logs under anyone's API key, so injected text could post
+your code there. The template sets `DISABLE_TELEMETRY` under `env:` so Claude
+Code does not try it. A config written from an older template still carries the
+host: delete the line and add the `env:` one.
+
+---
+
+## What the shipped list still lets out
+
+A rule names a host. It cannot name a path or a method, so a host that accepts
+writes accepts them from the cage:
+
+- `github.com`, `api.github.com`: a push, a gist, an issue, a new repo.
+- `registry.npmjs.org`, `pypi.org`, `crates.io`: a published package.
+
+None of this needs a credential of yours. Injected text that carries its own
+token can send your code out this way. The hosts stay because an unattended
+agent needs them. A recipe that also binds a GitHub token
+([`examples/workbench/`](../../../../examples/workbench/)) widens it: the agent
+can then write as you. To allow only some paths or methods on a host, compose a
+proxy: [`examples/mitmproxy/`](../../../../examples/mitmproxy/).
+
+DNS is not a way out: msb answers a lookup for an unlisted name itself and never
+forwards it (measured on msb 0.8.5). A `*.suffix` rule reopens that for every
+name under the suffix.
 
 ---
 

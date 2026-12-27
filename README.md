@@ -14,7 +14,7 @@ microsandbox (`msb`) boots an OCI image as a libkrun microVM — its own kernel,
 |---|---|
 | The microVM boundary — own kernel, own network stack | The curated agent image and its init |
 | Default-deny egress and DNS at that boundary | The denial → fix → relaunch repair loop |
-| `--secret`: a credential the guest never holds | Your Claude login, bridged to `--secret` with a one-time `claude setup-token` |
+| `--secret`: a credential the guest never holds, only uses, and only toward its allowed host ([use by proxy](docs/reference/secret-posture.md#use-by-proxy)) | Your Claude login, bridged to `--secret` with a one-time `claude setup-token` |
 | Read-only mounts | The protected-paths mount floor |
 | Recreate a sandbox with the same mounts | The floor probe and the proving suite (`rc test`) |
 | The config schema | The operating knowledge, in three skills |
@@ -60,7 +60,7 @@ Need a tool the base image lacks? The [`cage-image`](.claude/skills/cage-image/S
 
 - **The microVM boundary.** msb runs the cage as a separate kernel on virtualized hardware. Never composable away.
 - **Egress: default-deny.** Nothing leaves the cage except the hosts your config names. A denied host fails at DNS, client-side, in milliseconds — `rc doctor` reads the trace and prints the exact line to add.
-- **Credentials the cage never holds.** The config binds a credential name to the hosts it may travel to; msb injects the real value on the wire and the guest sees only a placeholder. This is msb's `--secret`, and it is how your Claude login reaches the cage too — one setup-token, saved once, host-side. Rip cage keeps it unattended-friendly: it reads the value from a host-side file outside every cage mount, so nobody has to export a variable before every launch. See [auth.md](docs/reference/auth.md) for Claude, [secret-posture.md](docs/reference/secret-posture.md) for a credential you nominate yourself.
+- **Credentials the cage never holds.** The config binds a credential name to the hosts it may travel to; msb injects the real value on the wire and the guest sees only a placeholder. This is msb's `--secret`, and it is how your Claude login reaches the cage too — one setup-token, saved once, host-side. What stays open is use by proxy: the cage can still use the credential, on any endpoint of its allowed host ([more](docs/reference/secret-posture.md#use-by-proxy)). Rip cage keeps it unattended-friendly: it reads the value from a host-side file outside every cage mount, so nobody has to export a variable before every launch. See [auth.md](docs/reference/auth.md) for Claude, [secret-posture.md](docs/reference/secret-posture.md) for a credential you nominate yourself.
 - **A mount floor you don't write.** `rc up` reads a shipped list of credential locations and refuses to launch a config that mounts one, covering any it finds inside a mounted tree.
 - **A floor probe on the built image.** It inspects the artifact — non-root user, sudo scope, PATH resolution, guard-file ownership — not a declaration describing it. It runs at every boot and at the head of `rc test`, with no opt-out.
 
