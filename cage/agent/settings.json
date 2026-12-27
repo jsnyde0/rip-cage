@@ -1,7 +1,6 @@
 {
   "permissions": {
     "allow": [
-      "Bash(bd:*)",
       "Bash(mkdir:*)",
       "Bash(touch:*)",
       "Bash(date:*)",
@@ -55,29 +54,5 @@
       "command": "python3",
       "args": ["-I", "/usr/local/lib/rip-cage/skill-server.py"]
     }
-  },
-  "hooks": {
-    "PreCompact": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "test -d /workspace/.beads && bd prime || true"
-          }
-        ]
-      }
-    ],
-    "SessionStart": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "test -d /workspace/.beads && bd prime || true"
-          }
-        ]
-      }
-    ]
   }
 }

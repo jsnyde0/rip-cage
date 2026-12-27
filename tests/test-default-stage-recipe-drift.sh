@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/test-default-stage-recipe-drift.sh -- cage/Dockerfile's floor stage installs no
-# agent, and its default stage carries the claude and pi recipes as byte-for-byte pastes
-# of their examples/<r>/Dockerfile.snippet (rip-cage-n7kw.11.2, ADR-031 D4).
+# agent and no optional tool, and its default stage carries the dev-tools, claude and pi
+# recipes as byte-for-byte pastes of their examples/<r>/Dockerfile.snippet
+# (rip-cage-n7kw.11.2, rip-cage-0xm8.1.2, ADR-031 D4).
 #
 # Host-only, static. The pasted blocks sit between
 #   # BEGIN recipe examples/<r>/Dockerfile.snippet
@@ -16,7 +17,7 @@ FAILURES=0
 pass() { echo "PASS  $1"; }
 fail() { FAILURES=$((FAILURES + 1)); echo "FAIL  $1 -- $2"; }
 
-RECIPES=(claude pi)
+RECIPES=(dev-tools claude pi)
 
 # _block FILE RECIPE -> the lines between that recipe's BEGIN and END markers.
 _block() {
@@ -69,6 +70,15 @@ _agent_re='\b(claude|pi)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING|nodesou
 _hits=$(floor_stage "$DF" | grep -n -i -E "$_agent_re" | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
 [[ -z "$_hits" ]] && pass "D4 the floor stage has no agent or node instruction" || fail "D4 floor names an agent" "$_hits"
 
+# D4b: nor any tool that lives in a recipe (rip-cage-0xm8.2, rip-cage-0xm8.1.2). gcc in
+# the as-agent builder stage is outside floor_stage: it never reaches an image.
+_tool_re='\b(bd|dolt|beads|gh|uvx?|gcc|wget|gnupg|xxd|python3-venv|pkg-config|build-essential)\b|go-builder|libicu|github-cli|astral\.sh'
+_tools_in() { grep -v -E '^[[:space:]]*#' | grep -i -E "$_tool_re" || true; }
+_hits=$(floor_stage "$DF" | _tools_in)
+[[ -z "$_hits" ]] && pass "D4b the floor stage installs no recipe-only tool" || fail "D4b floor installs a recipe tool" "$_hits"
+_hits=$(sed -n '/^FROM floor-base AS default$/,$p' "$DF" | awk '/^# BEGIN recipe / { skip = 1 } !skip { print } /^# END recipe / { skip = 0 }' | _tools_in)
+[[ -z "$_hits" ]] && pass "D4c no recipe-only tool in the default stage outside a recipe block" || fail "D4c unpasted tool line" "$_hits"
+
 # Outside the pasted blocks, the default stage adds only the version label: a tool
 # line written there instead of in its snippet escapes D1, so it fails here.
 _outside=$(default_stage "$DF" | awk '/^# BEGIN recipe / { skip = 1 } !skip { print } /^# END recipe / { skip = 0 }' \
@@ -102,8 +112,9 @@ sed 's/^RUN rc-wrap-tool claude$/RUN rc-wrap-tool claude \&\& true/' "$DF" > "${
 grep -vxF '# END recipe examples/pi/Dockerfile.snippet' "$DF" > "${WORK}/unterminated"
 [[ -n "$(_drift "${WORK}/unterminated")" ]] && pass "R2 a block without its END marker is reported" || fail "R2 checker" "missing END not reported"
 # A snippet that moved on without a re-paste: compare against a changed snippet copy.
-mkdir -p "${WORK}/repo/examples/pi" "${WORK}/repo/examples/claude"
+mkdir -p "${WORK}/repo/examples/pi" "${WORK}/repo/examples/claude" "${WORK}/repo/examples/dev-tools"
 cp "${REPO}/examples/claude/Dockerfile.snippet" "${WORK}/repo/examples/claude/"
+cp "${REPO}/examples/dev-tools/Dockerfile.snippet" "${WORK}/repo/examples/dev-tools/"
 { cat "${REPO}/examples/pi/Dockerfile.snippet"; echo 'RUN true'; } > "${WORK}/repo/examples/pi/Dockerfile.snippet"
 [[ -n "$(REPO="${WORK}/repo" _drift "$DF")" ]] && pass "R3 a snippet changed without a re-paste is reported" || fail "R3 checker" "snippet drift not reported"
 # D4's grep catches an agent install put back into the floor.
@@ -111,6 +122,11 @@ awk '{ print } /^FROM \$\{DEBIAN_IMAGE\} AS floor-base$/ { print "RUN npm instal
 # shellcheck disable=SC2143 # a quiet grep at the end of a pipe can fail on a match (rip-cage-b8kd.71)
 [[ -n "$(floor_stage "${WORK}/agent-in-floor" | grep -i -E "$_agent_re" | grep -v -E '^[[:space:]]*#')" ]] \
   && pass "R4 an agent install in the floor stage is caught" || fail "R4 floor grep" "agent install not caught"
+for l in 'RUN apt-get install -y build-essential' 'COPY --from=go-builder /go/bin/bd /usr/local/bin/bd-real' 'RUN apt-get install -y gh'; do
+  # shellcheck disable=SC2143 # a quiet grep at the end of a pipe can fail on a match (rip-cage-b8kd.71)
+  [[ -n "$(awk -v l="$l" '{ print } /^FROM \$\{DEBIAN_IMAGE\} AS floor-base$/ { print l }' "$DF" | sed -n '/AS floor-base$/,/AS default$/p' | _tools_in)" ]] \
+    && pass "R4b caught in the floor stage: ${l}" || fail "R4b floor tool grep" "not caught: ${l}"
+done
 # D6 goes red: a RUN added to the floor label stage, the label moved into floor-base
 # (the pre-rip-cage-n7kw.11.7 cost shape), and a default stage that drops its own label.
 awk '{ print } /^FROM floor-base AS floor$/ { print "RUN true" }' "$DF" > "${WORK}/floor-extra"

@@ -1,5 +1,7 @@
 # Troubleshooting: Beads/Dolt Connectivity in Containers
 
+`bd: command not found` in a cage means the image has no beads: add the [`examples/beads`](../../examples/beads/README.md) recipe. The rest of this page is for a cage that has it.
+
 ## Symptom
 
 `bd` commands inside a rip-cage container fail with:

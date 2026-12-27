@@ -1,0 +1,38 @@
+# dev-tools, the command-line tools a coding agent reaches for — paste into a
+# Dockerfile built FROM the rip-cage floor, between FROM and the end. The default
+# rip-cage image already carries these lines; do not paste them on top of it.
+#
+# Nothing in rip-cage uses these tools (ADR-005 D12): delete the part you do not want,
+# and its line in smoke.sh. COPY paths are relative to the rip-cage repo root: build
+# with the repo root as the context, or mirror examples/dev-tools/ at that path in yours.
+#
+# USER root is required to install. The snippet ends on USER agent — an image that
+# ends on root boots a root shell with every mount stranded (measured, rip-cage-ely4.16).
+
+USER root
+
+# The C toolchain (build-essential, pkg-config) for npm and pip packages that compile,
+# Python virtual environments, and small utilities.
+RUN apt-get update && apt-get install -y \
+    build-essential pkg-config python3-venv \
+    gnupg wget xxd \
+    && rm -rf /var/lib/apt/lists/*
+
+# uv (Python package manager). Installed straight into /usr/local/bin: the
+# installer's default (/root/.local/bin) left a second 38 MB copy behind once
+# the binaries were copied onto PATH (rip-cage-pawn). No PATH edit to any rc file.
+RUN curl -LsSf https://astral.sh/uv/install.sh \
+      | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
+    && /usr/local/bin/uv --version && /usr/local/bin/uvx --version
+
+# gh CLI
+RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+    && apt-get update && apt-get install -y gh \
+    && rm -rf /var/lib/apt/lists/*
+
+# `rc test` runs every script in recipe-tests/.
+COPY --chmod=0755 examples/dev-tools/smoke.sh /usr/local/lib/rip-cage/recipe-tests/dev-tools-smoke.sh
+
+USER agent

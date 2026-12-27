@@ -13,7 +13,7 @@
 # Coverage (mirrors the bead's three acceptance criteria exactly):
 #   B1  docker save + msb load produces a cage that BOOTS (real in-guest
 #       `whoami` returns the expected non-empty value, not just exit 0)
-#   B2  the baked toolchain actually EXECUTES INSIDE THE GUEST: `bd --version`
+#   B2  the baked toolchain actually EXECUTES INSIDE THE GUEST: `jq --version`
 #       run via msb matches an independently-captured ground truth of the
 #       SAME command run via `docker run` against the SAME image (two
 #       different runtimes must agree on the real value -- not tautological,
@@ -148,26 +148,26 @@ fi
 # agreement (docker ground truth vs msb guest execution, SAME image).
 # ---------------------------------------------------------------------------
 echo ""
-echo "=== B2: baked toolchain (bd) executes in-guest -- real output, cross-checked against docker ground truth ==="
-DOCKER_GROUND_TRUTH=$(docker run --rm "$IMAGE" bd --version 2>/tmp/s1-smoke-b2-docker.err)
+echo "=== B2: baked toolchain (jq) executes in-guest -- real output, cross-checked against docker ground truth ==="
+DOCKER_GROUND_TRUTH=$(docker run --rm "$IMAGE" jq --version 2>/tmp/s1-smoke-b2-docker.err)
 DOCKER_RC=$?
 if [[ "$DOCKER_RC" -eq 0 && -n "$DOCKER_GROUND_TRUTH" ]]; then
-  pass "B2 setup: captured docker ground truth for 'bd --version': '${DOCKER_GROUND_TRUTH}'"
+  pass "B2 setup: captured docker ground truth for 'jq --version': '${DOCKER_GROUND_TRUTH}'"
 else
-  fail "B2 setup: could not capture docker ground truth for bd --version" "$(cat /tmp/s1-smoke-b2-docker.err)"
+  fail "B2 setup: could not capture docker ground truth for jq --version" "$(cat /tmp/s1-smoke-b2-docker.err)"
 fi
 
-MSB_OUT=$(msb run "$SMOKE_TAG" -- bd --version 2>/tmp/s1-smoke-b2-msb.err)
+MSB_OUT=$(msb run "$SMOKE_TAG" -- jq --version 2>/tmp/s1-smoke-b2-msb.err)
 MSB_RC=$?
 if [[ "$MSB_RC" -eq 0 ]]; then
-  pass "B2: msb run bd --version exits 0"
+  pass "B2: msb run jq --version exits 0"
 else
-  fail "B2: msb run bd --version exited ${MSB_RC}" "$(cat /tmp/s1-smoke-b2-msb.err)"
+  fail "B2: msb run jq --version exited ${MSB_RC}" "$(cat /tmp/s1-smoke-b2-msb.err)"
 fi
 if [[ "$MSB_OUT" == "$DOCKER_GROUND_TRUTH" && -n "$MSB_OUT" ]]; then
-  pass "B2b: in-guest 'bd --version' returned the SAME real value as the independent docker ground truth: '${MSB_OUT}'"
+  pass "B2b: in-guest 'jq --version' returned the SAME real value as the independent docker ground truth: '${MSB_OUT}'"
 else
-  fail "B2b: in-guest bd --version output did not match docker ground truth" "msb='${MSB_OUT}' docker='${DOCKER_GROUND_TRUTH}' stderr=$(cat /tmp/s1-smoke-b2-msb.err)"
+  fail "B2b: in-guest jq --version output did not match docker ground truth" "msb='${MSB_OUT}' docker='${DOCKER_GROUND_TRUTH}' stderr=$(cat /tmp/s1-smoke-b2-msb.err)"
 fi
 
 # ---------------------------------------------------------------------------

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # tests/test-rc-test-suite-continuation.sh -- regression guard for
 # rip-cage-83y6: `rc test <cage>` (human/non-json output path) must run
-# ALL SIX in-cage suites (floor-probe.sh, test-safety-stack.sh,
-# test-skills.sh, test-bd-roundtrip.sh, run-recipe-smokes.sh,
-# test-host-tool.sh) even when one fails, and must still exit non-zero
+# ALL FIVE in-cage suites (floor-probe.sh, test-safety-stack.sh,
+# test-skills.sh, run-recipe-smokes.sh, test-host-tool.sh) even when one fails, and must still exit non-zero
 # overall when any of them failed.
 #
 # Root cause: `rc` runs `set -euo pipefail`; cli/test.sh's non-json branch
@@ -18,20 +17,20 @@
 # that causes the bug is in effect) against a PATH-stubbed `msb` binary --
 # HOST_ONLY, no live cage, no credentials, no composed image (bead
 # rip-cage-83y6's hard constraint). `msb exec ... <suite>.sh` is stubbed to
-# print a distinctive header line and one PASS line for each of the six
+# print a distinctive header line and one PASS line for each of the five
 # suites and exit with a caller-controlled status, so each scenario below can
 # force any suite red (or silent: header only, RTC_SUITE<N>_SILENT=1) without
 # depending on the real in-guest scripts at all.
 #
 # Coverage:
-#   T1 an early suite (test-safety-stack.sh) forced red -> all five suite
+#   T1 an early suite (test-safety-stack.sh) forced red -> all four suite
 #      headers still appear in stdout, AND `rc test` exits non-zero overall.
-#   T2 all five suites green -> exit 0 (positive control: the fix must not
+#   T2 all suites green -> exit 0 (positive control: the fix must not
 #      turn a genuinely all-passing run into a false failure).
 #   T3 the LAST suite (run-recipe-smokes.sh) forced red, the rest green ->
-#      all five headers still appear (guards against a fix that only handles
+#      all four headers still appear (guards against a fix that only handles
 #      the FIRST suite's exit status) AND exit non-zero.
-#   T4 the sixth suite (test-host-tool.sh) forced red -> exit non-zero
+#   T4 the final suite (test-host-tool.sh) forced red -> exit non-zero
 #      (rip-cage-1as6.23).
 #   T5 the JSON arm: all green -> overall "pass", exit 0; suite 1 red ->
 #      overall "fail", exit 1 (rip-cage-1as6.23).
@@ -103,17 +102,9 @@ JSON
     ;;
   *"test-skills.sh"*)
     echo "=== STUB HEADER: test-skills.sh ==="
+    if [[ "${RTC_SUITE2_SKIPONLY:-0}" == 1 ]]; then echo "SKIP: nothing to check (stub)"; exit 0; fi
     [[ "${RTC_SUITE2_SILENT:-0}" == 1 ]] || echo "PASS  [1] stub: test-skills.sh"
     exit "${RTC_SUITE2_EXIT:-0}"
-    ;;
-  *"test-bd-roundtrip.sh"*)
-    echo "=== STUB HEADER: test-bd-roundtrip.sh ==="
-    if [[ "${RTC_SUITE3_SKIPONLY:-0}" == 1 ]]; then
-      echo "SKIP: /workspace/.beads not present (stub)"
-      exit 0
-    fi
-    [[ "${RTC_SUITE3_SILENT:-0}" == 1 ]] || echo "PASS  [1] stub: test-bd-roundtrip.sh"
-    exit "${RTC_SUITE3_EXIT:-0}"
     ;;
   *"run-recipe-smokes.sh"*)
     echo "=== STUB HEADER: run-recipe-smokes.sh ==="
@@ -121,7 +112,7 @@ JSON
     exit "${RTC_SUITE4_EXIT:-0}"
     ;;
   *"test-host-tool.sh"*)
-    # rip-cage-jdl2.6: the host-tool suite rc test appends after the five (the
+    # rip-cage-jdl2.6: the host-tool suite rc test appends after the other four (the
     # arm and port ride on -e flags); rip-cage-1as6.23 gives it an exit knob.
     echo "=== STUB HEADER: test-host-tool.sh ==="
     [[ "${RTC_SUITE5_SILENT:-0}" == 1 ]] || echo "PASS  [1] stub: test-host-tool.sh"
@@ -153,12 +144,12 @@ _run_rc_test() {
 # T1: suite 1 (test-safety-stack.sh) forced red.
 # ---------------------------------------------------------------------------
 echo "-- T1: earlier suite (test-safety-stack.sh) forced red --"
-RTC_SUITE1_EXIT=1 RTC_SUITE2_EXIT=0 RTC_SUITE3_EXIT=0 RTC_SUITE4_EXIT=0
-export RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE3_EXIT RTC_SUITE4_EXIT
+RTC_SUITE1_EXIT=1 RTC_SUITE2_EXIT=0 RTC_SUITE4_EXIT=0
+export RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE4_EXIT
 T1_EXIT=0
 T1_OUT=$(_run_rc_test 2>&1) || T1_EXIT=$?
 
-for hdr in "floor-probe.sh" "test-safety-stack.sh" "test-skills.sh" "test-bd-roundtrip.sh" "run-recipe-smokes.sh"; do
+for hdr in "floor-probe.sh" "test-safety-stack.sh" "test-skills.sh" "run-recipe-smokes.sh"; do
   if grep -q "STUB HEADER: ${hdr}" <<<"$T1_OUT"; then
     pass "T1 suite header present despite earlier red: ${hdr}"
   else
@@ -173,19 +164,19 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# T2: all five suites green (positive control).
+# T2: all suites green (positive control).
 # ---------------------------------------------------------------------------
 echo ""
-echo "-- T2: all six suites green (positive control) --"
-RTC_SUITE1_EXIT=0 RTC_SUITE2_EXIT=0 RTC_SUITE3_EXIT=0 RTC_SUITE4_EXIT=0
-export RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE3_EXIT RTC_SUITE4_EXIT
+echo "-- T2: all five suites green (positive control) --"
+RTC_SUITE1_EXIT=0 RTC_SUITE2_EXIT=0 RTC_SUITE4_EXIT=0
+export RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE4_EXIT
 T2_EXIT=0
 T2_OUT=$(_run_rc_test 2>&1) || T2_EXIT=$?
 
 if [[ "$T2_EXIT" -eq 0 ]]; then
-  pass "T2 rc test exits 0 when all six suites pass"
+  pass "T2 rc test exits 0 when all five suites pass"
 else
-  fail "T2 rc test exits 0 when all six suites pass" "got exit $T2_EXIT; output: $T2_OUT"
+  fail "T2 rc test exits 0 when all five suites pass" "got exit $T2_EXIT; output: $T2_OUT"
 fi
 
 # ---------------------------------------------------------------------------
@@ -193,12 +184,12 @@ fi
 # ---------------------------------------------------------------------------
 echo ""
 echo "-- T3: later suite (run-recipe-smokes.sh) forced red --"
-RTC_SUITE1_EXIT=0 RTC_SUITE2_EXIT=0 RTC_SUITE3_EXIT=0 RTC_SUITE4_EXIT=1
-export RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE3_EXIT RTC_SUITE4_EXIT
+RTC_SUITE1_EXIT=0 RTC_SUITE2_EXIT=0 RTC_SUITE4_EXIT=1
+export RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE4_EXIT
 T3_EXIT=0
 T3_OUT=$(_run_rc_test 2>&1) || T3_EXIT=$?
 
-for hdr in "floor-probe.sh" "test-safety-stack.sh" "test-skills.sh" "test-bd-roundtrip.sh" "run-recipe-smokes.sh"; do
+for hdr in "floor-probe.sh" "test-safety-stack.sh" "test-skills.sh" "run-recipe-smokes.sh"; do
   if grep -q "STUB HEADER: ${hdr}" <<<"$T3_OUT"; then
     pass "T3 suite header present when a later suite is red: ${hdr}"
   else
@@ -213,9 +204,9 @@ else
 fi
 
 _reset_suites() {
-  RTC_SUITE0_EXIT=0 RTC_SUITE1_EXIT=0 RTC_SUITE2_EXIT=0 RTC_SUITE3_EXIT=0 RTC_SUITE4_EXIT=0 RTC_SUITE5_EXIT=0
-  RTC_SUITE2_SILENT=0 RTC_SUITE3_SKIPONLY=0
-  export RTC_SUITE0_EXIT RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE3_EXIT RTC_SUITE4_EXIT RTC_SUITE5_EXIT RTC_SUITE2_SILENT RTC_SUITE3_SKIPONLY
+  RTC_SUITE0_EXIT=0 RTC_SUITE1_EXIT=0 RTC_SUITE2_EXIT=0 RTC_SUITE4_EXIT=0 RTC_SUITE5_EXIT=0
+  RTC_SUITE2_SILENT=0 RTC_SUITE2_SKIPONLY=0
+  export RTC_SUITE0_EXIT RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE4_EXIT RTC_SUITE5_EXIT RTC_SUITE2_SILENT RTC_SUITE2_SKIPONLY
 }
 
 _run_rc_test_json() {
@@ -240,17 +231,17 @@ _run_rc_test_preflight_crash() {
 }
 
 # ---------------------------------------------------------------------------
-# T4: the sixth suite (test-host-tool.sh) forced red.
+# T4: the final suite (test-host-tool.sh) forced red.
 # ---------------------------------------------------------------------------
 echo ""
-echo "-- T4: sixth suite (test-host-tool.sh) forced red --"
+echo "-- T4: final suite (test-host-tool.sh) forced red --"
 _reset_suites; RTC_SUITE5_EXIT=1; export RTC_SUITE5_EXIT
 T4_EXIT=0
 T4_OUT=$(_run_rc_test 2>&1) || T4_EXIT=$?
 if grep -q "STUB HEADER: test-host-tool.sh" <<<"$T4_OUT" && [[ "$T4_EXIT" -ne 0 ]]; then
-  pass "T4 rc test runs the sixth suite and exits non-zero when it failed"
+  pass "T4 rc test runs the final suite and exits non-zero when it failed"
 else
-  fail "T4 rc test runs the sixth suite and exits non-zero when it failed" "exit $T4_EXIT; output: $T4_OUT"
+  fail "T4 rc test runs the final suite and exits non-zero when it failed" "exit $T4_EXIT; output: $T4_OUT"
 fi
 
 # ---------------------------------------------------------------------------
@@ -262,9 +253,9 @@ _reset_suites
 T5A_EXIT=0
 T5A_OUT=$(_run_rc_test_json 2>/dev/null) || T5A_EXIT=$?
 if [[ "$T5A_EXIT" -eq 0 ]] && [[ "$(jq -r '.overall' <<<"$T5A_OUT" 2>/dev/null)" == "pass" ]]; then
-  pass "T5a json arm: all six suites green -> overall pass, exit 0"
+  pass "T5a json arm: all five suites green -> overall pass, exit 0"
 else
-  fail "T5a json arm: all six suites green -> overall pass, exit 0" "exit $T5A_EXIT; output: $T5A_OUT"
+  fail "T5a json arm: all five suites green -> overall pass, exit 0" "exit $T5A_EXIT; output: $T5A_OUT"
 fi
 _reset_suites; RTC_SUITE1_EXIT=1; export RTC_SUITE1_EXIT
 T5B_EXIT=0
@@ -297,10 +288,10 @@ else
   fail "T6b json arm: zero-check suite -> fail check naming it, overall fail, exit 1" "exit $T6B_EXIT; output: $T6B_OUT"
 fi
 
-_reset_suites; RTC_SUITE3_SKIPONLY=1; export RTC_SUITE3_SKIPONLY
+_reset_suites; RTC_SUITE2_SKIPONLY=1; export RTC_SUITE2_SKIPONLY
 T6C_EXIT=0
 T6C_OUT=$(_run_rc_test 2>&1) || T6C_EXIT=$?
-if [[ "$T6C_EXIT" -eq 0 ]] && ! grep -q 'test-bd-roundtrip: suite exited 0' <<<"$T6C_OUT"; then
+if [[ "$T6C_EXIT" -eq 0 ]] && ! grep -q 'test-skills: suite exited 0' <<<"$T6C_OUT"; then
   pass "T6c a suite that reports only a SKIP line is not failed (skip status is rip-cage-ig22's)"
 else
   fail "T6c a suite that reports only a SKIP line is not failed" "exit $T6C_EXIT; output: $T6C_OUT"
@@ -334,7 +325,7 @@ fi
 # ---------------------------------------------------------------------------
 echo ""
 echo "-- T8: the guest answers no (probe absent) vs the exec itself fails --"
-unset RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE3_EXIT RTC_SUITE4_EXIT RTC_SUITE5_EXIT
+unset RTC_SUITE1_EXIT RTC_SUITE2_EXIT RTC_SUITE4_EXIT RTC_SUITE5_EXIT
 T8_EXIT=0
 T8_OUT=$(RTC_SUITE0_EXIT=1 _run_rc_test 2>&1) || T8_EXIT=$?
 T8_LINE=$(grep 'floor: probe-present' <<<"$T8_OUT" || true)

@@ -89,10 +89,6 @@
 #                            every library it names are root-owned, parents and
 #                            links included. Guards the base image's packages,
 #                            extension installs and the recipe's files.
-#   bd-wrapper              /usr/local/bin/bd is a script and /usr/local/bin/bd-real
-#                            exists executable — the indirection ADR-007 D2's
-#                            dolt-server block depends on. Guards the `COPY --from=go-builder ... bd-real` /
-#                            `COPY cage/substrate/bd-wrapper.sh ... bd` lines in cage/Dockerfile.
 #   path-resolution <name>   The floor's wrappers RESOLVE to the floor's own
 #                            files in the INTERACTIVE shell's PATH. Presence is
 #                            not enough and the exec PATH is not the right PATH:
@@ -101,8 +97,7 @@
 #                            ~/.local/bin (which cage/agent/zshrc prepends, and
 #                            which does not exist in the base image) outranks
 #                            everything (measured, rip-cage-ely4.16 Q3).
-#                            Guards the `bd-wrapper.sh` COPY (bd), the `host-tool`
-#                            COPY (the in-cage client) and the `tool-launch-wrapper`
+#                            Guards the `host-tool` COPY (the in-cage client) and the `tool-launch-wrapper`
 #                            COPY + RUN loop (the generic launch wrapper) in cage/Dockerfile. The tool names come from the boot
 #                            descriptor, so this file names no tool (ADR-005 D12).
 #   owned-dirs               Every owned_dirs[] entry of the boot descriptor names
@@ -362,8 +357,6 @@ fi
 #   /etc/rip-cage/release            `: > /etc/rip-cage/release` RUN: the unforgeable "inside a cage" marker
 #   /etc/rip-cage/cage-env           `: > /etc/rip-cage/cage-env` RUN: sourced by every shell; rc writes it as root before init (rip-cage-73qm)
 #   /etc/rip-cage/boot.json          `COPY cage/boot/boot.json`: declares what STARTS inside the cage
-#   /usr/local/bin/bd                `COPY ...bd-wrapper.sh`: the bd wrapper (see bd-wrapper below)
-#   /usr/local/bin/bd-real           `COPY --from=go-builder`: the real binary the wrapper defers to
 #   /usr/local/bin/init-rip-cage.sh  `COPY cage/init/init-rip-cage.sh`: this probe's own caller
 #   /usr/local/bin/host-tool         `COPY cage/substrate/host-tool`: the host-tool line's in-cage client (ADR-032 D6)
 #   /usr/local/lib/rip-cage/floor-probe.sh     `COPY cage/floor/floor-probe.sh`: this probe itself
@@ -388,8 +381,6 @@ _rc_floor_guard_paths=(
   /etc/rip-cage/release
   /etc/rip-cage/cage-env
   /etc/rip-cage/boot.json
-  /usr/local/bin/bd
-  /usr/local/bin/bd-real
   /usr/local/bin/init-rip-cage.sh
   /usr/local/bin/host-tool
   /usr/local/lib/rip-cage/floor-probe.sh
@@ -469,22 +460,7 @@ if [ -d "$_rc_floor_hook_dir" ] && [ ! -L "$_rc_floor_hook_dir" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# bd-wrapper (cage/Dockerfile: the bd-real / bd-wrapper.sh COPY lines)
-# ---------------------------------------------------------------------------
-# The indirection itself, not the wrapper's policy: `rc test`'s
-# test-safety-stack.sh still exercises what the wrapper BLOCKS. Ownership and
-# mode of both files are covered by the guard-file loop above.
-_rc_floor_bd_shebang=$(head -c 2 /usr/local/bin/bd 2>/dev/null || true)
-if [ "$_rc_floor_bd_shebang" != "#!" ]; then
-  check "bd-wrapper" "fail" "/usr/local/bin/bd is not a script (starts '${_rc_floor_bd_shebang}') — the wrapper was replaced by a binary"
-elif [ ! -x /usr/local/bin/bd-real ]; then
-  check "bd-wrapper" "fail" "/usr/local/bin/bd-real is missing or not executable — the wrapper has nothing to defer to"
-else
-  check "bd-wrapper" "pass" "/usr/local/bin/bd is a script, bd-real is executable"
-fi
-
-# ---------------------------------------------------------------------------
-# path-resolution <name> (cage/Dockerfile: bd-wrapper.sh COPY; host-tool COPY; tool-launch-wrapper COPY + RUN loop)
+# path-resolution <name> (cage/Dockerfile: host-tool COPY; tool-launch-wrapper COPY + RUN loop)
 # ---------------------------------------------------------------------------
 # Resolution uses the INTERACTIVE shell's PATH, which is where the agent's
 # commands actually run and which differs from this script's (the shipped
@@ -517,14 +493,6 @@ _rc_floor_shadow_hint() {
     *) printf ' — %s is defined by a root-owned /etc/zsh file, not a PATH entry' "$1" ;;
   esac
 }
-
-_rc_floor_bd_resolved=$(_rc_floor_resolve bd)
-if [ "$_rc_floor_bd_resolved" != "/usr/local/bin/bd" ]; then
-  check "path-resolution bd" "fail" \
-    "'bd' resolves to '${_rc_floor_bd_resolved:-nothing}' in the interactive shell, not /usr/local/bin/bd — the wrapper is shadowed$(_rc_floor_shadow_hint "$_rc_floor_bd_resolved")"
-else
-  check "path-resolution bd" "pass" "/usr/local/bin/bd"
-fi
 
 # host-tool (cage/Dockerfile: the host-tool COPY + chmod lines). ~/.local/bin
 # precedes /usr/local/bin on the agent's PATH, so an agent can shadow the baked

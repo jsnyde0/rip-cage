@@ -12,25 +12,8 @@
 # rebuild gets the same Debian until this line is bumped. A weekly PR does that
 # (docs/reference/release-ceremony.md step 1b).
 ARG DEBIAN_IMAGE=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-# The beads builder. A patch release, because upstream's go.mod requires a minimum Go
-# patch and the golang image sets GOTOOLCHAIN=local.
-ARG GOLANG_IMAGE=golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
 
-# Stage 1: Go builder for beads (bd)
-# BEADS_VERSION tracks the host's bd exactly: rc doctor's workspace-resolution
-# probe FAILs when the baked bd can't read a host-written store (rip-cage-t26l).
-FROM ${GOLANG_IMAGE} AS go-builder
-ARG BEADS_VERSION=v1.3.0
-RUN apt-get update && apt-get install -y libicu-dev libzstd-dev pkg-config git && rm -rf /var/lib/apt/lists/*
-# Clone + build (not `go install @latest`): upstream's go.mod carries a `replace`
-# directive, which `go install` rejects unless the module is the main module.
-# -s -w drops the symbol table and DWARF debug info (~54 MB of bd-real's 208 MB);
-# panics still print function names and lines (rip-cage-4bvb).
-RUN git clone --depth=1 --branch ${BEADS_VERSION} https://github.com/steveyegge/beads.git /src/beads \
- && cd /src/beads \
- && go build -ldflags='-s -w' -o /go/bin/bd ./cmd/bd
-
-# Stage: the as-agent pane helper (rip-cage-sk79 D5), compiled from
+# Stage 1: the as-agent pane helper (rip-cage-sk79 D5), compiled from
 # cage/substrate/as-agent.c. Linked dynamically on purpose: a static build
 # crashed in glibc NSS (getpwnam). Same DEBIAN_IMAGE as the floor, so the glibc
 # it links against is the one it runs on.
@@ -71,45 +54,18 @@ RUN printf '%s\n' \
 # iptables/ip6tables-legacy + dnsutils were installed for the in-cage egress
 # firewall/DNS-resolver engine (rip_cage_router.py/rip_cage_dns.py,
 # init-firewall.sh) -- retired per ADR-029 D2 (containment is msb's job now).
-# libicu76 is bd-real's runtime library; its build headers stay in go-builder.
+# Only what the floor, init and the in-image tests run: the tools an agent uses
+# (compilers, uv, gh) come with examples/dev-tools, the default stage's first recipe.
 # Not the `ssh` metapackage: it pulls in openssh-server, which no cage runs
 # (rip-cage-0xm8.1.1).
 RUN apt-get update && apt-get install -y \
-    curl wget git openssh-client zsh jq sudo \
-    build-essential pkg-config libicu76 \
-    python3 python3-venv perl ca-certificates gnupg \
-    openssl procps xxd \
-    && rm -rf /var/lib/apt/lists/*
-
-# uv (Python package manager). Installed straight into /usr/local/bin: the
-# installer's default (/root/.local/bin) left a second 38 MB copy behind once
-# the binaries were copied onto PATH (rip-cage-pawn). No PATH edit to any rc file.
-RUN curl -LsSf https://astral.sh/uv/install.sh \
-      | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
-    && /usr/local/bin/uv --version && /usr/local/bin/uvx --version
-
-# gh CLI
-RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
-    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
-    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
-    && apt-get update && apt-get install -y gh \
+    curl git openssh-client zsh jq sudo \
+    python3 perl ca-certificates openssl procps \
     && rm -rf /var/lib/apt/lists/*
 
 # DCG (Dangerous Command Guard): opt-in via examples/dcg recipe (rip-cage-wlwc.10).
 # Binary, guard wrapper, cage config, and sentinel are all provisioned by the recipe.
 # Un-baked from the base image (ADR-025 D2/D3: dcg engine is a composable recipe, not floor).
-
-# Dolt (storage backend for beads) — required by bd v0.62.0+
-# Sync (push/pull) won't work without SSH keys, but local ops work fine
-ARG DOLT_VERSION=1.84.0
-RUN curl -fsSL https://github.com/dolthub/dolt/releases/download/v${DOLT_VERSION}/install.sh | bash
-
-# bd (beads issue tracker)
-# bd-real is compiled in the go-builder stage (GOLANG_IMAGE, a trixie tag), which links against
-# the same ICU76 that trixie's runtime ships — no soname shim needed.
-COPY --from=go-builder /go/bin/bd /usr/local/bin/bd-real
-COPY --chmod=0755 cage/substrate/bd-wrapper.sh /usr/local/bin/bd
-RUN chmod +x /usr/local/bin/bd /usr/local/bin/bd-real
 
 # Per-tool launch wrapper (ADR-027 D4, ADR-031 D4). An agent recipe wraps its
 # binary with it after installing it, and contributes its launch command through
@@ -251,17 +207,15 @@ RUN chown root:root /usr/local/bin/host-tool \
     && chmod 0555 /usr/local/bin/host-tool
 COPY --chmod=0755 tests/test-skills.sh /usr/local/lib/rip-cage/test-skills.sh
 COPY --chmod=0644 tests/_agent-readability.sh /usr/local/lib/rip-cage/_agent-readability.sh
-COPY --chmod=0755 tests/test-bd-roundtrip.sh /usr/local/lib/rip-cage/test-bd-roundtrip.sh
 RUN chmod +x /usr/local/bin/init-rip-cage.sh \
     /usr/local/lib/rip-cage/test-safety-stack.sh \
     /usr/local/lib/rip-cage/test-skills.sh \
-    /usr/local/lib/rip-cage/test-bd-roundtrip.sh \
     /usr/local/lib/rip-cage/run-recipe-smokes.sh
 
 USER agent
 WORKDIR /home/agent
 # Agent-owned before any mount lands: msb creates a mount target's missing
-# parents root-owned, and per-user tools (uv among them) write here. A recipe
+# parents root-owned, and per-user tools write here. A recipe
 # creates its own mount targets.
 RUN mkdir -p /home/agent/.local/share
 COPY --chown=agent:agent --chmod=0644 cage/agent/zshrc /home/agent/.zshrc
@@ -286,6 +240,47 @@ LABEL org.opencontainers.image.version="${RC_VERSION}"
 # drifts. Edit the snippet, then re-paste it here. A Dockerfile built FROM the floor
 # composes its own set instead.
 FROM floor-base AS default
+
+# BEGIN recipe examples/dev-tools/Dockerfile.snippet
+# dev-tools, the command-line tools a coding agent reaches for — paste into a
+# Dockerfile built FROM the rip-cage floor, between FROM and the end. The default
+# rip-cage image already carries these lines; do not paste them on top of it.
+#
+# Nothing in rip-cage uses these tools (ADR-005 D12): delete the part you do not want,
+# and its line in smoke.sh. COPY paths are relative to the rip-cage repo root: build
+# with the repo root as the context, or mirror examples/dev-tools/ at that path in yours.
+#
+# USER root is required to install. The snippet ends on USER agent — an image that
+# ends on root boots a root shell with every mount stranded (measured, rip-cage-ely4.16).
+
+USER root
+
+# The C toolchain (build-essential, pkg-config) for npm and pip packages that compile,
+# Python virtual environments, and small utilities.
+RUN apt-get update && apt-get install -y \
+    build-essential pkg-config python3-venv \
+    gnupg wget xxd \
+    && rm -rf /var/lib/apt/lists/*
+
+# uv (Python package manager). Installed straight into /usr/local/bin: the
+# installer's default (/root/.local/bin) left a second 38 MB copy behind once
+# the binaries were copied onto PATH (rip-cage-pawn). No PATH edit to any rc file.
+RUN curl -LsSf https://astral.sh/uv/install.sh \
+      | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
+    && /usr/local/bin/uv --version && /usr/local/bin/uvx --version
+
+# gh CLI
+RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+    && apt-get update && apt-get install -y gh \
+    && rm -rf /var/lib/apt/lists/*
+
+# `rc test` runs every script in recipe-tests/.
+COPY --chmod=0755 examples/dev-tools/smoke.sh /usr/local/lib/rip-cage/recipe-tests/dev-tools-smoke.sh
+
+USER agent
+# END recipe examples/dev-tools/Dockerfile.snippet
 
 # BEGIN recipe examples/claude/Dockerfile.snippet
 # Claude Code, complete — paste into a Dockerfile built FROM the rip-cage floor,

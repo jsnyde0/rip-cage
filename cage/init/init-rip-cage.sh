@@ -167,22 +167,6 @@ fi
 # places the baked zshrc writes it: the cage's disk, and the rc-history volume.
 _rc_repair_history /home/agent/.zsh_history /commandhistory/.zsh_history
 
-# Beads: determine storage mode from project's metadata.json
-# Embedded mode (default): bd uses in-process Dolt on the bind mount — no server needed
-# Server mode: connect to host's Dolt server via host.microsandbox.internal
-if [[ -f /workspace/.beads/metadata.json ]]; then
-  _beads_dolt_mode=$(jq -r '.dolt_mode // empty' /workspace/.beads/metadata.json 2>/dev/null || true)
-  if [[ "$_beads_dolt_mode" != "embedded" ]] && [[ -n "$_beads_dolt_mode" ]]; then
-    export BEADS_DOLT_SERVER_MODE=1
-    export BEADS_DOLT_SERVER_HOST="${BEADS_DOLT_SERVER_HOST:-host.microsandbox.internal}"
-    echo "[rip-cage] Beads: server mode (dolt_mode=$_beads_dolt_mode)"
-  else
-    echo "[rip-cage] Beads: embedded mode — no Dolt server connection"
-  fi
-else
-  echo "[rip-cage] Beads: no metadata.json — defaulting to embedded mode"
-fi
-
 # =============================================================================
 # THE BOOT DESCRIPTOR (ADR-031 D4) — sections 1b, 11 and 12 below all read it.
 #
@@ -278,25 +262,6 @@ if ! grep -qxF "export CAGE_HOST_ADDR=\"$_cage_host_addr\"" /etc/rip-cage/cage-e
 fi
 export CAGE_HOST_ADDR="$_cage_host_addr"
 unset _cage_host_addr _cage_probe_status _RC_HOST_BRIDGE_STATUS
-
-# 10. Initialize beads
-# Storage mode was determined at top of script from metadata.json.
-# For server mode: BEADS_DOLT_SERVER_MODE and HOST are exported; port is re-read by bd wrapper.
-# For embedded mode: no server env vars; bd uses in-process Dolt on the bind mount.
-if [ -d /workspace/.beads ]; then
-  # Fix bind-mount permissions — host may have 0750, bd expects 0700
-  chmod 700 /workspace/.beads 2>/dev/null || true
-  if [ -n "${BEADS_DOLT_SERVER_MODE:-}" ]; then
-    echo "[rip-cage] Beads: connecting to host Dolt server at ${BEADS_DOLT_SERVER_HOST} (port via wrapper)"
-  else
-    echo "[rip-cage] Beads: using embedded Dolt on bind mount"
-  fi
-  if bd prime 2>/tmp/bd-prime.log; then
-    echo "[rip-cage] Beads initialized"
-  else
-    echo "[rip-cage] WARNING: bd prime failed (non-fatal). See /tmp/bd-prime.log" >&2
-  fi
-fi
 
 # NOTE: the firewall-env / mediator-CA-trust-env machinery this comment used
 # to describe (init-firewall.sh, init-mediator.sh, NODE_EXTRA_CA_CERTS

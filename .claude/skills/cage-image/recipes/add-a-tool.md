@@ -1,6 +1,6 @@
 # Recipe: put a tool on PATH in the cage
 
-The common case: the agent needs `ripgrep`, or `uv`, or a database client, and
+The common case: the agent needs `ripgrep`, or `ffmpeg`, or a database client, and
 nothing has to keep running. One Dockerfile, four lines of actual work.
 
 ---

@@ -18,10 +18,10 @@
 #   W4  docs, man pages, info, translations   dpkg path-exclude config written
 #                                before the first apt-get install, so no package
 #                                lays them down (copyright files are kept)
-#   W5  bd-real's debug info     the go-builder links with -s -w
-#   W6  libicu-dev, libzstd-dev, openssh-server   bd's build headers stay in the
-#                                go-builder stage, and no cage runs an ssh server
-#                                (rip-cage-0xm8.1.1)
+#   (W5 left unused: bd-real left with examples/beads, rip-cage-0xm8.2.)
+#   W6  libicu-dev, libzstd-dev, openssh-server   bd's build headers belong to
+#                                the examples/beads builder stage, and no cage
+#                                runs an ssh server (rip-cage-0xm8.1.1)
 #   W7  koffi, ~24 MB of native prebuilds   pi 1.x no longer depends on it; it
 #                                comes back only with the retired pi package
 #
@@ -82,14 +82,6 @@ else
   fail "W4 package copyright files are kept" "$out"
 fi
 
-echo "=== W5: bd-real carries no debug info ==="
-out=$(_root "readelf -S /usr/local/bin/bd-real | grep -c '\.debug_' || true")
-if [[ "$out" == "0" ]]; then
-  pass "W5 bd-real has no .debug_* sections"
-else
-  fail "W5 bd-real has no .debug_* sections" "$out"
-fi
-
 echo "=== W6: no bd build headers and no ssh server ==="
 # git is the known-installed package: a dead `docker run` is not absence.
 # shellcheck disable=SC2016  # dpkg-query expands these fields, not the shell
@@ -125,30 +117,24 @@ else
   fail "L1 no layer removes npm leftovers apart from its install" "$(printf '%s' "$stray" | cut -c1-200)"
 fi
 
-# The default image's tool set: the floor (bd/Dolt included) plus the claude and pi
-# recipes. mise and bun are recipes, so T3 checks they are gone (rip-cage-0xm8.4).
+# The default image's tool set: the floor plus the dev-tools, claude and pi recipes.
+# bd, Dolt, mise and bun are recipes it does not carry, so T3 checks they are gone
+# (rip-cage-0xm8.2, rip-cage-0xm8.4).
 echo "=== T1: every default-image tool still answers ==="
-for tool in claude pi uv uvx bd node gh; do
+for tool in claude pi node uv uvx gh gcc g++ make pkg-config wget gpg; do
   if out=$(docker run --rm --entrypoint "$tool" "$IMAGE" --version 2>&1) && [[ -n "$out" ]]; then
     pass "T1 $tool --version: $(printf '%s' "$out" | head -1)"
   else
     fail "T1 $tool --version exits 0" "$out"
   fi
 done
-# Dolt (bd's storage engine) takes a subcommand, not a flag.
-if out=$(docker run --rm --entrypoint dolt "$IMAGE" version 2>&1) && [[ -n "$out" ]]; then
-  pass "T1 dolt version: $(printf '%s' "$out" | head -1)"
-else
-  fail "T1 dolt version exits 0" "$out"
-fi
-
-echo "=== T3: no mise or bun in the default image ==="
+echo "=== T3: no bd, Dolt, mise or bun in the default image ==="
 # uv is the known-present tool: a dead `docker run` is not absence.
-out=$(docker run --rm --entrypoint sh "$IMAGE" -c 'command -v uv; command -v mise; command -v bun; echo PROBED' 2>&1)
+out=$(docker run --rm --entrypoint sh "$IMAGE" -c 'command -v uv; command -v bd; command -v dolt; command -v mise; command -v bun; echo PROBED' 2>&1)
 if [[ "$out" == /usr/local/bin/uv$'\n'PROBED ]]; then
-  pass "T3 mise and bun are absent"
+  pass "T3 bd, Dolt, mise and bun are absent"
 else
-  fail "T3 mise and bun are absent" "$out"
+  fail "T3 bd, Dolt, mise and bun are absent" "$out"
 fi
 
 echo

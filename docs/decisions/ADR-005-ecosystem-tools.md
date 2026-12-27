@@ -39,27 +39,30 @@ Ecosystem tools are installed at **build time** — never via a runtime plugin s
 
 **What would invalidate this:** Tool set changes so frequently that rebuilding the image becomes a bottleneck. In that case, consider a volume-mounted tool directory with version-locked binaries.
 
-### D2: UBS is the sole bundled-default external tool; the bundled bar is "integral to operating the cage"
+### D2: The floor image carries only what operating the cage needs; the default image is the floor plus visible recipes
 
-**Firmness: FLEXIBLE** (revised 2026-06-10 — cm DEMOTED from bundled default back to the manifest worked example, rip-cage-l0u2 reframe; reverts the 2026-06-09 cm-as-default revision)
+**Firmness: FLEXIBLE** (rewritten in place 2026-12-27 on two human rulings, `rip-cage-0xm8.2` and `rip-cage-0xm8.1.2`. Before: UBS was the one bundled external tool, and the task tracker `bd` counted as cage infrastructure.)
 
-UBS (Ultimate Bug Scanner) ships in the default image — baked unconditionally (the `INCLUDE_UBS` build-arg toggle of D1's original design was not built; see D1 realized-mechanism note). **cm (CASSMS / CASS memory system) is NOT bundled** — it is the *worked example* of the host-only tool manifest (D7, D11), provisioned opt-in like any user tool, never baked unconditionally. All other evaluated tools (bv, RANO, CASS) likewise remain not bundled.
+**The bar.** A tool is in the floor image only when rip-cage's own code runs it: init, the floor probe, the boot scripts, the baked wrappers, or `rc` through an exec. "Agents find it useful" does not meet the bar. Everything else is a recipe under `examples/`.
 
-The bundled-default bar is **"integral to operating the cage."** The safety stack (DCG, ssh-blocker, egress proxy), auth, and the task tracker (bd) are baked into the image because the cage's *own operation* depends on them — they are cage infrastructure, not ecosystem tools toggled by D1–D6. UBS earns the one ecosystem-tool default slot because its value-to-cost is exceptional (a 3MB bash script, no compilation, catches bugs across 9 languages in <5s, directly improves auto-mode safety by gating commits). Everything an agent merely *uses* rather than something the cage *operates with* — cm included — goes through the manifest.
+**The default image** (`rip-cage:latest`) is the floor plus three recipes, pasted as marked blocks in `cage/Dockerfile`: dev-tools, claude, pi. A person drops one by building `FROM` the floor and pasting the rest, with no rip-cage edit (D12's visibility test).
 
-**Rationale:** UBS has the highest value-to-cost ratio of any tool evaluated, and gating commits is close enough to a safety function to justify baking. cm's brief default slot (added 2026-06-09 under rip-cage-l0u2) was reverted on reframe: bundling a niche memory tool by default contradicts rip-cage's composability posture. rip-cage ships the *mechanism* to add any tool (D7) with cm as the worked example a user opts into — not first-class support for one specific tool. Most users won't use cm (it's niche), so baking it into every image is exactly the bespoke-per-tool integration the manifest exists to avoid. The manifest + the authoring skill (D11) make opt-in cheap, so demotion costs the cm user little while keeping the default lean and tool-agnostic.
+- **bd and Dolt: recipe only (`examples/beads`), in neither image.** Nothing in rip-cage runs them. Which issue tracker a project uses is the project's choice.
+- **gh, uv, the C toolchain and pkg-config: the dev-tools recipe (`examples/dev-tools`), in the default image, not in the floor.** `python3-venv`, `wget`, `gnupg` and `xxd` move with them: no floor code runs those either.
+- **UBS and cm: neither is bundled, and neither has a recipe.** UBS left the image with the tools manifest ([ADR-031](ADR-031-opinionated-distribution-of-microsandbox.md) D4).
+
+**Rationale:** the earlier bar, "integral to operating the cage", was right, but bd passed it on a claim that did not hold: the cage starts, runs and tests itself with no bd. A baked tracker cost every user image size, a Go build stage and a dolthub egress line, and tools kept entering the base the same way (`rip-cage-0xm8`). Dev tools stay in the default image because an agent that cannot compile a wheel or open a pull request stops and asks, which the cage exists to avoid.
 
 **Alternatives considered:**
 
-| Approach | Pros | Cons |
-|---|---|---|
-| **UBS only (cm via manifest)** | Lean, tool-agnostic default; cm is the manifest's worked example | cm users opt in rather than getting it for free |
-| Keep cm bundled by default (the 2026-06-09 position) | cm user gets memory-continuity with zero setup | `reasoned:` baking one niche tool is the bespoke per-tool integration the manifest (D7/D11) exists to replace; contradicts "ship the mechanism, not specific tools"; most users won't use cm. |
-| UBS + RANO | Safety + observability | `reasoned:` RANO adds 8MB and complexity for a tool most users won't need immediately; it belongs in the manifest, not the default. |
-| All tools default | Feature-rich out of the box | `reasoned:` ~200MB larger, longer build, and ships tools users don't need — the opposite of the lean, tool-agnostic default. |
-| No external tools default | Smallest image | `reasoned:` misses the highest-value addition (UBS), whose value-to-cost clears the bundled bar. |
+| Approach | Rejected because |
+|---|---|
+| Keep bd and Dolt in the image | `direct:` human ruling 2026-12-27 (`rip-cage-0xm8.2`); `reasoned:` it blesses one tracker, which D12 rules out |
+| beads recipe pasted into the default image, like dev-tools | `direct:` the ruling asks for an optional recipe; `reasoned:` most projects have no `.beads/` |
+| Leave gh, uv and the C toolchain in the floor | `direct:` human ruling 2026-12-27 (`rip-cage-0xm8.1.2`); `reasoned:` no floor code runs them |
+| One recipe per dev tool | `direct:` the ruling asks for one recipe; `reasoned:` they are small, and a person deletes the lines they do not want |
 
-**What would invalidate this:** An ecosystem tool proving higher value-to-cost than UBS for the default use case (e.g. a lighter bug scanner). cm specifically would re-cross the bundled bar only if it became integral to the cage's *operation* rather than the agent's workflow — e.g. rip-cage itself coming to depend on cm for substrate — at which point it is cage infrastructure, not an ecosystem tool.
+**What would invalidate this:** rip-cage's own code coming to run one of these tools, which moves that tool into the floor.
 
 ### D3: Tool versions are pinned, never floating
 

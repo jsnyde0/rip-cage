@@ -749,22 +749,27 @@ _doctor_status_leg() {
 # rip-cage-aq70: bd reading a store written by a different bd release can
 # schema-error even though the workspace mount is fine. Uses `bd status` (not
 # `bd ready`: it does not exercise the blocked-IDs query that surfaces the
-# mismatch). A workspace with no .beads/ or git repo skips that leg.
+# mismatch). A workspace with no .beads/ or git repo skips that leg, and so does
+# an image without bd, which is an optional recipe (rip-cage-0xm8.2).
 _doctor_format_workspace_resolution_probe() {
-  local name="$1" _has_beads=0 _has_git=0
+  local name="$1" _has_beads=0 _has_git=0 _bd_skip="no .beads/ in workspace (skipped)"
   if _msb_exec "$name" -- test -d /workspace/.beads >/dev/null 2>&1; then
-    _has_beads=1
+    if _msb_exec "$name" -- sh -c 'command -v bd' >/dev/null 2>&1; then
+      _has_beads=1
+    else
+      _bd_skip="the workspace has a .beads/ but this image has no bd (skipped; examples/beads adds it)"
+    fi
   fi
   if _msb_exec "$name" -- sh -c 'git -C /workspace rev-parse --is-inside-work-tree' >/dev/null 2>&1; then
     _has_git=1
   fi
   local _bd _git _bd_state _git_state _bd_leg _git_leg
-  _bd=$(_doctor_status_leg "$name" "$_has_beads" "no .beads/ in workspace (skipped)" bd status)
+  _bd=$(_doctor_status_leg "$name" "$_has_beads" "$_bd_skip" bd status)
   _git=$(_doctor_status_leg "$name" "$_has_git" "not a git repo (skipped)" git status)
   _bd_state=${_bd%%|*}; _bd_leg=${_bd#*|}
   _git_state=${_git%%|*}; _git_leg=${_git#*|}
   if [[ "$_bd_state" == "fail" || "$_git_state" == "fail" ]]; then
-    echo "FAIL — ${_bd_leg}; ${_git_leg} (likely fix: baked bd doesn't match the release that wrote this store — rebuild the image with a matching bd pin, ADR-005 D9/D11)"
+    echo "FAIL — ${_bd_leg}; ${_git_leg} (likely fix: baked bd doesn't match the release that wrote this store — rebuild the image with a matching BEADS_VERSION, examples/beads)"
   elif [[ "$_bd_state" == "ok" || "$_git_state" == "ok" ]]; then
     echo "OK — ${_bd_leg}; ${_git_leg}"
   else

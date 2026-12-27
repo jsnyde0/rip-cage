@@ -75,7 +75,7 @@ After building, spin up a container against any project directory and run the te
 
 The test suite (`tests/test-safety-stack.sh`) runs 30+ checks organized into sections:
 
-**Floor probe** — runs first, before any other suite. This is the fail-closed containment floor on the BUILT image ([ADR-031](docs/decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D5b): the runtime user and `$HOME`, the scoped sudo grant, every root-owned guard file's owner *and* mode bits, the `bd` wrapper, where the floor's wrappers resolve to in the interactive shell's `PATH`, the `.git/hooks` deny rule in the baked settings template, the ssh host-key pin, and `python3`. The same script runs at every cage boot, where any failure refuses the boot. Its file header (`cage/floor/floor-probe.sh`) lists every check with the `cage/Dockerfile` line it guards — read that before adding a floor property.
+**Floor probe** — runs first, before any other suite. This is the fail-closed containment floor on the BUILT image ([ADR-031](docs/decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D5b): the runtime user and `$HOME`, the scoped sudo grant, every root-owned guard file's owner *and* mode bits, where the floor's wrappers resolve to in the interactive shell's `PATH`, the `.git/hooks` deny rule in the baked settings template, the ssh host-key pin, and `python3`. The same script runs at every cage boot, where any failure refuses the boot. Its file header (`cage/floor/floor-probe.sh`) lists every check with the `cage/Dockerfile` line it guards — read that before adding a floor property.
 
 **User & Environment** — verifies `/workspace` is mounted and writable, and that a fresh shell starts there. (The "runs as the `agent` user, not root" check moved into the floor probe above.)
 
@@ -87,11 +87,9 @@ The test suite (`tests/test-safety-stack.sh`) runs 30+ checks organized into sec
 
 **Git** — verifies the `agent` user has a git identity configured.
 
-**Tools** — verifies all pre-installed tools are present and executable: `claude`, `jq`, `tmux`, `bd`, `python3`, `uv`, `node`, `gh`.
+**Tools** — verifies `jq` and `python3` are present, and, on an image with an agent recipe, `claude` and `node`. A recipe checks its own tools: the dev-tools recipe's `smoke.sh` covers `uv`, `gh` and the compilers.
 
-**Beads functional** — if the workspace has a `.beads/` directory, verifies `bd list` returns a valid response.
-
-**Beads wrapper** — verifies the `bd` wrapper script blocks `dolt start` in server mode and that `--verbose` flag bypass is prevented. (That the wrapper *exists* and is the real indirection is the floor probe's `bd-wrapper` check; what it *does* is here.)
+**Recipe tests** — runs every script a recipe installed in `/usr/local/lib/rip-cage/recipe-tests/`. With the beads recipe composed, that is `examples/beads/smoke.sh`: `bd` installed behind its wrapper, and a create, list, update, close roundtrip on a copy of the store.
 
 **Network & Disk** — verifies DNS resolution for github.com and at least 1GB free disk space on `/workspace`.
 

@@ -46,7 +46,7 @@ _hits() {
   (
     cd "$root" || exit 1
     for f in rc cli/*.sh cli/lib/* cage/floor/* \
-             cage/substrate/as-agent.c cage/substrate/bd-wrapper.sh cage/substrate/host-tool \
+             cage/substrate/as-agent.c cage/substrate/host-tool \
              cage/boot/boot.json; do
       [[ -f "$f" ]] || continue
       grep -i -E "$PATTERN" "$f" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \

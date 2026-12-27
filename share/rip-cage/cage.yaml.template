@@ -288,9 +288,6 @@ network:
     - "crates.io:tcp:443"
     - "static.crates.io:tcp:443"
 
-    # Beads sync (Dolt remote), if this project tracks work in beads.
-    - "doltremoteapi.dolthub.com:tcp:443"
-
     # pi providers, one line per provider you enabled under secrets: above.
     # - "openrouter.ai:tcp:443"
     # - "chatgpt.com:tcp:443"

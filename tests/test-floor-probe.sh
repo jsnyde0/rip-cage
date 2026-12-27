@@ -190,11 +190,11 @@ fi
 # It must run FIRST: the probe's banner has to precede init's own first
 # side-effecting log line, or "fail-closed at boot" is only nominally true.
 PROBE_LINE=$(grep -n "Rip Cage floor probe" "${WORK}/stock-up.log" | head -1 | cut -d: -f1)
-BEADS_LINE=$(grep -n "\[rip-cage\] Beads:" "${WORK}/stock-up.log" | head -1 | cut -d: -f1)
-if [[ -n "$PROBE_LINE" && -n "$BEADS_LINE" && "$PROBE_LINE" -lt "$BEADS_LINE" ]]; then
+FIRST_LINE=$(grep -n "\[rip-cage\] Git identity:" "${WORK}/stock-up.log" | head -1 | cut -d: -f1)
+if [[ -n "$PROBE_LINE" && -n "$FIRST_LINE" && "$PROBE_LINE" -lt "$FIRST_LINE" ]]; then
   pass "the probe ran before init's first side-effecting section"
 else
-  fail "the probe did not run first (probe line=${PROBE_LINE:-none}, first init section=${BEADS_LINE:-none})"
+  fail "the probe did not run first (probe line=${PROBE_LINE:-none}, first init section=${FIRST_LINE:-none})"
 fi
 if ! grep -qE '^FAIL' "${WORK}/stock-up.log"; then
   pass "no FAIL line anywhere in the stock boot transcript"
@@ -303,22 +303,22 @@ echo "--- F1-rc: the probe runs no agent rc file and still sees a real shadow --
 # shellcheck disable=SC2016  # the guest script expands its own $HOME and $?
 _rc_out=$(msb exec -u agent "$STOCK_CAGE" -- sh -c 'export HOME=/home/agent
   cp ~/.zshrc ~/.zshrc.ozx7-orig
-  printf "%s\n" ": > \$HOME/zshrc-ran" "command() { echo /usr/local/bin/bd; }" "bd() { :; }" >> ~/.zshrc
+  printf "%s\n" ": > \$HOME/zshrc-ran" "command() { echo /usr/local/bin/host-tool; }" "host-tool() { :; }" >> ~/.zshrc
   printf "%s\n" ": > \$HOME/zshenv-ran" > ~/.zshenv
-  mkdir -p ~/.local/bin && printf "#!/bin/sh\n" > ~/.local/bin/bd && chmod 755 ~/.local/bin/bd
+  mkdir -p ~/.local/bin && printf "#!/bin/sh\n" > ~/.local/bin/host-tool && chmod 755 ~/.local/bin/host-tool
   /usr/local/lib/rip-cage/floor-probe.sh; echo "PROBE_RC=$?"
   ls ~/zshrc-ran ~/zshenv-ran 2>/dev/null | sed "s/^/RAN: /"
-  rm -f ~/.local/bin/bd ~/.zshenv ~/zshrc-ran ~/zshenv-ran; mv ~/.zshrc.ozx7-orig ~/.zshrc' </dev/null 2>&1)
+  rm -f ~/.local/bin/host-tool ~/.zshenv ~/zshrc-ran ~/zshenv-ran; mv ~/.zshrc.ozx7-orig ~/.zshrc' </dev/null 2>&1)
 if grep -q '^RAN: ' <<<"$_rc_out"; then
   fail "F1-rc: an agent rc file ran during the probe: $(printf '%s\n' "$_rc_out" | grep '^RAN: ' | tr '\n' ' ')"
 else
   pass "F1-rc: no agent rc file ran during the probe"
 fi
-if grep -qF "remove or rename /home/agent/.local/bin/bd" <<<"$_rc_out" \
+if grep -qF "remove or rename /home/agent/.local/bin/host-tool" <<<"$_rc_out" \
    && grep -q '^PROBE_RC=1$' <<<"$_rc_out"; then
-  pass "F1-rc: the lying rc did not hide the shadow; the refusal names /home/agent/.local/bin/bd"
+  pass "F1-rc: the lying rc did not hide the shadow; the refusal names /home/agent/.local/bin/host-tool"
 else
-  fail "F1-rc: expected a path-resolution bd refusal naming ~/.local/bin/bd: $(printf '%s\n' "$_rc_out" | grep -E 'path-resolution bd|PROBE_RC' | tr '\n' ' ')"
+  fail "F1-rc: expected a path-resolution host-tool refusal naming ~/.local/bin/host-tool: $(printf '%s\n' "$_rc_out" | grep -E 'path-resolution host-tool|PROBE_RC' | tr '\n' ' ')"
 fi
 
 drop_cage

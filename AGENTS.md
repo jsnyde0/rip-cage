@@ -37,8 +37,8 @@ Host (macOS/Linux)
 ├── cage/floor/floor-probe.sh   Fail-closed containment check ON THE BUILT IMAGE
 ├── cage/boot/boot.json         Boot descriptor — daemons + multiplexers; schema in its _readme key
 ├── cage/init/init-rip-cage.sh  Runs in the sandbox at start: floor probe first, then generic steps
-│                               (git identity, beads), then the hook folder; names no agent
-├── examples/<recipe>/init.d/   A recipe's boot step (05-mise, 10-claude, 20-pi, 50-codex, 80-dcg-guard),
+│                               (git identity), then the hook folder; names no agent or tracker
+├── examples/<recipe>/init.d/   A recipe's boot step (05-mise, 10-claude, 20-pi, 40-beads, 50-codex, 80-dcg-guard),
 │                               installed to /etc/rip-cage/init.d; runs as agent, exit 100 refuses boot
 ├── cage/agent/settings.json    Claude Code config — bypassPermissions, deny rules
 ├── cage/substrate/host-tool    In-cage client: one JSON line over AF_VSOCK CID 2 port 7700;
@@ -68,7 +68,8 @@ Upgrade path: when `ms` publishes Linux binaries, swap `command`/`args` in `sett
 ## Key gotchas
 
 - Mounts get their parent dirs created as root. A folder the agent must write is declared in the boot descriptor's `owned_dirs` (`rc-boot-merge` composes recipes' entries), and `rc up` hands it over as guest root before init (`share/rip-cage/guest-own-dir.py`, rip-cage-sk79.3). The agent's sudo is only the three sysctl argvs (ADR-002 D12); a raw `chown` grant follows symlinks.
-- Init hooks (`/etc/rip-cage/init.d`, ADR-027 D3) hold all claude, pi, codex and dcg boot wiring; `tests/test-init-names-no-agent.sh` keeps init free of agent names. The `cage/Dockerfile` default stage (FROM the agentless floor stage) pastes the claude and pi recipe lines, so stock `rip-cage:latest` carries `10-claude` and `20-pi`; `rip-cage:floor` carries neither.
+- Init hooks (`/etc/rip-cage/init.d`, ADR-027 D3) hold all claude, pi, codex and dcg boot wiring; `tests/test-init-names-no-agent.sh` keeps init free of agent names. The `cage/Dockerfile` default stage (FROM the agentless floor stage) pastes the dev-tools, claude and pi recipe lines, so stock `rip-cage:latest` carries `10-claude` and `20-pi`, plus gh, uv and the C toolchain; `rip-cage:floor` carries none of them.
+- `bd` and Dolt are in neither image. A cage that tracks work in beads needs `examples/beads` in its own Dockerfile (ADR-005 D2).
 - `container_name()` (`cli/lib/container.sh`) derives cage names from the last two path components; collisions get a 4-char hash suffix.
 - Every resume is a fresh kernel boot under msb — processes die between stop and start, so `rc` re-runs init on each resume.
 - msb does not follow a host-side symlink in a mount source; since msb 0.7.x it refuses at validation (use the resolved path, or msb's `follow-root-symlinks`). On macOS write `/private/tmp/...`, never `/tmp/...`.
