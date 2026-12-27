@@ -3,18 +3,18 @@
 # checksum or commit, or is an exception ADR-005 D3 names (rip-cage-p4ss.5). Host-only, static.
 #
 # Subjects: cage/Dockerfile, examples/*/Dockerfile.snippet, and the build script a snippet runs.
-#   P1  no curl or wget output is piped into another program
-#   P2  every curl or wget writes to a file with -o, and that file goes through a
-#       `sha256sum -c -` that can fail, in the same instruction
+#   P2  curl appears in one form only, and wget in none (an `apt-get install` list aside):
+#         curl -fsSL -o FILE URL && echo "SUM  FILE" | sha256sum -c - && ...
+#       (URL before -o is fine too). Any other use fails, whatever it does.
 #   P3  every external image (FROM, --from=, the `# syntax=` line) carries a sha256 digest
 #       (rip-cage's own image: ADR-024 D6)
-#   P4  nothing else fetches: no ADD from a URL, git clone or fetch, added apt source, or
-#       pip, pipx, uv tool, go, gem or cargo install; except `cargo install --git` of a full commit
-#   P5  every global npm package has an exact version, from its ARG; no npx
+#   P4  none of: ADD from a URL, git clone/fetch/pull, an added apt source, pip, pipx, uvx,
+#       uv tool, go, gem or cargo install; except `cargo install --git` of a full commit
+#   P5  every npm package has an exact version, from its ARG; no npx
 #   P6  the exceptions apt, npm and the rip-cage image are named in ADR-005 D3
 #   R   each rule goes red on a planted line
-# It reads these shapes and no others: a download inside a python or node one-liner, or in a
-# script a recipe newly COPYs and runs, is for the reviewer of that change.
+# Other ways to fetch (a python or node one-liner, a script a recipe newly COPYs and runs)
+# are for the reviewer of that change.
 # shellcheck disable=SC2015,SC2016  # `A && pass || fail`: pass never fails; literal Dockerfile text
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,14 +29,15 @@ cat > "${WORK}/scan.py" <<'PY'
 import re
 import sys
 
-# In command position, so that `apt-get install -y curl git` is not a download.
-START = r"(?:^RUN\s+(?:--\S+\s+)*|^\s*|[;&|({]\s*|\b(?:then|do|else)\s+)"
-FETCH = re.compile(START + r"((?:curl|wget)\s[^;&|]*)")
-OTHER = re.compile(r"\bgit (?:clone|fetch|pull)\b|sources\.list|add-apt-repository|apt-key"
-                   r"|\b(?:pip3?|pipx|uv tool|uv pip|go|gem|cargo) install\b|\buvx\s+[a-z]")
+CHECKED = re.compile(r"\bcurl\s+-fsSL\s+(?:-o\s+(?P<a>\S+)\s+\S+|\S+\s+-o\s+(?P<b>\S+))\s+&&\s+"
+                     r"echo\s+\"\S+  (?:(?P=a)|(?P=b))\"\s*\|\s*sha256sum -c -\s+&&\s")
+APT = re.compile(r"\bapt-get install\b[^;&|]*")
 CARGO = re.compile(r"\bcargo install\s[^;&|]*--git\s[^;&|]*--rev \"?(?:\$\{\w+\}|[0-9a-f]{40})")
+OTHER = re.compile(r"\bgit\b[^;&|]*\s(?:clone|fetch|pull)\b|sources\.list|add-apt-repository|apt-key"
+                   r"|\b(?:pip3?|pipx)\b|\b(?:uv tool|uv pip|go|gem|cargo) install\b|\buvx\s+[a-z]")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 OWN = re.compile(r"ghcr\.io/jsnyde0/rip-cage:")
+NPM_VERBS = {"install", "i", "add", "exec"}
 
 for path in sys.argv[1:]:
     text = open(path).read()
@@ -49,30 +50,30 @@ for path in sys.argv[1:]:
         print(rule, f"{path}: {' '.join(line.split())[:140]}")
 
     for line in code.splitlines():
-        for match in FETCH.finditer(line):
-            if re.match(r"\|(?!\|)", line[match.end():]):
-                bad("P1", line)
-            out = re.search(r"\s-(?:[a-zA-Z]*o|O)\s+(\S+)", match[1])
-            check = out and re.search(r"\s" + re.escape(out[1]) + r"\"\s*\|\s*sha256sum -c -\s*(\|\|)?",
-                                      line[match.end():])
-            if not check or check[1]:
-                bad("P2", line)
+        # Drop the allowed forms; whatever still names a fetcher is not one of them.
+        rest = CARGO.sub("", APT.sub("", CHECKED.sub("", line)))
+        if re.search(r"\b(?:curl|wget)\b", rest):
+            bad("P2", line)
         images = re.findall(r"^FROM\s+(?:--\S+\s+)*(\S+)", line, re.I)
         images += re.findall(r"(?:--|,)from=([^\s,]+)", line)
         for image in images:
             name = re.sub(r"\$\{(\w+)\}", lambda m: args.get(m[1], ""), image)
             if name not in stages and not OWN.match(name) and not DIGEST.search(name):
                 bad("P3", line)
-        if re.match(r"ADD\s.*(https?:|git@)", line, re.I) or OTHER.search(CARGO.sub("", line)):
+        if re.match(r"ADD\s.*(https?:|git@)", line, re.I) or OTHER.search(rest):
             bad("P4", line)
-        for command in re.findall(START + r"npm (?:install|i|add)\s([^;&|]*)", line):
-            for package in (w for w in command.split() if not w.startswith("-")):
+        # Messages out: `echo "... npm install failed"` is no install.
+        for command in re.findall(r"\bnpm\s([^;&|]*)", re.sub(r"\becho \"[^\"]*\"", "", rest)):
+            words = [w for w in command.split() if not w.startswith("-")]
+            if not NPM_VERBS & set(words[:1]):
+                continue
+            for package in words[1:]:
                 arg = re.search(r"@\$\{(\w+)\}$", package)
                 if not arg or not re.fullmatch(r"\d+\.\d+\.\d+", args.get(arg[1], "")):
                     bad("P5", line)
-        if re.search(r"\bnpx\s", line):
+        if re.search(r"\bnpx\s", rest):
             bad("P5", line)
-    for name in re.findall(r"^# syntax=(\S+)", text, re.M):
+    for name in re.findall(r"^#\s*syntax\s*=\s*(\S+)", text, re.M):
         if not DIGEST.search(name):
             bad("P3", f"# syntax={name}")
 PY
@@ -86,11 +87,10 @@ _rule() { # RULE LABEL
   local hits; hits=$(grep "^$1 " <<<"$OUT")
   [[ "$RC" == 0 && -z "$hits" ]] && pass "$1 $2" || fail "$1 $2" "${hits:-scan failed}"
 }
-_rule P1 "no download is piped into another program"
-_rule P2 "every downloaded file is checked against a sha256"
+_rule P2 "every curl is the checked form, and there is no wget"
 _rule P3 "every external image carries a digest"
 _rule P4 "nothing else fetches, and cargo builds a named commit"
-_rule P5 "every global npm package has an exact version"
+_rule P5 "every npm package has an exact version"
 grep -qE '^DCG_COMMIT="[0-9a-f]{40}"$' "$DCG_BUILD" && pass "P4b dcg's commit is a full hash" || fail "P4b dcg" "no 40-digit DCG_COMMIT"
 
 _d3=$(sed -n '/^### D3:/,/^### D4:/p' "${REPO}/docs/decisions/ADR-005-ecosystem-tools.md")
@@ -99,37 +99,41 @@ for w in 'Accepted exceptions' 'Debian packages' 'npm packages' 'ADR-024'; do gr
 [[ -z "$_missing" ]] && pass "P6 ADR-005 D3 names the exceptions" || fail "P6 ADR-005 D3" "missing:$_missing"
 
 # --- R: each rule goes red --------------------------------------------------------------
-_red() { # RULE LABEL LINE
-  printf '%s\n' "$3" > "${WORK}/planted"
-  grep -q "^$1 " < <(_scan "${WORK}/planted") && pass "R $1 catches $2" || fail "R $1" "$2 not caught"
+_red() { # RULE LINE...
+  local rule="$1" line; shift
+  for line in "$@"; do
+    printf '%s\n' "$line" > "${WORK}/planted"
+    [[ "$(_scan "${WORK}/planted" 2>&1)" == "$rule "* ]] && pass "R $rule catches: ${line//$'\n'/ }" || fail "R $rule" "not caught: $line"
+  done
 }
-_red P1 "a script piped into a shell" 'RUN curl -LsSf https://x.example/install.sh | env A=1 sh'
-_red P1 "a pipe on a continued line" $'RUN curl -fsSL https://x.example/k.gpg \\\n  | dd of=/k'
-_red P2 "a download with no checksum" 'RUN curl -fsSL -o /tmp/a https://x.example/a && install /tmp/a /usr/bin/a'
-_red P2 "a second download behind one checksum" 'RUN curl -o /a https://x/a && sha256sum -c s && wget https://x/b'
-_red P3 "a base image by tag" 'FROM rust:1-slim-trixie AS b'
-_red P3 "a base image ARG by tag" $'ARG B=debian:trixie\nFROM ${B}'
-_red P3 "a COPY from an outside image by tag" 'COPY --from=busybox:latest /bin/sh /sh'
-_red P4 "ADD from a URL" 'ADD https://x.example/a /a'
-_red P4 "cargo install from a tag" 'cargo install --git https://x.example/r --tag v1'
-_red P5 "a floating npm package" 'RUN npm install -g foo@latest'
-_red P5 "an npm package with no version" 'RUN npm install -g foo'
-
-_S='&& echo "x  /a" | sha256sum -c -'
-_red P2 "a URL held in a variable" 'RUN curl "$URL" -o /a && install /a /b'
-_red P2 "a checksum of another file" "RUN curl -fsSL -o /b https://x/b $_S"
-_red P2 "a checksum whose failure is ignored" "RUN curl -fsSL -o /a https://x/a $_S || true"
-_red P3 "an unpinned syntax line" '# syntax=docker/dockerfile:1'
-_red P3 "a mount from an outside image" 'RUN --mount=type=bind,from=busybox:latest,target=/m true'
-_red P4 "an added apt source" 'RUN echo "deb https://x.example s main" > /etc/apt/sources.list.d/x.list'
-_red P4 "a pip install" 'RUN pip install foo'
-_red P4 "a crate from the registry" 'RUN cargo install foo'
-_red P4 "a second cargo install beside a pinned one" "RUN cargo install --git https://x --rev $(printf 'a%.0s' {1..40}) y && cargo install foo"
-_red P5 "npm i -g" 'RUN npm i -g foo'
-_red P5 "a second, floating package on one line" $'ARG A_VERSION=1.2.3\nRUN npm install -g a@${A_VERSION} b@latest'
-_red P5 "npx" 'RUN npx -y foo'
-printf '%s\n' 'RUN apt-get install -y curl git wget' "RUN curl -fsSL -o /a https://x/a $_S" > "${WORK}/clean"
-[[ -z "$(_scan "${WORK}/clean" 2>&1)" ]] && pass "R a checked download and an apt line naming curl are clean" || fail "R clean" "$(_scan "${WORK}/clean" 2>&1)"
+_get='curl -fsSL -o /a https://x/a'
+_sum='echo "x  /a" | sha256sum -c -'
+_red P2 'RUN curl -LsSf https://x/install.sh | env A=1 sh' \
+  $'RUN curl -fsSL https://x/k.gpg \\\n  | dd of=/k' \
+  "RUN $_get && install /a /b" \
+  'RUN curl "$URL" -o /a && install /a /b' \
+  "RUN curl -fsSL -o /b https://x/b && $_sum && install /b /c" \
+  "RUN $_get && $_sum || true" \
+  "RUN $_get && $_sum; install /a /b" \
+  "RUN $_get; $_sum && install /a /b" \
+  "RUN $_get && sh /a && $_sum && true" \
+  "RUN $_get && $_sum && wget https://x/b" \
+  "RUN if $_get; then sh /a; fi" \
+  "RUN ! $_get" "RUN sudo $_get" "RUN A=1 $_get" "RUN /usr/bin/$_get" "run $_get" \
+  'RUN sh -c "$(curl -fsSL https://x/i.sh)"' 'RUN bash <(curl -fsSL https://x/i.sh)'
+_red P3 'FROM rust:1-slim-trixie AS b' $'ARG B=debian:trixie\nFROM ${B}' 'COPY --from=busybox:latest /bin/sh /sh' \
+  'RUN --mount=type=bind,from=busybox:latest,target=/m true' '# syntax=docker/dockerfile:1' '#syntax=docker/dockerfile:1'
+_red P4 'ADD https://x/a /a' 'cargo install --git https://x/r --tag v1' 'RUN cargo install foo' \
+  "RUN cargo install --git https://x --rev $(printf 'a%.0s' {1..40}) y && cargo install foo" \
+  'RUN echo "deb https://x s main" > /etc/apt/sources.list.d/x.list' \
+  'RUN pip install foo' 'RUN pip --no-cache-dir install foo' 'RUN git clone https://x/r' 'RUN git -C /r fetch origin'
+_red P5 'RUN npm install -g foo@latest' 'RUN npm install -g foo' 'RUN npm i -g foo' 'RUN npm -g install foo' \
+  'RUN A=1 npm install -g foo' $'ARG A_VERSION=1.2.3\nRUN npm install -g a@${A_VERSION} b@latest' 'RUN npx -y foo'
+printf '%s\n' 'RUN apt-get update && apt-get install -y curl git wget' "RUN $_get && $_sum && install /a /b" \
+  "RUN curl -fsSL https://x/a -o /a && $_sum && install /a /b" 'ARG A_VERSION=1.2.3' \
+  'RUN npm install -g a@${A_VERSION} && npm config set x 1 && echo "npm install failed"' > "${WORK}/clean"
+OUT=$(_scan "${WORK}/clean" 2>&1)
+[[ -z "$OUT" ]] && pass "R the allowed forms are clean" || fail "R clean" "$OUT"
 
 echo "--- Results: ${FAILURES} failure(s) ---"
 [[ $FAILURES -eq 0 ]]
