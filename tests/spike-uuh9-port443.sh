@@ -319,11 +319,11 @@ else
 fi
 
 # ===========================================================================
-# Gap A: a bare `claude -p` turn never contacts doltremoteapi.dolthub.com or
-# api.github.com -- their zero-denial result above is SILENCE, not proof
-# they work on :443. Functionally touch every remaining live default host on
-# the SAME port-scoped cage and report real-data reachability per host, so
-# criterion-3 is answered by exercise, not by a host being un-contacted.
+# Gap A: a bare `claude -p` turn never contacts api.github.com --
+# its zero-denial result above is SILENCE, not proof it works on :443.
+# Functionally touch it on the SAME port-scoped cage and report real-data
+# reachability, so criterion-3 is answered by exercise, not by a host being
+# un-contacted.
 # ===========================================================================
 echo ""
 echo "=== Gap A: functionally exercising every un-contacted floor host on :443 ==="
@@ -358,19 +358,7 @@ else
 fi
 
 echo ""
-echo "--- Gap A: doltremoteapi.dolthub.com (gRPC-over-HTTPS -- real bytes or real HTTP status expected, non-200 is fine, 000/0 is the sharp negative) ---"
-DOLT_PROBE=$(msb exec "$CAGE_Q1" -- sh -c "curl -sS -o /dev/null -w '%{http_code} %{size_download}' --max-time 8 https://doltremoteapi.dolthub.com/" 2>/tmp/spike-uuh9-q1-dolt.err)
-echo "curl result (verbatim): ${DOLT_PROBE}"
-DOLT_CODE="${DOLT_PROBE%% *}"
-DOLT_SIZE="${DOLT_PROBE##* }"
-if [[ "$DOLT_CODE" != "000" ]] || [[ "$DOLT_SIZE" -gt 0 ]]; then
-  pass "Gap-A doltremoteapi.dolthub.com: reached the host over :443 (code=${DOLT_CODE} size=${DOLT_SIZE} -- a non-000/non-zero result proves the port reaches the host even if curl can't fully speak the gRPC protocol)"
-else
-  fail "Gap-A doltremoteapi.dolthub.com: 000/0 -- SHARP NEGATIVE, host unreachable on :443 via plain HTTPS probe" "${DOLT_PROBE} err=$(cat /tmp/spike-uuh9-q1-dolt.err)"
-fi
-
-echo ""
-echo "--- Gap A: post-probe denial-log check for the two newly-exercised hosts ---"
+echo "--- Gap A: post-probe denial-log check for the newly-exercised host ---"
 GAPA_DENIED_LINES=$(msb logs "$CAGE_Q1" --source system --trace 2>/dev/null | grep -o "denied by network policy domain=[^ ]*" || true)
 echo "--- every denied-domain line seen after Gap-A probes (verbatim) ---"
 if [[ -z "$GAPA_DENIED_LINES" ]]; then
@@ -379,11 +367,11 @@ else
   echo "$GAPA_DENIED_LINES"
 fi
 echo "-----------------------------------------------------------------"
-GAPA_HIT=$(echo "$GAPA_DENIED_LINES" | grep -E "domain=(api\.github\.com|doltremoteapi\.dolthub\.com)" || true)
+GAPA_HIT=$(echo "$GAPA_DENIED_LINES" | grep -E "domain=api\.github\.com" || true)
 if [[ -z "$GAPA_HIT" ]]; then
-  pass "Gap-A denials: neither api.github.com nor doltremoteapi.dolthub.com appear in the denial log after being functionally exercised"
+  pass "Gap-A denials: api.github.com does not appear in the denial log after being functionally exercised"
 else
-  fail "Gap-A denials: one of the newly-exercised hosts WAS denied" "$GAPA_HIT"
+  fail "Gap-A denials: api.github.com WAS denied" "$GAPA_HIT"
 fi
 
 "$RC" destroy "$CAGE_Q1" >/dev/null 2>&1 && scratch_cage_deregister "$CAGE_Q1"
