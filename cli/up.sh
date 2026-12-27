@@ -2308,7 +2308,8 @@ _up_prepare_conf_secret_env() {
 # _up_beads_argv PHASE ENTRY... -- the mounts for the .beads directories of one
 # launch, as msb argv tokens. ENTRY is KIND<TAB>HOST<TAB>GUEST (see
 # _git_exec_covers). Two phases, because a mount laid over a directory hides
-# what was mounted inside it before:
+# what was mounted inside it before; and one before them:
+#   check   refuse a .beads that sends bd to a folder rc does not cover
 #   dirs    the pin or whole-directory line; goes BEFORE the protected covers
 #   covers  the read-only files; goes after them. $_BEADS_COVERED lists the
 #           guest paths already covered.
@@ -2316,15 +2317,18 @@ _up_prepare_conf_secret_env() {
 # cannot move .beads away and put its own in place.
 # --------------------------------------------------------------------------
 _up_beads_argv() {
-  local _phase="$1" _e _kind _h _g _stray; shift
+  local _phase="$1" _e _kind _h _g _stray _sf _sv _sw; shift
   for _e in "$@"; do
     IFS=$'\t' read -r _kind _h _g <<< "${_e}"
-    if [[ "${_phase}" == dirs && "${_kind}" != link ]]; then
-      _stray="$(_beads_stray_store "${_h}" "${_UP_BEADS_RW:-}")"
+    if [[ "${_phase}" == check ]]; then
+      _stray=""
+      [[ "${_kind}" == link ]] || _stray="$(_beads_stray_store "${_h}" "${_UP_BEADS_RW:-}")"
       if [[ -n "${_stray}" ]]; then
-        echo "Error: ${_h}/${_stray%%$'\t'*} sends the host's bd to ${_stray#*$'\t'}, a folder the cage can write and that is not named .beads, so rc does not cover it. A guest could put a hook there, which the host's bd runs. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: rename that folder to .beads and point to the new name, or move it out of every read-write mount." >&2
+        IFS=$'\t' read -r _sf _sv _sw <<< "${_stray}"
+        echo "Error: ${_h}/${_sf} sends the host's bd to '${_sv}': ${_sw}. bd runs hooks from there, so a guest could make your bd run its script. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: write the plain absolute path of a folder outside every read-write mount, or of the .beads at the top of one, or remove the setting." >&2
         return 1
       fi
+      continue
     fi
     case "${_phase}:${_kind}" in
       *:link)
@@ -2406,20 +2410,33 @@ _up_build_msb_create_argv() {
   # itself mounts at /workspace/.beads (a redirect target, or a worktree's main
   # .beads), which takes the place of the config mount's own. The directory
   # mounts go before the covers, the read-only files after them.
-  local _bd_e _bd_own="" _bd_out _bd_i _bd_dirs=() _gm_n=${#_UP_MSB_ARGV[@]} _bd_hidden=false _bd_nc=0
+  local _bd_e _bd_own="" _bd_out _bd_i _bd_dirs=() _gm_n=${#_UP_MSB_ARGV[@]} _bd_hidden=false _bd_nc=0 _bd_targets="" _bd_t="" _bd_g=""
   [[ -n "${_UP_PROTECTED_COVERS[*]:-}" ]] && _bd_nc=${#_UP_PROTECTED_COVERS[@]}
   for ((_bd_i = 0; _bd_i < ${#_UP_MSB_ARGV[@]} - 1; _bd_i++)); do
     [[ "${_UP_MSB_ARGV[_bd_i]}" == "-v" && "${_UP_MSB_ARGV[_bd_i+1]}" == *:/workspace/.beads ]] || continue
     _bd_own="${_UP_MSB_ARGV[_bd_i+1]%:/workspace/.beads}"
     _bd_dirs+=("mount"$'\t'"${_bd_own}"$'\t'"/workspace/.beads")
   done
+  # Every one found, those dropped below too: the host's bd still reads them.
+  if ! _up_beads_argv check ${_bd_dirs[@]+"${_bd_dirs[@]}"} ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; then
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Beads cover refused the cage config ${_UP_CAGE_CONF}" "BEADS_COVER_REFUSED"
+    exit 1
+  fi
+  [[ "$_bd_nc" -gt 0 ]] && _bd_targets=$(_protected_paths_conf_targets "$_UP_CAGE_CONF" 2>/dev/null | cut -f2)
   for _bd_e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
     [[ -n "$_bd_own" && "${_bd_e##*$'\t'}/" == /workspace/.beads/* ]] && continue
     # Under a protected directory's tmpfs the guest sees nothing, and a mount
-    # into that tmpfs aborts the boot.
-    _bd_hidden=false
+    # into that tmpfs aborts the boot. A config line below the tmpfs owns its
+    # own subtree, and stays visible.
+    _bd_hidden=false; _bd_g="${_bd_e##*$'\t'}"
     for ((_bd_i = 0; _bd_i < _bd_nc - 1; _bd_i++)); do
-      [[ "${_UP_PROTECTED_COVERS[_bd_i]}" == "--tmpfs" && "${_bd_e##*$'\t'}/" == "${_UP_PROTECTED_COVERS[_bd_i+1]%/}/"* ]] && _bd_hidden=true
+      _bd_t="${_UP_PROTECTED_COVERS[_bd_i+1]%/}"
+      [[ "${_UP_PROTECTED_COVERS[_bd_i]}" == "--tmpfs" && "${_bd_g}/" == "${_bd_t}/"* ]] || continue
+      _bd_hidden=true
+      while IFS= read -r _line; do
+        [[ -n "$_line" && "$_line" == "${_bd_t}/"* && "${_bd_g}/" == "${_line%/}/"* ]] && _bd_hidden=false
+      done <<< "$_bd_targets"
+      [[ "$_bd_hidden" == true ]] && break
     done
     [[ "$_bd_hidden" == true ]] && continue
     _bd_dirs+=("$_bd_e")
@@ -3788,7 +3805,8 @@ _up_preflight_config() {
   # _up_build_msb_create_argv: it never reaches the msb argv as is.
   _UP_BEADS_DIRS=()
   _UP_BEADS_RW=$(while IFS=$'\t' read -r _cover_line _ _cover_mode; do
-    [[ -n "$_cover_line" && "$_cover_mode" != ro ]] && (cd -P "$_cover_line" 2>/dev/null && pwd -P)
+    [[ -n "$_cover_line" && "$_cover_mode" != ro ]] || continue
+    if [[ -d "$_cover_line" ]]; then (cd -P "$_cover_line" 2>/dev/null && pwd -P); else printf '%s/%s\n' "$(cd -P "$(dirname "$_cover_line")" 2>/dev/null && pwd -P)" "${_cover_line##*/}"; fi
   done <<< "$_up_mount_rows"; true)
   if [[ -n "$_git_covers_out" ]]; then
     local _cover_beads_next=false
@@ -4590,6 +4608,14 @@ _up_resume_stopped() {
     # resume-path corollary. _up_init_container immediately after re-runs
     # the SAME init script the create path runs (cockpit
     # re-registration + git-identity re-establishment, bead criteria 3/6).
+    # `git clean` on the host may have removed an empty .beads placeholder this
+    # cage mounts; put it back, or the start fails on a missing source.
+    local _res_h
+    while IFS= read -r _res_h; do
+      _beads_create_missing -v "${_res_h}:/:ro" && continue
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Beads cover refused to resume cage ${name} (see stderr)" "BEADS_COVER_REFUSED"
+      exit 1
+    done < <(_msb_inspect_json "$name" 2>/dev/null | jq -r '.config.mounts[]?.host // empty' 2>/dev/null)
     # The gatekeeper first (site 3 above passed): stop any still alive for this
     # cage, start a fresh one from the CURRENT file. A resume never serves the
     # old contents, and the route is up before the guest boots.

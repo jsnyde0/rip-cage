@@ -17,6 +17,9 @@
 #       guest moves scripts the host already made executable and rewrites them
 #       in place; the bit survives both (measured, msb 0.8.5).
 #
+#   L6  a stopped cage whose placeholder the host deleted (git clean does that)
+#       resumes: rc up makes it again
+#
 # No real credential is used (fake CCTOK of the setup-token shape).
 # Image: RC_IMAGE, an explicit scratch tag, never rip-cage:latest.
 #
@@ -169,6 +172,16 @@ else
 fi
 
 echo ""
+msb stop "$NAME" > /dev/null 2>&1
+rm "$WS/.beads/config.local.yaml"
+if "$RC" up "$WS" < /dev/null > "${T}/up2.log" 2>&1 && [[ -f "$WS/.beads/config.local.yaml" ]] \
+    && grep -q 'Resuming stopped container' "${T}/up2.log" \
+    && out=$(g 30 '( echo x >> /workspace/.beads/config.local.yaml ) 2>/dev/null || echo refused') && grep -qx refused <<<"$out"; then
+  pass "L6 a resume puts a deleted placeholder back, read-only"
+else
+  fail "L6 resume" "log tail: $(tail -5 "${T}/up2.log" | tr '\n' ' ')"
+fi
+
 if [[ $FAILS -eq 0 ]]; then echo "ALL LIVE CHECKS PASSED"; exit 0; fi
 echo "${FAILS} LIVE CHECK(S) FAILED"
 exit 1

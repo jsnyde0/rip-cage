@@ -486,40 +486,110 @@ _beads_create_missing() {
 }
 
 # _beads_stray_store BEADS_DIR RW_ROOTS -- bd also takes hooks from the folder
-# that BEADS_DIR's redirect, .env (BEADS_DIR=) or config (db:, whose parent it
-# is) names. One called .beads is found and covered by the scan. Print
-# "FILE<TAB>TARGET" for the first other one inside a RW_ROOTS line or inside
-# BEADS_DIR; a target no cage can write is no concern. Only a path is printed,
-# never another line of .env.
+# a .beads names in redirect, in .env (BEADS_DIR) or in its config (db:, whose
+# parent it is). rc does not copy how bd reads those; it accepts a value only
+# when it can prove no cage writes there, and prints "FILE<TAB>VALUE<TAB>WHY"
+# for the first one it cannot. Accepted:
+#   - this .beads itself (for db:, a database directly inside it)
+#   - the existing .beads at the top of a RW_ROOTS folder: pinned and covered,
+#     and with no parent folder a guest could rename
+#   - a path no component of which lies in a RW_ROOTS folder, so no guest can
+#     swap one for a symlink or a folder of its own
+# Only the value is printed, never another line of .env.
 _beads_stray_store() {
-  local _b="$1" _roots="$2" _f _v _base _r _t
+  local _self _f _v _why
+  _self="$(cd -P "$1" 2>/dev/null && pwd -P)" || return 0
   while IFS=$'\t' read -r _f _v; do
     [[ -n "${_v}" ]] || continue
-    for _base in "${_b%/*}" "${_b}"; do
-      [[ "${_v}" == /* ]] && _r="${_v}" || _r="${_base}/${_v}"
-      _r="$(_protected_paths_walk_path "${_r}" 2>/dev/null)" || true
-      [[ -n "${_r}" ]] || continue
-      while [[ "${_r}" == */ && "${_r}" != / ]]; do _r="${_r%/}"; done
-      [[ "${_f}" == config* ]] && _r="${_r%/*}"
-      [[ "${_r##*/}" == .beads ]] && continue
-      # A relative value has two readings; count the .beads one only if there.
-      [[ "${_v}" == /* || "${_base}" != "${_b}" || -e "${_r}" ]] || continue
-      while IFS= read -r _t; do
-        [[ -n "${_t}" ]] || continue
-        if [[ "${_r}" == "${_t}" || "${_r}" == "${_t%/}/"* ]]; then
-          printf '%s\t%s\n' "${_f}" "${_r}"
-          return 0
-        fi
-      done <<< "${_roots}"$'\n'"$(cd -P "${_b}" 2>/dev/null && pwd -P)"
-    done
+    _why="$(_beads_pointer_why "${_self}" "${_f}" "${_v}" "$2")"
+    if [[ -n "${_why}" ]]; then
+      printf '%s\t%s\t%s\n' "${_f}" "${_v}" "${_why}"
+      return 0
+    fi
   done < <(
-    [[ -f "${_b}/redirect" ]] && awk '{ sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") } $0 != "" && !/^#/ { print "redirect\t" $0; exit }' "${_b}/redirect" 2>/dev/null
-    [[ -f "${_b}/.env" ]] && awk -v q="[\"']" '/^[ \t]*(export[ \t]+)?BEADS_DIR[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t\r]+$/, ""); gsub(q, ""); print ".env\t" $0 }' "${_b}/.env" 2>/dev/null
+    [[ -f "$1/redirect" ]] && awk '{ sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") } $0 != "" && !/^#/ { print "redirect\t" $0; exit }' "$1/redirect" 2>/dev/null
+    # KEY=value and KEY: value, an optional export, quotes, a trailing comment.
+    [[ -f "$1/.env" ]] && awk -v q="[\"']" '/^[ \t]*(export[ \t]+)?BEADS_DIR[ \t]*[=:]/ {
+        sub(/^[ \t]*(export[ \t]+)?BEADS_DIR[ \t]*[=:][ \t]*/, ""); sub(/[ \t\r]+$/, "")
+        c = substr($0, 1, 1)
+        if (c ~ q) { $0 = substr($0, 2); n = index($0, c); if (n) $0 = substr($0, 1, n - 1) } else sub(/[ \t]+#.*$/, "")
+        print ".env\t" $0 }' "$1/.env" 2>/dev/null
     for _f in config.yaml config.local.yaml; do
-      [[ -s "${_b}/${_f}" ]] && _v="$(yq -r '.db // ""' "${_b}/${_f}" 2>/dev/null | head -1)" && printf '%s\t%s\n' "${_f}" "${_v}"
+      [[ -s "$1/${_f}" ]] && yq -o=json '.' "$1/${_f}" 2>/dev/null \
+        | jq -r --arg f "${_f}" 'objects | to_entries[] | select(.key | ascii_downcase == "db") | "\($f)\t\(.value | strings)"' 2>/dev/null
     done
     true
   )
+  return 0
+}
+
+# _beads_pointer_why SELF FILE VALUE RW_ROOTS -- print why VALUE is not accepted
+# (see _beads_stray_store); nothing when it is. SELF is a physical path.
+_beads_pointer_why() {
+  local _self="$1" _f="$2" _v="$3" _roots="$4" _db="" _p _cur="" _c _rest _ph _t _store
+  [[ "${_f}" == config* ]] && _db=1
+  if [[ "${_v}" == *[\$\`\\\"\']* || "${_v}" == "~"* ]]; then
+    echo "rc cannot tell which folder that is"; return 0
+  fi
+  if [[ "${_v}" != /* ]]; then
+    if [[ "${_f}" == redirect ]]; then
+      # bd joins it to the project folder and drops each .. by name.
+      _p="${_self%/*}"
+      while :; do
+        case "${_v}" in
+          ./*) _v="${_v#./}" ;;
+          ../*) _v="${_v#../}"; _p="${_p%/*}" ;;
+          ..) _v=""; _p="${_p%/*}" ;;
+          *) break ;;
+        esac
+      done
+      _v="${_p}/${_v}"
+    else
+      while [[ "${_v}" == ./* ]]; do _v="${_v#./}"; done
+      _v="${_v%/}"
+      [[ "${_v}" == .beads ]] && return 0
+      [[ -n "${_db}" && "${_v}" == .beads/* && "${_v#.beads/}" != */* && "${_v}" != .beads/.. ]] && return 0
+      echo "a relative path, which bd reads from whatever folder it is run in"; return 0
+    fi
+  fi
+  if [[ "${_v}/" == */../* ]]; then
+    echo "rc cannot tell which folder that is"; return 0
+  fi
+  _v="$(printf '%s' "${_v}/" | sed -e 's#/\(\./\)\{1,\}#/#g' -e 's#//*#/#g')"
+  _v="${_v%/}"
+  # Itself, by its own path.
+  [[ "${_v}" == "${_self}" ]] && return 0
+  [[ -n "${_db}" && "${_v%/*}" == "${_self}" ]] && return 0
+  # Walk it: the first component that is in a folder a cage can write decides.
+  _rest="${_v#/}/"
+  while [[ -n "${_rest}" ]]; do
+    _c="${_rest%%/*}"; _rest="${_rest#*/}"
+    _cur+="/${_c}"
+    _ph="$(cd -P "${_cur}" 2>/dev/null && pwd -P)" || break
+    while IFS= read -r _t; do
+      [[ -n "${_t}" ]] || continue
+      [[ "${_ph}" == "${_t}" || "${_ph}" == "${_t%/}/"* ]] || continue
+      if [[ "${_ph}" == "${_t}" && -d "${_ph}/.beads" && ! -L "${_ph}/.beads" ]]; then
+        [[ "${_rest}" == .beads/ ]] && return 0
+        [[ -n "${_db}" && "${_rest}" == .beads/*/ && "${_rest#.beads/}" != */*/ ]] && return 0
+      fi
+      if [[ "${_ph}" == "${_self}" ]]; then
+        [[ -z "${_rest}" ]] && return 0
+        [[ -n "${_db}" && "${_rest}" != */*/ ]] && return 0
+      fi
+      echo "a cage can write there, and it is not a .beads that rc covers"; return 0
+    done <<< "${_roots}"$'\n'"${_self}"
+  done
+  # Out of every cage's reach, unless a config line opens a part bd reads.
+  for _store in "${_v}" ${_db:+"${_v%/*}"}; do
+    _ph="$(cd -P "${_store}" 2>/dev/null && pwd -P)" || continue
+    while IFS= read -r _t; do
+      case "${_t}" in
+        "${_ph}/hooks"|"${_ph}/hooks/"*|"${_ph}/.env"|"${_ph}/config.yaml"|"${_ph}/config.local.yaml")
+          echo "the config mounts ${_t} read-write"; return 0 ;;
+      esac
+    done <<< "${_roots}"
+  done
   return 0
 }
 
