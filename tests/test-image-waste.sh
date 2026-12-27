@@ -92,6 +92,7 @@ fi
 
 echo "=== W6: no bd build headers and no ssh server ==="
 # git is the known-installed package: a dead `docker run` is not absence.
+# shellcheck disable=SC2016  # dpkg-query expands these fields, not the shell
 out=$(_root 'dpkg-query -W -f "\${db:Status-Abbrev} \${Package}\n" git libicu-dev libzstd-dev openssh-server 2>/dev/null | grep "^ii"; echo PROBED')
 if [[ "$out" == "ii  git"$'\n'PROBED ]]; then
   pass "W6 libicu-dev, libzstd-dev and openssh-server are not installed"
