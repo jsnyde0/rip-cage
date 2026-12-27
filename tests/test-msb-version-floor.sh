@@ -82,6 +82,7 @@ done
 #     (rip-cage-rsh9.13). The real 0.8.5 line, `msb 0.8.5`, passes in case 4.
 for _v in "nightly" "0.9" ""; do
   _bad_bin="${SCRATCH}/bad-bin"; mkdir -p "$_bad_bin"
+  # shellcheck disable=SC2016  # literal text on purpose
   printf '#!/usr/bin/env bash\n[[ "${1:-}" == "--version" ]] && echo "msb %s"\nexit 0\n' "$_v" > "${_bad_bin}/msb"
   chmod +x "${_bad_bin}/msb"
   for _fmt in human json; do

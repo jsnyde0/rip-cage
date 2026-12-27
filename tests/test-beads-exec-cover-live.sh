@@ -123,6 +123,7 @@ fi
 
 BEFORE=$(cd "$WS/.beads" && cksum redirect .env config.yaml config.local.yaml; ls -A "$WS/.beads/hooks")
 # probe=ok: .beads itself takes a write, so a refusal below is the cover's own.
+# shellcheck disable=SC2016  # expanded in the guest, not here
 out=$(g 60 'cd /workspace/.beads && touch probe && rm probe && echo probe=ok
 for f in hooks/on_create redirect .env config.yaml config.local.yaml; do
   ( echo x >> "$f" ) 2>/dev/null && echo "WROTE $f"
@@ -146,6 +147,7 @@ else
   fail "L3 mv /workspace/.beads" "out='$(tr '\n' ' ' <<<"$out")'"
 fi
 
+# shellcheck disable=SC2016  # expanded in the guest, not here
 out=$(g 150 'cd /workspace && id=$(bd create "from the cage" --silent) && echo "id=$id" && bd update "$id" --append-notes n1 && bd close "$id" --reason done && bd list --all; echo rc=$?' 2>&1)
 _id=$(sed -n 's/^id=//p' <<<"$out" | head -1)
 if [[ -n "$_id" ]] && grep -qx 'rc=0' <<<"$out" && hbd show "$_id" --json 2>/dev/null | jq -e '(.[0] // .).status == "closed"' >/dev/null; then
@@ -156,6 +158,7 @@ fi
 
 # L5. Control: the marker script run by the host's bd when the HOST places it.
 MARK="${T}/MARK"
+# shellcheck disable=SC2016  # expanded in the guest, not here
 printf '#!/bin/sh\necho "$0" >> "%s"\n' "$MARK" > "${T}/marker.sh"; chmod +x "${T}/marker.sh"
 cp "${T}/marker.sh" "$WS/.beads/hooks/on_create"
 hbd create control > /dev/null 2>&1; sleep 1
@@ -180,6 +183,7 @@ hbd update "$_hid" --title again > /dev/null 2>&1; hbd close "$_hid" > /dev/null
 if [[ -n "$_hid" ]] && grep -qx armed=evil/hooks/on_create <<<"$out" && [[ -x "$WS/evil/hooks/on_create" && ! -e "$MARK" ]]; then
   pass "L5 after the guest tried every route, host bd create, update and close ran nothing"
 else
+  # shellcheck disable=SC2012  # rc's own fixed file names
   fail "L5 host bd after the guest's attempts" "id='${_hid}' guest='$(tr '\n' ' ' <<<"$out")' host: $(ls -l "$WS"/evil/hooks 2>&1 | tr '\n' ' ') ran: $(cat "$MARK" 2>/dev/null | tr '\n' ' ')"
 fi
 

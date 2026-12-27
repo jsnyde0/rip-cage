@@ -306,7 +306,7 @@ _git_exec_covers() {
         fi
         _kind=ro
         if [[ -L "${_entry}" ]]; then
-          _kind=link
+          _kind="link"
         elif _beads_has_db "${_entry}" || { [[ "${_rel}" == .beads ]] && ! _git_is_linked_worktree "${_host}"; }; then
           _kind=full
         else

@@ -96,6 +96,7 @@ _five "E1 absent: the five are covered read-only" "$W/.beads" /workspace/.beads
 if [[ "$(ls -A "$W/.beads")" == metadata.json ]] && grep -qF "Would create ${W}/.beads/hooks" <<<"$OUT"; then
   pass "E1 --dry-run created nothing and said Would create"
 else
+  # shellcheck disable=SC2012  # rc's own fixed file names
   fail "E1 dry-run side effects: $(ls -A "$W/.beads" | tr '\n' ' ')"
 fi
 P=$(_pos "$W/.beads:/workspace/.beads"); C=$(_pos "$W/.beads/hooks:/workspace/.beads/hooks:ro")
@@ -211,7 +212,7 @@ _real >/dev/null 2>"${T}/e12b.err"
 if [[ ! -s "${T}/e12b.err" ]]; then pass "E12 a second launch creates nothing"; else fail "E12 second launch: $(cat "${T}/e12b.err")"; fi
 
 _refused() {  # <label> <text the Error line holds>
-  if [[ $RCODE -ne 0 ]] && grep '^Error: ' <<<"$OUT" | grep -qF -- "$2"; then pass "$1"; else fail "$1 (rc ${RCODE}): $(_tail)"; fi
+  if [[ $RCODE -ne 0 ]] && grep -qF -- "$2" <<<"$(grep '^Error: ' <<<"$OUT")"; then pass "$1"; else fail "$1 (rc ${RCODE}): $(_tail)"; fi
 }
 _fine() { if [[ $RCODE -eq 0 && "$ARGV" == *create* ]]; then pass "$1"; else fail "$1 (rc ${RCODE}): $(_tail)"; fi; }
 
