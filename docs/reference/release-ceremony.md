@@ -1,6 +1,6 @@
 # Release ceremony
 
-The single agent-facing checklist for cutting a rip-cage release. The global `/release` skill does **not** know the rip-cage-specific steps (GHCR visibility flip, `packaging/scripts/update-formula-sha.sh`, multi-arch manifest smoke, the two-repo Homebrew tap sync) — this doc is the source of truth for them.
+The single agent-facing checklist for cutting a rip-cage release. The global `/release` skill does **not** know the rip-cage-specific steps (GHCR visibility flip, `packaging/scripts/update-formula-sha.sh`, multi-arch manifest smoke, the Homebrew tap push) — this doc is the source of truth for them.
 
 > **Why this exists:** the ceremony used to be scattered across `CHANGELOG.md`, ADR-008 (D6/D8), and a closed bead's design. A new agent tagging a release reconstructed the steps from those fragments. This is the consolidation.
 
@@ -130,7 +130,7 @@ Set visibility to **Public**:
 ./packaging/scripts/update-formula-sha.sh
 ```
 
-This waits for the source tarball to be downloadable, **verifies it against the local tag** (the gunzipped tarball must equal `git archive --format=tar --prefix=rip-cage-<ver>/ v<ver>`, and `v<ver>` must point at the reviewed commit: `RC_RELEASE_COMMIT=<sha>`, default `origin/main`; otherwise it refuses and pins nothing, *rip-cage-jnxo.4*), then patches **both** the versioned tarball `url` tag **and** the `sha256` in `packaging/Formula/rip-cage.rb`, and syncs the copy to the sibling tap clone (`../homebrew-rip-cage/`, where it lands at `Formula/rip-cage.rb`) if present.
+This waits for the source tarball to be downloadable, **verifies it against the local tag** (the gunzipped tarball must equal `git archive --format=tar --prefix=rip-cage-<ver>/ v<ver>`, and `v<ver>` must point at the reviewed commit: `RC_RELEASE_COMMIT=<sha>`, default `origin/main`; otherwise it refuses and pins nothing, *rip-cage-jnxo.4*), then patches **both** the versioned tarball `url` tag **and** the `sha256` in the tap clone, `../homebrew-rip-cage/Formula/rip-cage.rb` (`RC_TAP_DIR` names a clone elsewhere). The tap is the formula's only home; the script refuses without a clone, and never commits or pushes. Bring the clone up to date first: `git -C ../homebrew-rip-cage pull --ff-only`.
 
 > **The `url` and `sha256` MUST move together** *(v0.9.0 lesson C / `rip-cage-homebrew-formula-url-sha-coupling`)*: a stale `url` against a fresh `sha256` ships a formula whose tarball fails checksum and breaks `brew install` for **every** user on that release. This shipped broken on v0.5.0/v0.5.1 before the script was fixed to `sed` the `url` from `VERSION` alongside the `sha256`.
 
@@ -144,7 +144,7 @@ The actual breakage point is `brew`'s own download+checksum, not the formula tex
 #     tag is at the reviewed commit (RC_RELEASE_COMMIT, default origin/main). This re-check is the
 #     pushed formula against the live tarball (the bytes brew will fetch):
 curl -sL "https://github.com/jsnyde0/rip-cage/archive/refs/tags/v$(cat VERSION).tar.gz" | shasum -a 256
-#     ^ must equal the sha256 in packaging/Formula/rip-cage.rb
+#     ^ must equal the sha256 in ../homebrew-rip-cage/Formula/rip-cage.rb
 
 # (b) fast-forward the LOCAL tap clone so brew verifies the pushed formula, not a stale local copy
 git -C "$(brew --repository)/Library/Taps/jsnyde0/homebrew-rip-cage" pull --ff-only
@@ -156,18 +156,18 @@ brew trust --formula jsnyde0/rip-cage/rip-cage
 brew fetch jsnyde0/rip-cage/rip-cage   # exit 0 == tarball downloads and checksum matches
 ```
 
-> The ceremony spans **two repos** — the main repo's `packaging/Formula/rip-cage.rb` and the sibling `../homebrew-rip-cage` tap. `update-formula-sha.sh` patches and syncs both but does **not** run `brew fetch` — that stays a manual gate (step 7c).
+> `update-formula-sha.sh` patches the tap clone but does **not** run `brew fetch` — that stays a manual gate (step 7c).
 >
 > **Step 7c runs AFTER step 8's push, not before it.** `brew fetch` resolves the formula through the local tap clone, which step 7b fast-forwards from the *remote* tap — so the formula has to be pushed first or 7b just re-pulls the old copy. Steps 7a (the sha cross-check, which is the substantive url/sha coupling gate) and 7b/7c straddle the push: do 7a here, push, then 7b/7c.
 
 ### 8. Commit and push the formula pin
 
 ```bash
-git commit -am "release: pin v$(cat VERSION) sha256"
-git push
+git -C ../homebrew-rip-cage commit -m "rip-cage $(cat VERSION)" -- Formula/rip-cage.rb
+git -C ../homebrew-rip-cage push
 ```
 
-(And `git -C ../homebrew-rip-cage push` if the script synced the sibling tap and it isn't auto-pushed.)
+This push publishes to every user. Nothing changes in this repo.
 
 ### 9. Multi-arch smoke check
 
@@ -244,7 +244,7 @@ done
 
 ## canonical_refs
 
-- ADR-008 D4 (local==CI invariant; pinned-tool lint gate; a pushed release tag is never reused), D6 (GHCR multi-arch publish of the default and floor images + visibility flip), D7 (Homebrew primary), D8 (tap-sync + url/sha coupling + brew-fetch gate)
+- ADR-008 D4 (local==CI invariant; pinned-tool lint gate; a pushed release tag is never reused), D6 (GHCR multi-arch publish of the default and floor images + visibility flip), D7 (Homebrew primary), D8 (the tap is the formula's only home + url/sha coupling + brew-fetch gate)
 - ADR-013 D5 (CI tiers — full host-only suite; credential-free live-cage tier in CI; the rest a recorded local run, step 2b), D6 (host-only determinism, run-all driver)
 - ADR-001 (fail-loud — a skipped/missing publish must fail loud before shipping)
 - ADR-029 (msb migration — D2/D4 msb boundary + build-time-only Docker; the reason `docker ps`/`docker volume` no-op against cages and `msb list`/`msb inspect`/`rc destroy` are the correct verbs here)

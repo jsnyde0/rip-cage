@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # update-formula-sha.sh — compute sha256 of the current VERSION's source
-# tarball from GitHub and patch packaging/Formula/rip-cage.rb. Idempotent;
-# safe to run multiple times.
+# tarball from GitHub and patch the Homebrew formula, which lives only in the
+# tap clone: ../homebrew-rip-cage/Formula/rip-cage.rb, or $RC_TAP_DIR
+# (rip-cage-jnxo.7). Idempotent; safe to run multiple times. It never commits
+# or pushes.
 #
 # Run this AFTER pushing a vX.Y.Z tag (so GitHub's archive endpoint serves the
 # tarball). Retries up to ~2 min for tag-to-tarball propagation.
@@ -58,7 +60,8 @@ verify_tarball_matches_tag() {
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-FORMULA="${REPO_ROOT}/packaging/Formula/rip-cage.rb"
+TAP_DIR="${RC_TAP_DIR:-${REPO_ROOT}/../homebrew-rip-cage}"
+FORMULA="${TAP_DIR}/Formula/rip-cage.rb"
 VERSION_FILE="${REPO_ROOT}/VERSION"
 
 if [[ ! -f "$VERSION_FILE" ]]; then
@@ -66,7 +69,8 @@ if [[ ! -f "$VERSION_FILE" ]]; then
   exit 1
 fi
 if [[ ! -f "$FORMULA" ]]; then
-  echo "Error: Formula not found at $FORMULA" >&2
+  echo "Error: formula not found at $FORMULA. Clone the tap there, or set RC_TAP_DIR to your clone:" >&2
+  echo "  git clone https://github.com/jsnyde0/homebrew-rip-cage ${TAP_DIR}" >&2
   exit 1
 fi
 
@@ -109,35 +113,12 @@ sed -i.bak -E "s|(/archive/refs/tags/)v[0-9]+\.[0-9]+\.[0-9]+(\.tar\.gz)|\1v${ve
 sed -i.bak -E "s|sha256 \"[a-f0-9]{64}\"|sha256 \"${sha256}\"|" "$FORMULA"
 rm -f "${FORMULA}.bak"
 
-echo "Updated ${FORMULA#"${REPO_ROOT}"/}"
+echo "Updated ${FORMULA}"
 echo "  version: ${version}"
 echo "  sha256:  ${sha256}"
 
-# Sync to the homebrew tap repo if it exists as a sibling directory.
-TAP_FORMULA="${REPO_ROOT}/../homebrew-rip-cage/Formula/rip-cage.rb"
-if [[ -f "$TAP_FORMULA" ]]; then
-  cp "$FORMULA" "$TAP_FORMULA"
-  echo "Synced to homebrew-rip-cage tap repo"
-  echo ""
-  echo "Next: review and commit both repos:"
-  echo "  git diff packaging/Formula/rip-cage.rb"
-  echo "  git add packaging/Formula/rip-cage.rb"
-  echo "  git commit -m 'release: pin v${version} sha256'"
-  echo "  git push"
-  echo ""
-  echo "  cd ../homebrew-rip-cage"
-  echo "  git add Formula/rip-cage.rb"
-  echo "  git commit -m 'rip-cage ${version}'"
-  echo "  git push"
-else
-  echo ""
-  echo "Next: review the diff and commit:"
-  echo "  git diff packaging/Formula/rip-cage.rb"
-  echo "  git add packaging/Formula/rip-cage.rb"
-  echo "  git commit -m 'release: pin v${version} sha256'"
-  echo "  git push"
-  echo ""
-  echo "Then sync to the tap repo (homebrew-rip-cage):"
-  echo "  cp packaging/Formula/rip-cage.rb ../homebrew-rip-cage/Formula/rip-cage.rb"
-  echo "  cd ../homebrew-rip-cage && git add -A && git commit -m 'rip-cage ${version}' && git push"
-fi
+echo ""
+echo "Next: review the diff, commit and push the tap:"
+echo "  git -C ${TAP_DIR} diff"
+echo "  git -C ${TAP_DIR} commit -m 'rip-cage ${version}' -- Formula/rip-cage.rb"
+echo "  git -C ${TAP_DIR} push"

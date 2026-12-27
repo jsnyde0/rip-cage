@@ -122,32 +122,33 @@ The `rc` script must work with bash 3.2 (macOS default). Any bash 4+ syntax is a
 
 **Updated at v0.2.0** (was: "Makefile is optional, not required"). The primary installation method is `brew install jsnyde0/rip-cage/rip-cage`. The Makefile + symlink path (`git clone … && make install`) is retained as the "From source" install for contributors and users without Homebrew.
 
-**Rationale:** The single-file CLI design is still a feature — `rc` is one bash script. Homebrew packages it without changing that design (the formula installs the repo to `libexec/` and symlinks `bin/rc`, and `rc`'s `_resolve_script_dir` follows the symlink). Brew handles upgrades, completion install, and the `jq` + `tmux` dependencies automatically — the friction wins from real-world install testing outweigh the "power users prefer symlinks" framing.
+**Rationale:** The single-file CLI design is still a feature — `rc` is one bash script. Homebrew packages it without changing that design (the formula installs the repo to `libexec/` and symlinks `bin/rc`, and `rc`'s `_resolve_script_dir` follows the symlink). Brew handles upgrades, completion install, and the `jq` + `yq` dependencies automatically — the friction wins from real-world install testing outweigh the "power users prefer symlinks" framing.
 
 **Alternatives considered:** See D8 for the Homebrew packaging shape (single-repo tap vs separate tap vs homebrew-core).
 
-### D8: Homebrew tap shape — separate tap repo (revised 2026-06-25)
+### D8: Homebrew tap shape — separate tap repo (revised 2026-12-27)
 
 **Firmness: FLEXIBLE**
 
 **Added at v0.2.0. Revised to separate tap repo after smoke-test showed single-repo pattern doesn't work with Homebrew's naming convention.**
 
-The Homebrew formula lives in [`jsnyde0/homebrew-rip-cage`](https://github.com/jsnyde0/homebrew-rip-cage) (the standard Homebrew tap pattern). Users install via `brew install jsnyde0/rip-cage/rip-cage`. A canonical copy of the formula is kept at `Formula/rip-cage.rb` in this repo — `scripts/update-formula-sha.sh` patches it post-tag and auto-syncs to the tap repo if cloned as a sibling.
+The Homebrew formula lives in [`jsnyde0/homebrew-rip-cage`](https://github.com/jsnyde0/homebrew-rip-cage) (the standard Homebrew tap pattern). Users install via `brew install jsnyde0/rip-cage/rip-cage`. **The tap is the formula's only home** (revised 2026-12-27, rip-cage-jnxo.7): this repo keeps no copy. `packaging/scripts/update-formula-sha.sh` patches the formula in the tap clone (`../homebrew-rip-cage`, or `$RC_TAP_DIR`) after the tag, and refuses when there is no clone. The formula installs the release tarball whole, so `.gitattributes` keeps the test suite, `history/`, `.beads/` and `.github/` out of it; `tests/test-release-archive.sh` holds that list against what `cage/Dockerfile` copies.
 
 **Rationale:** Homebrew's `brew tap user/name` hardcodes a clone of `github.com/user/homebrew-name`. The `homebrew-` prefix is not optional. A "single-repo tap" only works if the project repo itself is named `homebrew-*`, which is awkward. The separate tap repo is the universal pattern (used by `gh`, GoReleaser, etc.) and the only one that makes `brew install user/tap/formula` work without a manual `brew tap ... URL` step.
 
 **Release ceremony (tap sync).** The full step-by-step with commands lives at [docs/reference/release-ceremony.md](../reference/release-ceremony.md) — the load-bearing decisions this ADR pins:
 1. **Pre-tag gate — run the FULL host suite, not lint-only.** Before tagging, run both `make lint` and `bash tests/run-host.sh --host-only` (the full ordered host suite, not a per-changed-file subset). A sibling-decayed positive control in an *untouched* test file escapes every per-bead / per-changed-file scope but not the full run — v0.9.0 shipped a stale floor-protection assertion (in `test-pi-substrate-mounts.sh`, asserting retired symlink wiring) to the release gate because the epic close ran only lint plus the beads it touched (`rip-cage-r92e`, commit f494a31; see D4's pre-tag gate).
 2. Tag → GHCR publish (existing; multi-arch native builds — see D6).
-3. `scripts/update-formula-sha.sh` patches `Formula/rip-cage.rb` in this repo and copies to `../homebrew-rip-cage/` if present. **The versioned tarball `url` tag and the `sha256` MUST be patched together** — a stale `url` against a fresh `sha256` ships a formula whose tarball fails checksum and breaks `brew install` for every user on that release. This shipped broken on **v0.5.0 and v0.5.1** before the script was fixed (`rip-cage-ndz`, commit 49992c1) to `sed` the `url` tag from `VERSION` alongside the `sha256`.
-4. **Verify end-to-end before pushing** — `scripts/update-formula-sha.sh` patches+syncs both repos but does **not** run `brew fetch`, so this stays a manual gate. (a) Cross-check the live tarball sha against the pinned sha: `curl -sL <url> | shasum -a 256` == `Formula/rip-cage.rb`'s sha256. (b) Fast-forward the **local** tap clone first — `git -C "$(brew --repository)/Library/Taps/jsnyde0/homebrew-rip-cage" pull --ff-only` — so `brew` verifies the *pushed* formula, not a stale local copy. (c) `brew fetch jsnyde0/rip-cage/rip-cage` (exit 0) exercises brew's real download+checksum, the actual breakage point. Eyeballing the formula diff is insufficient (it cannot catch a url/sha mismatch against the published tarball).
-5. Commit + push both repos
+3. `packaging/scripts/update-formula-sha.sh` patches `Formula/rip-cage.rb` in the tap clone. **The versioned tarball `url` tag and the `sha256` MUST be patched together** — a stale `url` against a fresh `sha256` ships a formula whose tarball fails checksum and breaks `brew install` for every user on that release. This shipped broken on **v0.5.0 and v0.5.1** before the script was fixed (`rip-cage-ndz`, commit 49992c1) to `sed` the `url` tag from `VERSION` alongside the `sha256`.
+4. **Verify end-to-end before pushing** — `packaging/scripts/update-formula-sha.sh` patches the tap clone but does **not** run `brew fetch`, so this stays a manual gate. (a) Cross-check the live tarball sha against the pinned sha: `curl -sL <url> | shasum -a 256` == `Formula/rip-cage.rb`'s sha256. (b) Fast-forward the **local** tap clone first — `git -C "$(brew --repository)/Library/Taps/jsnyde0/homebrew-rip-cage" pull --ff-only` — so `brew` verifies the *pushed* formula, not a stale local copy. (c) `brew fetch jsnyde0/rip-cage/rip-cage` (exit 0) exercises brew's real download+checksum, the actual breakage point. Eyeballing the formula diff is insufficient (it cannot catch a url/sha mismatch against the published tarball).
+5. Commit + push the tap
 
 **Alternatives considered:**
 
 | Approach | Pros | Cons | Rejected (warrant) |
 |----------|------|------|--------------------|
-| **Separate `homebrew-rip-cage` tap repo (chosen)** | Standard pattern; `brew install` works out of the box | Two repos to keep in sync (mitigated by script) | — |
+| **Separate `homebrew-rip-cage` tap repo (chosen)** | Standard pattern; `brew install` works out of the box | A formula change is reviewed in the tap repo, not here | — |
+| A formula copy in this repo, synced to the tap by the script (this decision until 2026-12-27) | Formula reviewed beside the code | Two homes | `direct:` rip-cage-jnxo.7 — the copies had drifted by hand edits, so a review of one did not cover the other |
 | Single-repo tap | One repo | Doesn't work — Homebrew prepends `homebrew-` to repo name, so `brew tap jsnyde0/rip-cage` looks for `homebrew-rip-cage` | `tested:` smoke-test on Mac Mini confirmed this fails |
 | homebrew-core submission | Brew users get it for free (`brew install rip-cage`) | Strict review; usage threshold (~75 GH stars); slow merge | `external:` HB-core docs require sustained usage; revisit at v1.0 if there's demand |
 | npm wrapper | Familiar for JS devs; ClaudeBox precedent | Node dependency for a bash tool is jarring | `reasoned:` doesn't fit the audience (Claude Code users mostly have docker + brew already) |

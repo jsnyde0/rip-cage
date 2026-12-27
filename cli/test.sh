@@ -128,13 +128,18 @@ cmd_test() {
   esac
   if [[ "${1:-}" == "--host" ]]; then
     shift
-    exec "${SCRIPT_DIR}/tests/run-host.sh" "$@"
+    local host_script="${SCRIPT_DIR}/tests/run-host.sh"
+    if [[ ! -f "$host_script" ]]; then
+      echo "Error: run-host.sh not found (expected in a full rip-cage checkout; a Homebrew install does not ship the suite)" >&2
+      exit 1
+    fi
+    exec "$host_script" "$@"
   fi
   if [[ "${1:-}" == "--e2e" ]]; then
     shift
     local e2e_script="${SCRIPT_DIR}/tests/test-e2e-lifecycle.sh"
     if [[ ! -f "$e2e_script" ]]; then
-      echo "Error: test-e2e-lifecycle.sh not found (expected in a full rip-cage checkout)" >&2
+      echo "Error: test-e2e-lifecycle.sh not found (expected in a full rip-cage checkout; a Homebrew install does not ship the suite)" >&2
       exit 1
     fi
     exec "$e2e_script" "$@"
@@ -143,7 +148,7 @@ cmd_test() {
     shift
     local sec_script="${SCRIPT_DIR}/tests/test-security-model-injection.sh"
     if [[ ! -f "$sec_script" ]]; then
-      echo "Error: test-security-model-injection.sh not found" >&2
+      echo "Error: test-security-model-injection.sh not found (expected in a full rip-cage checkout; a Homebrew install does not ship the suite)" >&2
       exit 1
     fi
     exec "$sec_script" "$@"

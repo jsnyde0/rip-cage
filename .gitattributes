@@ -1,0 +1,14 @@
+# What a release tarball leaves out. GitHub builds the source archive with `git archive`, and the
+# Homebrew formula installs that archive whole on the user's host (rip-cage-jnxo.7).
+# tests/test-release-archive.sh holds this list; a git checkout is not affected.
+/.beads/     export-ignore
+/.github/    export-ignore
+/history/    export-ignore
+/tests/*     export-ignore
+# cage/Dockerfile copies these into the image, so a build from the installed tree needs them.
+/tests/_agent-readability.sh  -export-ignore
+/tests/run-recipe-smokes.sh   -export-ignore
+/tests/test-bd-roundtrip.sh   -export-ignore
+/tests/test-host-tool.sh      -export-ignore
+/tests/test-safety-stack.sh   -export-ignore
+/tests/test-skills.sh         -export-ignore

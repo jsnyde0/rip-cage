@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A Homebrew install no longer carries the test suite** (rip-cage-jnxo.7). The release tarball leaves out `tests/`, `history/`, `.beads/` and `.github/`, except the few test files the image build copies. `rc test --host`, `--e2e` and `--e2e-security` need a full checkout and say so. The formula now lives only in the tap repo.
 - **A release can no longer overwrite a published one** (rip-cage-jnxo.6). The release workflow refuses a commit that is not on `main` and a version whose image already exists, and moves `:latest` and `:floor` only forward. A failed release now costs a new patch version; the old advice to re-point its tag is gone.
 - **The image no longer carries `libicu-dev`, `libzstd-dev` or `openssh-server`** (rip-cage-0xm8.1.1). The first two were build headers for bd; the third came along with the `ssh` metapackage and nothing started it. bd's runtime library (`libicu76`) and the ssh client stay. Nothing changes for a cage unless it compiles against ICU or zstd: then install those two packages as root in your own Dockerfile.
 - **`rc up` no longer needs Docker to get the published image** (rip-cage-am8h). With no Docker, or its daemon stopped, it pulls the image with `msb image pull` and retries a broken download, up to 60 attempts. Before, it stopped with a Docker error. With Docker running nothing changes, and `rc build` still needs Docker.
