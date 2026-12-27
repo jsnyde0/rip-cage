@@ -29,7 +29,9 @@ name: Live-cage tier (Linux x86_64 / KVM)
 #     test-msb-lifecycle-cockpit-reregistration.sh    an image carrying the examples/herdr recipe (RC_TEST_IMAGE)
 #
 # A mixed file (host checks plus live blocks gated on RC_HOST_ONLY) may be in
-# the subset without being in NEEDS_CONTAINER: test-multiplexer-composable.sh.
+# the subset without being in NEEDS_CONTAINER: test-multiplexer-composable.sh,
+# and test-agent-recipes-self-contained.sh, whose docker builds of the floor and
+# of each agent recipe run nowhere else (rip-cage-lni6).
 #
 # A subset file that self-skips whole-file FAILS the job
 # (RC_TEST_EXPECT_NO_SKIP = the whole subset): a live proof that quietly
@@ -65,7 +67,7 @@ on:
 
 env:
   LIVE_SUBSET: >-
-    test-pi-install.sh,test-image-waste.sh,test-pi-auth-mount.sh,test-pi-cage-context.sh,test-claude-unattended-start-live.sh,test-init-mount-guard-live.sh,test-claude-preferences-live.sh,test-mise-cache-isolation-live.sh,test-git-config-cover-live.sh,test-provider-env-guest-absent.sh,test-claude-json-seed-synthesis.sh,test-session-persistence.sh,test-skills.sh,test-multiplexer-composable.sh,test-mount-mode-e2e.sh,test-msb-boot-smoke.sh,test-msb-lifecycle-create-resume.sh,test-msb-lifecycle-doctor.sh,test-msb-lifecycle-graceful-stop.sh,test-e2e-lifecycle.sh,test-floor-probe.sh,test-as-agent-live.sh,test-declared-user-live.sh,test-boot-descriptor.sh,test-init-hooks.sh,test-dcg-hook-live.sh,test-codex-hook-live.sh,test-pi-guard-herdr-live.sh,test-protected-paths-ro-mount-live.sh,test-security-model-injection.sh,test-secret-not-in-msb-logs-live.sh
+    test-pi-install.sh,test-image-waste.sh,test-pi-auth-mount.sh,test-pi-cage-context.sh,test-claude-unattended-start-live.sh,test-init-mount-guard-live.sh,test-claude-preferences-live.sh,test-mise-cache-isolation-live.sh,test-git-config-cover-live.sh,test-provider-env-guest-absent.sh,test-claude-json-seed-synthesis.sh,test-session-persistence.sh,test-skills.sh,test-multiplexer-composable.sh,test-mount-mode-e2e.sh,test-msb-boot-smoke.sh,test-msb-lifecycle-create-resume.sh,test-msb-lifecycle-doctor.sh,test-msb-lifecycle-graceful-stop.sh,test-e2e-lifecycle.sh,test-floor-probe.sh,test-as-agent-live.sh,test-declared-user-live.sh,test-boot-descriptor.sh,test-init-hooks.sh,test-dcg-hook-live.sh,test-codex-hook-live.sh,test-pi-guard-herdr-live.sh,test-protected-paths-ro-mount-live.sh,test-security-model-injection.sh,test-secret-not-in-msb-logs-live.sh,test-agent-recipes-self-contained.sh
   # The scratch tag the RC_IMAGE-gated files boot (they refuse rip-cage:latest).
   SCRATCH_IMAGE: rip-cage-ci:live
   # rc's Docker preflight budget, raised from the 3s laptop default for the
