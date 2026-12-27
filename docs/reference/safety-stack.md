@@ -44,7 +44,13 @@ Claude Code runs with `bypassPermissions` in `settings.json`, so the permission 
 
 The `permissions.allow` array is therefore documentation of intent rather than a control under this mode. Read it in `cage/agent/settings.json`; this page deliberately does not copy the list, because a copy drifts.
 
-The host's own tools read files inside the project too, and some of those files name commands. So `rc up` mounts them read-only in every read-write mount: a repo's git config, hooks and pointer files, and in each `.beads` directory the `hooks` folder, `redirect`, `.env`, `config.yaml` and `config.local.yaml` ([ADR-002](../decisions/ADR-002-rip-cage-containers.md) D11). Missing `.beads` files are created empty first. **Still open:** after a cage has worked in a repo, a host `bd dolt push` or `bd dolt pull` can run a command the cage chose, through Dolt's own state. Run those two only when you trust what ran in the cage. A cage can also make a new `.beads` folder in a project that has none, or in a subfolder; do not run `bd` in a folder where you did not set it up.
+The host's own tools read files inside the project too, and some of those files name commands. So `rc up` mounts a repo's git config, hooks and pointer files read-only in every read-write mount ([ADR-002](../decisions/ADR-002-rip-cage-containers.md) D11).
+
+**If you use `bd` on the host, set `BD_NO_HOOKS=1` there.** `bd create`, `update` and `close` run scripts from a `.beads/hooks` folder, and a cage can write in `.beads`, so one of those commands could run a cage's script as you. Add `export BD_NO_HOOKS=1` to your shell's startup file and restart running programs that use bd. With it on, those three commands run no hook, your own included, whatever a cage wrote. `rc up` warns when a cage can write a `.beads` and the switch is off where you ran `rc`; it cannot see a program that was started without it.
+
+As a second layer, `rc up` makes five paths in each `.beads` read-only. This stops the direct ways, not all of them. When one is missing, `rc up` creates it empty in your project right before the cage is created, and names it: `.beads/hooks/` (a folder), `.beads/redirect`, `.beads/.env`, `.beads/config.yaml` and `.beads/config.local.yaml`. bd reads an empty one as absent. In a git repo only `config.local.yaml` shows up as untracked. A project without a `.beads` gets none.
+
+**Still open, switch or not:** after a cage has worked in a repo, a host `bd dolt push` or `bd dolt pull` can run a command the cage chose, through Dolt's own state. Run those two only when you trust what ran in the cage.
 
 **One user per host.** msb writes each cage's runtime logs readable and writable by every user of the machine (mode 0666, msb 0.8.5); its database is private (0600). `rc doctor` reads those logs. What keeps other users out is your home folder's own mode, so keep it closed to them (`chmod 750 ~` or tighter). rip-cage assumes nobody else on the machine is hostile.
 

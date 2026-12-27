@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+unset BD_NO_HOOKS
 
 # tests/test-beads-exec-cover.sh -- host-tier proof for rip-cage-p4ss.14
 # (ADR-002 D11): the files in a .beads directory that make the host's bd run a
@@ -22,8 +23,9 @@ set -uo pipefail
 #   E11 refused: hooks as a symlink, .beads as a symlink (JSON code too)
 #   E12 the real path creates the missing ones empty, once, and keeps content;
 #       building the argv alone creates nothing
-#   E13 refused: a redirect, a db: key or a BEADS_DIR naming a folder in a rw
-#       mount that is not called .beads; the same outside every mount is fine
+#   E13 the BD_NO_HOOKS warning: said with the exact line when the switch is off
+#       and a .beads is shared read-write (also by redirect, by worktree, and in
+#       JSON mode, on stderr); silent when it is on, or nothing is writable
 #   E14 refused: a rw config line whose source lies inside a .beads, or spells
 #       it .beads/. ; read-only is fine
 #   E15 a .beads that became a symlink after the scan: nothing is created
@@ -31,10 +33,6 @@ set -uo pipefail
 #       real rc up); the same launch below the ceiling does create them
 #   E17 a .beads under a protected folder (.aws, a tmpfs) gets no mount
 #   E18 a ':' in the path of a .beads refuses
-#   E20 the pointer accept-list, one row per spelling: symlink on the way, a
-#       target not there yet, colon form, DB:, relative, $, quotes, comments
-#   E21 the project's own .beads is checked when rc mounts another over it; a
-#       rw config line on the hooks of an outside store refuses
 #   E22 a config line below a protected folder's tmpfs keeps its covers
 #   E19 a root .beads without a database: ro in a linked worktree, writable in
 #       a --separate-git-dir repo (its .git is a file too)
@@ -217,24 +215,21 @@ _refused() {  # <label> <text the Error line holds>
 }
 _fine() { if [[ $RCODE -eq 0 && "$ARGV" == *create* ]]; then pass "$1"; else fail "$1 (rc ${RCODE}): $(_tail)"; fi; }
 
-W="${T}/ws13"; _beads "$W"; mkdir -p "$W/data/store" "${T}/away"
-printf '%s\n' "$W/data/store" > "$W/.beads/redirect"; _run "$W"
-_refused "E13 an absolute redirect into the project refuses" "sends the host's bd to '$W/data/store'"
-printf '%s\n' "${T}/away" > "$W/.beads/redirect"; _run "$W"
-_fine "E13 an absolute redirect outside every mount is fine"
-rm "$W/.beads/redirect"; _beads "$W/pkg"; echo ../data/store > "$W/pkg/.beads/redirect"; _run "$W"
-_refused "E13 a nested relative redirect refuses" "sends the host's bd to '../data/store'"
-rm "$W/pkg/.beads/redirect"
-for _f in config.yaml config.local.yaml; do
-  echo "db: $W/data/embeddeddolt" > "$W/.beads/$_f"; _run "$W"
-  _refused "E13 db: in ${_f} refuses" "sends the host's bd to '$W/data/embeddeddolt'"
-  echo "db: $W/.beads/embeddeddolt" > "$W/.beads/$_f"; _run "$W"
-  _fine "E13 db: in ${_f} naming the .beads itself is fine"
-  rm "$W/.beads/$_f"
-done
-printf 'SECRET=hunter2\nexport BEADS_DIR="%s"\n' "$W/data/store" > "$W/.beads/.env"; _run "$W"
-_refused "E13 BEADS_DIR in .env refuses" "sends the host's bd to '$W/data/store'"
-if grep -q hunter2 <<<"$OUT"; then fail "E13 another line of .env was printed"; else pass "E13 no other line of .env is printed"; fi
+_warns() { if grep -qF "could make a bd create" <<<"$OUT" && grep -qE '^ +export BD_NO_HOOKS=1$' <<<"$OUT" && grep -qF "your shell's startup file" <<<"$OUT"; then pass "$1"; else fail "$1 (rc ${RCODE}): $(_tail)"; fi; }
+_quiet() { if [[ $RCODE -eq 0 ]] && ! grep -qF BD_NO_HOOKS <<<"$OUT"; then pass "$1"; else fail "$1 (rc ${RCODE}): $(_tail)"; fi; }
+W="${T}/ws13"; _beads "$W"
+_run "$W"; _warns "E13 switch off, .beads writable: warns with the line to add"
+for _v in 0 false yes ""; do BD_NO_HOOKS="$_v" _run "$W"; _warns "E13 BD_NO_HOOKS='${_v}' is off for bd, so it warns"; done
+for _v in 1 true; do BD_NO_HOOKS="$_v" _run "$W"; _quiet "E13 BD_NO_HOOKS=${_v}: silent"; done
+GFLAGS=(--output json); _run "$W"; GFLAGS=()
+_warns "E13 JSON mode warns too"
+W="${T}/ws13n"; mkdir -p "$W"; _run "$W"; _quiet "E13 no .beads: silent"
+_run "$W" "${T}/third:/third:ro"; _quiet "E13 a .beads under a read-only mount: silent"
+_run "$W" "${T}/second:/second"; _warns "E13 a second read-write mount's .beads: warns"
+_run "${H}/code/ws8"; _warns "E13 a redirect: warns"
+W="${H}/code/ws13m"; mkdir -p "$W"; git -C "$W" init -q; _beads "$W"; mkdir "$W/.beads/embeddeddolt"
+git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i; git -C "$W" worktree add -q "${H}/code/ws13w" 2>/dev/null
+_run "${H}/code/ws13w"; _warns "E13 a worktree of a repo with a .beads: warns"
 
 W="${T}/ws14"; _beads "$W"; mkdir "$W/.beads/hooks"
 _run "$W" "$W/.beads/hooks:/hk"
@@ -311,54 +306,6 @@ if ( source "${REPO_ROOT}/cli/lib/protected_paths.sh"
 else
   fail "E19 linked worktree not told apart"
 fi
-
-W="${T}/ws20"; _beads "$W"; _beads "$W/data"; _beads "${T}/away"; ln -s "${T}/away" "$W/lnk"
-# FILE|content|ok or no
-while IFS='|' read -r _f _c _w; do
-  [[ -n "$_f" ]] || continue
-  printf '%s\n' "$_c" > "$W/.beads/$_f"
-  _o=$(source "${REPO_ROOT}/cli/lib/protected_paths.sh"; _beads_stray_store "$W/.beads" "$W"); _r=$?
-  rm "$W/.beads/$_f"
-  _l="E20 ${_w}: ${_f}: ${_c//"$T"/T}"
-  if [[ $_r -ne 0 ]]; then fail "${_l} (rc ${_r})"
-  elif [[ "$_w" == ok && -z "$_o" ]] || [[ "$_w" == no && "$_o" == "${_f}"$'\t'* ]]; then pass "$_l"
-  else fail "${_l} -- got '${_o}'"; fi
-done <<ROWS
-redirect|lnk/.beads|no
-redirect|$W/lnk/store|no
-redirect|gone/.beads|no
-redirect|data/.beads|no
-redirect|$W/gone/.beads|no
-redirect|.beads|ok
-redirect|$W/.beads/|ok
-redirect|${T}/away/.beads|ok
-config.yaml|db: $W/lnk/store/embeddeddolt|no
-config.yaml|db: $W/lnk/.beads/embeddeddolt|no
-config.yaml|DB: $W/data/store/embeddeddolt|no
-config.yaml|db: data/store/embeddeddolt|no
-config.yaml|db: $W/.beads/alt/embeddeddolt|no
-config.yaml|db: $W/data/../data/store|no
-config.yaml|db: .beads/beads.db|ok
-config.yaml|db: $W/.beads|ok
-config.yaml|db: ${T}/away/embeddeddolt|ok
-config.yaml|issue-prefix: db|ok
-.env|BEADS_DIR: $W/data/store|no
-.env|BEADS_DIR=\$HOME/beads-data|no
-.env|BEADS_DIR=data/store|no
-.env|BEADS_DIR=$W/.beads # main store|ok
-.env|export BEADS_DIR='$W/.beads'|ok
-.env|BEADS_DIR=${T}/away|ok
-.env|# BEADS_DIR=$W/data/store|ok
-ROWS
-
-W="${H}/code/ws21"; mkdir -p "$W/.beads" "$W/data"; printf '../main/.beads\n' > "$W/.beads/redirect"
-_run "$W"; _fine "E21 a redirect rc follows is fine"
-echo "db: $W/data/store/embeddeddolt" > "$W/.beads/config.yaml"; _run "$W"
-_refused "E21 the project's own config is checked although rc mounts the target" "$W/.beads/config.yaml sends the host's bd to"
-W="${T}/ws21b"; _beads "$W"; mkdir -p "${T}/out/store/hooks"; echo "${T}/out/store" > "$W/.beads/redirect"
-_run "$W" "${T}/out/store/hooks:/hk"
-_refused "E21 a rw line on an outside store's hooks refuses" "the config mounts ${T}/out/store/hooks read-write"
-_run "$W" "${T}/out/store/hooks:/hk:ro"; _fine "E21 the same line read-only is fine"
 
 W="${T}/ws22"; mkdir -p "$W/.aws"; _beads "${T}/awsproj"; mkdir "${T}/awsproj/.beads/embeddeddolt"
 _run "$W" "${T}/awsproj:/workspace/.aws/proj"

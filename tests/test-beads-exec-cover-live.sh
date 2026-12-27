@@ -18,7 +18,13 @@
 #       in place; the bit survives both (measured, msb 0.8.5).
 #
 #   L6  a stopped cage whose placeholder the host deleted (git clean does that)
-#       resumes: rc up makes it again
+#       resumes: rc up makes it again. BD_NO_HOOKS=1 is set for this one, and
+#       rc up no longer prints the warning L1 saw
+#   L7  the route no cover closes: the guest makes a second beads dir with
+#       hooks, and points .beads/metadata.json at it. Control: with BD_NO_HOOKS
+#       off a host bd create runs the guest's script. With BD_NO_HOOKS=1 a host
+#       bd create, update and close work and run nothing, although the guest
+#       also wrote the switch as off in every file it can reach
 #
 # No real credential is used (fake CCTOK of the setup-token shape).
 # Image: RC_IMAGE, an explicit scratch tag, never rip-cage:latest.
@@ -68,7 +74,7 @@ export MSB_HOME="${MSB_HOME:-${REAL_HOME}/.microsandbox}"
 mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions" "$HOME/.claude/skills"
 echo '{}' > "$HOME/.claude.json"
 [[ -e "${REAL_HOME}/.docker" ]] && ln -sfn "${REAL_HOME}/.docker" "${HOME}/.docker"
-unset CCTOK BEADS_DIR BEADS_ACTOR
+unset CCTOK BEADS_DIR BEADS_ACTOR BD_NO_HOOKS
 
 WS="${T}/ws"
 mkdir -p "$WS"
@@ -79,7 +85,7 @@ git -C "$WS" commit -q --allow-empty -m init
 hbd() { ( cd "$WS" && bd "$@" < /dev/null ); }
 # Two sets of ordinary executable scripts, as most repos have.
 mkdir -p "$WS/scripts"
-for _s in a b c d e f; do printf '#!/bin/sh\n' > "$WS/scripts/${_s}.sh"; chmod 755 "$WS/scripts/${_s}.sh"; done
+for _s in a b c d e f g h i; do printf '#!/bin/sh\n' > "$WS/scripts/${_s}.sh"; chmod 755 "$WS/scripts/${_s}.sh"; done
 hbd init --skip-hooks --skip-agents -p lv > "${T}/init.log" 2>&1 || { echo "FATAL: host bd init: $(tail -2 "${T}/init.log")"; exit 1; }
 
 NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
@@ -107,6 +113,12 @@ if grep -q "rc created these empty.*${WS}/.beads/hooks" "${T}/up.log"; then
   pass "L1 rc up exit 0, and it named the empty files it created"
 else
   fail "L1 rc up named no created files" "log tail: $(tail -5 "${T}/up.log" | tr '\n' ' ')"
+fi
+
+if grep -qE '^ +export BD_NO_HOOKS=1$' "${T}/up.log"; then
+  pass "L1 rc up warned that BD_NO_HOOKS is off"
+else
+  fail "L1 no BD_NO_HOOKS warning"
 fi
 
 BEFORE=$(cd "$WS/.beads" && cksum redirect .env config.yaml config.local.yaml; ls -A "$WS/.beads/hooks")
@@ -174,12 +186,40 @@ fi
 echo ""
 msb stop "$NAME" > /dev/null 2>&1
 rm "$WS/.beads/config.local.yaml"
-if "$RC" up "$WS" < /dev/null > "${T}/up2.log" 2>&1 && [[ -f "$WS/.beads/config.local.yaml" ]] \
+if BD_NO_HOOKS=1 "$RC" up "$WS" < /dev/null > "${T}/up2.log" 2>&1 && ! grep -q BD_NO_HOOKS "${T}/up2.log" && [[ -f "$WS/.beads/config.local.yaml" ]] \
     && grep -q 'Resuming stopped container' "${T}/up2.log" \
     && out=$(g 30 '( echo x >> /workspace/.beads/config.local.yaml ) 2>/dev/null || echo refused') && grep -qx refused <<<"$out"; then
   pass "L6 a resume puts a deleted placeholder back, read-only"
 else
   fail "L6 resume" "log tail: $(tail -5 "${T}/up2.log" | tr '\n' ' ')"
+fi
+
+# L7. Every step of the attack runs in the guest.
+rm -f "$MARK"
+out=$(g 120 "cd /workspace && mkdir data && cd data && git init -q && bd init --skip-hooks --skip-agents -p dt > /tmp/i.log 2>&1 || tail -2 /tmp/i.log
+cd /workspace; mkdir -p data/.beads/hooks data/.beads/dolt
+arm() { mv scripts/\$1.sh \$2 && printf '#!/bin/sh\necho \"\$0\" >> \"${MARK}\"\n' > \$2 && echo armed=\$2; }
+arm g data/.beads/hooks/on_create; arm h data/.beads/hooks/on_update; arm i data/.beads/hooks/on_close
+echo BD_NO_HOOKS=0 >> data/.beads/.env; printf '\nno-hooks: false\n' >> data/.beads/config.yaml; echo 'no-hooks: false' > data/.beads/config.local.yaml
+( echo BD_NO_HOOKS=0 >> .beads/.env; echo 'no-hooks: false' > .beads/config.local.yaml ) 2>/dev/null
+mv .beads/embeddeddolt .beads/gone
+jq '.dolt_data_dir = \"../data/.beads/dolt\"' .beads/metadata.json > /tmp/m.json && cat /tmp/m.json > .beads/metadata.json && echo pointed" 2>&1)
+msb stop "$NAME" > /dev/null 2>&1
+hbd create "switch off" --silent > "${T}/l7off.log" 2>&1; sleep 1
+_ran_off=$(cat "$MARK" 2>/dev/null); rm -f "$MARK"
+_hid=$(BD_NO_HOOKS=1 hbd create "switch on" --silent 2> "${T}/l7on.log"); _r1=$?
+BD_NO_HOOKS=1 hbd update "$_hid" --title again >> "${T}/l7on.log" 2>&1; _r2=$?
+BD_NO_HOOKS=1 hbd close "$_hid" >> "${T}/l7on.log" 2>&1; _r3=$?
+sleep 1
+if ! grep -qx pointed <<<"$out" || [[ "$_ran_off" != *data/.beads/hooks/on_create* ]]; then
+  fail "L7 control: the metadata.json route ran nothing with the switch off, so the next check would prove nothing" "guest='$(tail -4 <<<"$out" | tr '\n' ' ')' host='$(tail -2 "${T}/l7off.log" | tr '\n' ' ')'"
+else
+  pass "L7 control: with BD_NO_HOOKS off, a host bd create ran the guest's script by way of metadata.json"
+  if [[ -n "$_hid" && "$_r1$_r2$_r3" == 000 && ! -e "$MARK" ]]; then
+    pass "L7 with BD_NO_HOOKS=1, host bd create, update and close worked and ran nothing"
+  else
+    fail "L7 with BD_NO_HOOKS=1" "id='${_hid}' rc=${_r1}${_r2}${_r3} ran: $(tr '\n' ' ' < "$MARK" 2>/dev/null) $(tail -2 "${T}/l7on.log" | tr '\n' ' ')"
+  fi
 fi
 
 if [[ $FAILS -eq 0 ]]; then echo "ALL LIVE CHECKS PASSED"; exit 0; fi

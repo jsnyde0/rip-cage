@@ -2308,8 +2308,7 @@ _up_prepare_conf_secret_env() {
 # _up_beads_argv PHASE ENTRY... -- the mounts for the .beads directories of one
 # launch, as msb argv tokens. ENTRY is KIND<TAB>HOST<TAB>GUEST (see
 # _git_exec_covers). Two phases, because a mount laid over a directory hides
-# what was mounted inside it before; and one before them:
-#   check   refuse a .beads that sends bd to a folder rc does not cover
+# what was mounted inside it before:
 #   dirs    the pin or whole-directory line; goes BEFORE the protected covers
 #   covers  the read-only files; goes after them. $_BEADS_COVERED lists the
 #           guest paths already covered.
@@ -2317,19 +2316,9 @@ _up_prepare_conf_secret_env() {
 # cannot move .beads away and put its own in place.
 # --------------------------------------------------------------------------
 _up_beads_argv() {
-  local _phase="$1" _e _kind _h _g _stray _sf _sv _sw; shift
+  local _phase="$1" _e _kind _h _g; shift
   for _e in "$@"; do
     IFS=$'\t' read -r _kind _h _g <<< "${_e}"
-    if [[ "${_phase}" == check ]]; then
-      _stray=""
-      [[ "${_kind}" == link ]] || _stray="$(_beads_stray_store "${_h}" "${_UP_BEADS_RW:-}")"
-      if [[ -n "${_stray}" ]]; then
-        IFS=$'\t' read -r _sf _sv _sw <<< "${_stray}"
-        echo "Error: ${_h}/${_sf} sends the host's bd to '${_sv}': ${_sw}. bd runs hooks from there, so a guest could make your bd run its script. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: write the plain absolute path of a folder outside every read-write mount, or of the .beads at the top of one, or remove the setting." >&2
-        return 1
-      fi
-      continue
-    fi
     case "${_phase}:${_kind}" in
       *:link)
         echo "Error: ${_h} is a symlink inside a read-write mount. A guest could replace it with its own directory, whose hooks the host's bd would run, and rc cannot cover a symlink. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: make it a real directory holding a redirect file that names the target (bd follows it), or mount that folder read-only." >&2
@@ -2340,6 +2329,28 @@ _up_beads_argv() {
     esac
   done
   return 0
+}
+
+
+# _up_warn_beads_hooks PATH -- rip-cage-p4ss.14 (ADR-002 D11). The .beads covers
+# cannot close every way a guest can make the host's bd run a script; BD_NO_HOOKS
+# in the host's environment does. Say so when this cage can write a .beads and
+# the switch is off here. "On" is what bd takes as true (Go's ParseBool).
+# Reads wt_detected and wt_main_git from cmd_up: a worktree gets the main repo's
+# .beads, and a redirect its target, neither of which the mount scan lists.
+_up_warn_beads_hooks() {
+  local _e _dir=""
+  case "${BD_NO_HOOKS:-}" in 1|t|T|true|TRUE|True) return 0 ;; esac
+  for _e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
+    [[ "$_e" == full$'\t'* || "$_e" == mount$'\t'* ]] || continue
+    _dir="${_e#*$'\t'}"; _dir="${_dir%%$'\t'*}"; break
+  done
+  if [[ -z "$_dir" && -s "$1/.beads/redirect" ]]; then _dir="$1/.beads"; fi
+  if [[ -z "$_dir" && "${wt_detected:-}" == "true" && -d "${wt_main_git%/.git}/.beads" ]]; then _dir="${wt_main_git%/.git}/.beads"; fi
+  [[ -n "$_dir" ]] || return 0
+  echo "Warning: this cage can write in ${_dir}, and could make a bd create, update or close on this host run a script as you. To stop that, add this line to your shell's startup file, then restart running programs that use bd (terminals, editors, agents):" >&2
+  echo "           export BD_NO_HOOKS=1" >&2
+  echo "         It also turns off .beads/hooks scripts of your own (docs/reference/safety-stack.md)." >&2
 }
 
 
@@ -2417,11 +2428,6 @@ _up_build_msb_create_argv() {
     _bd_own="${_UP_MSB_ARGV[_bd_i+1]%:/workspace/.beads}"
     _bd_dirs+=("mount"$'\t'"${_bd_own}"$'\t'"/workspace/.beads")
   done
-  # Every one found, those dropped below too: the host's bd still reads them.
-  if ! _up_beads_argv check ${_bd_dirs[@]+"${_bd_dirs[@]}"} ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; then
-    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Beads cover refused the cage config ${_UP_CAGE_CONF}" "BEADS_COVER_REFUSED"
-    exit 1
-  fi
   [[ "$_bd_nc" -gt 0 ]] && _bd_targets=$(_protected_paths_conf_targets "$_UP_CAGE_CONF" 2>/dev/null | cut -f2)
   for _bd_e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
     [[ -n "$_bd_own" && "${_bd_e##*$'\t'}/" == /workspace/.beads/* ]] && continue
@@ -3804,10 +3810,6 @@ _up_preflight_config() {
   # A "--rc-beads ENTRY" pair is a .beads directory (rip-cage-p4ss.14), held for
   # _up_build_msb_create_argv: it never reaches the msb argv as is.
   _UP_BEADS_DIRS=()
-  _UP_BEADS_RW=$(while IFS=$'\t' read -r _cover_line _ _cover_mode; do
-    [[ -n "$_cover_line" && "$_cover_mode" != ro ]] || continue
-    if [[ -d "$_cover_line" ]]; then (cd -P "$_cover_line" 2>/dev/null && pwd -P); else printf '%s/%s\n' "$(cd -P "$(dirname "$_cover_line")" 2>/dev/null && pwd -P)" "${_cover_line##*/}"; fi
-  done <<< "$_up_mount_rows"; true)
   if [[ -n "$_git_covers_out" ]]; then
     local _cover_beads_next=false
     while IFS= read -r _cover_line; do
@@ -4975,6 +4977,7 @@ cmd_up() {
 
   local name_disambiguated name wt_detected wt_name wt_main_git wt_error git_hooks_ro state _inspect_exit
   _up_resolve_cage
+  _up_warn_beads_hooks "$path"
 
   _up_replace_existing
 

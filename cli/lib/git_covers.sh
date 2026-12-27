@@ -419,9 +419,11 @@ _beads_has_db() {
 # with content in it): that cover hides the content, so it stays.
 #
 # COST: in a cage, `bd config set` and `bd dolt remote add` cannot write
-# config.yaml. NOT COVERED: Dolt's own state, which bd must write. A host
-# `bd dolt push` or `bd dolt pull` runs git on a remote and a git cache named
-# there, so a guest can still reach a command through those two verbs.
+# config.yaml. A PARTIAL LAYER: bd must write metadata.json and Dolt's state, and
+# metadata.json can name a data directory elsewhere, whose hooks bd then runs.
+# The fix is BD_NO_HOOKS=1 on the host (_up_warn_beads_hooks). A host `bd dolt
+# push` or `pull` reaches a command through Dolt's state even with that on
+# (rip-cage-p4ss.15).
 # --------------------------------------------------------------------------
 _beads_exec_covers() {
   local _h="$1" _g="$2" _n _p _odd="" _would="" _missing=""
@@ -482,114 +484,6 @@ _beads_create_missing() {
     _prev="${_t}"
   done
   [[ -n "${_created}" ]] && echo "Note: rc created these empty (bd reads an empty one as absent) to mount them read-only, so a cage cannot make the host's bd run a script:${_created}" >&2
-  return 0
-}
-
-# _beads_stray_store BEADS_DIR RW_ROOTS -- bd also takes hooks from the folder
-# a .beads names in redirect, in .env (BEADS_DIR) or in its config (db:, whose
-# parent it is). rc does not copy how bd reads those; it accepts a value only
-# when it can prove no cage writes there, and prints "FILE<TAB>VALUE<TAB>WHY"
-# for the first one it cannot. Accepted:
-#   - this .beads itself (for db:, a database directly inside it)
-#   - the existing .beads at the top of a RW_ROOTS folder: pinned and covered,
-#     and with no parent folder a guest could rename
-#   - a path no component of which lies in a RW_ROOTS folder, so no guest can
-#     swap one for a symlink or a folder of its own
-# Only the value is printed, never another line of .env.
-_beads_stray_store() {
-  local _self _f _v _why
-  _self="$(cd -P "$1" 2>/dev/null && pwd -P)" || return 0
-  while IFS=$'\t' read -r _f _v; do
-    [[ -n "${_v}" ]] || continue
-    _why="$(_beads_pointer_why "${_self}" "${_f}" "${_v}" "$2")"
-    if [[ -n "${_why}" ]]; then
-      printf '%s\t%s\t%s\n' "${_f}" "${_v}" "${_why}"
-      return 0
-    fi
-  done < <(
-    [[ -f "$1/redirect" ]] && awk '{ sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") } $0 != "" && !/^#/ { print "redirect\t" $0; exit }' "$1/redirect" 2>/dev/null
-    # KEY=value and KEY: value, an optional export, quotes, a trailing comment.
-    [[ -f "$1/.env" ]] && awk -v q="[\"']" '/^[ \t]*(export[ \t]+)?BEADS_DIR[ \t]*[=:]/ {
-        sub(/^[ \t]*(export[ \t]+)?BEADS_DIR[ \t]*[=:][ \t]*/, ""); sub(/[ \t\r]+$/, "")
-        c = substr($0, 1, 1)
-        if (c ~ q) { $0 = substr($0, 2); n = index($0, c); if (n) $0 = substr($0, 1, n - 1) } else sub(/[ \t]+#.*$/, "")
-        print ".env\t" $0 }' "$1/.env" 2>/dev/null
-    for _f in config.yaml config.local.yaml; do
-      [[ -s "$1/${_f}" ]] && yq -o=json '.' "$1/${_f}" 2>/dev/null \
-        | jq -r --arg f "${_f}" 'objects | to_entries[] | select(.key | ascii_downcase == "db") | "\($f)\t\(.value | strings)"' 2>/dev/null
-    done
-    true
-  )
-  return 0
-}
-
-# _beads_pointer_why SELF FILE VALUE RW_ROOTS -- print why VALUE is not accepted
-# (see _beads_stray_store); nothing when it is. SELF is a physical path.
-_beads_pointer_why() {
-  local _self="$1" _f="$2" _v="$3" _roots="$4" _db="" _p _cur="" _c _rest _ph _t _store
-  [[ "${_f}" == config* ]] && _db=1
-  if [[ "${_v}" == *[\$\`\\\"\']* || "${_v}" == "~"* ]]; then
-    echo "rc cannot tell which folder that is"; return 0
-  fi
-  if [[ "${_v}" != /* ]]; then
-    if [[ "${_f}" == redirect ]]; then
-      # bd joins it to the project folder and drops each .. by name.
-      _p="${_self%/*}"
-      while :; do
-        case "${_v}" in
-          ./*) _v="${_v#./}" ;;
-          ../*) _v="${_v#../}"; _p="${_p%/*}" ;;
-          ..) _v=""; _p="${_p%/*}" ;;
-          *) break ;;
-        esac
-      done
-      _v="${_p}/${_v}"
-    else
-      while [[ "${_v}" == ./* ]]; do _v="${_v#./}"; done
-      _v="${_v%/}"
-      [[ "${_v}" == .beads ]] && return 0
-      [[ -n "${_db}" && "${_v}" == .beads/* && "${_v#.beads/}" != */* && "${_v}" != .beads/.. ]] && return 0
-      echo "a relative path, which bd reads from whatever folder it is run in"; return 0
-    fi
-  fi
-  if [[ "${_v}/" == */../* ]]; then
-    echo "rc cannot tell which folder that is"; return 0
-  fi
-  _v="$(printf '%s' "${_v}/" | sed -e 's#/\(\./\)\{1,\}#/#g' -e 's#//*#/#g')"
-  _v="${_v%/}"
-  # Itself, by its own path.
-  [[ "${_v}" == "${_self}" ]] && return 0
-  [[ -n "${_db}" && "${_v%/*}" == "${_self}" ]] && return 0
-  # Walk it: the first component that is in a folder a cage can write decides.
-  _rest="${_v#/}/"
-  while [[ -n "${_rest}" ]]; do
-    _c="${_rest%%/*}"; _rest="${_rest#*/}"
-    _cur+="/${_c}"
-    _ph="$(cd -P "${_cur}" 2>/dev/null && pwd -P)" || break
-    while IFS= read -r _t; do
-      [[ -n "${_t}" ]] || continue
-      [[ "${_ph}" == "${_t}" || "${_ph}" == "${_t%/}/"* ]] || continue
-      if [[ "${_ph}" == "${_t}" && -d "${_ph}/.beads" && ! -L "${_ph}/.beads" ]]; then
-        [[ "${_rest}" == .beads/ ]] && return 0
-        [[ -n "${_db}" && "${_rest}" == .beads/*/ && "${_rest#.beads/}" != */*/ ]] && return 0
-      fi
-      if [[ "${_ph}" == "${_self}" ]]; then
-        [[ -z "${_rest}" ]] && return 0
-        [[ -n "${_db}" && "${_rest}" != */*/ ]] && return 0
-      fi
-      echo "a cage can write there, and it is not a .beads that rc covers"; return 0
-    done <<< "${_roots}"$'\n'"${_self}"
-  done
-  # Out of every cage's reach, unless a config line opens a part bd reads.
-  for _store in "${_v}" ${_db:+"${_v%/*}"}; do
-    _ph="$(cd -P "${_store}" 2>/dev/null && pwd -P)" || continue
-    while IFS= read -r _t; do
-      case "${_t}" in
-        "${_ph}/hooks"|"${_ph}/hooks/"*|"${_ph}/.env"|"${_ph}/config.yaml"|"${_ph}/config.local.yaml")
-          echo "the config mounts ${_t} read-write"; return 0 ;;
-      esac
-    done <<< "${_roots}"
-  done
   return 0
 }
 

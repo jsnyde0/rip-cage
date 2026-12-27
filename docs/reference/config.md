@@ -267,10 +267,10 @@ When the config line a mount sits in carries `quota=`, `rc` adds the same option
 | `-v /*/*/.beads` | floor | - | a `.beads/` with a database deeper in a read-write mount: the same pin |
 | `-v /*/.beads:ro` | floor | - | a `.beads/` with no database (below a mount's root, or in a linked worktree): read-only as a whole |
 | `-v /*/.beads/hooks:ro` | floor | - | the scripts the host's `bd` runs on create, update and close (ADR-002 D11); created empty when missing |
-| `-v /*/.beads/redirect:ro` | floor | - | same: names another `.beads/`, whose hooks run |
-| `-v /*/.beads/.env:ro` | floor | - | same: may set `BEADS_DIR` |
-| `-v /*/.beads/config.yaml:ro` | floor | - | same: a `db:` key redirects |
-| `-v /*/.beads/config.local.yaml:ro` | floor | - | same: overrides `config.yaml` |
+| `-v /*/.beads/redirect:ro` | floor | - | same: names another `.beads/`, whose hooks run; created empty when missing |
+| `-v /*/.beads/.env:ro` | floor | - | same: may set `BEADS_DIR`; created empty when missing |
+| `-v /*/.beads/config.yaml:ro` | floor | - | same: a `db:` key redirects; created empty when missing |
+| `-v /*/.beads/config.local.yaml:ro` | floor | - | same: overrides `config.yaml`; created empty when missing |
 | `-v hidden:*:ro` | floor | - | a git repo nested in a read-write mount: hidden behind one read-only placeholder (ADR-002 D11) |
 | `--tmpfs /*/{protected}` | floor | - | a directory whose name is a line of the protected-paths list, found inside a mounted tree: covered by an empty tmpfs (the path is computed from the tree; the matcher checks the last name is on that list) |
 | `--mount-file /*/{protected}:ro` | floor | - | a file whose name is a line of the protected-paths list, found inside a read-write mounted tree: covered by an empty read-only file (the matcher checks the guest path's last name is on that list) |
