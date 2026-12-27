@@ -44,6 +44,8 @@ Use OrbStack for running containers on Mac. Includes `docker buildx` out of the 
 
 **Firmness: FLEXIBLE**
 
+> **Superseded in part 2026-12-27 (human rulings, `rip-cage-0xm8.2`, `rip-cage-0xm8.1.2`):** the tool list below is history. What the image carries, and what is a recipe, is [ADR-005](ADR-005-ecosystem-tools.md) D2.
+
 A single "rip-cage" Docker image with Python/uv, Bun/Node, git, tmux, Claude Code, beads (bd, built from Go source), DCG (pre-built binary), and hooks. No per-project Dockerfiles. 2-stage build: Go builder for bd → debian:trixie runtime (~1.1 GB). (Runtime base was debian:bookworm until the 2026-06-07 base bump — see "Base-image selection" below.)
 
 **Rationale:** Projects are mostly Python and/or JS/TS. A universal image avoids maintaining N Dockerfiles and means `rc up <path>` works for any project without setup. The image is ~2-3GB but built once. Project-specific deps (node_modules, .venv) are installed inside the persistent container on first run. Bun is included as primary JS runtime (faster than Node for Claude Code, from ClaudeCage's approach). Beads (bd + Dolt) enables issue tracking inside containers.
@@ -165,7 +167,7 @@ Hooks provide two types of in-container safety:
 
 Both are "block and redirect" hooks — they teach the agent to fix its approach without requiring human intervention. This is the correct pattern for autonomous containers.
 
-Phase 1 hooks: DCG (pre-built release binary), `block-ssh-bypass.sh`, and `bd prime` (beads, on both SessionStart and PreCompact). Host-specific hooks (`restrict-sensitive-paths.sh`, `allow-directory-commands.sh`, `notify.sh`, `block-harvest.sh`) are excluded — they depend on macOS binaries, host paths, or are redundant with container isolation.
+Phase 1 hooks: DCG (pre-built release binary), `block-ssh-bypass.sh`, and `bd prime` (beads, on both SessionStart and PreCompact; part of the `examples/beads` recipe since 2026-12-27). Host-specific hooks (`restrict-sensitive-paths.sh`, `allow-directory-commands.sh`, `notify.sh`, `block-harvest.sh`) are excluded — they depend on macOS binaries, host paths, or are redundant with container isolation.
 
 **Rationale:** E2e validation (2026-04-02) confirmed that auto mode's classifier prompts for file edits and other operations, requiring human presence at the terminal. This contradicts rip-cage's core value proposition: launch an agent, walk away, come back to results. `bypassPermissions` eliminates all permission prompts while hooks continue to provide guardrails against destructive commands and ssh host-arrow bypass.
 

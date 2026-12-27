@@ -1,6 +1,6 @@
 # beads, the bd issue tracker, and Dolt, its storage engine — paste into your own
 # Dockerfile, between FROM and the end. Works FROM the default rip-cage image or
-# the floor. Copy bd-wrapper.sh, claude-hooks.json, smoke.sh and init.d/ next to it.
+# the floor. Copy bd-wrapper.sh, claude-hooks.json, beads-smoke.sh and init.d/ next to it.
 #
 # Installs bd behind a small wrapper, the dolt command, a boot step that checks the
 # project's .beads/ opens, and `bd prime` hooks for Claude Code. A project with no
@@ -51,6 +51,6 @@ RUN install -d -m 0755 /etc/claude-code /etc/claude-code/managed-settings.d
 COPY --chmod=0644 claude-hooks.json /etc/claude-code/managed-settings.d/40-beads.json
 
 # `rc test` runs every script in recipe-tests/.
-COPY --chmod=0755 smoke.sh /usr/local/lib/rip-cage/recipe-tests/beads-smoke.sh
+COPY --chmod=0755 beads-smoke.sh /usr/local/lib/rip-cage/recipe-tests/beads-smoke.sh
 
 USER agent

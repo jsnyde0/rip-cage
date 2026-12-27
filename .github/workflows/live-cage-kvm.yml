@@ -25,7 +25,7 @@ name: Live-cage tier (Linux x86_64 / KVM)
 #     test-claude-recipe-dialogs-live.sh              a pre-running cage with the claude recipe composed (RC_TEST_CONTAINER)
 #     test-claude-concurrency.sh                      a pre-running cage; its live legs need the claude recipe
 #     test-pi-no-extensions.sh                        a LOCKED pi variant; self-skips under the shipped OPEN default
-#     test-doctor-runnability.sh                      host `bd` on PATH
+#     test-doctor-runnability.sh                      host `bd` on PATH and an image carrying the examples/beads recipe (RC_DOCTOR_BEADS_IMAGE)
 #     test-beads-exec-cover-live.sh                   host `bd` on PATH
 #     test-msb-lifecycle-cockpit-reregistration.sh    an image carrying the examples/herdr recipe (RC_TEST_IMAGE)
 #
