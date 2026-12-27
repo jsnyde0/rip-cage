@@ -46,6 +46,8 @@ The `permissions.allow` array is therefore documentation of intent rather than a
 
 The host's own tools read files inside the project too, and some of those files name commands. So `rc up` mounts them read-only in every read-write mount: a repo's git config, hooks and pointer files, and in each `.beads` directory the `hooks` folder, `redirect`, `.env`, `config.yaml` and `config.local.yaml` ([ADR-002](../decisions/ADR-002-rip-cage-containers.md) D11). Missing `.beads` files are created empty first. **Still open:** after a cage has worked in a repo, a host `bd dolt push` or `bd dolt pull` can run a command the cage chose, through Dolt's own state. Run those two only when you trust what ran in the cage.
 
+**One user per host.** msb writes each cage's runtime logs readable and writable by every user of the machine (mode 0666, msb 0.8.5); its database is private (0600). `rc doctor` reads those logs. What keeps other users out is your home folder's own mode, so keep it closed to them (`chmod 750 ~` or tighter). rip-cage assumes nobody else on the machine is hostile.
+
 ## Command guards — composable, not floor
 
 The base image bakes **no** PreToolUse command-guard hook. A guard is something you compose ([ADR-025](../decisions/ADR-025-host-adoptable-dcg-policy.md) D2, [ADR-026](../decisions/ADR-026-containment-mediation-identity.md) D2: command-string policy is composable, not floor). Omitting one means no command-guard for that class of commands; everything under "The floor" above still holds.

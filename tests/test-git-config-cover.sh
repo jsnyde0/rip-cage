@@ -126,7 +126,7 @@ git -C "$WS" config --worktree rc.test main
 git -C "${T}/wt-out" config --worktree rc.test linked
 
 CONF="${T}/cage.yaml"
-sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
+sed -e 's#:/workspace:quota=20G"#:/workspace"#' -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
     -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${H}#g" \
     -e "s#<CAGE-NAME>#rsh92-test#g" \
     -e "s#^  - \"${WS}:/workspace\"#&\\
@@ -421,7 +421,7 @@ _mkconf() {  # <out> <mount>... -- the template plus extra mount lines after the
   - \"${_m}\"" ;;
     esac
   done
-  sed -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
+  sed -e 's#:/workspace:quota=20G"#:/workspace"#' -e "s#<ABSOLUTE_PATH_TO_YOUR_PROJECT>#${WS}#g" \
       -e "s#<ABSOLUTE_PATH_TO_YOUR_HOME>#${H}#g" \
       -e "s#<CAGE-NAME>#rsh9173-test#g" \
       -e "s#^  - \"${WS}:/workspace\"#&${_ins}#" \

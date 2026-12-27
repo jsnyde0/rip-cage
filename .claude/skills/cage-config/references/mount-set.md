@@ -28,7 +28,7 @@ reason.
 
 | Mount | Carries | Lose it and |
 |---|---|---|
-| `<project>:/workspace` | your code | the cage has nothing to work on |
+| `<project>:/workspace:quota=20G` | your code; the cage may add 20 GB per start, and msb allows 4 GB when `quota=` is missing (limits per mount: `docs/reference/config.md`, "How much disk a cage can use") | the cage has nothing to work on |
 | `~/.claude/projects/<project-key>` (guest: the same path under `/home/agent`) | this project's Claude Code transcripts and memory; the key is the resolved project path with every non-alphanumeric character as `-` | the session cannot resume — the conversation is gone |
 | `~/.claude/sessions/<cage-name>` (guest: `/home/agent/.claude/sessions`) | this cage's session index and state | same |
 | `~/.pi/agent/sessions/<pi-project-key>` (guest: `/home/agent/.pi/agent/sessions/--workspace--`) | this project's pi conversations; the key is `--`, the resolved project path without its leading `/` and with each `/` as `-`, then `--` | `pi --resume` finds nothing — the pi conversation is gone |

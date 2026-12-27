@@ -39,10 +39,14 @@ labels:
   rc.managed: "true"
 
 # --- mounts -------------------------------------------------------------
-# Form: "HOST_PATH:GUEST_PATH[:ro]".
+# Form: "HOST_PATH:GUEST_PATH[:OPTIONS]", OPTIONS comma-separated: ro, quota=20G.
 mounts:
-  # The project itself. File changes sync both ways, live.
-  - "<ABSOLUTE_PATH_TO_YOUR_PROJECT>:/workspace"
+  # The project itself. File changes sync both ways, live. quota= stops a
+  # runaway write before it fills the host disk: the cage may add 20 GB here
+  # per start, then gets "No space left on device". Files already there do not
+  # count. Raise it for a project that writes more. Without quota= msb allows
+  # 4 GB (docs/reference/config.md, "How much disk a cage can use").
+  - "<ABSOLUTE_PATH_TO_YOUR_PROJECT>:/workspace:quota=20G"
 
   # THE TWO LINES THAT MAKE A CLAUDE SESSION SURVIVE A COLD RECREATE.
   # Adding a host to the allowlist below recreates the cage; without these

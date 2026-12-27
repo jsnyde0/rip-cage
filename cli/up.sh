@@ -2332,6 +2332,32 @@ _up_beads_argv() {
 }
 
 
+# _up_pass_on_quotas CONF -- rip-cage-p4ss.6. msb counts each mount on its own,
+# and caps one that names no quota at 4 GiB of growth per run. rc lays its own
+# read-write mounts (.git, .git-main, .beads) over part of a config mount, so
+# without this they would not follow the number the config sets. Give each
+# read-write -v in _UP_MSB_ARGV that has no options the quota= of the deepest
+# config mount its guest path lies in. Rows without quota= change nothing.
+_up_pass_on_quotas() {
+  local _rows _i _spec _g _t _q _best _bestq
+  _rows=$(yq -o=json '.mounts // []' "$1" 2>/dev/null | jq -r '
+    .[]? | select(type == "string") | split(":") | select(length > 1)
+    | [ (.[1] | sub("/+$"; "")), ((.[2] // "") | split(",") | map(select(startswith("quota="))) | first // "-") ] | @tsv' 2>/dev/null) || return 0
+  [[ "$_rows" == *quota=* ]] || return 0
+  for ((_i = 0; _i < ${#_UP_MSB_ARGV[@]} - 1; _i++)); do
+    [[ "${_UP_MSB_ARGV[_i]}" == "-v" ]] || continue
+    _spec="${_UP_MSB_ARGV[_i+1]}"
+    _g="${_spec#*:}"
+    [[ "$_g" == /* && "$_g" != *:* ]] || continue
+    _best="" _bestq="-"
+    while IFS=$'\t' read -r _t _q; do
+      [[ -n "$_t" && ( "$_g" == "$_t" || "$_g" == "$_t"/* ) && ${#_t} -gt ${#_best} ]] && { _best="$_t"; _bestq="$_q"; }
+    done <<< "$_rows"
+    [[ "$_bestq" == "-" ]] || _UP_MSB_ARGV[_i+1]="${_spec}:${_bestq}"
+  done
+  return 0
+}
+
 # _up_build_msb_create_argv NAME
 #
 # Populate the global array _UP_MSB_ARGV with the exact `msb create` argv.
@@ -2432,6 +2458,7 @@ _up_build_msb_create_argv() {
   if [[ -n "$_bd_out" ]]; then
     while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_bd_out"
   fi
+  _up_pass_on_quotas "$_UP_CAGE_CONF"
   return 0
 }
 
