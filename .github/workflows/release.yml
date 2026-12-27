@@ -94,15 +94,21 @@ jobs:
   # ADR-008 D3: VERSION file is the single source of truth; tag and file must
   # agree or the release is invalid. The version feeds RC_VERSION (baked into
   # the image label, mount-shape image-version-lock) and the manifest tags.
+  # The release guard runs here first, so a refused release builds nothing.
   # ---------------------------------------------------------------------------
   prepare:
     name: Verify version
     runs-on: ubuntu-latest
     needs: [lint, ci-green]
+    permissions:
+      contents: read
+      packages: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the release guard reads origin/main and the v* tags
 
       - name: Verify VERSION matches tag and extract
         id: version
@@ -115,6 +121,12 @@ jobs:
           fi
           echo "VERSION matches tag: $file_version"
           echo "version=$file_version" >> "$GITHUB_OUTPUT"
+
+      - name: Release guard (on main, version not published yet)
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/release-guard.sh "${{ steps.version.outputs.version }}" "${GITHUB_SHA}"
 
   # ---------------------------------------------------------------------------
   # Job 3: Build — one native runner per arch, build + push BY DIGEST (no tag).
@@ -230,8 +242,12 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Job 4: Merge — assemble the per-arch digests into two tagged manifest
-  # lists: default as :version + :latest, floor as :version-floor + :floor.
-  # This is the only job that creates the user-visible tags.
+  # lists: default as :version (+ :latest), floor as :version-floor (+ :floor).
+  # This is the only job that creates the user-visible tags, so it runs the
+  # release guard (.github/scripts/release-guard.sh, rip-cage-jnxo.6) again
+  # right before it does: a published version is never overwritten, and :latest
+  # and :floor move only when this version is the highest. A merge that failed
+  # halfway therefore cannot be re-run: cut a new patch version.
   #
   # GHCR-public-visibility one-time ceremony note:
   # After the first successful push to a NEW package, GHCR defaults the
@@ -249,6 +265,10 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the release guard reads origin/main and the v* tags
+
       - name: Download default digests
         uses: actions/download-artifact@v4
         with:
@@ -273,26 +293,37 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Release guard (again, right before tagging)
+        id: guard
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/release-guard.sh "${{ needs.prepare.outputs.version }}" "${GITHUB_SHA}"
+
       - name: Create and push default manifest list
         working-directory: ${{ runner.temp }}/digests/default
+        env:
+          MOVE_LATEST: ${{ steps.guard.outputs.move_latest }}
         run: |
           version="${{ needs.prepare.outputs.version }}"
+          tags=(-t "${REGISTRY}/${IMAGE_NAME}:${version}")
+          if [[ "$MOVE_LATEST" == true ]]; then tags+=(-t "${REGISTRY}/${IMAGE_NAME}:latest"); fi
           # SC2046: word-splitting is intentional — printf emits one
           # name@sha256:<digest> reference per file, each a separate arg.
           # shellcheck disable=SC2046
-          docker buildx imagetools create \
-            -t "${REGISTRY}/${IMAGE_NAME}:${version}" \
-            -t "${REGISTRY}/${IMAGE_NAME}:latest" \
+          docker buildx imagetools create "${tags[@]}" \
             $(printf "${REGISTRY}/${IMAGE_NAME}@sha256:%s " *)
 
       - name: Create and push floor manifest list
         working-directory: ${{ runner.temp }}/digests/floor
+        env:
+          MOVE_LATEST: ${{ steps.guard.outputs.move_latest }}
         run: |
           version="${{ needs.prepare.outputs.version }}"
+          tags=(-t "${REGISTRY}/${IMAGE_NAME}:${version}-floor")
+          if [[ "$MOVE_LATEST" == true ]]; then tags+=(-t "${REGISTRY}/${IMAGE_NAME}:floor"); fi
           # shellcheck disable=SC2046
-          docker buildx imagetools create \
-            -t "${REGISTRY}/${IMAGE_NAME}:${version}-floor" \
-            -t "${REGISTRY}/${IMAGE_NAME}:floor" \
+          docker buildx imagetools create "${tags[@]}" \
             $(printf "${REGISTRY}/${IMAGE_NAME}@sha256:%s " *)
 
       - name: Inspect manifests

@@ -94,11 +94,12 @@ git tag "v$(cat VERSION)"
 git push origin "v$(cat VERSION)"
 ```
 
-This triggers `release.yml`, which:
+A pushed tag is final: GitHub refuses to move or delete it. This triggers `release.yml`, which:
 - verifies the tag matches `VERSION`,
+- runs the release guard (`.github/scripts/release-guard.sh`), before the build and again before tagging: the commit must be on `main`, and neither `:$VERSION` nor `:$VERSION-floor` may exist yet,
 - builds **native per-arch** images (amd64 on `ubuntu-latest`, arm64 on `ubuntu-24.04-arm`), two per arch: the default image and the floor image,
 - runs the floor probe on each pushed digest, so a FAIL stops every tag,
-- merges them into two multi-arch manifests and pushes the four tags below.
+- merges them into two multi-arch manifests and pushes the four tags below. `:latest` and `:floor` move only when this version is the highest `vX.Y.Z` tag.
 
 Two images, one ghcr package ([ADR-008](../decisions/ADR-008-open-source-publication.md) D6):
 
@@ -195,17 +196,11 @@ gh release create "v$(cat VERSION)" --notes-from-tag
 
 The v0.9.0 tag's first CI run **failed and published nothing**: the native arm64 build downloaded the **amd64** `yq` binary → `Exec format error` (exit 126) → the manifest-merge job skipped → no image. v0.9.0 was the first release to exercise the native arm64 runner. That particular `yq` step is gone — the build leg it served retired with the tool manifest — but the lesson is the invariant, not the step: **any CI tool fetched by architecture must select per `matrix.arch`** (see `ci-new-tool-dependency-needs-arch-matrix-coverage`). Surfaced here because it only bites on a real tag.
 
-### Re-pointing a tag is safe — but only while nothing has consumed it
+### A failed release: cut a new patch version
 
-A release-CI failure that **publishes nothing usable** (manifest merge skipped, no image at `:VERSION`/`:latest`) means the tag can be **re-pointed** rather than burning a fresh version:
+Never reuse the tag, even when the run published nothing. GitHub refuses to delete or move a `v*` tag (ruleset 24729982), and the release guard refuses a version whose image already exists. Land the fix on `main`, bump `VERSION` to the next patch, and start again at step 1.
 
-```bash
-git tag -d "v$VERSION"
-git push origin ":v$VERSION"       # delete remote tag
-# ...land the fix on main, then re-tag at the fix commit
-```
-
-This is valid **only** while nothing downstream has consumed the tag — i.e. the formula isn't pinned to it, GHCR `:VERSION`/`:latest` don't serve it, and no GitHub release exists yet. Once any of those consume the tag, cut a new patch version instead.
+A job that failed on a passing cause (a runner or network fault) can be re-run from the Actions page, as long as the merge job has not pushed `:$VERSION`. Once it has, the guard refuses the re-run: cut the patch version.
 
 > Same-class trap on the lint gate: the v0.4.x line burned **three tags** when CI's apt-installed shellcheck 0.9.0 emitted info findings local 0.11.0 did not — fixed by the pinned-image local==CI invariant (ADR-008 D4). The pre-tag full-suite gate (step 2) is what keeps these from surfacing post-tag.
 
@@ -249,7 +244,7 @@ done
 
 ## canonical_refs
 
-- ADR-008 D4 (local==CI invariant; pinned-tool lint gate; release.yml-invalidation clause), D6 (GHCR multi-arch publish of the default and floor images + visibility flip), D7 (Homebrew primary), D8 (tap-sync + url/sha coupling + brew-fetch gate)
+- ADR-008 D4 (local==CI invariant; pinned-tool lint gate; a pushed release tag is never reused), D6 (GHCR multi-arch publish of the default and floor images + visibility flip), D7 (Homebrew primary), D8 (tap-sync + url/sha coupling + brew-fetch gate)
 - ADR-013 D5 (CI tiers — full host-only suite; credential-free live-cage tier in CI; the rest a recorded local run, step 2b), D6 (host-only determinism, run-all driver)
 - ADR-001 (fail-loud — a skipped/missing publish must fail loud before shipping)
 - ADR-029 (msb migration — D2/D4 msb boundary + build-time-only Docker; the reason `docker ps`/`docker volume` no-op against cages and `msb list`/`msb inspect`/`rc destroy` are the correct verbs here)
