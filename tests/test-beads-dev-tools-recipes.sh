@@ -48,6 +48,7 @@ _snip="${REPO}/examples/beads/Dockerfile.snippet"
   && pass "S4 beads checks a pinned sha256 for amd64 and arm64" || fail "S4 beads checksum" "not two pinned sums and a check"
 for l in 'COPY --chmod=0755 bd-wrapper.sh /usr/local/bin/bd' \
          'COPY --chmod=0555 init.d/40-beads /etc/rip-cage/init.d/40-beads' \
+         'RUN install -d -m 0755 /etc/claude-code /etc/claude-code/managed-settings.d' \
          'COPY --chmod=0644 claude-hooks.json /etc/claude-code/managed-settings.d/40-beads.json' \
          'COPY --chmod=0755 smoke.sh /usr/local/lib/rip-cage/recipe-tests/beads-smoke.sh'; do
   grep -qxF -- "$l" "$_snip" && pass "S5 beads has: ${l}" || fail "S5 beads snippet" "line missing: $l"
