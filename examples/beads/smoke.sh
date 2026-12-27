@@ -29,8 +29,8 @@ check() {
 echo "=== beads recipe: install ==="
 echo ""
 
-for f in /usr/local/bin/bd /usr/local/bin/bd-real /usr/local/bin/dolt; do
-    if [[ -x "$f" && ! -w "$f" && "$(stat -c '%U' "$f")" == root ]]; then
+for f in /usr/local/bin/bd /usr/local/bin/bd-real /etc/claude-code/managed-settings.d/40-beads.json; do
+    if [[ -f "$f" && ! -w "$f" && "$(stat -c '%U' "$f")" == root ]]; then
         check "$f is root-owned and not agent-writable" "pass"
     else
         check "$f is root-owned and not agent-writable" "fail" "$(stat -c '%U:%G %a' "$f" 2>&1 || true)"
@@ -46,6 +46,7 @@ else
 fi
 
 if out=$(bd --version 2>&1); then check "bd answers" "pass" "$out"; else check "bd answers" "fail" "$out"; fi
+# Delete this line if you deleted the Dolt lines from the snippet.
 if out=$(dolt version 2>&1); then check "dolt answers" "pass" "$(head -1 <<<"$out")"; else check "dolt answers" "fail" "$out"; fi
 
 # ADR-007 D2: `bd dolt start` is blocked in server mode, a global flag does not get

@@ -239,6 +239,10 @@ cmd_test() {
       # to be dropped and read as green (rip-cage-1as6.13).
       preflight_line="FAIL  [0] beads-host-dolt — the host beads preflight produced no result line (exit ${preflight_rc}); rc test cannot say whether host bd reaches the cage's beads"
     fi
+    # The host Dolt server serves the cage's bd. No bd in the image: nothing to reach.
+    if [[ "$preflight_line" == FAIL* ]] && _cage_lacks_bd "$name"; then
+      preflight_line="PASS [0] beads-host-dolt — this image has no bd (skipped; examples/beads adds it)"
+    fi
   else
     preflight_line="PASS [0] beads-host-dolt — workspace mount not found (skipped)"
   fi

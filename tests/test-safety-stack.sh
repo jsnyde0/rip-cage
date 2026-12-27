@@ -73,7 +73,12 @@ echo "-- Settings & Safety Stack --"
 
 # 5-7 and 9 read the settings file the claude recipe's init hook writes from the
 # template it bakes. An image without that recipe (the floor) has neither: INFO.
-if [[ -f /etc/rip-cage/settings.json ]]; then
+# Any one trace of the recipe turns the checks on, so a lost template is a FAIL.
+_claude_recipe=0
+if [[ -e /etc/rip-cage/settings.json || -e /etc/rip-cage/init.d/10-claude ]] || command -v claude >/dev/null 2>&1; then
+  _claude_recipe=1
+fi
+if [[ $_claude_recipe -eq 1 ]]; then
   # 5. settings.json exists
   check "settings.json exists" "$([[ -f ~/.claude/settings.json ]] && echo pass || echo fail)"
 
@@ -91,7 +96,7 @@ if [[ -f /etc/rip-cage/settings.json ]]; then
     check "settings.json has bypassPermissions mode" "fail"
   fi
 else
-  info "settings.json checks" "this image bakes no /etc/rip-cage/settings.json (no Claude Code recipe)"
+  info "settings.json checks" "no Claude Code recipe in this image"
 fi
 
 # 8. managed-settings.json — floor-lock check (name-free, ADR-027 D1/D3).
@@ -153,7 +158,7 @@ else
 fi
 
 # 9. settings.json denies .git/hooks writes (floor property, name-free)
-if [[ ! -f /etc/rip-cage/settings.json ]]; then
+if [[ $_claude_recipe -eq 0 ]]; then
   info "settings.json denies .git/hooks writes" "no Claude Code recipe in this image"
 elif jq -e '.permissions.deny[] | select(startswith("Edit(.git/hooks"))' ~/.claude/settings.json >/dev/null 2>&1; then
   check "settings.json denies .git/hooks writes" "pass"
@@ -217,7 +222,7 @@ echo "-- Tools --"
 # the claude recipe is in the image. Every other tool is checked by its recipe's smoke
 # test (run-recipe-smokes.sh), so this list names no optional tool.
 _tool_checks=("jq:jq --version" "python3:python3 --version" "git:git --version" "curl:curl --version")
-if [[ -f /etc/rip-cage/settings.json ]]; then
+if [[ $_claude_recipe -eq 1 ]]; then
   _tool_checks+=("claude:claude --version" "node:node --version")
 fi
 for tool_check in "${_tool_checks[@]}"; do
@@ -597,7 +602,7 @@ fi
 # on disk — coherency check, catches the silent-jq-skip regression. Reads
 # cage-env's value directly (not the shell's $CAGE_HOST_ADDR) so a stale shell
 # can't mask a disk/settings mismatch.
-if [ ! -f /etc/rip-cage/settings.json ]; then
+if [ "$_claude_recipe" -eq 0 ]; then
   info "settings.json env.CAGE_HOST_ADDR matches cage-env" "no Claude Code recipe in this image"
 elif [ -f ~/.claude/settings.json ] && [ -f /etc/rip-cage/cage-env ]; then
   _disk_val=$(sed -n 's/^export CAGE_HOST_ADDR="\(.*\)"$/\1/p' /etc/rip-cage/cage-env | head -1)

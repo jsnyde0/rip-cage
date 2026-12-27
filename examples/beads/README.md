@@ -45,10 +45,13 @@ that tracks work in beads adds this recipe when it moves past them.
 | Line in the snippet | What it does | Without it |
 |---|---|---|
 | `bd-real`, `bd-wrapper.sh` | bd, behind a wrapper that re-reads the host Dolt server's port on every call and blocks `bd dolt start` when the host runs the server (ADR-007) | no `bd` |
-| Dolt | the `dolt` command, which `bd compact --dolt` runs | everyday bd commands still work |
+| Dolt | the `dolt` command, which `bd compact --dolt` runs | everyday bd commands still work; delete the `dolt version` line in `smoke.sh` too, or `rc test` fails |
 | `init.d/40-beads` | at boot, sets the mode bd expects on `.beads/` and runs `bd prime` once, so a store this bd cannot open is a warning in the boot log | bd still works; the problem shows on first use |
-| `claude-hooks.json` | Claude Code runs `bd prime` at session start and before compaction | the agent learns the beads workflow only if it asks |
+| `claude-hooks.json` | Claude Code runs `bd prime` at session start and before compaction | the agent learns the beads workflow only if it asks; delete its path in `smoke.sh` too |
 | `smoke.sh` | `rc test` checks the install and runs a create, list, update, close roundtrip on a copy of the store | `rc test` says nothing about beads |
+
+If the project later switches to a Dolt server (`dolt_mode` in `.beads/metadata.json`), run
+`rc up --replace`: `rc up` passes the server's address only when it creates the cage.
 
 `rc up` still mounts the right `.beads/` for a worktree or a redirect, with or without
 this recipe.

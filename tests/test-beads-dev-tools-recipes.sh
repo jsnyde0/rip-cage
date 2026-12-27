@@ -88,13 +88,14 @@ _hook '{"dolt_mode":"embedded"}' 3
 # --- D: rc doctor on a cage with .beads/ and no bd --------------------------------------
 _fn() { awk -v f="^$1\\\\(\\\\)" '$0 ~ f { on = 1 } on { print } on && /^}$/ { exit }' "${REPO}/cli/doctor.sh"; }
 eval "$(_fn _doctor_status_leg)"
+eval "$(_fn _cage_lacks_bd)"
 eval "$(_fn _doctor_format_workspace_resolution_probe)"
 _rc_sanitize() { printf '%s' "$1"; }
-CAGE_HAS_BD=0
+CAGE_HAS_BD=0   # 0 no, 1 yes, broken = the exec fails
 BD_STATUS_RC=0
 _msb_exec() {
   case "$*" in
-    *"command -v bd"*) [[ "$CAGE_HAS_BD" == 1 ]] ;;
+    *"command -v bd"*) case "$CAGE_HAS_BD" in 0) echo no-bd ;; 1) echo has-bd ;; *) return 1 ;; esac ;;
     *"bd status") echo "bd says ${BD_STATUS_RC}"; return "$BD_STATUS_RC" ;;
     *) return 0 ;;
   esac
@@ -107,6 +108,10 @@ _out=$(_doctor_format_workspace_resolution_probe c)
 BD_STATUS_RC=0
 _out=$(_doctor_format_workspace_resolution_probe c)
 [[ "$_out" == "OK — bd status OK"* ]] && pass "D3 a bd that reads the store is OK" || fail "D3" "$_out"
+
+CAGE_HAS_BD=broken; BD_STATUS_RC=1
+_out=$(_doctor_format_workspace_resolution_probe c)
+[[ "$_out" == FAIL* ]] && pass "D4 a failed question about bd is not read as no bd" || fail "D4" "$_out"
 
 echo "--- Results: ${FAILURES} failure(s) ---"
 [[ $FAILURES -eq 0 ]]

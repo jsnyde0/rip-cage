@@ -87,7 +87,7 @@ The test suite (`tests/test-safety-stack.sh`) runs 30+ checks organized into sec
 
 **Git** — verifies the `agent` user has a git identity configured.
 
-**Tools** — verifies `jq` and `python3` are present, and, on an image with an agent recipe, `claude` and `node`. A recipe checks its own tools: the dev-tools recipe's `smoke.sh` covers `uv`, `gh` and the compilers.
+**Tools** — verifies `jq` and `python3` are present, and, on an image with the claude recipe, `claude` and `node`. A recipe checks its own tools: the dev-tools recipe's `smoke.sh` covers `uv`, `gh` and the compilers.
 
 **Recipe tests** — runs every script a recipe installed in `/usr/local/lib/rip-cage/recipe-tests/`. With the beads recipe composed, that is `examples/beads/smoke.sh`: `bd` installed behind its wrapper, and a create, list, update, close roundtrip on a copy of the store.
 

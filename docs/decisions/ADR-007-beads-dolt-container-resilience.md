@@ -109,7 +109,7 @@ Also fix the pre-existing bug in test-safety-stack.sh check 7 which asserts `aut
 
 Do NOT set `BEADS_DOLT_SERVER_MODE=1` for projects using embedded Dolt mode. Read `.beads/metadata.json` `dolt_mode` to determine the storage mode. Only set server env vars when `dolt_mode` is `"server"`, `"owned"`, or `"external"`.
 
-`rc up`, `rc init`, and `init-rip-cage.sh` all read `.beads/metadata.json` (after resolving any redirect) before deciding whether to configure Dolt server connectivity. The check uses `jq -r '.dolt_mode // empty'`.
+`rc up` and the beads recipe's boot hook (`examples/beads/init.d/40-beads`) read `.beads/metadata.json` (after resolving any redirect) before deciding whether to configure Dolt server connectivity. The check uses `jq -r '.dolt_mode // empty'`.
 
 When `dolt_mode` is `"embedded"` (or absent):
 - No `BEADS_DOLT_SERVER_MODE`, `BEADS_DOLT_SERVER_HOST`, or `BEADS_DOLT_SERVER_PORT` env vars

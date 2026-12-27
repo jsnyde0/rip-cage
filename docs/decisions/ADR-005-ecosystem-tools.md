@@ -24,6 +24,8 @@ Rip-cage's Phase 1 delivered a safety stack (DCG + compound command blocker) ins
 
 Ecosystem tools are installed at **build time** — never via a runtime plugin system, dynamic download, or post-start installation. This build-time-not-runtime rule is the FIRM, load-bearing invariant; it is what D7's manifest and D11's builder stage inherit.
 
+> **Status 2026-12-27:** the manifest and the UBS bundling named in the next paragraph are gone. Inclusion is now a recipe's lines in a Dockerfile (D2; [ADR-031](ADR-031-opinionated-distribution-of-microsandbox.md) D4). The build-time rule is unchanged.
+
 **Realized mechanism (revised 2026-06-14):** the per-tool `ARG INCLUDE_<TOOL>=true|false` toggle this decision originally specified was *not* built. Tool *inclusion* is instead governed by the host-only manifest (D7–D11): the sole bundled tool (UBS, D2) is baked unconditionally into the image, and every other tool is added as a manifest entry. The build-time invariant holds exactly as stated; only the per-tool-build-arg toggle as the inclusion mechanism was superseded by the manifest (see Context, 2026-06-05 extension).
 
 **Rationale:** Build-time composition produces deterministic, reproducible images. Runtime plugin systems add complexity (download failures, version mismatches, startup latency) without meaningful benefit — users rebuild images infrequently and want consistent environments. The Dockerfile already has a multi-stage pattern (Go builder, Rust builder, runtime) that naturally accommodates conditional tool installation.
@@ -60,7 +62,7 @@ Ecosystem tools are installed at **build time** — never via a runtime plugin s
 | Keep bd and Dolt in the image | `direct:` human ruling 2026-12-27 (`rip-cage-0xm8.2`); `reasoned:` it blesses one tracker, which D12 rules out |
 | beads recipe pasted into the default image, like dev-tools | `direct:` the ruling asks for an optional recipe; `reasoned:` most projects have no `.beads/` |
 | Leave gh, uv and the C toolchain in the floor | `direct:` human ruling 2026-12-27 (`rip-cage-0xm8.1.2`); `reasoned:` no floor code runs them |
-| One recipe per dev tool | `direct:` the ruling asks for one recipe; `reasoned:` they are small, and a person deletes the lines they do not want |
+| One recipe per dev tool | `direct:` the ruling asks for one recipe; `reasoned:` a person who wants fewer deletes lines from the one recipe |
 
 **What would invalidate this:** rip-cage's own code coming to run one of these tools, which moves that tool into the floor.
 
@@ -72,7 +74,7 @@ Ecosystem tools are installed at **build time** — never via a runtime plugin s
 
 Tool versions are **pinned, never floating `latest`** — the FIRM, load-bearing invariant (reproducible builds, no silent upstream breakage).
 
-**Realized mechanism (revised 2026-06-14):** the repo-root `versions.env` file this decision originally specified was *not* built. Bundled-tool versions are **hardcoded Dockerfile `ARG` defaults** (`BEADS_VERSION` and `DOLT_VERSION` in `cage/Dockerfile`, `BUN_VERSION` and `MISE_VERSION` in their recipes' `examples/*/Dockerfile.snippet`, …; the current values are there); `rc build` passes only `RC_VERSION` as a `--build-arg`. User-tool versions are pinned in the **manifest `version_pin` field** (D7), which generalized the centralized-version-pin idea from a single repo file into the per-entry manifest surface (see Context, 2026-06-05 extension, and D7). A separate `versions.env` would now duplicate machinery the manifest already provides.
+**Realized mechanism (revised 2026-06-14):** the repo-root `versions.env` file this decision originally specified was *not* built. Bundled-tool versions are **hardcoded Dockerfile `ARG` defaults** (`BEADS_VERSION`, `DOLT_VERSION`, `BUN_VERSION` and `MISE_VERSION` in their recipes' `examples/*/Dockerfile.snippet`, …; the current values are there); `rc build` passes only `RC_VERSION` as a `--build-arg`. User-tool versions are pinned in the **manifest `version_pin` field** (D7), which generalized the centralized-version-pin idea from a single repo file into the per-entry manifest surface (see Context, 2026-06-05 extension, and D7). A separate `versions.env` would now duplicate machinery the manifest already provides.
 
 **Rationale:** Pinned versions prevent silent breakage from upstream changes. A manifest file makes version bumps a single-file change that is easy to review, diff, and automate (e.g., Dependabot-style PRs). Build args are the standard Docker mechanism for parameterizing builds — no custom tooling needed.
 
