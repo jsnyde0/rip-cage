@@ -28,9 +28,9 @@ You need this recipe only when you build `FROM` the floor.
    # ...then examples/claude or examples/pi...
    ```
 
-   Its one `COPY` path starts at the rip-cage repo root: copy `smoke.sh` to
-   `examples/dev-tools/smoke.sh` next to your Dockerfile, or build with the repo root
-   as the context.
+   Copy `smoke.sh` to `examples/dev-tools/smoke.sh` next to your Dockerfile: the
+   snippet's one `COPY` line reads that path, and `rc build` uses your Dockerfile's own
+   directory as the build context.
 
 2. Delete the parts you do not want, and their lines in `smoke.sh`.
 

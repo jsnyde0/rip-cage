@@ -19,9 +19,10 @@
 #                                before the first apt-get install, so no package
 #                                lays them down (copyright files are kept)
 #   (W5 left unused: bd-real left with examples/beads, rip-cage-0xm8.2.)
-#   W6  libicu-dev, libzstd-dev, openssh-server   bd's build headers belong to
-#                                the examples/beads builder stage, and no cage
-#                                runs an ssh server (rip-cage-0xm8.1.1)
+#   W6  libicu-dev, libzstd-dev, openssh-server   bd's build headers: nothing
+#                                compiles bd now (examples/beads installs its
+#                                release binary), and no cage runs an ssh
+#                                server (rip-cage-0xm8.1.1)
 #   W7  koffi, ~24 MB of native prebuilds   pi 1.x no longer depends on it; it
 #                                comes back only with the retired pi package
 #

@@ -5,8 +5,8 @@ in the repo) and [Dolt](https://github.com/dolthub/dolt), its storage engine, in
 image. Add it when the project has a `.beads/` directory.
 
 It is not in the base image (ADR-005 D2, D12): an issue tracker is the project's
-choice, and nothing in rip-cage needs one. Images up to 0.16.x carried it; a cage
-that tracks work in beads adds this recipe when it moves past them.
+choice, and nothing in rip-cage needs one. Release 0.16.0 was the last whose image
+carried it; a cage that tracks work in beads adds this recipe when it moves past that.
 
 ## Use it
 

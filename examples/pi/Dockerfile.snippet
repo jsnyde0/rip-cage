@@ -4,9 +4,8 @@
 #
 # Installs node (unless the image already has it), the pi binary, its config dir,
 # the floor's launch wrapper in front of it, the cage-topology doc, the init hook
-# and the boot-descriptor entry. COPY paths are relative to the rip-cage repo
-# root: build with the repo root as the context, or mirror examples/pi/ at that
-# path in yours.
+# and the boot-descriptor entry. `rc build` uses your Dockerfile's own directory
+# as the context, so copy examples/pi/ to that same path next to that Dockerfile.
 #
 # USER root is required (every file below is root-owned so the agent can read
 # but not edit it). The snippet ends on USER agent — an image that ends on root

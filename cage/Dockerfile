@@ -247,8 +247,8 @@ FROM floor-base AS default
 # rip-cage image already carries these lines; do not paste them on top of it.
 #
 # Nothing in rip-cage uses these tools (ADR-005 D12): delete the part you do not want,
-# and its line in smoke.sh. COPY paths are relative to the rip-cage repo root: build
-# with the repo root as the context, or mirror examples/dev-tools/ at that path in yours.
+# and its line in smoke.sh. `rc build` uses your Dockerfile's own directory as the
+# context, so copy smoke.sh to examples/dev-tools/smoke.sh next to that Dockerfile.
 #
 # USER root is required to install. The snippet ends on USER agent — an image that
 # ends on root boots a root shell with every mount stranded (measured, rip-cage-ely4.16).
@@ -314,9 +314,9 @@ USER agent
 # preference-key allowlist, the skill-discovery shim, the session-isolation
 # wrapper, the cage-topology doc, the init hook and the boot-descriptor entry.
 #
-# COPY paths are relative to the rip-cage repo root: build with the repo root as
-# the context, or mirror examples/claude/, cage/agent/ and
-# cage/substrate/skill-server.py at those paths in yours.
+# `rc build` uses your Dockerfile's own directory as the context, so copy
+# examples/claude/, cage/agent/ and cage/substrate/skill-server.py to those same
+# paths next to that Dockerfile.
 #
 # No destructive-command guard here: a guard recipe wires its own Claude Code
 # hook (examples/dcg/ does, via managed-settings.json).
@@ -428,9 +428,8 @@ RUN mkdir -p /home/agent/.claude /home/agent/.claude/projects /home/agent/.claud
 #
 # Installs node (unless the image already has it), the pi binary, its config dir,
 # the floor's launch wrapper in front of it, the cage-topology doc, the init hook
-# and the boot-descriptor entry. COPY paths are relative to the rip-cage repo
-# root: build with the repo root as the context, or mirror examples/pi/ at that
-# path in yours.
+# and the boot-descriptor entry. `rc build` uses your Dockerfile's own directory
+# as the context, so copy examples/pi/ to that same path next to that Dockerfile.
 #
 # USER root is required (every file below is root-owned so the agent can read
 # but not edit it). The snippet ends on USER agent — an image that ends on root
