@@ -174,7 +174,7 @@ for _v in up auth; do
   run "$_v" "${T}/proj/other" "$WS"
   text_refusal "H9 text: $_v with two paths" 2 "rc $_v: unexpected argument '${WS}'"
   # rc's preflight (msb --version, msb context) runs before any verb.
-  if ! grep '^msb' "$CALLS" | grep -qvE '^msb (--version|context )'; then pass "H9 $_v with two paths asks msb about no cage"
+  if [[ -z "$(grep '^msb' "$CALLS" | grep -vE '^msb (--version|context )')" ]]; then pass "H9 $_v with two paths asks msb about no cage"
   else fail "H9 $_v with two paths asks msb about no cage" "$(tr '\n' ';' <"$CALLS")"; fi
 done
 # A copy of rc whose tests/ holds only stubs: if the refusal is lost, the stub
