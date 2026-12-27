@@ -4,7 +4,6 @@
 # An entry covers that one line's text, never a whole file. Delete an entry when
 # its line goes; the test fails on an entry that matches nothing.
 
-cli/lib/msb_flags.sh :: # docs/2026-07-09-msb-spike-claude-nonpossession.md, where the guest var held :: cites a spike doc by its exact filename; a citation is not rewordable
 cage/floor/floor-probe.sh :: /etc/rip-cage/pi :: floor safety: mode-bit guard on a root-owned path the dcg recipe provisions, checked only when present (ADR-027 D1/D3)
 cage/floor/floor-probe.sh :: /etc/rip-cage/pi/dcg-gate.ts :: floor safety: mode-bit guard on a root-owned path the dcg recipe provisions, checked only when present (ADR-027 D1/D3)
 cage/floor/floor-probe.sh :: /etc/claude-code :: floor safety: mode-bit guard on a root-owned path the dcg recipe provisions, checked only when present (ADR-027 D1/D3)

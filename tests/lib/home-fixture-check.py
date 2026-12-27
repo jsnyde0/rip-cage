@@ -156,8 +156,6 @@ OPAQUE_SITES = {
     'lib/git_covers.sh: printf \'%s\\n\' -v "${_p}:${_g}/${_n}:ro"': (2, 'the five `-v /*/.beads/...:ro` rows (the --dry-run preview and the real launch)'),
     'up.sh: printf \'%s\\n\' -v "${_h}:${_g}" ;;': (1, 'a .beads pinned over itself: rows `-v /workspace/.beads` and `-v /*/*/.beads`'),
     'up.sh: printf \'%s\\n\' -v "${_h}:${_g}:ro" ;;': (1, 'row `-v /*/.beads:ro`'),
-    'lib/msb_flags.sh: printf \'%s\\n\' "-e" "${b_target}="\'$\'"MSB_${b_synth}"': (1, '_msb_flags_generate, which rc up does not call'),
-    'lib/msb_flags.sh: echo "--secret"': (1, '_msb_flags_generate, which rc up does not call'),
     'lib/protected_paths.sh: _covers+=(--mount-file "${_breadcrumb}:${_guest_target}:ro")': (1, 'row `--mount-file /*/{protected}:ro`; live in the full scenario'),
     'lib/protected_paths.sh: _covers+=(--tmpfs "${_guest_target}")': (1, 'row `--tmpfs /*/{protected}`; live in the full scenario'),
     'up.sh: _UP_MSB_ARGV+=("$_gm_spec")': (1, 'output of _protected_paths_enforce, whose sites are above'),

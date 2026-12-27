@@ -9,16 +9,12 @@
 # msb named volume, not the virtiofs default, because docker's overlay2
 # storage driver cannot write whiteout files onto virtiofs/overlayfs.
 #
-# Stands up cages via `msb run` directly, applying THIS module's own
-# generator output (`cli/lib/msb_flags.sh`'s `_msb_flags_emit_dind_volume`,
-# via a `dind_volumes` config) for the disk-kind mount flags -- rc's create
-# verb doesn't exist yet (that's S6) -- matching the S4<->S6
-# non-circularity pattern documented in
-# docs/2026-07-10-tsf2-decomposition.md.
+# C1 boots with `msb run --conf` on a native config: network.allow plus the
+# volume as a `named:` mount row. msb's config takes no kind or size on such a
+# row, so the disk volume is made first with `msb volume create --kind disk`.
 #
 # In-cage client knobs the spike found necessary (findings §10b) are
-# IMAGE-SPECIFIC boot-time/runtime knobs, not something a generic
-# config->flags generator can infer from declared intent alone, so this
+# IMAGE-SPECIFIC boot-time/runtime knobs, so this
 # test applies them directly at `msb run`/exec time (confirmed live during
 # this bead's own pre-flight: `--init auto` does NOT reliably hand off to
 # docker:dind's dockerd -- it falls back to a generic /sbin/init and
@@ -58,9 +54,6 @@
 
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${SCRIPT_DIR}/.."
-GEN="${REPO_ROOT}/cli/lib/msb_flags.sh"
 DIND_IMAGE="docker:dind"
 RUN_ID="$$"
 FAILURES=0
@@ -86,15 +79,16 @@ if ! grep -qF "\"reference\": \"${DIND_IMAGE}\"" <<<"$(msb image list --format j
   exit 0
 fi
 
-# shellcheck disable=SC1090
-source "$GEN"
-
 CAGE_C1="75rq-probe-c1-${RUN_ID}"
 CAGE_C2="75rq-probe-c2-${RUN_ID}"
 VOL_DISK="75rq-diskvol-${RUN_ID}"
 VOL_DIR="75rq-dirvol-${RUN_ID}"
 SCRATCH_DIR=$(mktemp -d)
 INIT_FLAGS=(--init /usr/local/bin/dockerd-entrypoint.sh --init-arg dockerd)
+# The cage's own command only idles. With none, msb runs the image's default
+# command too: a second dockerd, which exits on the first one's pid file; msb
+# then drains the cage and every later exec hangs (seen on msb 0.8.5).
+IDLE_CMD=(-- sleep 3600)
 
 cleanup() {
   msb remove -f "$CAGE_C1" >/dev/null 2>&1 || true
@@ -112,27 +106,35 @@ trap cleanup EXIT
 echo ""
 echo "=== C1: disk-kind docker-data volume -> real compose postgres write+read round trip over TCP ==="
 
-# allowed_hosts covers what nested dockerd/apk need to reach: the registry
+# network.allow covers what nested dockerd/apk need to reach: the registry
 # pull path (registry-1.docker.io, auth.docker.io, production.cloudfront.
 # docker.com -- the actual blob-storage CDN host, confirmed live) and the
-# Alpine package CDN (apk add postgresql-client below).
-# Root-caused live during this bead's debugging: _msb_flags_generate ALWAYS
-# emits `--net-default deny` (S2's containment default, section 1) -- a
-# dind_volumes-only config with no allowed_hosts correctly blocks ALL
-# egress including DNS/registry, which looks identical to "flaky DNS" from
-# inside the guest until you notice the boot flags contain no allow rules
-# at all. This is expected containment behavior, not an S11 defect; a real
-# dind-capable cage config declares both surfaces together.
-C1_CFG=$(jq -nc --arg name "$VOL_DISK" '{"allowed_hosts": ["registry-1.docker.io", "auth.docker.io", "production.cloudfront.docker.com", "dl-cdn.alpinelinux.org"], "dind_volumes": [{"name": $name, "guest_path": "/var/lib/docker", "size": "6G"}]}')
-mapfile -t C1_FLAGS < <(_msb_flags_generate "$C1_CFG")
-if [[ "${#C1_FLAGS[@]}" -gt 0 ]]; then
-  pass "C1 setup: generator (this bead's own dind_volumes surface) produced disk-kind --mount-named flags"
+# Alpine package CDN (apk add postgresql-client below). `policy: none` is
+# default-deny: with these lines missing, every pull fails in DNS, which looks
+# like a flaky network from inside the guest. `strict: false` because nested
+# dockerd's HTTPS is not intercepted here (no secret is bound), and strict mode
+# cuts HTTPS it cannot read.
+cat > "${SCRATCH_DIR}/cage.yaml" <<YAML
+network:
+  policy: none
+  strict: false
+  allow:
+    - "registry-1.docker.io:tcp:443"
+    - "auth.docker.io:tcp:443"
+    - "production.cloudfront.docker.com:tcp:443"
+    - "cdn.alpinelinux.org:tcp:443"
+mounts:
+  - named: "${VOL_DISK}"
+    target: /var/lib/docker
+YAML
+if msb volume create --name "$VOL_DISK" --kind disk --size 6G >/tmp/75rq-c1-volcreate.err 2>&1; then
+  pass "C1 setup: disk-kind volume created"
 else
-  fail "C1 setup: generator produced no flags" ""
+  fail "C1 setup: failed to create the disk-kind volume" "$(cat /tmp/75rq-c1-volcreate.err)"
 fi
 
-if msb run -d --name "$CAGE_C1" --replace "${C1_FLAGS[@]}" "${INIT_FLAGS[@]}" "$DIND_IMAGE" >/tmp/75rq-c1-boot.err 2>&1; then
-  pass "C1 setup: cage boots from generator-emitted disk-kind flags + --init dockerd handoff"
+if msb run -d --name "$CAGE_C1" --replace --conf "${SCRATCH_DIR}/cage.yaml" "${INIT_FLAGS[@]}" "$DIND_IMAGE" "${IDLE_CMD[@]}" >/tmp/75rq-c1-boot.err 2>&1; then
+  pass "C1 setup: cage boots from the native config, disk-kind volume + --init dockerd handoff"
 else
   fail "C1 setup: cage failed to boot" "$(cat /tmp/75rq-c1-boot.err)"
 fi
@@ -172,16 +174,7 @@ fi
 
 # Pre-warm the image via a direct `docker pull` (retried -- ordinary
 # registry-network resilience, not a workaround for anything msb-specific)
-# before compose up. NOTE for the manifest-composing caller: this requires
-# `allowed_hosts` naming the registry pull path (registry-1.docker.io,
-# auth.docker.io, production.cloudfront.docker.com -- the actual
-# blob-storage CDN host, confirmed live) alongside `dind_volumes` --
-# `_msb_flags_generate` ALWAYS emits `--net-default deny` (S2's containment
-# default), so a dind_volumes-only config with no allowed_hosts correctly
-# blocks ALL nested registry egress (this was root-caused live during this
-# bead's own debugging: it initially looked exactly like flaky DNS from
-# inside the guest, until the boot flags were checked and turned out to
-# carry zero allow rules -- expected containment, not an S11 defect).
+# before compose up. The config's network.allow names the registry hosts.
 for _ in 1 2 3; do
   msb exec "$CAGE_C1" -- sh -c 'docker pull postgres:16-alpine >/dev/null 2>&1' && break
   sleep 5
@@ -201,8 +194,6 @@ else
   fail "C1 setup: docker compose up -d failed after retries" "$(cat /tmp/75rq-c1-compose-up.err)"
 fi
 
-sleep 5
-
 # --- real write+read round trip over TCP from the CAGE (not `docker exec`
 # into the nested container), PGSSLMODE=disable per findings §10b ---
 for _ in 1 2 3; do
@@ -211,6 +202,14 @@ for _ in 1 2 3; do
     break
   fi
   sleep 5
+done
+
+# Wait for postgres to answer a query over TCP: first start runs initdb, and
+# until the real server listens the published port accepts and then drops the
+# connection. The write below still runs once and must succeed.
+for _ in $(seq 1 30); do
+  msb exec "$CAGE_C1" -- sh -c 'PGPASSWORD=s11pass PGSSLMODE=disable PGCONNECT_TIMEOUT=5 psql -h 127.0.0.1 -p 15432 -U s11user -d s11db -tAc "SELECT 1"' >/dev/null 2>&1 && break
+  sleep 2
 done
 
 # Write and read as SEPARATE statements/calls so the read's output is
@@ -245,7 +244,7 @@ else
   fail "C2 setup: failed to create dir-kind volume" "$(cat /tmp/75rq-c2-volcreate.err)"
 fi
 
-if msb run -d --name "$CAGE_C2" --replace --mount-named "${VOL_DIR}:/var/lib/docker" "${INIT_FLAGS[@]}" "$DIND_IMAGE" >/tmp/75rq-c2-boot.err 2>&1; then
+if msb run -d --name "$CAGE_C2" --replace --mount-named "${VOL_DIR}:/var/lib/docker" "${INIT_FLAGS[@]}" "$DIND_IMAGE" "${IDLE_CMD[@]}" >/tmp/75rq-c2-boot.err 2>&1; then
   pass "C2 setup: negative-control cage boots with a virtiofs-dir volume at /var/lib/docker"
 else
   fail "C2 setup: negative-control cage failed to boot" "$(cat /tmp/75rq-c2-boot.err)"
@@ -258,19 +257,34 @@ done
 
 # Retry the pull specifically (ordinary registry-network resilience) so a
 # failed PULL never masquerades as the overlay2 failure we're actually
-# probing for here. This cage boots with a plain --mount-named (no S2
-# generator flags, so no --net-default deny) -- open egress by design,
+# probing for here. This cage boots with a plain --mount-named (no config,
+# so no default-deny) -- open egress by design,
 # since C2 is a negative control isolating the storage-driver behavior, not
 # a probe of the net-rule surface.
 for _ in 1 2 3; do
   msb exec "$CAGE_C2" -- sh -c 'docker pull postgres:16-alpine >/dev/null 2>&1' && break
   sleep 4
 done
+# _is_mount_failure TEXT -- docker's own words for "the storage driver could not
+# mount this": overlay2's, or the containerd snapshotter's (docker 29), whose
+# reason after the prefix varies per run.
+_is_mount_failure() {
+  [[ "$1" == *"mount callback failed on /tmp/containerd-mount"* ]] && return 0
+  [[ "$1" == *"overlay"* && ( "$1" == *"invalid argument"* || "$1" == *"whiteout"* || "$1" == *"operation not permitted"* ) ]]
+}
 C2_RUN_ERR=$(msb exec "$CAGE_C2" -- sh -c 'docker run --rm postgres:16-alpine echo hello' 2>&1)
-if [[ "$C2_RUN_ERR" == *"overlay"* && ( "$C2_RUN_ERR" == *"invalid argument"* || "$C2_RUN_ERR" == *"whiteout"* || "$C2_RUN_ERR" == *"operation not permitted"* ) ]]; then
-  pass "C2: virtiofs-dir volume genuinely fails overlay2 with a REAL error (confirms disk-kind is required, not incidental): $(echo "$C2_RUN_ERR" | tail -1)"
+if _is_mount_failure "$C2_RUN_ERR"; then
+  pass "C2: virtiofs-dir volume genuinely fails to mount a container with a REAL error (confirms disk-kind is required, not incidental): $(grep -m1 -E 'mount callback failed|overlay' <<<"$C2_RUN_ERR")"
 else
-  fail "C2: expected a real overlay2/whiteout mount failure on the virtiofs-dir volume" "$C2_RUN_ERR"
+  fail "C2: expected a real mount failure on the virtiofs-dir volume" "$C2_RUN_ERR"
+fi
+# The same match must stay red for the two failures that are not about storage.
+C2_PULL_ERR=$(msb exec "$CAGE_C2" -- sh -c 'docker run --rm postgres:no-such-tag-75rq echo hello' 2>&1)
+C2_DEAD_ERR=$(msb exec "$CAGE_C2" -- sh -c 'docker -H unix:///no-daemon.sock run --rm postgres:16-alpine echo hello' 2>&1)
+if [[ -n "$C2_PULL_ERR" && -n "$C2_DEAD_ERR" ]] && ! _is_mount_failure "$C2_PULL_ERR" && ! _is_mount_failure "$C2_DEAD_ERR"; then
+  pass "C2 control: a failed pull and a dead daemon are not taken for a mount failure"
+else
+  fail "C2 control: a failed pull or a dead daemon reads as a mount failure" "pull='${C2_PULL_ERR}' dead='${C2_DEAD_ERR}'"
 fi
 
 msb remove -f "$CAGE_C2" >/dev/null 2>&1 || true
@@ -287,7 +301,7 @@ else
   fail "C3 setup: failed to create disk-kind volume" "$(cat /tmp/75rq-c3-volcreate.err)"
 fi
 
-if msb run -d --name "$CAGE_C1" --replace --mount-named "${VOL_DISK}:/var/lib/docker:kind=disk,size=6G" "${INIT_FLAGS[@]}" "$DIND_IMAGE" >/tmp/75rq-c3-boot.err 2>&1; then
+if msb run -d --name "$CAGE_C1" --replace --mount-named "${VOL_DISK}:/var/lib/docker:kind=disk,size=6G" "${INIT_FLAGS[@]}" "$DIND_IMAGE" "${IDLE_CMD[@]}" >/tmp/75rq-c3-boot.err 2>&1; then
   pass "C3 setup: cage boots with disk-kind volume + --init dockerd handoff"
 else
   fail "C3 setup: cage failed to boot" "$(cat /tmp/75rq-c3-boot.err)"

@@ -5,17 +5,16 @@
 #
 # PERMANENT REGRESSION GUARD (ADR-029 D6): its --q2-only entry point is run
 # by .github/workflows/linux-kvm-port-tight-proof.yml on every PR/push that
-# touches the Dockerfile, the net-rule generator, this script, or
-# .rip-cage.yaml -- it is ADR-029:91's cited evidence for the FIRM
+# touches the Dockerfile, the shipped config template, cli/up.sh or this
+# script -- it is ADR-029 D4's cited evidence for the FIRM
 # port-tight egress default. Do not edit its --q2-only CLI surface without
 # also updating that workflow. NOT wired into tests/run-host.sh (Q1 needs a
 # live authed credential and burns real tokens; the workflow above is its
 # harness, not the local host suite).
 #
-# Does NOT edit any shipped config, the generator, or .rip-cage.yaml / the
-# global config -- the port-scope transform happens ONLY on a runtime copy
-# of the FLAGS array produced by the real generator chain, inside this
-# script.
+# Every cage boots from a native msb config file (`msb --conf`), the path
+# `rc up` launches by. Edits no shipped config: Q1 reads the template's own
+# network.allow into a scratch file.
 #
 # Per the msb-verification discipline (bd memory
 # msb-netstack-fake-accepts-tcp-connect-not-egress; msb <0.6.10 ONLY for the
@@ -28,26 +27,26 @@
 # size>0). Every BLOCK verdict rests on ZERO bytes WITH a same-context
 # positive control proving the network/host is otherwise live.
 #
-# Q1 (acceptance 1+3): a defaults-only cage with net-rules rewritten to
-#     allow@<host>:tcp:443 completes a real `claude -p` turn with ZERO
-#     denials against any of the REAL auto-seeded default hosts (read live
-#     from the generator's own output -- not a hand-typed list, since the
+# Q1 (acceptance 1+3): a cage on the shipped template's network.allow, every
+#     line of it scoped to <host>:tcp:443, completes a real `claude -p` turn
+#     with ZERO denials against any of those hosts (read live from
+#     share/rip-cage/cage.yaml.template -- not a hand-typed list, since the
 #     actual defaults may differ from any assumed set). Also probes
-#     github.com (a floor host, if present in the real generator output) on
+#     github.com (if the template still lists it) on
 #     :443 for real bidirectional data.
 # Q2 (acceptance 2): a non-443 port to an ALLOWED host is BLOCKED, proven
 #     via a same-host baseline (:80 real data under an all-ports rule) +
 #     positive control (:443 real data under the port-scoped rule) +
 #     block probe (:80 zero bytes under the port-scoped rule).
 #
-# NEEDS_MSB + a real, authenticated host Claude Code session
-# (~/.claude/.credentials.json). Self-skips (exit 0, SKIP: ...) when any
+# NEEDS_MSB; Q1 also needs yq and a real, authenticated host Claude Code
+# token (the shipped CCTOK secret file). Self-skips (exit 0, SKIP: ...) when any
 # prerequisite is missing -- never fakes a PASS.
 
 set -uo pipefail
 
 # --q2-only: run ONLY the credential-free Q2 port-scope proof (Q2-baseline,
-# Q2-scoped, Gap B). Skips Q1 entirely -- no ~/.claude credential is read,
+# Q2-scoped, Gap B). Skips Q1 entirely -- no Claude credential is read,
 # no `claude -p` turn runs, no tokens are burned. Intended for routine CI
 # (e.g. a KVM-capable Linux runner) where a live authed credential isn't
 # available/desired. Q1 (real generative-turn parity) stays a manual/gated
@@ -127,8 +126,13 @@ if ! grep -qF "\"reference\": \"${IMAGE}\"" <<<"$(msb image list --format json 2
   echo "SKIP: ${IMAGE} not loaded into msb -- skipping $(basename "$0") (run: rc build, then msb load)"
   exit 0
 fi
-if [[ "$Q2_ONLY" -ne 1 ]] && [[ ! -s "${HOME}/.claude/.credentials.json" ]]; then
-  echo "SKIP: no host ~/.claude/.credentials.json (host claude not authed) -- skipping $(basename "$0")"
+CRED_FILE="${XDG_CONFIG_HOME:-${HOME}/.config}/rip-cage/secrets/CCTOK"
+if [[ "$Q2_ONLY" -ne 1 ]] && [[ ! -s "$CRED_FILE" ]]; then
+  echo "SKIP: no Claude token at ${CRED_FILE} (run: claude setup-token) -- skipping $(basename "$0")"
+  exit 0
+fi
+if [[ "$Q2_ONLY" -ne 1 ]] && ! command -v yq >/dev/null 2>&1; then
+  echo "SKIP: yq not available, Q1 reads the shipped template with it -- skipping $(basename "$0")"
   exit 0
 fi
 
@@ -138,7 +142,7 @@ if [[ "$Q2_ONLY" -eq 1 ]]; then
 fi
 
 if [[ "$Q2_ONLY" -ne 1 ]]; then
-REAL_CLAUDE_MTIME_BEFORE=$(stat -f "%m" "${HOME}/.claude/.credentials.json" 2>/dev/null || stat -c "%Y" "${HOME}/.claude/.credentials.json" 2>/dev/null)
+REAL_CLAUDE_MTIME_BEFORE=$(stat -c "%Y" "$CRED_FILE" 2>/dev/null || stat -f "%m" "$CRED_FILE")
 fi
 
 echo ""
@@ -162,12 +166,10 @@ done < <(msb list --format json 2>/dev/null | jq -r '.[].name' 2>/dev/null | gre
 CAGE_Q1="rc-t-uuh9-q1-${RUN_ID}"
 CAGE_Q2_BASELINE="rc-t-uuh9-q2base-${RUN_ID}"
 CAGE_Q2_SCOPED="rc-t-uuh9-q2scoped-${RUN_ID}"
-TEST_HOME=""
-SCRATCH=""
+SCRATCH=$(mktemp -d) || { echo "FAIL: mktemp failed"; exit 1; }
 
 cleanup() {
   local _rc=$?
-  [[ -n "${TEST_HOME:-}" && -d "$TEST_HOME" ]] && rm -rf "$TEST_HOME"
   [[ -n "${SCRATCH:-}" && -d "$SCRATCH" ]] && rm -rf "$SCRATCH"
   # Diagnostics survive a failed run: the workflow uploads /tmp/spike-uuh9-*
   # as an artifact after this trap has fired.
@@ -188,90 +190,57 @@ trap cleanup EXIT
 # registered that --q2-only never creates (the lib warns on every failed
 # destroy, so a never-created or already-destroyed name read as a leak).
 
+# net_conf FILE ALLOW... -- a native msb config that denies every host but the
+# ALLOW lines, with TLS interception on. The shipped template gets interception
+# from its bound CCTOK secret; these cages bind none, and without it msb's
+# strict hostname policy kills every :443 call at the handshake (rip-cage-nmkt).
+net_conf() {
+  local _conf_out="$1" _a
+  shift
+  printf 'network:\n  policy: none\n  tls:\n    enabled: true\n  allow:\n' > "$_conf_out"
+  for _a in "$@"; do printf '    - "%s"\n' "$_a" >> "$_conf_out"; done
+}
+
 if [[ "$Q2_ONLY" -ne 1 ]]; then
 # ===========================================================================
-# Setup: fresh HOME, literal egress config, real generator chain --
-# verbatim from tests/test-default-allowlist-live.sh. No hand-rolled host
-# list anywhere below this point (except Q2's example.com probe, which is a
-# spike-only host chosen for its stable, redirect-free 200 response on both
-# :80 and :443 -- explicitly licensed by the bead brief).
+# Setup: the shipped template's own network.allow, unchanged.
 # ===========================================================================
 echo ""
-echo "=== Setup: literal egress config -> real _msb_flags_generate ==="
-TEST_HOME=$(mktemp -d "${TMPDIR:-/tmp}/rc-uuh9-spike-XXXXXX")
-mkdir -p "${TEST_HOME}/.config/rip-cage"
-TEST_WS="${TEST_HOME}/workspace"
-mkdir -p "$TEST_WS"
-
-HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" \
-  bash "$RC" up --dry-run "$TEST_WS" >/dev/null 2>&1 || true
-
-SEEDED_CFG="${TEST_HOME}/.config/rip-cage/config.yaml"
-if [[ -f "$SEEDED_CFG" ]] && grep -q "api.anthropic.com" "$SEEDED_CFG"; then
-  pass "Setup: fresh rc up auto-seeded the curated default allowlist to disk"
-else
-  fail "Setup: auto-seed did not produce the curated allowlist" "$(cat "$SEEDED_CFG" 2>&1)"
-fi
-
-EGRESS_JSON='{"allowed_hosts":["api.anthropic.com","github.com"],"credentials":[]}'
-mapfile -t FLAGS < <(HOME="$TEST_HOME" XDG_CONFIG_HOME="${TEST_HOME}/.config" bash -c "source '${RC}' 2>/dev/null; _msb_flags_generate '${EGRESS_JSON}'")
-if [[ "${#FLAGS[@]}" -gt 0 ]] && grep -qF "allow@api.anthropic.com" <<<"$(printf '%s\n' "${FLAGS[@]}")"; then
-  pass "Setup: real generator produced --net-rule allow@api.anthropic.com from the real auto-seeded defaults"
-else
-  fail "Setup: generator did not produce the expected default net-rules" "egress_json=${EGRESS_JSON} flags=${FLAGS[*]:-<empty>}"
-fi
-
-echo ""
-echo "=== Setup: real generator's live default host set (egress_json) ==="
-echo "$EGRESS_JSON" | jq .
+echo "=== Setup: network.allow of share/rip-cage/cage.yaml.template ==="
+ALLOW_LINES=()
 DEFAULT_HOSTS=()
-while IFS= read -r _h; do DEFAULT_HOSTS+=("$_h"); done < <(jq -r '.allowed_hosts[]' <<<"$EGRESS_JSON")
-echo "Live default hosts (from the real generator, this run): ${DEFAULT_HOSTS[*]}"
-
-# ===========================================================================
-# THE ONE CHANGE: port-scope transform. Rewrite ONLY net-rule allow values
-# (the token immediately following a literal --net-rule that matches
-# ^allow@[^:]+$) to append :tcp:443. Every other flag (--net-default,
-# --secret, -e, ...) is left byte-for-byte untouched. This is a runtime
-# array transform in THIS throwaway script only -- it does not touch
-# cli/lib/msb_flags.sh.
-# ===========================================================================
-echo ""
-echo "=== Port-scope transform: allow@<host> -> allow@<host>:tcp:443 ==="
-FLAGS443=()
-_prev=""
-for _tok in "${FLAGS[@]}"; do
-  if [[ "$_prev" == "--net-rule" && "$_tok" =~ ^allow@[^:]+$ ]]; then
-    FLAGS443+=("${_tok}:tcp:443")
-  else
-    FLAGS443+=("$_tok")
-  fi
-  _prev="$_tok"
-done
-
-echo "Net-rule tokens BEFORE transform:"
-printf '  %s\n' "${FLAGS[@]}" | grep -A0 "^  allow@" || true
-echo "Net-rule tokens AFTER transform (what Q1's cage actually boots with):"
-NET_RULE_TOKENS_443=()
-_prev=""
-for _tok in "${FLAGS443[@]}"; do
-  if [[ "$_prev" == "--net-rule" ]]; then
-    NET_RULE_TOKENS_443+=("$_tok")
-    echo "  $_tok"
-  fi
-  _prev="$_tok"
-done
-
-# Scratch claude home -- NEVER touches real ~/.claude beyond a read-only copy.
-SCRATCH=$(mktemp -d)
-mkdir -p "${SCRATCH}/claude-dir"
-cp "${HOME}/.claude/.credentials.json" "${SCRATCH}/claude-dir/.credentials.json"
-chmod 600 "${SCRATCH}/claude-dir/.credentials.json"
-if [[ -f "${HOME}/.claude.json" ]]; then
-  jq -c '{hasCompletedOnboarding, oauthAccount}' "${HOME}/.claude.json" > "${SCRATCH}/claude.json"
+NOT_443=""
+while IFS= read -r _line; do
+  [[ -z "$_line" ]] && continue
+  ALLOW_LINES+=("$_line")
+  DEFAULT_HOSTS+=("${_line%%:*}")
+  [[ "$_line" == *:tcp:443 ]] || NOT_443="${NOT_443} ${_line}"
+done < <(yq -r '.network.allow[]' "${REPO_ROOT}/share/rip-cage/cage.yaml.template" 2>/dev/null)
+echo "Live default hosts (from the shipped template, this run): ${DEFAULT_HOSTS[*]:-<none>}"
+if [[ " ${DEFAULT_HOSTS[*]:-} " == *" api.anthropic.com "* ]]; then
+  pass "Setup: the shipped template lists api.anthropic.com among its ${#DEFAULT_HOSTS[@]} default hosts"
 else
-  echo '{}' > "${SCRATCH}/claude.json"
+  fail "Setup: could not read api.anthropic.com from the shipped template's network.allow" "lines=${ALLOW_LINES[*]:-<none>}"
 fi
+if [[ "${#ALLOW_LINES[@]}" -gt 0 && -z "$NOT_443" ]]; then
+  pass "Setup: every default network.allow line is scoped to :tcp:443"
+else
+  fail "Setup: a default network.allow line is not scoped to :tcp:443" "not scoped:${NOT_443:- <no lines read>}"
+fi
+net_conf "${SCRATCH}/q1.yaml" "${ALLOW_LINES[@]+"${ALLOW_LINES[@]}"}"
+
+# The Claude login rides the shipped path: the guest holds a placeholder and msb
+# puts the real token on requests to api.anthropic.com ("\x24" is YAML for "$").
+cat >> "${SCRATCH}/q1.yaml" <<'YAML'
+secrets:
+  CCTOK:
+    allow: ["api.anthropic.com"]
+    substitution:
+      headers: true
+      header_fields: ["authorization"]
+env:
+  CLAUDE_CODE_OAUTH_TOKEN: "\x24MSB_CCTOK"
+YAML
 
 # ===========================================================================
 # Q1 setup: boot the port-scoped defaults cage.
@@ -279,10 +248,8 @@ fi
 echo ""
 echo "=== Q1 setup: booting defaults-only cage with PORT-SCOPED (:tcp:443) net-rules ==="
 scratch_cage_register "$CAGE_Q1"
-if msb run -d --name "$CAGE_Q1" --replace --timeout 90s --log-level trace "${FLAGS443[@]}" \
+if CCTOK="$(<"$CRED_FILE")" msb run -d --name "$CAGE_Q1" --replace --timeout 90s --log-level trace --conf "${SCRATCH}/q1.yaml" \
   --label "rc.source.path=${SPIKE_SOURCE_LABEL}" \
-  -v "${SCRATCH}/claude-dir:/home/agent/.claude" \
-  --mount-file "${SCRATCH}/claude.json:/home/agent/.claude.json" \
   -w /home/agent "$IMAGE" -- sleep 300 >/tmp/spike-uuh9-q1-boot.err 2>&1; then
   pass "Q1 setup: port-scoped defaults cage boots"
 else
@@ -332,10 +299,8 @@ fi
 
 # ===========================================================================
 # Q1-github443: floor-traffic probe on the SAME port-scoped cage, IF
-# github.com is actually one of the live default hosts this run (it is a
-# manifest-declared floor host via the seeded gh tool entry, not a
-# network.allowed_hosts config entry -- report its absence rather than
-# skip silently if the seed ever changes).
+# github.com is actually one of the live default hosts this run (report its
+# absence rather than skip silently if the template ever drops it).
 # ===========================================================================
 echo ""
 echo "=== Q1-github443: git floor host (github.com) real-data probe over :443 ==="
@@ -429,12 +394,13 @@ fi # Q2_ONLY
 # :80 must deliver real data -- proves example.com:80 is a live service.
 # ===========================================================================
 echo ""
-echo "=== Q2-baseline: example.com with allow@example.com (all ports), probing :80 ==="
+echo "=== Q2-baseline: network.allow example.com (all ports), probing :80 ==="
+net_conf "${SCRATCH}/q2base.yaml" "example.com"
 scratch_cage_register "$CAGE_Q2_BASELINE"
 if msb create "$IMAGE" --name "$CAGE_Q2_BASELINE" --log-level trace \
     --label "rc.source.path=${SPIKE_SOURCE_LABEL}" \
-    --net-default deny --tls-intercept --net-rule "allow@example.com" >/tmp/spike-uuh9-q2base-boot.err 2>&1; then
-  pass "Q2-baseline setup: cage boots with allow@example.com (all ports)"
+    --conf "${SCRATCH}/q2base.yaml" >/tmp/spike-uuh9-q2base-boot.err 2>&1; then
+  pass "Q2-baseline setup: cage boots with network.allow example.com (all ports)"
 else
   fail "Q2-baseline setup: cage failed to boot" "$(cat /tmp/spike-uuh9-q2base-boot.err)"
 fi
@@ -454,22 +420,16 @@ fi
 # :443 (must be real data) + block probe on :80 (must be zero bytes, or
 # msb's own policy-denial page -- see the :80 probe below).
 #
-# --tls-intercept on both Q2 cages (rip-cage-nmkt): msb 0.7.3+ runs strict
-# hostname policy by default, which checks an HTTPS host allowed by name
-# against the request's real authority and so needs TLS interception. The
-# shipped template gets interception from its bound CCTOK secret; these
-# hand-built cages bind no secret, so without the flag every :443 call dies
-# at the handshake ("TCP egress denied by strict hostname policy") and the
-# positive control can never pass. The flag reproduces the template's
-# effective posture: strict on, interception on.
+# TLS interception is on in both Q2 cages: see net_conf.
 # ===========================================================================
 echo ""
-echo "=== Q2-scoped: example.com with allow@example.com:tcp:443 ==="
+echo "=== Q2-scoped: network.allow example.com:tcp:443 ==="
+net_conf "${SCRATCH}/q2scoped.yaml" "example.com:tcp:443"
 scratch_cage_register "$CAGE_Q2_SCOPED"
 if msb create "$IMAGE" --name "$CAGE_Q2_SCOPED" --log-level trace \
     --label "rc.source.path=${SPIKE_SOURCE_LABEL}" \
-    --net-default deny --tls-intercept --net-rule "allow@example.com:tcp:443" >/tmp/spike-uuh9-q2scoped-boot.err 2>&1; then
-  pass "Q2-scoped setup: cage boots with allow@example.com:tcp:443"
+    --conf "${SCRATCH}/q2scoped.yaml" >/tmp/spike-uuh9-q2scoped-boot.err 2>&1; then
+  pass "Q2-scoped setup: cage boots with network.allow example.com:tcp:443"
 else
   fail "Q2-scoped setup: cage failed to boot" "$(cat /tmp/spike-uuh9-q2scoped-boot.err)"
 fi
@@ -593,7 +553,7 @@ echo "    not a new signal. Added for msb 0.7.9+ (rip-cage-nmkt): msb's own 403 
 echo "    body, which is my curl probe's stdout (asserted in Q2-scoped-80-block), not an msb"
 echo "    log line; the TLS interceptor's rustls:: handshake trace and its multi-line"
 echo "    'Supported<X> {' struct-dump continuation lines, from the :443 positive control"
-echo "    under --tls-intercept; and the host<->guest 'agent relay:' lifecycle lines, which"
+echo "    under TLS interception; and the host<->guest 'agent relay:' lifecycle lines, which"
 echo "    name the agent channel's own port and dual_port, not guest egress. Added for msb"
 echo "    0.7.13 (rip-cage-b7cn): the periodic 'microsandbox::profiling: TCP connection"
 echo "    budget' trace line, a connection-budget gauge, not a deny event."
@@ -612,16 +572,16 @@ echo "--------------------------------------------------------------------------
 "$RC" destroy "$CAGE_Q2_SCOPED" >/dev/null 2>&1 && scratch_cage_deregister "$CAGE_Q2_SCOPED"
 
 # ===========================================================================
-# Safety corroboration: real ~/.claude untouched. Only meaningful when Q1
-# ran (Q2 never reads/copies the real credential file at all).
+# Safety corroboration: the host token file is untouched. Only meaningful when Q1
+# ran (Q2 never reads it).
 # ===========================================================================
 if [[ "$Q2_ONLY" -ne 1 ]]; then
 echo ""
-REAL_CLAUDE_MTIME_AFTER=$(stat -f "%m" "${HOME}/.claude/.credentials.json" 2>/dev/null || stat -c "%Y" "${HOME}/.claude/.credentials.json" 2>/dev/null)
+REAL_CLAUDE_MTIME_AFTER=$(stat -c "%Y" "$CRED_FILE" 2>/dev/null || stat -f "%m" "$CRED_FILE")
 if [[ "$REAL_CLAUDE_MTIME_BEFORE" == "$REAL_CLAUDE_MTIME_AFTER" ]]; then
-  pass "Safety: real ~/.claude/.credentials.json mtime unchanged (never touched)"
+  pass "Safety: host Claude token file mtime unchanged (never written)"
 else
-  fail "Safety: real ~/.claude/.credentials.json mtime CHANGED" "before=${REAL_CLAUDE_MTIME_BEFORE} after=${REAL_CLAUDE_MTIME_AFTER}"
+  fail "Safety: host Claude token file mtime CHANGED" "before=${REAL_CLAUDE_MTIME_BEFORE} after=${REAL_CLAUDE_MTIME_AFTER}"
 fi
 fi
 

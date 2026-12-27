@@ -7,9 +7,9 @@
 # in a cage works end-to-end over HTTPS + msb `--secret` instead (rip-cage-f1qo,
 # S5 of the msb migration epic rip-cage-tsf2, ADR-029 D3).
 #
-# Applies the GENERATOR's emitted flags DIRECTLY via `msb run` (NOT through
-# rc's create verb -- that's S6's job; this is the S4<->S6/S5<->S6
-# non-circularity pattern documented in docs/2026-07-10-tsf2-decomposition.md).
+# Boots the cage with `msb run --conf` on a native config of the shipped shape
+# (network.allow, secrets:, env:), not through `rc up`, so a red here is msb's
+# or the image's, never the launcher's.
 #
 # Per the msb-verification discipline (bd memory
 # msb-netstack-fake-accepts-tcp-connect-not-egress; msb <0.6.10 ONLY for the
@@ -49,9 +49,6 @@
 
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${SCRIPT_DIR}/.."
-GEN="${REPO_ROOT}/cli/lib/msb_flags.sh"
 IMAGE="rip-cage:latest"
 RUN_ID="$$"
 FAILURES=0
@@ -112,9 +109,7 @@ if ! gh repo view "$REPO_FULL" >/dev/null 2>&1; then
   fi
 fi
 
-# shellcheck disable=SC1090
-source "$GEN"
-
+CONF_DIR=$(mktemp -d) || { echo "FAIL: mktemp failed"; exit 1; }
 CAGE="f1qo-ssh-retire-probe-${RUN_ID}"
 BRANCH="s5-probe-${RUN_ID}"
 
@@ -131,31 +126,34 @@ cleanup() {
     gh api -X DELETE "repos/${REPO_FULL}/git/refs/heads/${BRANCH}" >/dev/null 2>&1 || true
   fi
   rm -f /tmp/5s1q-*.err /tmp/5s1q-*.out
+  rm -rf "$CONF_DIR"
 }
 trap cleanup EXIT
 
 echo ""
-echo "=== Setup: boot a cage from S2's generator flags directly (msb run) ==="
-echo "    allowed_hosts=[github.com, api.github.com], credential GH_TOKEN bound to both (distinct synth names)"
-CFG=$(jq -nc '{
-  allowed_hosts: ["github.com", "api.github.com"],
-  credentials: [ { source_env: "GH_TOKEN", hosts: ["github.com", "api.github.com"] } ]
-}')
-mapfile -t FLAGS < <(_msb_flags_generate "$CFG")
-if [[ "${#FLAGS[@]}" -gt 0 ]]; then
-  pass "setup: generator produced flags for allowed_hosts + credential config"
-else
-  fail "setup: generator produced no flags" ""
-fi
+echo "=== Setup: boot a cage from a native msb config (msb run --conf) ==="
+echo "    network.allow = github.com, api.github.com (:443); secret GH_TOKEN bound to both"
+# The secrets/env shape docs/reference/egress.md's worked example documents.
+# "\x24" is YAML for the dollar sign: the guest variable holds the placeholder.
+cat > "${CONF_DIR}/cage.yaml" <<'YAML'
+network:
+  policy: none
+  allow:
+    - "github.com:tcp:443"
+    - "api.github.com:tcp:443"
+secrets:
+  GH_TOKEN:
+    allow: ["github.com", "api.github.com"]
+    substitution:
+      headers: true
+      header_fields: ["authorization"]
+env:
+  GH_TOKEN: "\x24MSB_GH_TOKEN"
+YAML
 
-# _msb_flags_prepare_secret_env must run in THIS shell (not a subshell) so
-# the exports are visible to the `msb run` invocation below.
-export GH_TOKEN="$GH_TOKEN_REAL"
-_msb_flags_prepare_secret_env "$CFG"
-unset GH_TOKEN
-
-if msb run -d --name "$CAGE" --replace "${FLAGS[@]}" "$IMAGE" -- sleep 600 >/tmp/5s1q-boot.err 2>&1; then
-  pass "setup: cage boots from generator-emitted flags (post-ssh-retirement image)"
+# msb reads the real value from its own environment, by the secret's name.
+if GH_TOKEN="$GH_TOKEN_REAL" msb run -d --name "$CAGE" --replace --conf "${CONF_DIR}/cage.yaml" "$IMAGE" -- sleep 600 >/tmp/5s1q-boot.err 2>&1; then
+  pass "setup: cage boots from the native config (post-ssh-retirement image)"
 else
   fail "setup: cage failed to boot" "$(cat /tmp/5s1q-boot.err)"
   echo ""
@@ -215,7 +213,7 @@ COMMIT_MSG="rip-cage-f1qo S5 effect probe ${RUN_ID}"
 PUSH_OUT=$(msb exec "$CAGE" -- sh -c "
   set -e
   cd /tmp
-  GIT_TERMINAL_PROMPT=0 git clone \"https://x-access-token:\${GH_TOKEN__1_GITHUB_COM}@github.com/${REPO_FULL}.git\" push-probe 2>&1
+  GIT_TERMINAL_PROMPT=0 git clone \"https://x-access-token:\${GH_TOKEN}@github.com/${REPO_FULL}.git\" push-probe 2>&1
   cd push-probe
   git config user.email 's5-probe@example.com'
   git config user.name 'rip-cage S5 effect probe'
@@ -236,7 +234,7 @@ else
 fi
 
 # shellcheck disable=SC2016  # literal $-prefixed placeholder text we're grepping for, not host expansion
-if grep -q 'x-access-token:\$MSB_GH_TOKEN\|x-access-token:\$GH_TOKEN__1_GITHUB_COM' <<<"$PUSH_OUT"; then
+if grep -q 'x-access-token:\$MSB_GH_TOKEN@' <<<"$PUSH_OUT"; then
   pass "PUSH: persisted git remote URL holds the msb PLACEHOLDER, never the real token (non-possession proven in-guest)"
 else
   fail "PUSH: could not confirm the persisted remote URL holds a placeholder (possible real-token leak or unexpected format)" "$PUSH_OUT"
@@ -277,7 +275,7 @@ PR_OUT=$(msb exec "$CAGE" -- sh -c "
   git add PR_PROBE.md
   git commit -m 'S5 probe PR commit ${RUN_ID}'
   GIT_TERMINAL_PROMPT=0 git push origin '${BRANCH}' 2>&1
-  GH_TOKEN=\"\${GH_TOKEN__2_API_GITHUB_COM}\" gh pr create --repo '${REPO_FULL}' \
+  gh pr create --repo '${REPO_FULL}' \
     --title '${PR_TITLE}' --body 'rip-cage-f1qo S5 effect probe -- proves gh pr create works from inside an msb cage over HTTPS + --secret, no ssh.' \
     --head '${BRANCH}' --base main 2>&1
 " 2>/tmp/5s1q-pr.err)

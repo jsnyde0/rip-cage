@@ -22,14 +22,16 @@ name: Linux/KVM port-tight egress proof
 #
 # Permanent regression guard (post rip-cage-4fxg): path-filtered to the
 # surfaces whose change could regress port-tight-on-KVM -- the Dockerfile,
-# the net-rule generator, the spike test itself, and this workflow file.
+# the shipped config template, cli/up.sh (the launch path), the spike test
+# itself, and this workflow file.
 
 on:
   workflow_dispatch: {}
   pull_request:
     paths:
       - cage/Dockerfile
-      - cli/lib/msb_flags.sh
+      - cli/up.sh
+      - share/rip-cage/cage.yaml.template
       - tests/spike-uuh9-port443.sh
       - .github/workflows/linux-kvm-port-tight-proof.yml
   push:
@@ -37,7 +39,8 @@ on:
       - main
     paths:
       - cage/Dockerfile
-      - cli/lib/msb_flags.sh
+      - cli/up.sh
+      - share/rip-cage/cage.yaml.template
       - tests/spike-uuh9-port443.sh
       - .github/workflows/linux-kvm-port-tight-proof.yml
 

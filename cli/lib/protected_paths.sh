@@ -1277,9 +1277,8 @@ _protected_paths_depth_args() {
 # from the classifier itself (see below).
 #
 # The whole rule, run once per `rc up` before any msb call. Prints the cover
-# flags it generated to STDOUT, one msb argv token per line (the same
-# one-token-per-line contract _msb_flags_generate uses). Returns non-zero,
-# with the reason on stderr, on any refusal.
+# flags it generated to STDOUT, one msb argv token per line. Returns
+# non-zero, with the reason on stderr, on any refusal.
 #
 # SCAN DEPTH. Leg (b) walks each mounted tree to any depth by default, so a
 # workbench cage mounting ~/code covers the credentials in ~/code/<group>/

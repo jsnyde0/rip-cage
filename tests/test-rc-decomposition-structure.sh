@@ -118,9 +118,7 @@ _called=$(_strip_comments "${_code_files[@]}" | sed -E 's/\(\([^()]*\)\)/@@/g; s
   | tr -s '[:space:]' '\n' | grep -E "^(_[a-z]|(${_public_words})_|(log|usage)\$)" | sort -u)
 _called=$(sort -u <(printf '%s\n' "$_called") <(_strip_comments "${_code_files[@]}" | grep -oE '"_[a-z][A-Za-z0-9_]*"' | tr -d '"'))
 _undefined=$(comm -23 <(printf '%s\n' "$_called") <(uniq <<<"$_defined") | paste -sd' ' -)
-# The three _msb_flags_* have no caller in rc or cli/ (retirement: rip-cage-eovq).
-_uncalled=$(comm -13 <(printf '%s\n' "$_called") <(uniq <<<"$_defined") \
-  | grep -vxE '_msb_flags_(generate|prepare_secret_env|preflight_secret_env)' | paste -sd' ' -)
+_uncalled=$(comm -13 <(printf '%s\n' "$_called") <(uniq <<<"$_defined") | paste -sd' ' -)
 if [[ " ${_called//$'\n'/ } " != *" cmd_up "* || " ${_called//$'\n'/ } " != *" _msb_exec "* ]]; then
   fail "(c2)" "could not derive the called names from the files" "cmd_up or _msb_exec is not among them"
 elif [[ -n "$_unlisted_words" ]]; then
@@ -202,14 +200,11 @@ echo "=== (f) Boundary validation: every lib/ function is a genuine cross-module
 # Functions that already broke rule (f) when it stopped counting a function's
 # own comments as a caller (rip-cage-r69f.27). FROZEN: this list only shrinks. A
 # new offender fails, and so does an entry that no longer offends (delete it).
-# The three _msb_flags_* have no caller in rc or cli/ at all: a test-only
-# library whose retirement is rip-cage-eovq.
 _LIB_RULE_KNOWN="resolve_name_for_destroy _container_multiplexer _rc_uptime_from_state \
 _rc_source_path_missing_hint check_docker _git_classify_repos _git_exec_covers _beads_exec_covers _beads_create_missing \
 _rc_socket_path_check _rc_python3_check _host_tools_gatekeeper_start \
 _host_tools_gatekeeper_restart _host_tools_state_dir_remove _host_tools_presence_drift \
-_host_tools_doctor_state _msb_flags_generate _msb_flags_prepare_secret_env \
-_msb_flags_preflight_secret_env check_msb check_msb_floor _msb_image_is_current \
+_host_tools_doctor_state check_msb check_msb_floor _msb_image_is_current \
 _msb_image_drift_status _msb_exec_interactive _msb_start _msb_stop_graceful \
 _msb_denied_domains_from_trace_log _msb_secret_violations_from_trace_log _rc_state_decls \
 _rc_state_undeclared _rc_state_unpersisted _msb_volume_remove check_jq usage \

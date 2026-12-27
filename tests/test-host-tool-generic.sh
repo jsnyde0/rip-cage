@@ -24,7 +24,9 @@ cd "${REPO_ROOT}" || exit 1
 # Measured on the tree at charting (rip-cage-jdl2.5): 55 matching lines.
 # Lowered 55 -> 45 by rip-cage-1spv: deleting the symlink-follow pass (its fingerprint "policy:" header
 # and comments) removed ten matching lines; none were added.
-BASELINE=45
+# Lowered 45 -> 43 by rip-cage-eovq (2026-12-27): deleting cli/lib/msb_flags.sh removed two comment
+# lines ("denied by network policy" and "network.policy: none IS msb's default-deny"); none were added.
+BASELINE=43
 
 NAMES_RE='host-tool-examples|echo-tool|env-tool|ask-then-run|telegram'
 WORDS_RE='approval|hook|card|policy'

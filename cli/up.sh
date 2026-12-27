@@ -3281,8 +3281,7 @@ _up_resolve_mount_source_path() {
 # Most flags are byte-identical between the two runtimes (docker's
 # `-v SRC:DST[:OPTIONS]` and msb's `-v SOURCE:DEST[:OPTIONS]` share the same
 # grammar) — this function only transforms the small set of genuine
-# differences. Echoes one output token per line (mirrors msb_flags.sh's own
-# output convention — callers collect it into an array with
+# differences. Echoes one output token per line (callers collect it into an array with
 # `while IFS= read -r line; do FLAGS+=("$line"); done < <(_up_translate_docker_args_to_msb
 # "${_UP_RUN_ARGS[@]}")`), bash-3.2-safe per ADR-008 D5.
 #

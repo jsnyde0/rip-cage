@@ -1084,7 +1084,6 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-rc-test-baked-staleness.sh" # rip-cage-1as6.11: rc test WARNs once per baked suite whose sha256 differs from the checkout's copy, exit status unchanged; an install without tests/ stays quiet — stubbed msb, host-only
   run_test "${SCRIPT_DIR}/test-dark-test-guard.sh" # rip-cage-1as6.10: every tests/test-*.sh is run by a runner, marked manual-only-probe with a reason, or pending on a bead; self-checks with a planted dark file — host-only, <2s
   run_test "${SCRIPT_DIR}/test-claude-home-dir-seed.sh" # rip-cage-xuy8 (wired by rip-cage-1as6.10; generic since rip-cage-n7kw.16.3): the state-source pre-create makes the claude rows' projects/ and sessions/ sources before the cage mounts them — pure function, host-only
-  run_test "${SCRIPT_DIR}/test-msb-flags-dind-volume.sh" # rip-cage-75rq (wired by rip-cage-1as6.10): disk-kind docker-data volume manifest surface in cli/lib/msb_flags.sh — pure functions, host-only
   run_test "${SCRIPT_DIR}/test-cage-claude-projects-host-bound.sh" # rip-cage-aa4t / n7kw.16.3: _cage_state_host_bound against the claude declaration — stubbed msb + descriptor, host-only, no live cage needed
   run_test "${SCRIPT_DIR}/test-state-seam.sh"   # rip-cage-n7kw.16.3: a made-up tool's state dir declared only in data (tools[].state) gets the pre-launch warning, the pre-create, the recreate-guard warning and the rc-boot-merge check; fake docker+msb, host-only
   run_test "${SCRIPT_DIR}/test-floor-descriptor-names-no-tool.sh"   # rip-cage-n7kw.11.6: the floor boot.json names no tool; the composed default descriptor (tests/_default-descriptor.sh) carries claude + pi; pi/codex fragments carry a state key; host-only
@@ -1109,7 +1108,6 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-codex-hook-live.sh"  # rip-cage-n7kw.12.7: the codex init hook in a LIVE codex-composed cage (NEEDS_CONTAINER, self-skips without docker+msb)
   run_test "${SCRIPT_DIR}/test-boot-descriptor.sh"      # rip-cage-ely4.11: the boot descriptor's contract in a LIVE cage — a declared daemon starts + health-checks + is a true no-op on re-init; a missing required field fails the boot naming it (NEEDS_CONTAINER, self-skips without docker+msb)
   run_test "${SCRIPT_DIR}/test-tool-launch-wrapper-env.sh" # rip-cage-5ndd (hermetic: wrapper ignores RC_BOOT_DESCRIPTOR, PATH-proof)
-  run_test "${SCRIPT_DIR}/test-msb-flags-generator.sh"     # rip-cage-b8kd.15.1: network-flags generator unit test (48 checks), hermetic
   run_test "${SCRIPT_DIR}/test-up-msb-args-translate.sh"   # rip-cage-b8kd.15.1: mount-flag translator incl. symlink safety, hermetic
   run_test "${SCRIPT_DIR}/test-herdr-scripted-attach.sh"   # rip-cage-b8kd.15.1: herdr scripted attach, hermetic
   run_test "${SCRIPT_DIR}/test-protected-paths-ro-mount-live.sh" # rip-cage-849o: container-tier half — real rc up boots an ro mount holding a protected file, which reads empty in-guest; a forced cover failure stops the cage before init (NEEDS_CONTAINER, self-skips without docker+msb+image)
