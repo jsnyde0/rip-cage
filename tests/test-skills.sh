@@ -87,6 +87,19 @@ skip_absent_row() {
   echo "SKIP (no config row): ${name} — this cage's config has no ${asset} row (${_TS_STAGE}/${asset} is absent); add the commented ${asset} line in its mounts: to project ${asset}"
 }
 
+# An image without the claude recipe (the floor) has no Claude settings to check: INFO.
+# Any one trace of the recipe keeps every row a real check, so a lost settings file is a
+# FAIL. Same gate as tests/test-safety-stack.sh (rip-cage-0xm8.1.2).
+_TS_NO_CLAUDE=false
+if $_TS_IN_CAGE && [[ ! -e /etc/rip-cage/settings.json && ! -e /etc/rip-cage/init.d/10-claude ]] \
+   && ! command -v claude >/dev/null 2>&1; then
+  _TS_NO_CLAUDE=true
+fi
+info_no_claude() {
+  TOTAL=$((TOTAL + 1))
+  echo "INFO  [$TOTAL] $1 — no Claude Code recipe in this image"
+}
+
 echo "=== Skills Discovery Check ==="
 echo ""
 echo "-- Skill Files --"
@@ -306,6 +319,11 @@ PYTHON
     check "MCP server registered as meta-skill" "fail" "meta-skill not found in mcpServers"
   fi
 
+elif $_TS_NO_CLAUDE; then
+  info_no_claude "MCP server configured (meta-skill)"
+  info_no_claude "MCP initialize handshake"
+  info_no_claude "MCP tools/list exposes list tool"
+  info_no_claude "MCP tools/call list returns skills"
 else
   # Branch A (native filesystem discovery) is eliminated — Claude Code requires the MCP server.
   # If we reach here, mcpServers["meta-skill"] is not configured and skill discovery will not work.
@@ -390,7 +408,9 @@ settings_file="${HOME}/.claude/settings.json"
 shipped_file="/etc/rip-cage/settings.json"
 # Cage-only: the shipped baseline (${shipped_file}) is a cage-image artifact
 # and never exists on the host, so this check has no host-valid meaning.
-if $_TS_IN_CAGE; then
+if $_TS_NO_CLAUDE; then
+  info_no_claude "PreToolUse hooks not doubled after init"
+elif $_TS_IN_CAGE; then
   if [[ -f "${settings_file}" && -f "${shipped_file}" ]]; then
     pretooluse_count=$(jq '[.hooks.PreToolUse[]?.hooks[]?] | length' "${settings_file}" 2>/dev/null || echo "-1")
     expected_count=$(jq '[.hooks.PreToolUse[]?.hooks[]?] | length' "${shipped_file}" 2>/dev/null || echo "-1")
