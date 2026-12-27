@@ -44,8 +44,10 @@ COPY --chmod=0555 init.d/40-beads /etc/rip-cage/init.d/40-beads
 
 # Claude Code runs `bd prime` at session start and before compaction. A drop-in file
 # of its own, so it adds to the hooks other recipes and your settings bring. Remove
-# this line and Claude Code loads no beads context by itself; without Claude Code the
-# file does nothing.
+# these two lines and Claude Code loads no beads context by itself; without Claude Code
+# the file does nothing. The folders come first: COPY --chmod=0644 would create them
+# 0644 too, and the agent could then read nothing under /etc/claude-code.
+RUN install -d -m 0755 /etc/claude-code /etc/claude-code/managed-settings.d
 COPY --chmod=0644 claude-hooks.json /etc/claude-code/managed-settings.d/40-beads.json
 
 # `rc test` runs every script in recipe-tests/.
