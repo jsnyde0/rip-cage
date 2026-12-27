@@ -1,0 +1,34 @@
+# Every tool the base image may install and the floor's scripts may run.
+# Read by tests/test-base-image-tool-allowlist.sh (rip-cage-0xm8.3).
+#
+# OWNER REVIEW: a new line here is the moment to ask whether rip-cage should name
+# this tool at all (ADR-005 D12). Can the person see it in a file, and remove it,
+# without editing rip-cage? If not, and it is no part of the containment floor, it
+# belongs in a recipe under examples/, not here. The tier of each tool, and who
+# ruled it, is the table in ADR-027 D3 ("Evolved in place 2026-12-09"): change
+# that table in the same commit.
+#
+#   <tier> <name>... :: <reason>
+#     floor    may be installed in any stage of cage/Dockerfile, and run by a script
+#     default  may be installed only in the default stage, by the recipe it names
+#     run      may be run by the floor's scripts; Debian's base image or rip-cage
+#              itself brings it, so nothing installs it
+# A line whose name nothing uses any more fails the test: delete it.
+
+floor debian :: the base of the floor image
+floor gcc libc6-dev :: compile as-agent.c in a builder stage; not in the shipped floor
+floor jq git sudo ca-certificates :: the floor and init run on them (ADR-027 D3 table)
+floor openssh-client :: git over ssh, with the floor's pinned github.com host key
+floor python3 zsh curl perl openssl procps :: in the floor as built, not ruled yet (ADR-027 D3 table)
+
+default build-essential pkg-config python3-venv gnupg wget xxd :: examples/dev-tools
+default github.com/astral-sh/uv github.com/cli/cli :: examples/dev-tools: uv and gh release downloads
+default nodejs.org/dist :: examples/claude and examples/pi: node, for their npm installs
+default @anthropic-ai/claude-code :: examples/claude
+default @earendil-works/pi-coding-agent :: examples/pi
+
+run bash sh :: the shells the floor's scripts are written in
+run cat chmod chown cp cut head id ln mkdir mktemp mv readlink rm sha256sum sleep sort stat sync tail timeout tr wc :: coreutils
+run cmp find getent grep sed :: Debian base: diffutils, findutils, libc-bin, grep, sed
+run sysctl :: from procps; the three sysctl lines sudo allows (ADR-002 D12)
+run host-tool init-rip-cage.sh :: rip-cage's own files, named by the floor probe

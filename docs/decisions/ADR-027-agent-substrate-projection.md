@@ -100,7 +100,7 @@ Anchors a follow-on **epic** (compose agents/guards from `TOOL` + `ro`/`rw` moun
 - **Default image** — batteries included is a shipped Dockerfile: `FROM` the floor image plus the dev-tools, claude and pi recipe lines (dev-tools since 2026-12-27, `rip-cage-0xm8.1.2`). A person on the default image sees no change. This replaces the earlier paragraph's "default config that composes the CC + pi + `dcg` (+ `ssh-bypass`) recipe fragments": the default image's agent recipe lines are claude and pi only.
 - **Claude's startup dialogs** — the claude recipe alone answers them; init stops writing them (child task of `rip-cage-n7kw`, folding `rip-cage-x2p1.11`).
 
-**Tier of each tool the base image bakes today** (`cage/Dockerfile` at `3349f7c`, the bd, mise and bun rows re-read 2026-12-15 against the floor/default stage split of `rip-cage-n7kw.11.2`; the bd and dev-tools rows ruled 2026-12-27; FLEXIBLE — `rip-cage-0xm8.1` audits every row against the rule and `rip-cage-0xm8.3` turns the floor column into its allowlist):
+**Tier of each tool the base image bakes today** (`cage/Dockerfile` at `3349f7c`, the bd, mise and bun rows re-read 2026-12-15 against the floor/default stage split of `rip-cage-n7kw.11.2`; the bd and dev-tools rows ruled 2026-12-27; FLEXIBLE — `rip-cage-0xm8.1` audits every row against the rule and `tests/base-image-tool-allowlist` holds the same tiers by tool name, checked by `tests/test-base-image-tool-allowlist.sh` (`rip-cage-0xm8.3`): change both in one commit):
 
 | Piece | Tier | Warrant |
 |---|---|---|
