@@ -154,10 +154,15 @@ mount layer and the microVM boundary are what hold (rip-cage-rsh9.12).
 
 Claude Code reaches the guard through a different mechanism — a `PreToolUse`
 hook in `/etc/claude-code/managed-settings.json`, not `tools[].launch`. That is
-Claude Code's managed-settings path: it merges un-suppressibly ahead of user and
-project settings, and `PreToolUse` is deny-wins. The file and its parent dir are
-root-owned, so the in-cage agent cannot edit or unregister the hook. This recipe
-installs it, so composing DCG alone guards the base image's `claude`. Composing
+Claude Code's managed-settings path: user, project and local settings cannot
+switch its hooks off, and `PreToolUse` is deny-wins. The file and its parent dir
+are root-owned, so the in-cage agent cannot edit or unregister the hook.
+**One thing outranks the file:** settings an organization's admin delivers from
+Anthropic's server. By default Claude Code then skips this file, guard included,
+and the boot check cannot see it. If you log in with such an account, have the
+admin set `managedSourcesBehavior` to `merge` there.
+
+This recipe installs the file, so composing DCG alone guards the base image's `claude`. Composing
 [`examples/claude/`](../claude/) as well changes nothing here: its session
 wrapper runs the same binary, which reads the same managed settings. If another
 recipe also ships a `managed-settings.json`, the later `COPY` wins — merge both
@@ -176,13 +181,18 @@ example of hand-combining two `-e` contributions into one `launch` string.
 
 The snippet installs `/etc/rip-cage/init.d/80-dcg-guard`, root-owned 0555. At every boot it
 checks the `dcg` binary, the `dcg-guard` wrapper, the pinned `config.toml` (must parse), that
-`/etc/claude-code/managed-settings.json` exists, is root-owned and runs `dcg-guard` on Bash, and,
-for pi with `dcg-gate.ts` present, that the gate file and `/etc/rip-cage/pi` are root-owned,
-`pi` is the root-owned launch wrapper, and `tools[pi].launch` carries
+`/etc/claude-code/managed-settings.json` exists, is root-owned and runs `dcg-guard` on Bash as a
+hook that can block (no `async`, `asyncRewake` or `if`), that no `managed-settings.d/*.json` beside
+it sets `disableAllHooks`, and, for pi with `dcg-gate.ts` present, that the gate file and
+`/etc/rip-cage/pi` are root-owned, `pi` is the root-owned launch wrapper, and `tools[pi].launch` carries
 `-e /etc/rip-cage/pi/dcg-gate.ts`. Any failed check, unexpected error, or TERM/INT/HUP/PIPE signal exits 100
 (only SIGKILL escapes), which refuses the boot and names the hook. A healthy composition prints
 `dcg-guard wrapper verified ...` and `Claude Code guard verified ...` (and
 `pi-cage guard verified ...` with pi).
+
+The settings file is required in every image that has this hook, a pi-only one included. The guard
+must be wired in `managed-settings.json` itself: one wired only in a `managed-settings.d/` file is
+refused, though Claude Code would run it.
 
 Behaviour change from the checks living in init: a stock image (no dcg recipe) has no hook, so
 two log lines are gone: `INFO: DCG binary not found at /usr/local/bin/dcg ...` and

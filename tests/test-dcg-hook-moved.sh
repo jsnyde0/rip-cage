@@ -50,51 +50,89 @@ done
 grep -qF 'Hooks verified' "$README" && grep -qF 'DCG binary not found' "$README" \
   && pass "R1 README names the two log lines that disappear on stock" || fail "R1 README" "does not name the behaviour change"
 
-# The hook's own "is Claude Code wired" jq program, taken from the hook file, over the recipe's
-# real settings and broken variants of them (rip-cage-rsh9.9).
-WIRED_JQ=$(sed -n "s/^_cc_wired_jq='\(.*\)'\$/\1/p" "$HOOK")
-[[ -n "$WIRED_JQ" ]] && pass "W0 wiring check extracted" || fail "W0 wiring check" "no _cc_wired_jq line in the hook"
-_wired() { # WANT NAME EDIT -- EDIT is a jq edit of the shipped managed-settings.json
-  local _got
-  _got=$(jq "$3" "${REPO}/examples/dcg/managed-settings.json" | jq -r "${WIRED_JQ:-error}" 2>/dev/null)
-  if [[ "$_got" == "$1" ]]; then pass "W $2 -> $1"; else fail "W $2" "wanted $1, got '${_got}'"; fi
+# The hook's Claude Code block, taken from the hook file and run on a scratch folder in place of
+# /etc/claude-code (rip-cage-rsh9.9): each broken state must exit 100 with its message, so
+# deleting a refusal turns a case red. Only stat is faked, because the scratch files are the
+# caller's: everything reads root 755 except the one path a case names. DCG_HOOK_SRC: red-run
+# against a mutant.
+CC=$(mktemp -d "${TMPDIR:-/tmp}/rc-hook-cc-XXXXXX")
+PRO="$(mktemp "${TMPDIR:-/tmp}/rc-hook-prologue-XXXXXX")"
+trap 'rm -rf "$CC" "$PRO" "$PRO.run"' EXIT
+CC_BLOCK=$(sed -n '/^_cc_dir=\/etc\/claude-code$/,/^echo .*Claude Code guard verified/p' "${DCG_HOOK_SRC:-$HOOK}")
+[[ "$CC_BLOCK" == '_cc_dir=/etc/claude-code'*'Claude Code guard verified'* ]] && pass "C0 Claude Code block extracted" \
+  || fail "C0 Claude Code block" "no _cc_dir=/etc/claude-code ... 'guard verified' block in the hook"
+SHIPPED="${REPO}/examples/dcg/managed-settings.json"
+{
+  cat <<'STAT'
+set -Eeuo pipefail
+stat() { # -L -c FORMAT PATH
+  local owner=root mode=755
+  if [ "$4" = "${ODD%%:*}" ]; then owner=${ODD#*:}; owner=${owner%:*}; mode=${ODD##*:}; fi
+  case "$3" in %U) echo "$owner" ;; %a) echo "$mode" ;; esac
 }
-_wired true "shipped settings" '.'
-_wired true "another recipe's hook merged in" '.hooks.PreToolUse += [{matcher: "Write", hooks: [{type: "command", command: "/x"}]}]'
-_wired true "matcher Bash|Write" '.hooks.PreToolUse[0].matcher = "Bash|Write"'
-_wired true "no matcher, so every tool" 'del(.hooks.PreToolUse[0].matcher)'
-_wired false "matcher Write only" '.hooks.PreToolUse[0].matcher = "Write"'
-_wired false "another command" '.hooks.PreToolUse[0].hooks[0].command = "/bin/true"'
-_wired false "guard on PostToolUse only" '.hooks = {PostToolUse: .hooks.PreToolUse}'
-_wired false "disableAllHooks" '.disableAllHooks = true'
-_wired false "no hooks" '{}'
+STAT
+  # shellcheck disable=SC2016  # $CC_SCRATCH is for the child bash
+  printf '%s\n' "${CC_BLOCK:-exit 1}" | sed '1s|^_cc_dir=.*|_cc_dir=$CC_SCRATCH|'
+} > "$CC/block.sh"
+CASE=0
+_fresh() { CASE=$((CASE + 1)); D="$CC/case$CASE"; mkdir "$D"; }
+_fresh
+_cc_run() { # WANT NAME MESSAGE [PATH:OWNER:MODE] -- over what is in $D, then starts a fresh $D
+  local _got=0 _out
+  _out=$(ODD="${4:-}" CC_SCRATCH="$D" bash "$CC/block.sh" 2>&1) || _got=$?
+  if [[ "$_got" -eq "$1" && "$_out" == *"$3"* ]]; then pass "C $2 -> exit $1"
+  else fail "C $2" "wanted exit $1 and '$3', got $_got: $_out"; fi
+  _fresh
+}
+_wired() { # yes|no NAME EDIT -- EDIT is a jq edit of the shipped managed-settings.json
+  jq "$3" "$SHIPPED" > "$D/managed-settings.json"
+  if [[ "$1" == yes ]]; then _cc_run 0 "$2" 'guard verified'; else _cc_run 100 "$2" 'does not run'; fi
+}
+_wired yes "shipped settings" '.'
+_wired yes "another recipe's hook merged in" '.hooks.PreToolUse += [{matcher: "Write", hooks: [{type: "command", command: "/x"}]}]'
+_wired yes "no matcher, so every tool" 'del(.hooks.PreToolUse[0].matcher)'
+for _m in '*' 'Bash|Write' 'Bash, Write' 'Write | Bash' '^Bash$' 'Ba.*' '^B'; do
+  _wired yes "matcher '$_m'" ".hooks.PreToolUse[0].matcher = \"$_m\""
+done
+for _m in 'Write' 'Bas' 'BashOutput, Write' 'Ba sh' '^Bash.+' '('; do
+  _wired no "matcher '$_m'" ".hooks.PreToolUse[0].matcher = \"$_m\""
+done
+_wired yes "short timeout" '.hooks.PreToolUse[0].hooks[0].timeout = 1'
+_wired no "async" '.hooks.PreToolUse[0].hooks[0].async = true'
+_wired no "asyncRewake" '.hooks.PreToolUse[0].hooks[0].asyncRewake = true'
+_wired no "if" '.hooks.PreToolUse[0].hooks[0].if = "Bash(git *)"'
+_wired no "another command" '.hooks.PreToolUse[0].hooks[0].command = "/bin/true"'
+_wired no "guard on PostToolUse only" '.hooks = {PostToolUse: .hooks.PreToolUse}'
+_wired no "disableAllHooks" '.disableAllHooks = true'
+_wired no "no hooks" '{}'
+{ cat "$SHIPPED"; echo '}'; } > "$D/managed-settings.json"; _cc_run 100 "good document, then a stray }" 'does not run'
+: > "$D/managed-settings.json"; _cc_run 100 "empty settings file" 'does not run'
+_cc_run 100 "settings file missing" 'managed-settings.json not found'
 
-# The hook's owner-and-mode loop over the settings file and its folder, taken from the hook file,
-# with stat faked. In a cage the floor probe refuses an agent-owned file before any hook runs
-# (tests/test-dcg-hook-live.sh D7), so this is the only place the hook's own check is seen to refuse.
-OWNER_LOOP=$(sed -n '/^for _cc_path in /,/^done$/p' "$HOOK")
-[[ "$OWNER_LOOP" == *_cc_owner* ]] && pass "O0 owner check extracted" || fail "O0 owner check" "no _cc_path loop in the hook"
-_owned() { # WANT NAME DIR-OWNER DIR-MODE FILE-OWNER FILE-MODE
-  local _got=0
-  # shellcheck disable=SC2016  # script text for the child bash
-  DO="$3" DM="$4" FO="$5" FM="$6" bash -c 'stat() { case "$3:$4" in
-      %U:/etc/claude-code) echo "$DO" ;; %a:/etc/claude-code) echo "$DM" ;;
-      %U:*) echo "$FO" ;; %a:*) echo "$FM" ;; esac; }
-    _cc_settings=/etc/claude-code/managed-settings.json
-    '"${OWNER_LOOP:-exit 1}" >/dev/null 2>&1 || _got=$?
-  if [[ "$_got" -eq "$1" ]]; then pass "O $2 -> exit $1"; else fail "O $2" "wanted $1, got $_got"; fi
+_dropin() { # WANT NAME MESSAGE JSON [ODD-SUFFIX] -- shipped settings plus one drop-in file
+  cp "$SHIPPED" "$D/managed-settings.json"; mkdir "$D/managed-settings.d"
+  printf '%s' "$4" > "$D/managed-settings.d/10-x.json"
+  _cc_run "$1" "$2" "$3" "${5:+$D/$5}"
 }
-_owned 0 "root-owned, 755 folder, 644 file" root 755 root 644
-_owned 100 "agent owns the file" root 755 agent 644
-_owned 100 "agent owns the folder" agent 755 root 644
-_owned 100 "group-writable file" root 755 root 664
-_owned 100 "world-writable folder" root 757 root 644
+_dropin 0 "harmless drop-in" 'guard verified' '{"model": "x"}'
+_dropin 100 "drop-in sets disableAllHooks" 'sets disableAllHooks' '{"disableAllHooks": true}'
+_dropin 100 "drop-in with a stray }" 'not one valid JSON' '{"model": "x"}}'
+_dropin 100 "agent owns a drop-in" "owned by 'agent'" '{}' managed-settings.d/10-x.json:agent:644
+_dropin 100 "agent owns the drop-in folder" "owned by 'agent'" '{}' managed-settings.d:agent:755
+mkdir "$D/managed-settings.d"; cp "$SHIPPED" "$D/managed-settings.d/10-dcg.json"
+_cc_run 100 "guard wired only in a drop-in" 'managed-settings.json not found'
+
+# In a cage the floor probe refuses an agent-owned settings file before any hook runs
+# (tests/test-dcg-hook-live.sh D7), so only here is the hook's own check seen to refuse.
+_owned() { cp "$SHIPPED" "$D/managed-settings.json"; _cc_run 100 "$1" "$2" "$D$3"; }
+_owned "agent owns the file" "owned by 'agent'" /managed-settings.json:agent:644
+_owned "agent owns the folder" "owned by 'agent'" :agent:755
+_owned "group-writable file" "with mode 664" /managed-settings.json:root:664
+_owned "world-writable folder" "with mode 757" :root:757
 
 # The fail-closed prologue, taken from the hook file itself (never retyped), run in front of
 # small bodies. An unbound variable inside a function must exit 100, which an ERR trap alone
 # misses (exit 1).
-PRO="$(mktemp "${TMPDIR:-/tmp}/rc-hook-prologue-XXXXXX")"
-trap 'rm -f "$PRO" "$PRO.run"' EXIT
 { echo '#!/usr/bin/env bash'; grep -E "^(set -Eeuo pipefail|trap 'rc=|trap 'exit 100')" "$HOOK"; } > "$PRO"
 [[ "$(grep -c . "$PRO")" -eq 4 ]] && pass "P0 prologue extracted (shebang + set + EXIT trap + signal trap)" || fail "P0 prologue" "expected 4 lines: $(cat "$PRO")"
 _run() { # WANT NAME BODY

@@ -5,9 +5,9 @@
 # default image, so cage/Dockerfile has no COPY for it and a stock cage runs no dcg check.
 #
 # It does what init-rip-cage.sh sections 5 and 5b used to do: verify the dcg-guard wrapper and
-# its pinned config (ADR-025 D3/D5), that Claude Code's managed settings run it, and, when pi is composed with the guard extension, verify
-# dcg-gate.ts and its directory are root-owned, pi launches through the root-owned launch
-# wrapper, and tools[pi].launch carries `-e /etc/rip-cage/pi/dcg-gate.ts` (ADR-027 D1/D3,
+# its pinned config (ADR-025 D3/D5), that Claude Code's managed settings run it, and, when pi is
+# composed with the guard extension, that dcg-gate.ts and its directory are root-owned, pi
+# launches through the root-owned launch wrapper, and tools[pi].launch carries `-e /etc/rip-cage/pi/dcg-gate.ts` (ADR-027 D1/D3,
 # rip-cage-sn1h). It changes nothing; it only refuses. Every boot, so idempotent.
 #
 # THIS HOOK IS THE FAIL-CLOSED GUARD. A hook's exit other than 100 is only a WARNING, so the
@@ -49,12 +49,22 @@ echo "[rip-cage] dcg-guard wrapper verified (CWD-anchor + pinned DCG_CONFIG acti
 # missing, agent-writable or unwired file means Claude runs with no guard while everything above
 # still passes (rip-cage-rsh9.9). The likely cause is a later COPY of another recipe's
 # managed-settings.json, which replaces this recipe's file whole.
-_cc_settings=/etc/claude-code/managed-settings.json
+_cc_dir=/etc/claude-code
+_cc_settings="${_cc_dir}/managed-settings.json"
 if [ ! -f "${_cc_settings}" ]; then
   echo "[rip-cage] ERROR: ${_cc_settings} not found — Claude Code would run without the DCG guard; COPY the dcg recipe's managed-settings.json there" >&2
   exit 100
 fi
-for _cc_path in /etc/claude-code "${_cc_settings}"; do
+# Claude Code merges managed-settings.d/*.json over the file, so a drop-in can switch hooks off.
+_cc_paths=("${_cc_dir}" "${_cc_settings}")
+_cc_dropins=()  # expanded with the bash 3.2 empty-array idiom: a Mac host test runs this block
+if [ -e "${_cc_dir}/managed-settings.d" ]; then
+  _cc_paths+=("${_cc_dir}/managed-settings.d")
+  for _cc_path in "${_cc_dir}"/managed-settings.d/*.json; do
+    [ ! -e "${_cc_path}" ] || _cc_dropins+=("${_cc_path}")
+  done
+fi
+for _cc_path in "${_cc_paths[@]}" ${_cc_dropins[@]+"${_cc_dropins[@]}"}; do
   _cc_owner=$(stat -L -c '%U' "${_cc_path}" 2>/dev/null || true)
   _cc_mode=$(stat -L -c '%a' "${_cc_path}" 2>/dev/null || echo 7777)
   if [ "${_cc_owner}" != "root" ] || [ $(( 0${_cc_mode} & 022 )) -ne 0 ]; then
@@ -62,14 +72,33 @@ for _cc_path in /etc/claude-code "${_cc_settings}"; do
     exit 100
   fi
 done
-# Wired: hooks are not switched off, and a PreToolUse entry whose matcher covers Bash runs dcg-guard.
+# Wired: hooks are not switched off, and a PreToolUse entry whose matcher covers Bash runs
+# dcg-guard in a way that can block (a background hook cannot, and an `if` skips commands).
+# Matchers as Claude Code reads them: only letters, digits, _ - space , | is a list of exact
+# names split on | or ,; anything else is an unanchored regular expression.
+# A jq failure counts as "no", whatever it printed first (a stray } after a good document).
 # shellcheck disable=SC2016  # $m is jq's
-_cc_wired_jq='(.disableAllHooks != true) and any(.hooks.PreToolUse[]?; ((.matcher // "") as $m | $m == "" or $m == "*" or ("Bash" | test("^(" + $m + ")$"))) and any(.hooks[]?; .type == "command" and .command == "/usr/local/lib/rip-cage/bin/dcg-guard"))'
-_cc_wired=$(jq -r "${_cc_wired_jq}" "${_cc_settings}" 2>/dev/null || true)
+_cc_wired_jq='
+  def covers_bash: . as $m
+    | if $m == "" or $m == "*" then true
+      elif ($m | test("\\A[A-Za-z0-9_ ,|-]+\\z")) then any($m | splits("[|,]"); gsub("^ +| +$"; "") == "Bash")
+      else ("Bash" | test($m)) end;
+  def can_block: .async != true and .asyncRewake != true and (has("if") | not);
+  (.disableAllHooks != true) and any(.hooks.PreToolUse[]?;
+    ((.matcher // "") | covers_bash) and any(.hooks[]?;
+      .type == "command" and .command == "/usr/local/lib/rip-cage/bin/dcg-guard" and can_block))'
+_cc_wired=$(jq -r "${_cc_wired_jq}" "${_cc_settings}" 2>/dev/null) || _cc_wired=""
 if [ "${_cc_wired}" != "true" ]; then
-  echo "[rip-cage] ERROR: ${_cc_settings} does not run /usr/local/lib/rip-cage/bin/dcg-guard as a PreToolUse hook on Bash — Claude Code would run without the DCG guard; if another recipe ships its own managed-settings.json, merge both hook lists into one file" >&2
+  echo "[rip-cage] ERROR: ${_cc_settings} does not run /usr/local/lib/rip-cage/bin/dcg-guard as a blocking PreToolUse hook on Bash (no async, asyncRewake or if) — Claude Code would run without the DCG guard; if another recipe ships its own managed-settings.json, merge both hook lists into one file" >&2
   exit 100
 fi
+for _cc_path in ${_cc_dropins[@]+"${_cc_dropins[@]}"}; do
+  _cc_off=$(jq -r '.disableAllHooks == true' "${_cc_path}" 2>/dev/null) || _cc_off=""
+  if [ "${_cc_off}" != "false" ]; then
+    echo "[rip-cage] ERROR: ${_cc_path} sets disableAllHooks, or is not one valid JSON object — Claude Code would run without the DCG guard, or not start; fix or remove that file" >&2
+    exit 100
+  fi
+done
 echo "[rip-cage] Claude Code guard verified (${_cc_settings} root-owned; PreToolUse on Bash runs dcg-guard)"
 
 # pi-cage guard (dcg-gate.ts extension). PI_CODING_AGENT_DIR=/home/agent/.pi/agent is an
@@ -136,7 +165,7 @@ if [ "${PI_CODING_AGENT_DIR:-}" = "/home/agent/.pi/agent" ]; then
     # Literal path, never ${RC_BOOT_DESCRIPTOR}: the wrapper reads this fixed file, so an
     # env override here would verify a descriptor pi never reads.
     _pi_desc=/etc/rip-cage/boot.json
-    _pi_loads_gate=$(jq -r '((((.tools // []) | map(select(.name == "pi")) | first | .launch) // "") | [splits("\\s+")]) as $w | any(range(0; ($w | length) - 1); $w[.] == "-e" and $w[. + 1] == "/etc/rip-cage/pi/dcg-gate.ts")' "${_pi_desc}" 2>/dev/null || true)
+    _pi_loads_gate=$(jq -r '((((.tools // []) | map(select(.name == "pi")) | first | .launch) // "") | [splits("\\s+")]) as $w | any(range(0; ($w | length) - 1); $w[.] == "-e" and $w[. + 1] == "/etc/rip-cage/pi/dcg-gate.ts")' "${_pi_desc}" 2>/dev/null) || _pi_loads_gate=""
     if [ "${_pi_loads_gate}" != "true" ]; then
       _pi_launch_cmd=$(jq -r '((.tools // []) | map(select(.name == "pi")) | first | .launch) // ""' "${_pi_desc}" 2>/dev/null || true)
       echo "[rip-cage] ERROR: ${_pi_desc} tools[pi].launch ('${_pi_launch_cmd}') does not carry '-e /etc/rip-cage/pi/dcg-gate.ts' — pi would launch without the DCG guard extension (rip-cage-sn1h). Keep that pair in your own pi launch line." >&2
