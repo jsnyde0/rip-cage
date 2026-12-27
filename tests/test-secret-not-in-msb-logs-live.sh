@@ -127,7 +127,8 @@ else
   pass "T4 no fake secret value in msb inspect output"
 fi
 
-va=$(jq -r '.config.network.secrets.violation_action // "absent"' "$INSPECT" 2>/dev/null)
+va=$(perl -e 'alarm shift; exec @ARGV' 60 msb inspect "$NAME" --format json < /dev/null 2>/dev/null \
+  | jq -r '[.. | objects | .violation_action? // empty] | unique | join(",") | if . == "" then "absent" else . end' 2>/dev/null)
 if [[ "$va" == "block-and-log" ]]; then pass "T5 msb runs violation_action block-and-log"; else fail "T5 violation_action" "got '${va}'"; fi
 
 # shellcheck disable=SC2016  # expanded in the guest, where it is the placeholder
