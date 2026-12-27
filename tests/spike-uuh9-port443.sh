@@ -181,7 +181,7 @@ cleanup() {
   # Diagnostics survive a failed run: the workflow uploads /tmp/spike-uuh9-*
   # as an artifact after this trap has fired.
   if [[ "$_rc" -eq 0 ]]; then
-    rm -f /tmp/spike-uuh9-*.err /tmp/spike-uuh9-*.out
+    rm -f /tmp/spike-uuh9-*.err /tmp/spike-uuh9-*.out /tmp/spike-uuh9-q1-trace.log
   fi
 }
 trap cleanup EXIT
@@ -410,6 +410,12 @@ else
   fail "Gap-A api.github.com: not in this run's live default host set -- probe not meaningful, reporting rather than papering over" "live_hosts=${DEFAULT_HOSTS[*]}"
 fi # api.github.com listed
 
+# A failed lookup or probe above is explained only by this cage's own trace, and
+# the destroy deletes it. Not kept on a model turn, whose trace covers a login.
+if [[ "$FAILURES" -gt 0 && "$MODEL_TURN" -ne 1 ]]; then
+  msb logs "$CAGE_Q1" --source system --trace >/tmp/spike-uuh9-q1-trace.log 2>&1
+  echo "Q1 cage trace kept: /tmp/spike-uuh9-q1-trace.log"
+fi
 "$RC" destroy "$CAGE_Q1" >/dev/null 2>&1 && scratch_cage_deregister "$CAGE_Q1"
 fi # Q2_ONLY
 
