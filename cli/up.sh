@@ -3960,10 +3960,11 @@ _up_refuse_unrecognized_state() {
 }
 
 # _up_refuse_unreadable_state NAME PATH -- msb could not say whether the cage
-# exists. Stop here: creating would hide the user's existing cage behind an
-# empty one (rip-cage-6s5a, human ruling 2026-12-26). Exits 1.
+# exists, or could not give a label of one that does. Stop here: guessing could
+# hide the user's existing cage behind an empty one, or recreate it without its
+# multiplexer (rip-cage-6s5a, human ruling 2026-12-26). Exits 1.
 _up_refuse_unreadable_state() {
-  local _msg="could not read the state of cage $1 from msb, so rc cannot tell whether it already exists. Nothing was created or changed. Run it again: rc up $2  — if it keeps failing, check: msb inspect $1"
+  local _msg="could not read the state of cage $1 from msb, so rc stopped instead of guessing. Nothing was created or changed. Run it again: rc up $2  — if it keeps failing, check: msb inspect $1"
   [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_msg" "CONTAINER_STATE_UNREADABLE"
   echo "Error: ${_msg}" >&2
   exit 1
@@ -4928,7 +4929,14 @@ cmd_up() {
         [[ "${OUTPUT_FORMAT:-human}" == "json" ]] && json_error "rc up: unknown flag '$1'" "UNKNOWN_FLAG"
         echo "Error: rc up: unknown flag '$1'. See 'rc --help' or docs/reference/cli-reference.md for the flags rc up takes." >&2
         exit 2 ;;
-      *) path="$1"; shift ;;
+      *)
+        # Keeping only the last of two paths would start the wrong project's cage.
+        if [[ -n "$path" ]]; then
+          [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc up: unexpected argument '$1'" "UNEXPECTED_ARGUMENT"
+          echo "Error: rc up: unexpected argument '$1'. It takes one path, and already has '${path}'." >&2
+          exit 2
+        fi
+        path="$1"; shift ;;
     esac
   done
   # --new and --session are mutually exclusive

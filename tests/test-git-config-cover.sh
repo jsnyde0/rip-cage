@@ -148,7 +148,7 @@ _dry_run() {
   _mk_session_sources "$1"
   : > "$CALL_LOG"
   OUT=$(HOME="${RUN_HOME:-$H}" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$1" RC_PROTECTED_SCAN_DEPTH="${SCAN_DEPTH-2}" PATH="${BIN}:${PATH}" \
-        bash "$RC" up --dry-run "$@" 2>&1 </dev/null)
+        bash "$RC" up --dry-run "${@:2}" 2>&1 </dev/null)
   RCODE=$?
 }
 

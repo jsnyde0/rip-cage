@@ -815,6 +815,7 @@ U_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-ddm-u-XXXXXX")
 cat > "${U_DIR}/msb" <<'STUB'
 #!/usr/bin/env bash
 case " $* " in
+  " --version ") echo "msb 99.0.0"; exit 0 ;;   # rc's own preflight, before doctor
   *" inspect "*) [[ "$U_INSPECT" == fail ]] && exit 1; printf '%s\n' "$U_INSPECT"; exit 0 ;;
   *" exec "*" true ") [[ "$U_EXEC" == ok ]] && exit 0 ;;
 esac
@@ -831,8 +832,6 @@ _u_probe() { # FUNCTION EXEC INSPECT
 _u_expect() { # LABEL ROW ABSENCE-WORDS
   if [[ "$2" == *"could not check"* && "$2" != *"$3"* ]]; then pass "U $1 -> could not check"; else fail "U $1 -> could not check" "got: $2"; fi
 }
-_u_expect "skills, exec fails" "$(_u_probe _doctor_format_skills_mount_probe fail '{}')" "no skills"
-_u_expect "workspace, exec fails" "$(_u_probe _doctor_format_workspace_resolution_probe fail '{}')" "skipped"
 _u_expect "file mounts, inspect fails" "$(_u_probe _doctor_format_dead_mounts ok fail)" "no single-file"
 _u_expect "file mounts, inspect prints no JSON" "$(_u_probe _doctor_format_dead_mounts ok 'oops')" "no single-file"
 _u_expect "file mounts, inspect has no config" "$(_u_probe _doctor_format_dead_mounts ok '{}')" "no single-file"
@@ -841,6 +840,40 @@ _u_same() { if [[ "$2" == "$3"* ]]; then pass "U0 $1 -> unchanged"; else fail "U
 _u_same "skills, none mounted" "$(_u_probe _doctor_format_skills_mount_probe ok '{}')" "INFO — no skills mount"
 _u_same "workspace, neither store" "$(_u_probe _doctor_format_workspace_resolution_probe ok '{}')" "INFO — no .beads/ in workspace"
 _u_same "file mounts, none" "$(_u_probe _doctor_format_dead_mounts ok '{"config":{"mounts":[]}}')" "OK — no single-file bind mounts"
+# The real `rc doctor` on a running cage no exec reaches (rip-cage-34in.14): one
+# check in cmd_doctor covers every row that execs. The config binds a secret,
+# the host has a bd and the cage a file mount, so no row is n/a for another reason.
+cat > "${U_DIR}/cage.yaml" <<'YAML'
+image: rip-cage:latest
+env:
+  DEMO_KEY: "$MSB_DEMO"
+secrets:
+  DEMO:
+    allow: ["example.com"]
+YAML
+echo x > "${U_DIR}/one-file"
+printf '#!/usr/bin/env bash\necho "bd version 9.9.9"\n' > "${U_DIR}/bd"
+chmod +x "${U_DIR}/bd"
+U_CAGE=$(jq -nc --arg d "$U_DIR" '{status: "Running", config: {
+  labels: {"rc.source.path": $d, "rc.cage-conf": ($d + "/cage.yaml")},
+  mounts: [{type: "Bind", host: ($d + "/one-file"), guest: "/home/agent/one-file"}]}}')
+_u_doctor() { # EXEC -> U_JSON, U_ST: the real rc doctor's JSON and exit status
+  U_JSON=$(U_EXEC="$1" U_INSPECT="$U_CAGE" HOME="$U_DIR" XDG_CONFIG_HOME="${U_DIR}/.config" \
+    XDG_STATE_HOME="${U_DIR}/.state" PATH="${U_DIR}:$PATH" \
+    "${SCRIPT_DIR}/../rc" --output json doctor u-cage 2>/dev/null </dev/null)
+  U_ST=$?
+}
+_u_doctor fail
+for _row in beads_server auth skills_mount workspace_resolution bd_version_skew cwd dead_mounts; do
+  _got=$(jq -r --arg r "$_row" '.probes[$r]' <<<"$U_JSON" 2>/dev/null)
+  if [[ "$_got" == "FAIL — could not check: no exec into the cage" ]]; then pass "U rc doctor, exec fails: ${_row} -> could not check"
+  else fail "U rc doctor, exec fails: ${_row} -> could not check" "got: ${_got:-no row} (exit $U_ST)"; fi
+done
+if [[ "$U_ST" -eq 1 ]]; then pass "U rc doctor, exec fails: exits 1"; else fail "U rc doctor, exec fails: exits 1" "exit $U_ST"; fi
+_u_doctor ok
+if [[ "$U_JSON" != *"no exec into the cage"* && "$(jq -r '.probes.auth' <<<"$U_JSON" 2>/dev/null)" == *"not set in-cage: DEMO_KEY"* ]]; then
+  pass "U0 rc doctor, exec works: the rows report what they found"
+else fail "U0 rc doctor, exec works: the rows report what they found" "$U_JSON"; fi
 rm -rf "$U_DIR"
 
 # ---------------------------------------------------------------------------

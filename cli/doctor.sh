@@ -671,12 +671,6 @@ _doctor_format_host_tools() {
 # _doctor_format_beads_server_probe NAME — dolt sql-server port file + process.
 _doctor_format_beads_server_probe() {
   local name="$1" port_file_exists=0 port_val="" port_disp="" dolt_running=0
-  # A failed exec is not "no beads": without this, every `test -f` below reads
-  # as absent and the row says INFO (rip-cage-1as6.12).
-  if ! _msb_exec "$name" -- true >/dev/null 2>&1; then
-    echo "FAIL — could not exec into the cage; the beads server was not probed"
-    return 0
-  fi
   if _msb_exec "$name" -- test -f /workspace/.beads/dolt-server.port >/dev/null 2>&1; then
     port_file_exists=1
     port_val=$(_msb_exec "$name" -- cat /workspace/.beads/dolt-server.port 2>/dev/null | tr -d '[:space:]' || true)
@@ -702,10 +696,6 @@ _doctor_format_beads_server_probe() {
 # broken symlinks reported. Reads no agent path (rip-cage-13lb).
 _doctor_format_skills_mount_probe() {
   local name="$1" skills_count=0 skills_broken=0
-  if ! _msb_exec "$name" -- true >/dev/null 2>&1; then
-    echo "WARN — could not check: no exec into the cage"
-    return 0
-  fi
   if _msb_exec "$name" -- test -d /home/agent/.rc-context/skills >/dev/null 2>&1; then
     skills_count=$(_msb_exec "$name" -- sh -c 'ls -1 /home/agent/.rc-context/skills 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
     skills_broken=$(_msb_exec "$name" -- sh -c 'find /home/agent/.rc-context/skills/ -maxdepth 2 -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l' 2>/dev/null | tr -d '[:space:]' || echo 0)
@@ -762,10 +752,6 @@ _doctor_status_leg() {
 # mismatch). A workspace with no .beads/ or git repo skips that leg.
 _doctor_format_workspace_resolution_probe() {
   local name="$1" _has_beads=0 _has_git=0
-  if ! _msb_exec "$name" -- true >/dev/null 2>&1; then
-    echo "WARN — could not check: no exec into the cage"
-    return 0
-  fi
   if _msb_exec "$name" -- test -d /workspace/.beads >/dev/null 2>&1; then
     _has_beads=1
   fi
@@ -925,9 +911,20 @@ cmd_doctor() {
   # criterion 5 — surfaces the deny-visibility fix-hint).
   local posture_probe="not running, no live probe"
 
-  if [[ "$running" -eq 1 ]]; then
-    posture_probe=$(_doctor_format_posture_probe "$name")
+  [[ "$running" -eq 1 ]] && posture_probe=$(_doctor_format_posture_probe "$name")
 
+  # The rows below all exec into the cage. When exec itself fails, each guest
+  # command would read as "absent" (no variable, no bd, a dead mount), so one
+  # check decides for all of them (rip-cage-34in.14).
+  if [[ "$running" -eq 1 ]] && ! _msb_exec "$name" -- true >/dev/null 2>&1; then
+    beads_probe="FAIL — could not check: no exec into the cage"
+    auth_probe="$beads_probe"
+    dead_mounts_probe="$beads_probe"
+    skills_probe="$beads_probe"
+    cwd_probe="$beads_probe"
+    workspace_probe="$beads_probe"
+    bd_version_probe="$beads_probe"
+  elif [[ "$running" -eq 1 ]]; then
     beads_probe=$(_doctor_format_beads_server_probe "$name")
 
     # Auth probe: each env var the config binds to a secret is set in-cage

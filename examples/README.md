@@ -56,7 +56,7 @@ Multiplexers provide the terminal session layer (persistence, attach/detach)
 above the containment floor. A new cage takes the one multiplexer its image
 declares; `RC_MULTIPLEXER=<name>` at launch picks among several (not a config
 file field). Each provider needs a `multiplexers[]` boot-descriptor
-entry (`start`/`attach`, plus optional `exec`/`new_session`/`teardown`).
+entry (`start`/`attach`, plus an optional `new_session`).
 
 | Recipe | What it provides |
 |---|---|

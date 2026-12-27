@@ -647,7 +647,7 @@ fi
 # 0700; and agent's groups do not hold the user's primary gid (a supplementary
 # membership of the user in agent's group is allowed: the read-down grant).
 #
-# declared-user-hooks: no start/health/attach/exec/new_session/teardown string
+# declared-user-hooks: no start/health/attach/new_session string
 # of a declared-user entry names /tmp, except the exact form ${TMPDIR:-/tmp};
 # nor does a declared daemon's state_dir, with no exception (daemon-lib.sh runs
 # mkdir -p on it as the user, unexpanded; rip-cage-sk79.16).
@@ -737,7 +737,7 @@ if [ -n "$_rc_floor_du_names" ]; then
       [(.daemons // [])[], (.multiplexers // [])[]]
       | map(select(type == "object" and has("user")))[]
       | . as $e
-      | [ "start", "health", "attach", "exec", "new_session", "teardown", "state_dir" ][]
+      | [ "start", "health", "attach", "new_session", "state_dir" ][]
       | . as $k
       | ($e[$k] // "") | strings
       | select(if $k == "state_dir" then test("/tmp")
