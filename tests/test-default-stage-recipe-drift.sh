@@ -66,7 +66,7 @@ LABEL org.opencontainers.image.version="${RC_VERSION}"'
 # The floor names no agent in any instruction, with no allowlisted line: the sudoers
 # grant names no agent folder since rip-cage-sk79.3. mise and bun are
 # test-mise-bun-recipes.sh A1's, over the whole Dockerfile.
-_agent_re='\b(claude|pi)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING|nodesource|npm |settings\.json|preference-keys|skill-server|init\.d/[0-9]+-'
+_agent_re='\b(claude|pi)\b|claude-code|pi-coding-agent|CLAUDE_|PI_CODING|nodesource|nodejs|NODE_|npm |settings\.json|preference-keys|skill-server|init\.d/[0-9]+-'
 _hits=$(floor_stage "$DF" | grep -n -i -E "$_agent_re" | grep -v -E '^[0-9]+:[[:space:]]*#' || true)
 [[ -z "$_hits" ]] && pass "D4 the floor stage has no agent or node instruction" || fail "D4 floor names an agent" "$_hits"
 

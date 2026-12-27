@@ -74,6 +74,14 @@ Ecosystem tools are installed at **build time** — never via a runtime plugin s
 
 Tool versions are **pinned, never floating `latest`** — the FIRM, load-bearing invariant (reproducible builds, no silent upstream breakage).
 
+**Downloads carry a checksum (2026-12-27, rip-cage-p4ss.5).** A file an image build downloads is checked against a sha256 written beside its version, one per CPU type; a base image carries its digest; source is built from a full commit hash. No installer script is piped into a shell. `.github/scripts/bump-pins.py` moves a version and its sums together; beads and Dolt are held there and moved by hand, with the host's bd. `tests/test-image-fetch-pins.sh` fails on the unpinned shapes its header lists, in `cage/Dockerfile`, the shipped recipes and dcg's build script; a shape it does not know is for review.
+
+**Accepted exceptions**, each trusted for the reason given:
+
+- **Debian packages** (every `apt-get install`): the version follows Debian trixie. apt checks each package against Debian's signing key. Debian's mirrors drop old versions, so an exact pin would break the build and hold back security fixes.
+- **npm packages** (Claude Code, pi, codex, bun): the named package has an exact version; the packages it depends on are resolved at build time unless it ships its own lock. npm checks each download against the hash the registry gives, so the registry itself is trusted. A published npm version cannot be replaced.
+- **The rip-cage image** (`FROM ghcr.io/jsnyde0/rip-cage:latest` in a recipe or your own Dockerfile): trusted by tag, see [ADR-024](ADR-024-prompt-injection-threat-model.md) D6.
+
 **Realized mechanism (revised 2026-06-14):** the repo-root `versions.env` file this decision originally specified was *not* built. Bundled-tool versions are **hardcoded Dockerfile `ARG` defaults** (`BEADS_VERSION`, `DOLT_VERSION`, `BUN_VERSION` and `MISE_VERSION` in their recipes' `examples/*/Dockerfile.snippet`, …; the current values are there); `rc build` passes only `RC_VERSION` as a `--build-arg`. User-tool versions are pinned in the **manifest `version_pin` field** (D7), which generalized the centralized-version-pin idea from a single repo file into the per-entry manifest surface (see Context, 2026-06-05 extension, and D7). A separate `versions.env` would now duplicate machinery the manifest already provides.
 
 **Rationale:** Pinned versions prevent silent breakage from upstream changes. A manifest file makes version bumps a single-file change that is easy to review, diff, and automate (e.g., Dependabot-style PRs). Build args are the standard Docker mechanism for parameterizing builds — no custom tooling needed.

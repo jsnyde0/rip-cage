@@ -4,7 +4,8 @@
 #
 # Version-agnostic on purpose: the bump PR itself runs this file, so no case names the
 # tree's current versions. A first run moves the copy to known stub values.
-#   B  every pin is bumped in every file that carries it; herdr gets one hash per arch
+#   B  every pin is bumped in every file that carries it; a downloaded file's pin gets one
+#      hash per CPU type
 #   C  a current tree reports no bump and nothing is written
 #   O  a planted older pin is reported old -> new
 #   N  an npm pin is looked up under the package its install line names
@@ -52,7 +53,11 @@ def fetch(url, headers=None, method="GET"):
         if stub.get("auth") and (headers or {}).get("Authorization") != stub["auth"]:
             raise OSError("no token on " + url)
         return json.dumps({"tag_name": "v" + version}).encode(), {}
-    if "/releases/download/" in url:
+    if url == "https://nodejs.org/dist/index.json":
+        # Newest first is not promised, and other majors are in the list.
+        line = "22.999999.1" if version.startswith("999999.") else "22.0.0"
+        return json.dumps([{"version": v} for v in ("v999999.0.1", "v220.0.0", "v22.0.0", "v" + line, "v20.1.1")]).encode(), {}
+    if "/releases/download/" in url or "nodejs.org/dist/v" in url:
         return ("artifact " + url).encode(), {}
     raise OSError("unstubbed URL " + url)
 
@@ -79,10 +84,10 @@ _args() {
   while read -r f; do grep -ohE '^ARG [A-Z0-9_]+_VERSION=[^ ]+' "$f"; done < <(_files "$1") \
     | sed 's/^ARG //' | grep -v '^RC_VERSION=""$'
 }
-# _images DIR -> "NAME=value" for every ARG image pin.
+# _images DIR -> "NAME=value" for every ARG image pin, and rust= for the dcg builder's FROM.
 _images() {
   local f
-  while read -r f; do grep -ohE '^ARG [A-Z0-9_]+_IMAGE=[^ ]+' "$f"; done < <(_files "$1") | sed 's/^ARG //'
+  while read -r f; do grep -ohE '^ARG [A-Z0-9_]+_IMAGE=[^ ]+|^FROM rust:[^ ]+' "$f"; done < <(_files "$1") | sed -E 's/^ARG //; s/^FROM (rust):/\1=\1:/'
 }
 _same() { diff -r "$1" "$2" >/dev/null; }
 
@@ -101,12 +106,12 @@ _run "${WORK}/cur"
 [[ "$RC" == 0 ]] && pass "B3 the bump exits 0" || fail "B3 bump" "rc=$RC $ERR"
 grep -qE '^- `BEADS_VERSION`: v[0-9.]+ -> v999999\.0\.1' <<<"$OUT" \
   && pass "B11 a v-prefixed pin's new value is listed with its v" || fail "B11 v in list" "$OUT"
-[[ "$(grep -c 'major: check before merge' <<<"$OUT")" == "$(grep -vc '_IMAGE`' <<<"$OUT")" ]] \
-  && pass "B12 a major-version jump is marked, an image is not" || fail "B12 major" "$OUT"
+[[ "$(grep -c 'major: check before merge' <<<"$OUT")" == "$(grep -vcE '^- `([A-Z_]+_IMAGE|rust|NODE_VERSION)`' <<<"$OUT")" ]] \
+  && pass "B12 a major-version jump is marked; an image, and Node inside its major, are not" || fail "B12 major" "$OUT"
 _missing=""
 while read -r n; do grep -qE "^- \`${n}\`: .+ -> .+" <<<"$OUT" || _missing+=" $n"; done <<<"$NAMES"
 [[ -z "$_missing" ]] && pass "B4 the markdown lists every pin old -> new" || fail "B4 markdown" "missing:$_missing"
-_stale=$(_args "${WORK}/cur" | grep -vE '=v?999999\.0\.1$')
+_stale=$(_args "${WORK}/cur" | grep -vE '=v?999999\.0\.1$|^NODE_VERSION=22\.999999\.1$')
 [[ -z "$_stale" && "$(_args "${WORK}/cur" | wc -l)" == "$(_args "${WORK}/orig" | wc -l)" ]] \
   && pass "B5 every copy of every ARG pin is rewritten" || fail "B5 stale copies" "$_stale"
 _v_before=$(_args "${WORK}/orig" | sed -E 's/=(v?).*/=\1/' | sort)
@@ -114,6 +119,51 @@ _v_after=$(_args "${WORK}/cur" | sed -E 's/=(v?).*/=\1/' | sort)
 [[ "$_v_before" == "$_v_after" ]] && pass "B6 each value keeps or omits its leading v as before" || fail "B6 v prefix" "$_v_after"
 grep -qxF "ARG DEBIAN_IMAGE=debian:trixie@sha256:$(printf 'a%.0s' {1..64})" "${WORK}/cur/cage/Dockerfile" \
   && pass "B7 the base image digest is rewritten" || fail "B7 digest" "$(grep DEBIAN_IMAGE= "${WORK}/cur/cage/Dockerfile")"
+
+grep -qE "^FROM rust:[a-z0-9.-]+@sha256:a{64} AS dcg-builder$" "${WORK}/cur/examples/dcg/Dockerfile.snippet" \
+  && pass "B7b the dcg builder's base image digest is rewritten" || fail "B7b rust" "$(grep '^FROM' "${WORK}/cur/examples/dcg/Dockerfile.snippet")"
+
+# B13: each snippet's own lines, from the CPU type to `sha256sum -c -`, run on the bumped tree
+# with curl answering what the stub answered for that URL. So the URL the image build fetches
+# is the one the script hashed. herdr's lines have another form: B8.
+cat > "${WORK}/lines.py" <<'PY'
+import os, re, subprocess, sys
+bin_dir, work, files = sys.argv[1], sys.argv[2], sys.argv[3:]
+ran = args = 0
+for path in files:
+    text = open(path).read()
+    env = {k: v for k, v in re.findall(r"^ARG (\w+)=(\S+)$", text, re.M)}
+    args += len(re.findall(r"^ARG \w+_SHA256_\w+=", text, re.M))
+    code = re.sub(r"^[ \t]*#.*\n", "", text, flags=re.M).replace("\\\n", " ")
+    for run in re.findall(r"^RUN .*sha256sum -c -.*$", code, re.M):
+        block = re.search(r"(?:case \"\$\(dpkg|\w+=\"\$\(dpkg).*?sha256sum -c -", run)
+        if not block:
+            continue
+        for cpu in ("amd64", "arm64"):
+            p = subprocess.run(["sh", "-c", block[0].replace("/tmp/", work + "/")], text=True, capture_output=True,
+                               env={**env, "CPU": cpu, "PATH": bin_dir + ":" + os.environ["PATH"]})
+            ran += 1
+            if p.returncode:
+                print("BAD", path, cpu, " ".join((p.stdout + p.stderr).split())[:200])
+print("RAN", ran, "of", args)
+PY
+mkdir "${WORK}/fakebin" "${WORK}/dl"
+printf '#!/bin/sh\necho "$CPU"\n' > "${WORK}/fakebin/dpkg"
+cat > "${WORK}/fakebin/curl" <<'SH'
+#!/bin/sh
+# curl -fsSL -o FILE URL
+printf 'artifact %s' "$4" > "$3"
+SH
+chmod +x "${WORK}/fakebin/dpkg" "${WORK}/fakebin/curl"
+_lines() { python3 "${WORK}/lines.py" "${WORK}/fakebin" "${WORK}/dl" "$1/cage/Dockerfile" "$1"/examples/*/Dockerfile.snippet 2>&1; }
+_out=$(_lines "${WORK}/cur")
+[[ "$_out" =~ ^RAN\ ([0-9]+)\ of\ ([0-9]+)$ && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" && "${BASH_REMATCH[1]}" -ge 20 ]] \
+  && pass "B13 every download line accepts its new artifact, on both CPU types (${_out})" || fail "B13 download lines" "$_out"
+cp -R "${WORK}/cur" "${WORK}/othername"
+sed -i.bak 's/-linux-gnu"/-linux-musl"/' "${WORK}/othername/examples/dev-tools/Dockerfile.snippet"
+rm "${WORK}/othername/examples/dev-tools/Dockerfile.snippet.bak"
+[[ "$(_lines "${WORK}/othername")" == *BAD*dev-tools*amd64* ]] \
+  && pass "B14 a RUN line fetching another file than the script hashed is caught" || fail "B14" "not caught"
 
 _url=https://github.com/herdrdev/herdr/releases/download/v999999.0.1/herdr-linux
 _bad=""
@@ -184,8 +234,12 @@ _lookup "F7 a trailing newline is refused" MISE_VERSION '{"match": "jdx/mise", "
 _lookup "F8 a prerelease is refused" BEADS_VERSION '{"match": "gastownhall/beads", "body": "{\"tag_name\": \"v999999.1.0-rc.1\"}"}'
 _lookup "F24 a package npm calls deprecated is not reported as fresh" PI_VERSION '{"match": "pi-coding-agent", "body": "{\"version\": \"0.0.1\", \"deprecated\": \"moved\"}"}'
 _lookup "F25 a held name that is no pin" NO_SUCH_VERSION '{"held": {"NO_SUCH_VERSION": "typo"}}'
-_lookup "F9 a failed artifact download names herdr" herdr '{"match": "releases/download", "raise": "boom"}'
-_lookup "F10 an empty artifact is not hashed" herdr '{"match": "releases/download", "body": ""}'
+_lookup "F9 a failed artifact download names herdr" herdr '{"match": "herdrdev/herdr/releases/download", "raise": "boom"}'
+_lookup "F10 an empty artifact is not hashed" herdr '{"match": "herdrdev/herdr/releases/download", "body": ""}'
+_lookup "F26 a failed Node download names the pin" NODE_VERSION '{"match": "nodejs.org/dist/v", "raise": "boom"}'
+_lookup "F27 an empty uv download is not hashed" UV_VERSION '{"match": "astral-sh/uv/releases/download", "body": ""}'
+_lookup "F28 a Node list without our major" NODE_VERSION '{"match": "dist/index.json", "body": "[{\"version\": \"v24.1.0\"}]"}'
+_lookup "F29 a Node release that is no plain version" NODE_VERSION '{"match": "dist/index.json", "body": "[{\"version\": \"v22.99.0-rc.1\"}]"}'
 
 # _broken LABEL NAME DIR SED-EXPRESSION -> the script refuses a current tree so edited.
 _broken() {
@@ -216,6 +270,11 @@ _broken "F33 two different tags under one image pin" DEBIAN_IMAGE cage/Dockerfil
   's/^ARG DEBIAN_IMAGE=debian:trixie@\(.*\)/&\nARG DEBIAN_IMAGE=debian:bookworm@\1/'
 _broken "F17 a herdr checksum line the script cannot find" herdr examples/herdr-owner/Dockerfile.snippet \
   's/TARGET=x86_64; EXPECTED_SHA=/TARGET=x86_64; SHA=/; s#/v999999.0.1/#/v999999.0.0/#'
+_broken "F30 a version with no sum line beside it" UV_VERSION examples/dev-tools/Dockerfile.snippet \
+  's/^ARG UV_VERSION=.*/ARG UV_VERSION=1.0.0/; /^ARG UV_SHA256_ARM64=/d'
+_broken "F35 a second copy whose sum line cannot be rewritten" NODE_VERSION cage/Dockerfile \
+  's/^ARG NODE_VERSION=.*/ARG NODE_VERSION=22.0.0/; /^# BEGIN recipe examples.pi/,$ s/^ARG NODE_SHA256_AMD64=.*/& /'
+_broken "F34 the dcg builder's base image by tag" rust examples/dcg/Dockerfile.snippet 's/^\(FROM rust:[^@]*\)@[^ ]*/\1/'
 # One copy older and one newer than upstream: neither direction is safe.
 _plant broken examples/claude/Dockerfile.snippet 's/^ARG CLAUDE_CODE_VERSION=.*/ARG CLAUDE_CODE_VERSION=999999.0.0/'
 sed -i.bak 's/^ARG CLAUDE_CODE_VERSION=.*/ARG CLAUDE_CODE_VERSION=999999.0.2/' "${WORK}/broken/cage/Dockerfile"
@@ -245,7 +304,7 @@ for n in $_names; do
   [[ "$({ _args "${WORK}/held"; _images "${WORK}/held"; } | grep "^${n}=")" \
     == "$({ _args "${WORK}/orig"; _images "${WORK}/orig"; } | grep "^${n}=")" ]] || _moved+=" $n"
 done
-_left=$({ _args "${WORK}/held"; _images "${WORK}/held"; } | grep -vE '=v?999999\.0\.1$|@sha256:a{64}$' | cut -d= -f1 | sort -u)
+_left=$({ _args "${WORK}/held"; _images "${WORK}/held"; } | grep -vE '=v?999999\.0\.1$|^NODE_VERSION=22\.999999\.1$|@sha256:a{64}$' | cut -d= -f1 | sort -u)
 _extra=$(grep -vxF -- "$_names" <<<"$_left")
 [[ "$RC" == 0 && "$_names" == *BEADS_VERSION*DOLT_VERSION* && -z "$_unlisted$_moved$_extra" ]] \
   && pass "H1 every held pin, beads and Dolt among them, is listed and not rewritten; the rest are bumped" \

@@ -8,11 +8,11 @@
 # root boots a root shell with every mount stranded (measured, rip-cage-ely4.16).
 
 # --- paste this stage BEFORE your own `FROM ghcr.io/jsnyde0/rip-cage:latest` line ---
-# Builds the dcg binary from source, pinned to v0.4.0, arch-adaptive (an arm64
+# Builds the dcg binary from source, pinned to the commit of v0.4.0, arch-adaptive (an arm64
 # builder host produces an arm64 binary, an amd64 host an amd64 one — no cross
 # compilation). The toolchain and source tree stay in this discarded stage; only
 # the artifact crosses into the runtime image below.
-FROM rust:1-slim-trixie AS dcg-builder
+FROM rust:1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS dcg-builder
 COPY build-dcg-from-source.sh /rc-build/build.sh
 RUN chmod +x /rc-build/build.sh && /rc-build/build.sh
 

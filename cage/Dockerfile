@@ -36,7 +36,7 @@ ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
 # No package docs, man pages, info pages or translations (~130 MB across the
-# apt, nodejs and gh installs; rip-cage-4bvb). dpkg skips the paths at unpack,
+# apt installs; rip-cage-4bvb). dpkg skips the paths at unpack,
 # so this must come BEFORE the first apt-get install: a later `rm` only hides
 # bytes an earlier layer still ships. Copyright files stay. A default, not
 # floor: an extending Dockerfile that wants docs for its own installs removes
@@ -262,19 +262,41 @@ RUN apt-get update && apt-get install -y \
     gnupg wget xxd \
     && rm -rf /var/lib/apt/lists/*
 
-# uv (Python package manager). Installed straight into /usr/local/bin: the
-# installer's default (/root/.local/bin) left a second 38 MB copy behind once
-# the binaries were copied onto PATH (rip-cage-pawn). No PATH edit to any rc file.
-RUN curl -LsSf https://astral.sh/uv/install.sh \
-      | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
+# uv (Python package manager): the release binaries, checked against a pinned sha256
+# per CPU type. The weekly PR moves each version below and its sums together.
+ARG UV_VERSION=0.14.0
+ARG UV_SHA256_AMD64=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+ARG UV_SHA256_ARM64=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
+RUN case "$(dpkg --print-architecture)" in \
+      amd64) cpu=x86_64 sum="$UV_SHA256_AMD64" ;; \
+      arm64) cpu=aarch64 sum="$UV_SHA256_ARM64" ;; \
+      *) echo "no pinned uv release for this CPU type" >&2; exit 1 ;; \
+    esac \
+    && dir="uv-${cpu}-unknown-linux-gnu" \
+    && curl -fsSL -o /tmp/uv.tar.gz "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${dir}.tar.gz" \
+    && echo "${sum}  /tmp/uv.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/uv.tar.gz -C /usr/local/bin --strip-components=1 --no-same-owner "${dir}/uv" "${dir}/uvx" \
+    && rm -f /tmp/uv.tar.gz \
     && /usr/local/bin/uv --version && /usr/local/bin/uvx --version
 
-# gh CLI
-RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
-    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
-    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
-    && apt-get update && apt-get install -y gh \
-    && rm -rf /var/lib/apt/lists/*
+# gh, the GitHub CLI: the release binary, checked the same way.
+ARG GH_VERSION=2.108.0
+ARG GH_SHA256_AMD64=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+ARG GH_SHA256_ARM64=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
+RUN cpu="$(dpkg --print-architecture)" \
+    && case "$cpu" in \
+         amd64) sum="$GH_SHA256_AMD64" ;; \
+         arm64) sum="$GH_SHA256_ARM64" ;; \
+         *) echo "no pinned gh release for $cpu" >&2; exit 1 ;; \
+       esac \
+    && dir="gh_${GH_VERSION}_linux_${cpu}" \
+    && curl -fsSL -o /tmp/gh.tar.gz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/${dir}.tar.gz" \
+    && echo "${sum}  /tmp/gh.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/gh.tar.gz -C /usr/local/bin --strip-components=2 --no-same-owner "${dir}/bin/gh" \
+    && install -d /usr/share/doc/gh \
+    && tar -xzOf /tmp/gh.tar.gz "${dir}/LICENSE" > /usr/share/doc/gh/copyright \
+    && rm -f /tmp/gh.tar.gz \
+    && /usr/local/bin/gh --version
 
 # `rc test` runs every script in recipe-tests/.
 COPY --chmod=0755 examples/dev-tools/smoke.sh /usr/local/lib/rip-cage/recipe-tests/dev-tools-smoke.sh
@@ -308,12 +330,28 @@ USER agent
 USER root
 
 # Node 22 LTS, shared with every npm recipe: skipped when the image already has
-# npm. The npm settings cap a stalled request at 90s so a flaky registry fails
-# fast; the retry loop below absorbs it.
+# npm. Node's own release, checked against a pinned sha256 per CPU type; the weekly
+# PR moves the version and both sums together, within Node 22. The npm settings cap
+# a stalled request at 90s so a flaky registry fails fast; the retry loop below
+# absorbs it.
+# apt does not know this Node: installing Debian's nodejs later replaces it with Node 20.
+ARG NODE_VERSION=22.24.0
+ARG NODE_SHA256_AMD64=041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463
+ARG NODE_SHA256_ARM64=c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85
 RUN command -v npm >/dev/null 2>&1 || { \
-      curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-      && apt-get install -y nodejs \
-      && rm -rf /var/lib/apt/lists/*; } \
+      case "$(dpkg --print-architecture)" in \
+        amd64) cpu=x64 sum="$NODE_SHA256_AMD64" ;; \
+        arm64) cpu=arm64 sum="$NODE_SHA256_ARM64" ;; \
+        *) echo "no pinned Node release for this CPU type" >&2; exit 1 ;; \
+      esac \
+      && dir="node-v${NODE_VERSION}-linux-${cpu}" \
+      && curl -fsSL -o /tmp/node.tar.gz "https://nodejs.org/dist/v${NODE_VERSION}/${dir}.tar.gz" \
+      && echo "${sum}  /tmp/node.tar.gz" | sha256sum -c - \
+      && tar -xzf /tmp/node.tar.gz -C /usr --strip-components=1 --no-same-owner \
+           "${dir}/bin" "${dir}/include" "${dir}/lib" \
+      && install -d /usr/share/doc/nodejs \
+      && tar -xzOf /tmp/node.tar.gz "${dir}/LICENSE" > /usr/share/doc/nodejs/copyright \
+      && rm -f /tmp/node.tar.gz; } \
     && npm config set fetch-timeout 90000 \
     && npm config set fetch-retries 1 \
     && npm config set fetch-retry-mintimeout 5000 \
@@ -405,12 +443,28 @@ RUN mkdir -p /home/agent/.claude /home/agent/.claude/projects /home/agent/.claud
 USER root
 
 # Node 22 LTS, shared with every npm recipe: skipped when the image already has
-# npm. The npm settings cap a stalled request at 90s so a flaky registry fails
-# fast; the retry loop below absorbs it.
+# npm. Node's own release, checked against a pinned sha256 per CPU type; the weekly
+# PR moves the version and both sums together, within Node 22. The npm settings cap
+# a stalled request at 90s so a flaky registry fails fast; the retry loop below
+# absorbs it.
+# apt does not know this Node: installing Debian's nodejs later replaces it with Node 20.
+ARG NODE_VERSION=22.24.0
+ARG NODE_SHA256_AMD64=041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463
+ARG NODE_SHA256_ARM64=c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85
 RUN command -v npm >/dev/null 2>&1 || { \
-      curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-      && apt-get install -y nodejs \
-      && rm -rf /var/lib/apt/lists/*; } \
+      case "$(dpkg --print-architecture)" in \
+        amd64) cpu=x64 sum="$NODE_SHA256_AMD64" ;; \
+        arm64) cpu=arm64 sum="$NODE_SHA256_ARM64" ;; \
+        *) echo "no pinned Node release for this CPU type" >&2; exit 1 ;; \
+      esac \
+      && dir="node-v${NODE_VERSION}-linux-${cpu}" \
+      && curl -fsSL -o /tmp/node.tar.gz "https://nodejs.org/dist/v${NODE_VERSION}/${dir}.tar.gz" \
+      && echo "${sum}  /tmp/node.tar.gz" | sha256sum -c - \
+      && tar -xzf /tmp/node.tar.gz -C /usr --strip-components=1 --no-same-owner \
+           "${dir}/bin" "${dir}/include" "${dir}/lib" \
+      && install -d /usr/share/doc/nodejs \
+      && tar -xzOf /tmp/node.tar.gz "${dir}/LICENSE" > /usr/share/doc/nodejs/copyright \
+      && rm -f /tmp/node.tar.gz; } \
     && npm config set fetch-timeout 90000 \
     && npm config set fetch-retries 1 \
     && npm config set fetch-retry-mintimeout 5000 \

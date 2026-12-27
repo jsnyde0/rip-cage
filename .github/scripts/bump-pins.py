@@ -8,11 +8,12 @@ Run weekly by .github/workflows/bump-pins.yml. Stdlib only. GITHUB_TOKEN, when s
 lifts the anonymous GitHub API rate limit. Any doubt exits non-zero naming the pin,
 and then nothing is written. tests/test-pin-bump.sh covers it.
 
-Every `ARG *_VERSION=` and `ARG *_IMAGE=` must be in PINS. NOT covered, bump these by hand:
+Every `ARG *_VERSION=` and `ARG *_IMAGE=` must be in PINS. A pin in DOWNLOADS has a sha256 ARG
+per CPU type beside it; both files are downloaded and hashed at each bump. NOT covered, bump
+these by hand:
   - cage/Dockerfile: the `# syntax=` digest
-  - examples/dcg: `FROM rust:...`, and DCG_TAG in build-dcg-from-source.sh
-  - unpinned installs: uv and the NodeSource Node 22 setup
-  - examples/beads: the two sha256 sums, which move with BEADS_VERSION (held, below)
+  - examples/dcg: DCG_COMMIT in build-dcg-from-source.sh
+  - a new Node major: the "22" in PINS, with the "Node 22 LTS" comments
   - .github/ci-tool-versions.env, which must match the developer host (ADR-008 D4)
   - GitHub Action versions in .github/workflows/
 """
@@ -35,8 +36,29 @@ PINS = {
     "BEADS_VERSION": ("github", "gastownhall/beads"),
     "DOLT_VERSION": ("github", "dolthub/dolt"),
     "MISE_VERSION": ("github", "jdx/mise"),
+    "UV_VERSION": ("github", "astral-sh/uv"),
+    "GH_VERSION": ("github", "cli/cli"),
+    "NODE_VERSION": ("node", "22"),  # newest release of this major
     "herdr": ("github", "herdrdev/herdr"),
     "DEBIAN_IMAGE": ("image", "debian"),  # the tag stays, its digest moves
+    "rust": ("image", "rust"),  # the same, on examples/dcg's FROM line
+}
+# name -> CPU type -> the file whose sha256 `ARG <NAME>_SHA256_<CPU>=` holds.
+DOWNLOADS = {
+    "NODE_VERSION": {"AMD64": "https://nodejs.org/dist/v{v}/node-v{v}-linux-x64.tar.gz",
+                     "ARM64": "https://nodejs.org/dist/v{v}/node-v{v}-linux-arm64.tar.gz"},
+    "UV_VERSION": {"AMD64": "https://github.com/astral-sh/uv/releases/download/{v}/uv-x86_64-unknown-linux-gnu.tar.gz",
+                   "ARM64": "https://github.com/astral-sh/uv/releases/download/{v}/uv-aarch64-unknown-linux-gnu.tar.gz"},
+    "GH_VERSION": {"AMD64": "https://github.com/cli/cli/releases/download/v{v}/gh_{v}_linux_amd64.tar.gz",
+                   "ARM64": "https://github.com/cli/cli/releases/download/v{v}/gh_{v}_linux_arm64.tar.gz"},
+    "MISE_VERSION": {"AMD64": "https://github.com/jdx/mise/releases/download/v{v}/mise-v{v}-linux-x64.tar.gz",
+                     "ARM64": "https://github.com/jdx/mise/releases/download/v{v}/mise-v{v}-linux-arm64.tar.gz"},
+    "BEADS_VERSION": {"AMD64": "https://github.com/gastownhall/beads/releases/download/v{v}/beads_{v}_linux_amd64.tar.gz",
+                      "ARM64": "https://github.com/gastownhall/beads/releases/download/v{v}/beads_{v}_linux_arm64.tar.gz"},
+    "DOLT_VERSION": {"AMD64": "https://github.com/dolthub/dolt/releases/download/v{v}/dolt-linux-amd64.tar.gz",
+                     "ARM64": "https://github.com/dolthub/dolt/releases/download/v{v}/dolt-linux-arm64.tar.gz"},
+    "herdr": {"x86_64": "https://github.com/herdrdev/herdr/releases/download/v{v}/herdr-linux-x86_64",
+              "aarch64": "https://github.com/herdrdev/herdr/releases/download/v{v}/herdr-linux-aarch64"},
 }
 # name -> why the pin stays put. A held pin is looked up and listed, never rewritten.
 # To hold one back, add it here and restore its old version, both on the bump PR's branch.
@@ -56,7 +78,7 @@ NPM_PACKAGE = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 IMAGE = re.compile(r"([a-z]+):([a-z0-9.-]+)@" + DIGEST.pattern)
 HERDR_URL = re.compile(r"github\.com/herdrdev/herdr/releases/download/v([^/\s\"']+)/")
-HERDR_ARCHES = ("aarch64", "x86_64")
+RUST_FROM = re.compile(r"^FROM[ \t]+(rust:\S+)", re.M)
 HERDR_README = "examples/herdr/README.md"
 INDEX_TYPES = ("application/vnd.oci.image.index.v1+json",
                "application/vnd.docker.distribution.manifest.list.v2+json")
@@ -100,6 +122,12 @@ def newest(name, current, upstream):
             if latest.get("deprecated"):
                 raise PinError(f"{name}: npm says {upstream} is deprecated: {latest['deprecated']!r}")
             value = latest["version"]
+        elif kind == "node":
+            releases = json.loads(fetch("https://nodejs.org/dist/index.json")[0])
+            line = [r["version"] for r in releases if r["version"].startswith(f"v{upstream}.")]
+            if not line or not all(map(VERSION.fullmatch, line)):
+                raise PinError(f"{name}: no plain Node {upstream} releases in nodejs.org's list")
+            value = max(line, key=key)
         else:
             headers = {"Accept": "application/vnd.github+json"}
             if os.environ.get("GITHUB_TOKEN"):
@@ -143,6 +171,8 @@ def scan(root):
                 found(name, value, path)
         for value in HERDR_URL.findall(text):
             found("herdr", value, path)
+        for value in RUST_FROM.findall(text):
+            found("rust", value, path)
 
     upstreams = {}
     for name, (kind, upstream) in PINS.items():
@@ -209,24 +239,27 @@ def plan(values, upstreams):
     return rows
 
 
-def replace(name, texts, path, pattern, repl):
+def replace(name, texts, path, pattern, repl, copies=None):
+    """Rewrite every match; refuse none at all, or a number other than copies."""
     texts[path], count = re.subn(pattern, repl, texts[path], flags=re.M)
-    if not count:
-        raise PinError(f"{name}: nothing to rewrite for {pattern!r} in {path.name}")
+    if not count or copies not in (None, count):
+        raise PinError(f"{name}: rewrote {count} of {copies or 'at least 1'} for {pattern!r} in {path.name}")
+    return count
 
 
-def herdr_hashes(new):
-    hashes = {}
-    for arch in HERDR_ARCHES:
-        url = f"https://github.com/herdrdev/herdr/releases/download/v{new}/herdr-linux-{arch}"
+def hashes(name, new):
+    """The sha256 of each of the pin's downloads at version new, by CPU type."""
+    result = {}
+    for cpu, template in DOWNLOADS[name].items():
+        url = template.format(v=new)
         try:
             body = fetch(url)[0]
         except Exception as error:
-            raise PinError(f"herdr: download of {url} failed: {error!r}") from error
+            raise PinError(f"{name}: download of {url} failed: {error!r}") from error
         if not body:
-            raise PinError(f"herdr: download of {url} was empty")
-        hashes[arch] = hashlib.sha256(body).hexdigest()
-    return hashes
+            raise PinError(f"{name}: download of {url} was empty")
+        result[cpu] = hashlib.sha256(body).hexdigest()
+    return result
 
 
 def rewrite(root, rows, texts, paths):
@@ -235,15 +268,20 @@ def rewrite(root, rows, texts, paths):
     for name, current, new, bump in rows:
         if not bump:
             continue
+        sums = hashes(name, new) if name in DOWNLOADS else {}
         for path in sorted(paths[name]):
-            if PINS[name][0] == "image":
+            if name == "rust":
+                replace(name, texts, path, RUST_FROM.pattern, lambda m: m[0].replace(m[1], new))
+            elif PINS[name][0] == "image":
                 replace(name, texts, path, rf"^([ \t]*ARG[ \t].*?\b{name}=)\S+", lambda m: m[1] + new)
             elif name != "herdr":
-                replace(name, texts, path, rf"^([ \t]*ARG[ \t].*?\b{name}=)(v?)\S+",
-                        lambda m: m[1] + m[2] + new)
+                copies = replace(name, texts, path, rf"^([ \t]*ARG[ \t].*?\b{name}=)(v?)\S+",
+                                 lambda m: m[1] + m[2] + new)
+                for cpu, digest in sums.items():
+                    arg = name.replace("_VERSION", f"_SHA256_{cpu}")
+                    replace(name, texts, path, rf"^(ARG {arg}=)[0-9a-f]{{64}}$", lambda m: m[1] + digest, copies)
         if name != "herdr":
             continue
-        hashes = herdr_hashes(new)
         readme = root / HERDR_README
         texts[readme] = before[readme] = readme.read_text()
         old = "|".join(re.escape(v) for v in current)
@@ -253,9 +291,9 @@ def rewrite(root, rows, texts, paths):
         for path in sorted(paths[name]):
             replace(name, texts, path, HERDR_URL.pattern,
                     lambda m: m[0].replace(f"/v{m[1]}/", f"/v{new}/"))
-            for arch in HERDR_ARCHES:
-                replace(name, texts, path, rf"(TARGET={arch}; EXPECTED_SHA=)[0-9a-f]{{64}}",
-                        lambda m: m[1] + hashes[arch])
+            for cpu, digest in sums.items():
+                replace(name, texts, path, rf"(TARGET={cpu}; EXPECTED_SHA=)[0-9a-f]{{64}}",
+                        lambda m: m[1] + digest)
     return [path for path in texts if texts[path] != before[path]]
 
 

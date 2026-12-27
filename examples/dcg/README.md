@@ -45,8 +45,7 @@ Nothing in `rc` names it; this directory is a recipe you compose.
    that line and `USER agent`:
 
    ```dockerfile
-   FROM rust:1-slim-trixie AS dcg-builder
-   # ...paste the builder-stage lines here...
+   # ...paste the builder-stage lines here, their FROM line included...
 
    FROM ghcr.io/jsnyde0/rip-cage:latest
    USER root

@@ -17,10 +17,12 @@ USER root
 # host wrote (rip-cage-t26l). A new version needs both sums from that release's
 # checksums.txt.
 ARG BEADS_VERSION=v1.3.0
+ARG BEADS_SHA256_AMD64=2f92b904ecf35b607e44dc5c39229173af69c54f1183e8d709f1773540cdcf3b
+ARG BEADS_SHA256_ARM64=4ce9446a68edc13202b76c84a47d66fb3dad2787b6464c9522a108faf9c1c608
 RUN arch="$(dpkg --print-architecture)" \
     && case "$arch" in \
-         amd64) sum=2f92b904ecf35b607e44dc5c39229173af69c54f1183e8d709f1773540cdcf3b ;; \
-         arm64) sum=4ce9446a68edc13202b76c84a47d66fb3dad2787b6464c9522a108faf9c1c608 ;; \
+         amd64) sum="$BEADS_SHA256_AMD64" ;; \
+         arm64) sum="$BEADS_SHA256_ARM64" ;; \
          *) echo "no beads release binary for $arch" >&2; exit 1 ;; \
        esac \
     && curl -fsSL -o /tmp/beads.tar.gz "https://github.com/gastownhall/beads/releases/download/${BEADS_VERSION}/beads_${BEADS_VERSION#v}_linux_${arch}.tar.gz" \
@@ -34,9 +36,25 @@ RUN arch="$(dpkg --print-architecture)" \
 COPY --chmod=0755 bd-wrapper.sh /usr/local/bin/bd
 
 # Dolt. Everyday bd commands use the engine built into bd; `bd compact --dolt` runs
-# this one. It moves together with BEADS_VERSION.
+# this one. It moves together with BEADS_VERSION, and its two sums with it: they are
+# the sha256 of that release's dolt-linux-<cpu>.tar.gz files.
 ARG DOLT_VERSION=1.84.0
-RUN curl -fsSL https://github.com/dolthub/dolt/releases/download/v${DOLT_VERSION}/install.sh | bash
+ARG DOLT_SHA256_AMD64=afcdaa9530ae0b4f317ed6041a41d20096e156b2556eb0e03c7c57a624ccc0b3
+ARG DOLT_SHA256_ARM64=743ab050b28ff2e95d81088f250986a4d75aca08225a88e56a6663c4c9a3762b
+RUN cpu="$(dpkg --print-architecture)" \
+    && case "$cpu" in \
+         amd64) sum="$DOLT_SHA256_AMD64" ;; \
+         arm64) sum="$DOLT_SHA256_ARM64" ;; \
+         *) echo "no pinned Dolt release for $cpu" >&2; exit 1 ;; \
+       esac \
+    && dir="dolt-linux-${cpu}" \
+    && curl -fsSL -o /tmp/dolt.tar.gz "https://github.com/dolthub/dolt/releases/download/v${DOLT_VERSION}/${dir}.tar.gz" \
+    && echo "${sum}  /tmp/dolt.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/dolt.tar.gz -C /usr/local/bin --strip-components=2 --no-same-owner "${dir}/bin/dolt" \
+    && install -d /usr/local/share/doc/dolt \
+    && tar -xzOf /tmp/dolt.tar.gz "${dir}/LICENSES" > /usr/local/share/doc/dolt/LICENSES \
+    && rm -f /tmp/dolt.tar.gz \
+    && /usr/local/bin/dolt version
 
 # The boot step, root-owned 0555 so the agent cannot edit it (the floor probe checks
 # the folder). Remove this line and nothing about beads runs at boot.

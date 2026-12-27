@@ -44,7 +44,7 @@ _snippet() {
 _snippet beads "${REPO}/examples/beads"
 _snippet dev-tools "$REPO"
 _snip="${REPO}/examples/beads/Dockerfile.snippet"
-[[ "$(grep -cE '^ +(amd64|arm64)\) sum=[0-9a-f]{64} ;;' "$_snip")" == 2 ]] && grep -qF 'sha256sum -c -' "$_snip" \
+[[ "$(grep -cE '^ARG BEADS_SHA256_(AMD64|ARM64)=[0-9a-f]{64}$' "$_snip")" == 2 ]] && grep -qF 'sha256sum -c -' "$_snip" \
   && pass "S4 beads checks a pinned sha256 for amd64 and arm64" || fail "S4 beads checksum" "not two pinned sums and a check"
 for l in 'COPY --chmod=0755 bd-wrapper.sh /usr/local/bin/bd' \
          'COPY --chmod=0555 init.d/40-beads /etc/rip-cage/init.d/40-beads' \

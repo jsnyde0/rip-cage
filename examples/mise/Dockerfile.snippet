@@ -13,9 +13,20 @@
 
 USER root
 
+# The release binary, checked against a pinned sha256 per CPU type. The weekly PR moves
+# the version and both sums together.
 ARG MISE_VERSION=2026.12.18
-RUN curl -fsSL https://mise.run | MISE_VERSION=v${MISE_VERSION} MISE_INSTALL_PATH=/usr/local/bin/mise sh \
-    && chmod 0755 /usr/local/bin/mise \
+ARG MISE_SHA256_AMD64=242c1857896a8784cc23591a21edbd31cfe868e362946e01e5afee5106bb7b23
+ARG MISE_SHA256_ARM64=b5879cc14029d1841f5ef1123052fb4ab1ac0feb720ed1a7e4fd034553963e63
+RUN case "$(dpkg --print-architecture)" in \
+      amd64) cpu=x64 sum="$MISE_SHA256_AMD64" ;; \
+      arm64) cpu=arm64 sum="$MISE_SHA256_ARM64" ;; \
+      *) echo "no pinned mise release for this CPU type" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /tmp/mise.tar.gz "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${cpu}.tar.gz" \
+    && echo "${sum}  /tmp/mise.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/mise.tar.gz -C /usr/local/bin --strip-components=2 --no-same-owner mise/bin/mise \
+    && rm -f /tmp/mise.tar.gz \
     && /usr/local/bin/mise --version
 
 # Trust tool files under /workspace and nowhere else, so no trust prompt blocks the

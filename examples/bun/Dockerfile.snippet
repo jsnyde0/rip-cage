@@ -10,12 +10,28 @@
 USER root
 
 # Node 22 LTS, shared with every npm recipe: skipped when the image already has
-# npm. The npm settings cap a stalled request at 90s so a flaky registry fails
-# fast; the retry loop below absorbs it.
+# npm. Node's own release, checked against a pinned sha256 per CPU type; the weekly
+# PR moves the version and both sums together, within Node 22. The npm settings cap
+# a stalled request at 90s so a flaky registry fails fast; the retry loop below
+# absorbs it.
+# apt does not know this Node: installing Debian's nodejs later replaces it with Node 20.
+ARG NODE_VERSION=22.24.0
+ARG NODE_SHA256_AMD64=041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463
+ARG NODE_SHA256_ARM64=c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85
 RUN command -v npm >/dev/null 2>&1 || { \
-      curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-      && apt-get install -y nodejs \
-      && rm -rf /var/lib/apt/lists/*; } \
+      case "$(dpkg --print-architecture)" in \
+        amd64) cpu=x64 sum="$NODE_SHA256_AMD64" ;; \
+        arm64) cpu=arm64 sum="$NODE_SHA256_ARM64" ;; \
+        *) echo "no pinned Node release for this CPU type" >&2; exit 1 ;; \
+      esac \
+      && dir="node-v${NODE_VERSION}-linux-${cpu}" \
+      && curl -fsSL -o /tmp/node.tar.gz "https://nodejs.org/dist/v${NODE_VERSION}/${dir}.tar.gz" \
+      && echo "${sum}  /tmp/node.tar.gz" | sha256sum -c - \
+      && tar -xzf /tmp/node.tar.gz -C /usr --strip-components=1 --no-same-owner \
+           "${dir}/bin" "${dir}/include" "${dir}/lib" \
+      && install -d /usr/share/doc/nodejs \
+      && tar -xzOf /tmp/node.tar.gz "${dir}/LICENSE" > /usr/share/doc/nodejs/copyright \
+      && rm -f /tmp/node.tar.gz; } \
     && npm config set fetch-timeout 90000 \
     && npm config set fetch-retries 1 \
     && npm config set fetch-retry-mintimeout 5000 \

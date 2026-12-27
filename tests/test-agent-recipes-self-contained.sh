@@ -48,7 +48,7 @@ _snippet_checks() { # TOOL PACKAGE ENVVAR ("-": the recipe sets no ENV) CONTEXT
   local t="$1" pkg="$2" env="$3" ctx="$4" s="${REPO}/examples/$1/Dockerfile.snippet" code
   code=$(grep -v '^[[:space:]]*#' "$s")
   grep -qF "npm install -g ${pkg}@" <<<"$code" && pass "S5 ${t} snippet installs ${pkg}" || fail "S5 ${t}" "no npm install -g ${pkg}@"
-  grep -qF 'deb.nodesource.com' <<<"$code" && grep -qE 'command -v npm .*\|\|' <<<"$code" \
+  grep -qF 'https://nodejs.org/dist/' <<<"$code" && grep -qE 'command -v npm .*\|\|' <<<"$code" \
     && pass "S6 ${t} snippet installs node behind a guard" || fail "S6 ${t}" "no guarded node install"
   if [[ "$env" != - ]]; then
     grep -qE "^ENV ${env}=" <<<"$code" && pass "S7 ${t} snippet sets ${env}" || fail "S7 ${t}" "no ENV ${env}"
@@ -160,7 +160,7 @@ else
 fi
 if [[ -n "$(docker images -q "${TAG}-claude")" ]] && _build_codex "${TAG}-claude" "${TAG}-claude-codex"; then
   # Both recipes' node steps show in the history; node installs once when only the first
-  # (claude's) adds the nodejs package and codex's adds just npm config (well under 1 MB).
+  # (claude's) unpacks node and codex's adds just npm config (well under 1 MB).
   _node_layers=$(docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' "${TAG}-claude-codex" | grep -F 'command -v npm' | cut -f1)
   _n=$(grep -c . <<<"$_node_layers"); _codex_layer=$(head -n1 <<<"$_node_layers")
   [[ "$_n" == 2 && "$_codex_layer" =~ ^[0-9.]+(B|kB)$ ]] \

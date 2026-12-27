@@ -6,12 +6,13 @@
 # Arch-adaptive: cargo install with --locked builds a native binary for the build-host
 # architecture (arm64 on arm64, amd64 on amd64).
 #
-# Pinned tag: v0.4.0 — matches the tag previously used by the Dockerfile rust-builder stage.
+# Pinned to the commit tag v0.4.0 points at: a tag can be moved, a commit cannot. --locked
+# holds every crate to the checksum in that commit's Cargo.lock.
 # Output: /usr/local/bin/dcg → copied into the runtime image by the snippet's `COPY --from=dcg-builder` line.
 
 set -eu
 
-DCG_TAG="v0.4.0"
+DCG_COMMIT="7385931d5fb30a35bc56fddd79cd8a2d5830b01d"
 DCG_REPO="https://github.com/Dicklesworthstone/destructive_command_guard"
 
 # Install system deps for Rust/SSL
@@ -19,10 +20,10 @@ apt-get update
 apt-get install -y --no-install-recommends pkg-config libssl-dev
 rm -rf /var/lib/apt/lists/*
 
-# Build dcg from the pinned tag (arch-adaptive — no --target flag)
+# Build dcg from the pinned commit (arch-adaptive — no --target flag)
 cargo install \
   --git "${DCG_REPO}" \
-  --tag "${DCG_TAG}" \
+  --rev "${DCG_COMMIT}" \
   --locked \
   destructive_command_guard
 

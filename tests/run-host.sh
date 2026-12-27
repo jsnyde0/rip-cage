@@ -1172,6 +1172,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-mise-bun-recipes.sh"   # rip-cage-0xm8.4: no base file names mise or bun; the examples/mise and examples/bun snippets are complete; the 05-mise hook's triggers and its warn-only failures, against a stub mise; host-only
   run_test "${SCRIPT_DIR}/test-beads-dev-tools-recipes.sh"   # rip-cage-0xm8.2 / rip-cage-0xm8.1.2: no base file names bd or Dolt; the beads and dev-tools snippets are complete; the 40-beads hook against a stub bd; rc doctor on a cage with .beads/ and no bd; host-only
   run_test "${SCRIPT_DIR}/test-pin-bump.sh"   # rip-cage-u39o: .github/scripts/bump-pins.py against a copy of the pinned files with stubbed lookups: every copy bumped, herdr hashed per arch, no downgrade; an unknown pin or a failed lookup exits non-zero writing nothing; host-only
+  run_test "${SCRIPT_DIR}/test-image-fetch-pins.sh"   # rip-cage-p4ss.5: every download in cage/Dockerfile, the recipe snippets and dcg's build script is pinned by digest, sha256 or commit, or is an exception ADR-005 D3 names; host-only
   run_test "${SCRIPT_DIR}/test-up-port-loopback.sh"   # rip-cage-p4ss.10: rc up --port N reaches msb as -p 127.0.0.1:N:N, none without --port; fake docker+msb, host-only
 
   # rip-cage-9oyh: rc behavior-preservation golden-master harness (baseline
