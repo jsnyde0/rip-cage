@@ -12,6 +12,8 @@ set -uo pipefail
 #   Q4  a mount rc adds inside a second row follows that row, not the project's
 #   Q5  a .beads inside a row with no quota gets none, though the project has one
 #   Q6  quota beside another option (nosuid,quota=5G) is still found
+#   Q8  a map-form row owns its subtree (no quota), and an odd spelling of a
+#       guest path (//second/./) still matches
 #   Q7  a path that only shares a prefix (/workspace2) is not the project
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,7 +49,9 @@ _run() {
   local _opts="$1" _m _conf="${T}/cage.yaml"; shift
   {
     printf 'image: "rip-cage:latest"\nmounts:\n  - "%s:/workspace%s"\n' "$W" "$_opts"
-    for _m in "$@"; do printf '  - "%s"\n' "$_m"; done
+    for _m in "$@"; do
+      if [[ "$_m" == "{"* ]]; then printf '  - %s\n' "$_m"; else printf '  - "%s"\n' "$_m"; fi
+    done
     printf 'network:\n  policy: none\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
   } > "$_conf"
   OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_conf" PATH="${BIN}:${PATH}" \
@@ -88,6 +92,9 @@ _want "Q7 /workspace2 is not /workspace" "$S/.beads:/workspace2/.beads:quota=7G"
 
 _run ":quota=20G" "$S:/workspace/sub"
 _want "Q5 a row with no quota inside the project keeps none" "$S/.beads:/workspace/sub/.beads" "$W/.beads:/workspace/.beads:quota=20G"
+
+_run ":quota=20G" "{bind: $S, target: /workspace/sub}" "$S://second/./:quota=3G"
+_want "Q8 a map-form row keeps none, an odd spelling matches" "$S/.beads:/workspace/sub/.beads" "$S/.beads:/second/.beads:quota=3G"
 
 _run ":nosuid,quota=5G"
 _want "Q6 quota beside another option" "$W/.git:/workspace/.git:quota=5G"

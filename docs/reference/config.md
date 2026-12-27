@@ -78,12 +78,12 @@ mounts:
 | Where the cage writes | Limit per start | To change it |
 |---|---|---|
 | The project (`/workspace`) | 20 GB in the shipped template | `quota=` on that line |
-| Each `.git` and each `.beads` in the project | the project's number again, for each one (`rc` mounts them separately and passes `quota=` on) | same line |
+| Each `.git`, submodule git folder and `.beads` in the project | the project's number again, for each one (`rc` mounts them separately and passes `quota=` on) | same line |
 | Any other host path, session folders included | 4 GB (msb's default) | add `quota=` to its line |
 | The cage's own disk | 4 GB (msb's default) | no config key; msb has only the `--root-disk` flag, which `rc` does not pass |
 | **A named volume** (`rc-state-…`, `rc-history-…`) | **none** | msb refuses `quota` on a config's volume line |
 
-So on the shipped template, a project with one repository and one `.beads` can grow by at most 60 GB per start, and **a named volume can still fill the host disk**. A config written before the `quota=` line existed keeps msb's 4 GB on the project. A quota adds about a second to the start of a repo with 11,000 files, because msb counts them first.
+So on the shipped template, a project with one repository, no submodules and one `.beads` can grow by at most 60 GB per start, and **a named volume can still fill the host disk**. A config written before the `quota=` line existed keeps msb's 4 GB on the project. A quota adds about a second to the start of a repo with 11,000 files, because msb counts them first.
 
 **A file the host replaces can look missing in the cage for up to 5 seconds.** Many host programs save by writing a new file and renaming it over the old one: `git checkout`, most formatters, editors with safe-save. In a **directory** mount, `/workspace` included, a cage that looked that file up less than 5 seconds earlier gets "No such file or directory" until 5 seconds after its lookup, then sees the new content. Deleting and recreating a file does the same. Writing the file in place does not, nor does a file the cage had not looked up, nor a single-file mount. Measured on Linux with msb 0.8.5; macOS and other msb versions were not measured. The cause appears to be msb's cache of file names, and msb has no option to shorten it yet ([microsandbox#1551](https://github.com/superradcompany/microsandbox/issues/1551) asks for one). If a watcher or test run in the cage trips on it, retry for 5 seconds before treating the file as gone, or edit from inside the cage.
 

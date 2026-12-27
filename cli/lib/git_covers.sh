@@ -79,6 +79,25 @@ _git_classify_repos() {
     esac
   done <<< "${_mounts}"
 
+  # (b2) the same for .beads (rip-cage-p4ss.14): a source that IS one is covered
+  # by _git_exec_covers; one that lies inside, or spells it `.beads/.`, is not.
+  local _phys
+  while IFS=$'\t' read -r _host _guest _mode; do
+    [[ -n "${_host}" && "${_mode}" != "ro" ]] || continue
+    while [[ "${_host}" == */ && "${_host}" != "/" ]]; do _host="${_host%/}"; done
+    if [[ -d "${_host}" ]]; then
+      _phys="$(cd -P "${_host}" 2>/dev/null && pwd -P)" || _phys="${_host}"
+    else
+      _phys="$(cd -P "$(dirname "${_host}")" 2>/dev/null && pwd -P)/${_host##*/}"
+    fi
+    [[ "${_phys##*/}" == .beads && "${_host##*/}" == .beads ]] && _phys="${_phys%/.beads}"
+    case "$(printf '%s' "${_phys}" | tr '[:upper:]' '[:lower:]')/" in
+      */.beads/*)
+        echo "Error: the cage config ${_conf} mounts ${_host} read-write at ${_guest}, and that source lies inside a .beads directory. A guest could write a hook or a redirection through it, which the host's bd runs. Refusing to launch before any msb call (ADR-002 D11). Fix: mount it read-only, mount the .beads directory itself, or drop the line." >&2
+        return 1 ;;
+    esac
+  done <<< "${_mounts}"
+
   # Every config mount target, whatever its kind, owns its subtree.
   local _all_targets
   _all_targets="$(_protected_paths_conf_targets "${_conf}")" || return 1
@@ -98,7 +117,7 @@ _git_classify_repos() {
   _c="$(_protected_paths_enforce "${_conf}" "${_mounts}" --tmpfs-only 2>/dev/null)" || return 0
   _tmpfs="$(printf '%s\n' "${_c}" | awk '$0 == "--tmpfs" { getline; print }')"
 
-  local _entry _rel _rdir _p _phys _deeper
+  local _entry _rel _rdir _p _deeper
   while IFS=$'\t' read -r _host _guest _mode; do
     [[ -z "${_host}" || "${_mode}" == "ro" ]] && continue
     while [[ "${_host}" == */ && "${_host}" != "/" ]]; do _host="${_host%/}"; done
@@ -281,10 +300,14 @@ _git_exec_covers() {
         _git_at_or_under "${_g}" "${_hide_g}" && continue
         _git_at_or_under "${_g}" "${_skip_g}" && continue
         _git_at_or_under "${_g}" "${_beads_ro}" && continue
+        if [[ "${_entry}${_g}" == *:* ]]; then
+          echo "Error: ${_entry} has ':' in its path. The host's bd runs hooks from a .beads directory, and rc cannot make this one read-only: msb rejects ':' in a mount path and has no escape for it. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: rename the folder, or mount the folder it is in read-only." >&2
+          return 1
+        fi
         _kind=ro
         if [[ -L "${_entry}" ]]; then
           _kind=link
-        elif _beads_has_db "${_entry}" || [[ "${_rel}" == .beads && ! -f "${_host}/.git" ]]; then
+        elif _beads_has_db "${_entry}" || { [[ "${_rel}" == .beads ]] && ! _git_is_linked_worktree "${_host}"; }; then
           _kind=full
         else
           _beads_ro+="${_g}"$'\n'
@@ -354,11 +377,23 @@ _git_exec_covers() {
   return 0
 }
 
+# _git_is_linked_worktree DIR -- DIR/.git is a pointer file to a gitdir that
+# names a common dir. A submodule's or a --separate-git-dir pointer does not.
+# A pointer that does not resolve counts as linked, the read-only side.
+_git_is_linked_worktree() {
+  local _gd
+  [[ -f "$1/.git" ]] || return 1
+  _gd="$(sed -n 's/^gitdir: //p' "$1/.git" 2>/dev/null | head -1)"
+  [[ "${_gd}" == /* ]] || _gd="$1/${_gd}"
+  [[ ! -d "${_gd}" || -f "${_gd}/commondir" ]]
+}
+
 # _beads_has_db DIR -- true when DIR holds a bd database (bd's own test,
-# hasBeadsDatabase, plus the proxied-server directory).
+# hasBeadsDatabase, plus the proxied-server directory), or is in use by a
+# running Dolt server.
 _beads_has_db() {
   local _f
-  [[ -d "$1/embeddeddolt" || -d "$1/dolt" || -d "$1/proxieddb" ]] && return 0
+  [[ -d "$1/embeddeddolt" || -d "$1/dolt" || -d "$1/proxieddb" || -f "$1/dolt-server.port" ]] && return 0
   for _f in "$1"/*.db; do [[ -f "${_f}" ]] && return 0; done
   return 1
 }
@@ -389,25 +424,17 @@ _beads_has_db() {
 # there, so a guest can still reach a command through those two verbs.
 # --------------------------------------------------------------------------
 _beads_exec_covers() {
-  local _h="$1" _g="$2" _n _p _odd="" _created="" _would="" _missing=""
+  local _h="$1" _g="$2" _n _p _odd="" _would="" _missing=""
   for _n in hooks redirect .env config.yaml config.local.yaml; do
     _git_set_has "${_g}/${_n}" "${3:-}" && continue
     _p="${_h}/${_n}"
     if [[ ! -e "${_p}" && ! -L "${_p}" ]]; then
-      if [[ "${DRY_RUN:-}" == "true" ]]; then
-        if [[ ! -w "${_h}" ]]; then _missing+=" ${_p}"; continue; fi
-        _would+=" ${_p}"
-        printf '%s\n' -v "${_p}:${_g}/${_n}:ro"
-        continue
-      fi
-      # Exclusive create either way: mkdir and noclobber both refuse a name
-      # that appears in between.
-      if [[ "${_n}" == hooks ]]; then
-        mkdir "${_p}" 2>/dev/null || { _missing+=" ${_p}"; continue; }
-      else
-        ( set -C; : > "${_p}" ) 2>/dev/null || { _missing+=" ${_p}"; continue; }
-      fi
-      _created+=" ${_p}"
+      # Named here, made by _beads_create_missing once nothing can refuse the
+      # launch any more: a preview or a refused launch leaves no file behind.
+      if [[ ! -w "${_h}" ]]; then _missing+=" ${_p}"; continue; fi
+      _would+=" ${_p}"
+      printf '%s\n' -v "${_p}:${_g}/${_n}:ro"
+      continue
     fi
     if [[ -L "${_p}" ]] || { [[ "${_n}" == hooks ]] && [[ ! -d "${_p}" ]]; } || { [[ "${_n}" != hooks ]] && [[ ! -f "${_p}" ]]; }; then
       _odd+=" ${_p}"
@@ -423,8 +450,76 @@ _beads_exec_covers() {
     echo "Error: rc could not create these empty:${_missing}. A guest could create one and make the host's bd run its script, and rc can only make a path that exists read-only. Create them on the host (hooks is a directory, the rest are empty files) and rerun. Refusing to launch rather than leaving them open (ADR-002 D11, fail closed)." >&2
     return 1
   fi
-  [[ -n "${_would}" ]] && echo "Would create${_would} empty: the host's bd takes hooks and redirections from them (--dry-run writes nothing; the real launch creates them and mounts them read-only)." >&2
-  [[ -n "${_created}" ]] && echo "Note: rc created these empty (bd reads an empty one as absent) and mounts them read-only, so a cage cannot make the host's bd run a script:${_created}" >&2
+  [[ -n "${_would}" && "${DRY_RUN:-}" == "true" ]] && echo "Would create${_would} empty: the host's bd takes hooks and redirections from them (--dry-run writes nothing; the real launch creates them and mounts them read-only)." >&2
+  return 0
+}
+
+# _beads_create_missing ARGV... -- make, empty, the files the read-only .beads
+# lines of the final `msb create` argv name and the host lacks. Called right
+# before that create, after every check that can refuse it. Exclusive create:
+# mkdir and noclobber both refuse a name that appears in between. A .beads that
+# became a symlink since the scan refuses: the files would land elsewhere.
+_beads_create_missing() {
+  local _t _prev="" _p _created=""
+  for _t in "$@"; do
+    if [[ "${_prev}" == "-v" && "${_t}" == *:ro ]]; then
+      _p="${_t%%:*}"
+      case "${_p}" in
+        */.beads/hooks|*/.beads/redirect|*/.beads/.env|*/.beads/config.yaml|*/.beads/config.local.yaml)
+          if [[ -L "${_p%/*}" || -L "${_p}" ]]; then
+            echo "Error: ${_p} or its .beads directory became a symlink while rc was starting. Refusing to launch (ADR-002 D11, fail closed). Check what is there, then rerun." >&2
+            return 1
+          fi
+          if [[ ! -e "${_p}" ]]; then
+            if [[ "${_p##*/}" == hooks ]]; then mkdir "${_p}" 2>/dev/null; else ( set -C; : > "${_p}" ) 2>/dev/null; fi || {
+              echo "Error: rc could not create ${_p} empty, and it can only make a path that exists read-only. Create it on the host (hooks is a directory, the rest are empty files) and rerun. Refusing to launch (ADR-002 D11, fail closed)." >&2
+              return 1
+            }
+            _created+=" ${_p}"
+          fi ;;
+      esac
+    fi
+    _prev="${_t}"
+  done
+  [[ -n "${_created}" ]] && echo "Note: rc created these empty (bd reads an empty one as absent) to mount them read-only, so a cage cannot make the host's bd run a script:${_created}" >&2
+  return 0
+}
+
+# _beads_stray_store BEADS_DIR RW_ROOTS -- bd also takes hooks from the folder
+# that BEADS_DIR's redirect, .env (BEADS_DIR=) or config (db:, whose parent it
+# is) names. One called .beads is found and covered by the scan. Print
+# "FILE<TAB>TARGET" for the first other one inside a RW_ROOTS line or inside
+# BEADS_DIR; a target no cage can write is no concern. Only a path is printed,
+# never another line of .env.
+_beads_stray_store() {
+  local _b="$1" _roots="$2" _f _v _base _r _t
+  while IFS=$'\t' read -r _f _v; do
+    [[ -n "${_v}" ]] || continue
+    for _base in "${_b%/*}" "${_b}"; do
+      [[ "${_v}" == /* ]] && _r="${_v}" || _r="${_base}/${_v}"
+      _r="$(_protected_paths_walk_path "${_r}" 2>/dev/null)" || true
+      [[ -n "${_r}" ]] || continue
+      while [[ "${_r}" == */ && "${_r}" != / ]]; do _r="${_r%/}"; done
+      [[ "${_f}" == config* ]] && _r="${_r%/*}"
+      [[ "${_r##*/}" == .beads ]] && continue
+      # A relative value has two readings; count the .beads one only if there.
+      [[ "${_v}" == /* || "${_base}" != "${_b}" || -e "${_r}" ]] || continue
+      while IFS= read -r _t; do
+        [[ -n "${_t}" ]] || continue
+        if [[ "${_r}" == "${_t}" || "${_r}" == "${_t%/}/"* ]]; then
+          printf '%s\t%s\n' "${_f}" "${_r}"
+          return 0
+        fi
+      done <<< "${_roots}"$'\n'"$(cd -P "${_b}" 2>/dev/null && pwd -P)"
+    done
+  done < <(
+    [[ -f "${_b}/redirect" ]] && awk '{ sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") } $0 != "" && !/^#/ { print "redirect\t" $0; exit }' "${_b}/redirect" 2>/dev/null
+    [[ -f "${_b}/.env" ]] && awk -v q="[\"']" '/^[ \t]*(export[ \t]+)?BEADS_DIR[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t\r]+$/, ""); gsub(q, ""); print ".env\t" $0 }' "${_b}/.env" 2>/dev/null
+    for _f in config.yaml config.local.yaml; do
+      [[ -s "${_b}/${_f}" ]] && _v="$(yq -r '.db // ""' "${_b}/${_f}" 2>/dev/null | head -1)" && printf '%s\t%s\n' "${_f}" "${_v}"
+    done
+    true
+  )
   return 0
 }
 

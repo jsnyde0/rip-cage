@@ -153,6 +153,7 @@ for _case in \
   'fd00::/8:tcp:443|an address' \
   'example.org:tcp:80|not tcp:443' \
   'example.org|not tcp:443' \
+  'HOST.microsandbox.internal:tcp:443|reaches services on this host' \
   'example.org:udp:443|not tcp:443' \
   '*.example.org:tcp:443|every name under this suffix' \
   'private:tcp:443|a whole group' \

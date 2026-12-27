@@ -275,7 +275,8 @@ network:
     # also accept writes (a gist, an issue, a push, a published package) from
     # whoever holds a token, so text injected into the agent that brings its own
     # token can send your code out through them. They stay because an unattended
-    # agent needs them. To narrow by path, see examples/mitmproxy/.
+    # agent needs them. msb cannot narrow by path; that takes a path-aware proxy
+    # you run yourself. rip-cage ships no recipe for one (examples/README.md).
     - "github.com:tcp:443"
     - "api.github.com:tcp:443"
     - "objects.githubusercontent.com:tcp:443"

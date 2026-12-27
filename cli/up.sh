@@ -1334,14 +1334,14 @@ _up_warn_weak_allow_rules() {
   local _conf="$1" _rule _target _rest _why _out="" _strict _nsecrets
   while IFS= read -r _rule; do
     [[ -z "$_rule" ]] && continue
-    _why=""; _target="$_rule"; _rest=""
+    _why=""; _target=$(printf '%s' "$_rule" | tr '[:upper:]' '[:lower:]'); _rest=""
     # Split off ":<proto>[:<ports>]". An IPv6 target holds colons of its own.
-    if [[ "$_rule" =~ ^(.*[^:]):(tcp|udp|icmp|icmpv4|icmpv6|any)(:([0-9,-]+))?$ ]]; then
+    if [[ "$_target" =~ ^(.*[^:]):(tcp|udp|icmp|icmpv4|icmpv6|any)(:([0-9,-]+))?$ ]]; then
       _target="${BASH_REMATCH[1]}"; _rest="${BASH_REMATCH[2]}:${BASH_REMATCH[4]}"
     fi
     if [[ "$_target" == "*."* || "$_target" == .* || "$_target" == suffix=* ]]; then
       _why="every name under this suffix, and a DNS lookup of one can carry data out"
-    elif [[ "$_target" == */* || "$_target" == *:* || "$_target" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+    elif [[ "$_target" == */* || "$_target" == *:*:* || "$_target" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
       _why="an address, so no DNS or request-host check applies"
     elif [[ "$_target" == "host.microsandbox.internal" ]]; then
       _why="reaches services on this host"
@@ -2316,9 +2316,16 @@ _up_prepare_conf_secret_env() {
 # cannot move .beads away and put its own in place.
 # --------------------------------------------------------------------------
 _up_beads_argv() {
-  local _phase="$1" _e _kind _h _g; shift
+  local _phase="$1" _e _kind _h _g _stray; shift
   for _e in "$@"; do
     IFS=$'\t' read -r _kind _h _g <<< "${_e}"
+    if [[ "${_phase}" == dirs && "${_kind}" != link ]]; then
+      _stray="$(_beads_stray_store "${_h}" "${_UP_BEADS_RW:-}")"
+      if [[ -n "${_stray}" ]]; then
+        echo "Error: ${_h}/${_stray%%$'\t'*} sends the host's bd to ${_stray#*$'\t'}, a folder the cage can write and that is not named .beads, so rc does not cover it. A guest could put a hook there, which the host's bd runs. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: rename that folder to .beads and point to the new name, or move it out of every read-write mount." >&2
+        return 1
+      fi
+    fi
     case "${_phase}:${_kind}" in
       *:link)
         echo "Error: ${_h} is a symlink inside a read-write mount. A guest could replace it with its own directory, whose hooks the host's bd would run, and rc cannot cover a symlink. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: make it a real directory holding a redirect file that names the target (bd follows it), or mount that folder read-only." >&2
@@ -2340,9 +2347,13 @@ _up_beads_argv() {
 # config mount its guest path lies in. Rows without quota= change nothing.
 _up_pass_on_quotas() {
   local _rows _i _spec _g _t _q _best _bestq
-  _rows=$(yq -o=json '.mounts // []' "$1" 2>/dev/null | jq -r '
-    .[]? | select(type == "string") | split(":") | select(length > 1)
-    | [ (.[1] | sub("/+$"; "")), ((.[2] // "") | split(",") | map(select(startswith("quota="))) | first // "-") ] | @tsv' 2>/dev/null) || return 0
+  _rows=$(yq -o=json '.mounts // []' "$1" 2>/dev/null | jq -r "${_PP_JQ_CANON}"'
+    .[]?
+    | if type == "string" then split(":") | select(length > 1)
+        | [ (.[1] | canon), ((.[2] // "") | split(",") | map(select(startswith("quota="))) | first // "-") ]
+      elif type == "object" then [ ((.target // "") | canon), "-" ]
+      else empty end
+    | select(.[0] != "") | @tsv' 2>/dev/null) || return 0
   [[ "$_rows" == *quota=* ]] || return 0
   for ((_i = 0; _i < ${#_UP_MSB_ARGV[@]} - 1; _i++)); do
     [[ "${_UP_MSB_ARGV[_i]}" == "-v" ]] || continue
@@ -2395,7 +2406,8 @@ _up_build_msb_create_argv() {
   # itself mounts at /workspace/.beads (a redirect target, or a worktree's main
   # .beads), which takes the place of the config mount's own. The directory
   # mounts go before the covers, the read-only files after them.
-  local _bd_e _bd_own="" _bd_out _bd_i _bd_dirs=() _gm_n=${#_UP_MSB_ARGV[@]}
+  local _bd_e _bd_own="" _bd_out _bd_i _bd_dirs=() _gm_n=${#_UP_MSB_ARGV[@]} _bd_hidden=false _bd_nc=0
+  [[ -n "${_UP_PROTECTED_COVERS[*]:-}" ]] && _bd_nc=${#_UP_PROTECTED_COVERS[@]}
   for ((_bd_i = 0; _bd_i < ${#_UP_MSB_ARGV[@]} - 1; _bd_i++)); do
     [[ "${_UP_MSB_ARGV[_bd_i]}" == "-v" && "${_UP_MSB_ARGV[_bd_i+1]}" == *:/workspace/.beads ]] || continue
     _bd_own="${_UP_MSB_ARGV[_bd_i+1]%:/workspace/.beads}"
@@ -2403,6 +2415,13 @@ _up_build_msb_create_argv() {
   done
   for _bd_e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
     [[ -n "$_bd_own" && "${_bd_e##*$'\t'}/" == /workspace/.beads/* ]] && continue
+    # Under a protected directory's tmpfs the guest sees nothing, and a mount
+    # into that tmpfs aborts the boot.
+    _bd_hidden=false
+    for ((_bd_i = 0; _bd_i < _bd_nc - 1; _bd_i++)); do
+      [[ "${_UP_PROTECTED_COVERS[_bd_i]}" == "--tmpfs" && "${_bd_e##*$'\t'}/" == "${_UP_PROTECTED_COVERS[_bd_i+1]%/}/"* ]] && _bd_hidden=true
+    done
+    [[ "$_bd_hidden" == true ]] && continue
     _bd_dirs+=("$_bd_e")
   done
   if ! _bd_out=$(_up_beads_argv dirs ${_bd_dirs[@]+"${_bd_dirs[@]}"}); then
@@ -2685,6 +2704,11 @@ _up_start_container() {
   # The device ceiling, on the same final argv (ADR-002 D11), before msb create.
   if ! _up_device_ceiling_check; then
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_UP_DEVICE_CEILING_MSG" "DEVICE_CEILING_EXCEEDED"
+    return 1
+  fi
+
+  if ! _beads_create_missing "${_UP_MSB_ARGV[@]}"; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Beads cover refused the launch of $_name (see stderr)" "BEADS_COVER_REFUSED"
     return 1
   fi
 
@@ -3763,6 +3787,9 @@ _up_preflight_config() {
   # A "--rc-beads ENTRY" pair is a .beads directory (rip-cage-p4ss.14), held for
   # _up_build_msb_create_argv: it never reaches the msb argv as is.
   _UP_BEADS_DIRS=()
+  _UP_BEADS_RW=$(while IFS=$'\t' read -r _cover_line _ _cover_mode; do
+    [[ -n "$_cover_line" && "$_cover_mode" != ro ]] && (cd -P "$_cover_line" 2>/dev/null && pwd -P)
+  done <<< "$_up_mount_rows"; true)
   if [[ -n "$_git_covers_out" ]]; then
     local _cover_beads_next=false
     while IFS= read -r _cover_line; do

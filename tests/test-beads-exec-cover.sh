@@ -20,7 +20,19 @@ set -uo pipefail
 #   E9  an empty redirect file is no redirect
 #   E10 a config line mounting a .beads directly: covers, no pin
 #   E11 refused: hooks as a symlink, .beads as a symlink (JSON code too)
-#   E12 the real path creates the missing ones empty, once, and keeps content
+#   E12 the real path creates the missing ones empty, once, and keeps content;
+#       building the argv alone creates nothing
+#   E13 refused: a redirect, a db: key or a BEADS_DIR naming a folder in a rw
+#       mount that is not called .beads; the same outside every mount is fine
+#   E14 refused: a rw config line whose source lies inside a .beads, or spells
+#       it .beads/. ; read-only is fine
+#   E15 a .beads that became a symlink after the scan: nothing is created
+#   E16 a launch the device ceiling refuses leaves no new file (fake msb, a
+#       real rc up); the same launch below the ceiling does create them
+#   E17 a .beads under a protected folder (.aws, a tmpfs) gets no mount
+#   E18 a ':' in the path of a .beads refuses
+#   E19 a root .beads without a database: ro in a linked worktree, writable in
+#       a --separate-git-dir repo (its .git is a file too)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -176,11 +188,15 @@ _real() {
     unset DRY_RUN
     # shellcheck source=/dev/null
     source "${REPO_ROOT}/cli/lib/protected_paths.sh"
-    _beads_exec_covers "$W/.beads" /g
+    _l=$(_beads_exec_covers "$W/.beads" /g) || exit 1
+    [[ -e "$W/.beads/redirect" || -n "${2:-}" ]] || : > "${T}/e12.untouched"
+    _a=(); while IFS= read -r _x; do _a+=("$_x"); done <<< "$_l"
+    _beads_create_missing "${_a[@]}" || exit 1
+    printf '%s\n' "$_l"
   )
 }
 _o=$(_real 2>"${T}/e12.err"); _r=$?
-if [[ $_r -eq 0 && -d "$W/.beads/hooks" && -f "$W/.beads/redirect" && ! -s "$W/.beads/redirect" \
+if [[ $_r -eq 0 && -e "${T}/e12.untouched" && -d "$W/.beads/hooks" && -f "$W/.beads/redirect" && ! -s "$W/.beads/redirect" \
       && -f "$W/.beads/.env" && -f "$W/.beads/config.local.yaml" \
       && "$(cat "$W/.beads/config.yaml")" == 'issue-prefix: x' \
       && "$(grep -c ':ro$' <<<"$_o")" -eq 5 && "$(grep -c 'created these empty' "${T}/e12.err")" -eq 1 ]]; then
@@ -190,6 +206,106 @@ else
 fi
 _real >/dev/null 2>"${T}/e12b.err"
 if [[ ! -s "${T}/e12b.err" ]]; then pass "E12 a second launch creates nothing"; else fail "E12 second launch: $(cat "${T}/e12b.err")"; fi
+
+_refused() {  # <label> <text the Error line holds>
+  if [[ $RCODE -ne 0 ]] && grep '^Error: ' <<<"$OUT" | grep -qF -- "$2"; then pass "$1"; else fail "$1 (rc ${RCODE}): $(_tail)"; fi
+}
+_fine() { if [[ $RCODE -eq 0 && "$ARGV" == *create* ]]; then pass "$1"; else fail "$1 (rc ${RCODE}): $(_tail)"; fi; }
+
+W="${T}/ws13"; _beads "$W"; mkdir -p "$W/data/store" "${T}/away"
+printf '%s\n' "$W/data/store" > "$W/.beads/redirect"; _run "$W"
+_refused "E13 an absolute redirect into the project refuses" "sends the host's bd to $W/data/store"
+printf '%s\n' "${T}/away" > "$W/.beads/redirect"; _run "$W"
+_fine "E13 an absolute redirect outside every mount is fine"
+rm "$W/.beads/redirect"; _beads "$W/pkg"; echo ../data/store > "$W/pkg/.beads/redirect"; _run "$W"
+_refused "E13 a nested relative redirect refuses" "sends the host's bd to $W/data/store"
+rm "$W/pkg/.beads/redirect"
+for _f in config.yaml config.local.yaml; do
+  echo "db: $W/data/embeddeddolt" > "$W/.beads/$_f"; _run "$W"
+  _refused "E13 db: in ${_f} refuses" "sends the host's bd to $W/data"
+  echo "db: $W/.beads/embeddeddolt" > "$W/.beads/$_f"; _run "$W"
+  _fine "E13 db: in ${_f} naming the .beads itself is fine"
+  rm "$W/.beads/$_f"
+done
+printf 'SECRET=hunter2\nexport BEADS_DIR="%s"\n' "$W/data/store" > "$W/.beads/.env"; _run "$W"
+_refused "E13 BEADS_DIR in .env refuses" "sends the host's bd to $W/data/store"
+if grep -q hunter2 <<<"$OUT"; then fail "E13 another line of .env was printed"; else pass "E13 no other line of .env is printed"; fi
+
+W="${T}/ws14"; _beads "$W"; mkdir "$W/.beads/hooks"
+_run "$W" "$W/.beads/hooks:/hk"
+_refused "E14 a rw line on .beads/hooks refuses" "mounts $W/.beads/hooks read-write"
+_run "$W" "$W/.beads/.:/data"
+_refused "E14 the .beads/. spelling refuses" "lies inside a .beads directory"
+_run "$W" "$W/.beads/hooks:/hk:ro"
+_fine "E14 the same line read-only is fine"
+
+W="${T}/ws15"; mkdir -p "$W" "${T}/landing"; ln -s "${T}/landing" "$W/.beads"
+if ( source "${REPO_ROOT}/cli/lib/protected_paths.sh"; _beads_create_missing -v "$W/.beads/hooks:/workspace/.beads/hooks:ro" ) 2>/dev/null; then
+  fail "E15 a .beads swapped for a symlink was followed"
+elif [[ -n "$(ls -A "${T}/landing")" ]]; then
+  fail "E15 files landed behind the symlink"
+else
+  pass "E15 a .beads swapped for a symlink refuses and creates nothing"
+fi
+
+# _real_up WS: rc up for real against the fake msb. It fails later (no cage
+# ever runs); only what is on the host afterwards counts.
+_real_up() {
+  _run "$1"
+  OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="${T}/cage.yaml" PATH="${BIN}:${PATH}" \
+        timeout 60 bash "$RC" up "$1" 2>&1 </dev/null); RCODE=$?
+}
+cat > "${BIN}/msb" <<'FAKE'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --version) echo "msb 0.8.5" ;;
+  context) echo '{"kind":"local","source":"default"}' ;;
+  inspect) echo "error: sandbox not found" >&2; exit 1 ;;
+  create) echo "created" >> "$(dirname "$0")/create.log"; exit 1 ;;
+esac
+exit 0
+FAKE
+W="${T}/ws16"; mkdir -p "$W"; for _i in $(seq 1 25); do _beads "$W/p${_i}"; mkdir "$W/p${_i}/.beads/embeddeddolt"; done
+if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
+  _real_up "$W"
+  if [[ $RCODE -ne 0 ]] && grep -q 'past the ceiling' <<<"$OUT" && [[ -z "$(find "$W" -name redirect)" ]]; then
+    pass "E16 a launch past the device ceiling leaves no new file"
+  else
+    fail "E16 past the ceiling (rc ${RCODE}, $(find "$W" -name redirect | wc -l) redirect files): $(_tail)"
+  fi
+else
+  echo "SKIP: E16 past the ceiling (the ceiling is measured on Linux x86_64 only)"
+fi
+W="${T}/ws16b"; _beads "$W"
+_real_up "$W"
+if [[ -f "${BIN}/create.log" && -f "$W/.beads/redirect" && -d "$W/.beads/hooks" ]] && grep -q 'rc created these empty' <<<"$OUT"; then
+  pass "E16 a launch that reaches msb create has made them"
+else
+  fail "E16 below the ceiling (rc ${RCODE}): $(_tail)"
+fi
+
+W="${T}/ws17"; mkdir -p "$W"; _beads "$W/.aws"; mkdir "$W/.aws/.beads/embeddeddolt"
+_run "$W"
+if [[ $RCODE -eq 0 && "$ARGV" == *"--tmpfs /workspace/.aws "* && "$ARGV" != */workspace/.aws/.beads* ]]; then
+  pass "E17 a .beads under a protected folder's tmpfs gets no mount"
+else
+  fail "E17 (rc ${RCODE}): $(_tail)"
+fi
+
+W="${T}/ws18"; mkdir -p "$W"; _beads "$W/x:y"
+_run "$W"
+_refused "E18 a ':' in the path refuses" "$W/x:y/.beads has ':' in its path"
+
+W="${T}/ws19"; mkdir -p "$W"; git init -q --separate-git-dir "${T}/ws19.git" "$W"; _beads "$W"
+_run "$W"
+if _has "$W/.beads:/workspace/.beads" && ! _has "$W/.beads:/workspace/.beads:ro"; then pass "E19 --separate-git-dir: writable"; else fail "E19 --separate-git-dir (rc ${RCODE}): $(_tail)"; fi
+if ( source "${REPO_ROOT}/cli/lib/protected_paths.sh"
+     git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i && git -C "$W" worktree add -q "${T}/ws19wt" 2>/dev/null
+     _git_is_linked_worktree "${T}/ws19wt" && ! _git_is_linked_worktree "$W" ); then
+  pass "E19 a linked worktree is told apart"
+else
+  fail "E19 linked worktree not told apart"
+fi
 
 echo
 if [[ $FAILURES -gt 0 ]]; then echo "FAILED: $FAILURES check(s)"; exit 1; fi

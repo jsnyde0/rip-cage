@@ -71,8 +71,9 @@ None of this needs a credential of yours. Injected text that carries its own
 token can send your code out this way. The hosts stay because an unattended
 agent needs them. A recipe that also binds a GitHub token
 ([`examples/workbench/`](../../../../examples/workbench/)) widens it: the agent
-can then write as you. To allow only some paths or methods on a host, compose a
-proxy: [`examples/mitmproxy/`](../../../../examples/mitmproxy/).
+can then write as you. msb cannot allow only some paths or methods on a
+host. That takes a path-aware proxy the operator runs; rip-cage ships no recipe
+for one ([why](../../../../examples/README.md#mediator-recipes--dropped)).
 
 DNS is not a way out: msb answers a lookup for an unlisted name itself and never
 forwards it (measured on msb 0.8.5). A `*.suffix` rule reopens that for every
