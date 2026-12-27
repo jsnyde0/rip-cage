@@ -153,12 +153,15 @@ OPAQUE_SITES = {
     'lib/git_covers.sh: printf \'%s\\n\' -v "${_h}/hooks:${_g}/hooks:ro"': (1, 'row `-v [=/]*/.git/hooks:ro`; A5'),
     'lib/git_covers.sh: printf \'%s\\n\' -v "${_h}/info:${_g}/info:ro"': (1, 'row `-v [=/]*/.git/info:ro`; A5'),
     'lib/git_covers.sh: printf \'%s\\n\' -v "${_w}/commondir:${_g}/worktrees/${_n}/commondir:ro"': (1, 'row `-v [=/]*/.git/worktrees/*/commondir:ro`; A5'),
+    'lib/git_covers.sh: printf \'%s\\n\' -v "${_p}:${_g}/${_n}:ro"': (2, 'the five `-v /*/.beads/...:ro` rows (the --dry-run preview and the real launch)'),
+    'up.sh: printf \'%s\\n\' -v "${_h}:${_g}" ;;': (1, 'a .beads pinned over itself: rows `-v /workspace/.beads` and `-v /*/*/.beads`'),
+    'up.sh: printf \'%s\\n\' -v "${_h}:${_g}:ro" ;;': (1, 'row `-v /*/.beads:ro`'),
     'lib/msb_flags.sh: printf \'%s\\n\' "-e" "${b_target}="\'$\'"MSB_${b_synth}"': (1, '_msb_flags_generate, which rc up does not call'),
     'lib/msb_flags.sh: echo "--secret"': (1, '_msb_flags_generate, which rc up does not call'),
     'lib/protected_paths.sh: _covers+=(--mount-file "${_breadcrumb}:${_guest_target}:ro")': (1, 'row `--mount-file /*/{protected}:ro`; live in the full scenario'),
     'lib/protected_paths.sh: _covers+=(--tmpfs "${_guest_target}")': (1, 'row `--tmpfs /*/{protected}`; live in the full scenario'),
     'up.sh: _UP_MSB_ARGV+=("$_gm_spec")': (1, 'output of _protected_paths_enforce, whose sites are above'),
-    'up.sh: _UP_MSB_ARGV+=("$_line")': (1, '_UP_RUN_ARGS after translation; its sites are read here'),
+    'up.sh: _UP_MSB_ARGV+=("$_line")': (3, '_UP_RUN_ARGS after translation, and the two phases of _up_beads_argv; their sites are read here'),
     'up.sh: _UP_MSB_ARGV+=("${_UP_PROTECTED_COVERS[@]}")': (1, 'the covers array; its sites are read here'),
     'up.sh: _UP_PROTECTED_COVERS+=("$_cover_line")': (2, 'output of _protected_paths_enforce and _git_exec_covers, whose sites are above'),
     'up.sh: _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")': (1, 'the same array with entries dropped'),
@@ -539,8 +542,9 @@ def check_sources(matcher, rows, args):
         seen.update(hits)
         src, guest = spec.split(":")[:2]
         # A git cover pins the host path over itself; an empty placeholder is
-        # right only for a hidden repo or a protected file, never a .git piece.
-        if any(p in (".git", ".git-main") for p in guest.split("/")):
+        # right only for a hidden repo or a protected file, never a .git or .beads piece.
+        parts = guest.split("/")
+        if ".git" in parts or ".git-main" in parts or (flag == "-v" and ".beads" in parts):
             near = max((r for r in roots if under(guest, r[1])), key=lambda r: len(r[1]), default=None)
             want = [near[0] + guest[len(near[1]):]] if near else []
         else:

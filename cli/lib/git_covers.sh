@@ -197,6 +197,19 @@ _git_classify_repos() {
 #
 # Prints msb argv tokens, one per line, for _UP_PROTECTED_COVERS.
 #
+# The same walk finds every .beads directory (rip-cage-p4ss.14): the host's bd
+# runs scripts a guest can write there. Each is one `--rc-beads` line followed
+# by KIND<TAB>HOST<TAB>GUEST, never an msb token: the caller keeps them in
+# _UP_BEADS_DIRS and _up_beads_argv turns them into mounts once the .beads mounts
+# rc itself adds are known. KIND is
+#   mount  the config line mounts the .beads itself: covers, no pin
+#   full   pin plus covers (_beads_exec_covers): it holds a database, or it
+#          sits at the mount root of a tree that is no linked worktree, where
+#          an agent may still create one
+#   ro     the whole directory read-only: no database, so no bd state to write,
+#          and an empty redirect file there would break the host's bd (it reads
+#          one as "this worktree has its own .beads")
+#
 # COSTS, accepted by the human ruling: in-cage git cannot write repo config, so
 # `git push -u`, `--set-upstream-to` and `--track` push or branch but record
 # no upstream (git prints "could not write config file", exits 0), `git remote
@@ -234,7 +247,7 @@ _git_exec_covers() {
     [[ -n "${_guest}" ]] && _all_targets+="${_guest%/}"$'\n'
   done <<< "${_tlist}"
 
-  local _entry _rel _g _sub _gitfiles _root _p _pg _queue _shadow _t
+  local _entry _rel _g _sub _gitfiles _root _p _pg _queue _shadow _t _beads_ro _kind
   while IFS=$'\t' read -r _host _guest _mode; do
     [[ -z "${_host}" ]] && continue
     [[ "${_mode}" == "ro" ]] && continue
@@ -249,8 +262,13 @@ _git_exec_covers() {
 
     _gitfiles=""
     _queue=""
+    _beads_ro=""
     while IFS= read -r _entry; do
       [[ -z "${_entry}" ]] && continue
+      if [[ "${_entry}" == "${_host}" && "${_entry##*/}" == .beads ]]; then
+        printf '%s\n' --rc-beads "mount"$'\t'"${_entry}"$'\t'"${_guest%/}"
+        continue
+      fi
       _rel="${_entry#"${_host}/"}"
       if [[ "${_rel}" == "${_entry}" ]]; then
         echo "Error: the cage config ${_conf} mounts ${_host}, and rc found the git dir ${_entry} but could not place it under that mount to cover its config. Refusing to launch rather than leaving it writable (ADR-002 D11, fail closed)." >&2
@@ -258,6 +276,24 @@ _git_exec_covers() {
       fi
       _g="${_guest%/}/${_rel}"
       _git_at_or_under "${_g}" "${_shadow}" && continue
+      if [[ "${_entry##*/}" == .beads ]]; then
+        [[ -L "${_entry}" || -d "${_entry}" ]] || continue
+        _git_at_or_under "${_g}" "${_hide_g}" && continue
+        _git_at_or_under "${_g}" "${_skip_g}" && continue
+        _git_at_or_under "${_g}" "${_beads_ro}" && continue
+        _kind=ro
+        if [[ -L "${_entry}" ]]; then
+          _kind=link
+        elif _beads_has_db "${_entry}" || [[ "${_rel}" == .beads && ! -f "${_host}/.git" ]]; then
+          _kind=full
+        else
+          _beads_ro+="${_g}"$'\n'
+        fi
+        printf '%s\n' --rc-beads "${_kind}"$'\t'"${_entry}"$'\t'"${_g}"
+        continue
+      fi
+      # Inside a .beads mounted read-only as a whole: a rw pin would re-expose it.
+      _git_at_or_under "${_g}" "${_beads_ro}" && continue
       _pg="${_g%/.git}"
       if [[ -d "${_entry}" ]] && _git_set_has "${_pg}" "${_hide_g}"; then
         # One hide per (repo, guest path); nothing else for it.
@@ -288,7 +324,7 @@ _git_exec_covers() {
           _git_exec_covers_one "${_sub}" "${_g}${_sub#"${_entry}"}" || return 1
         done < <(find "${_entry}/modules" -name objects -prune -o -type f -name config -print 2>/dev/null | LC_ALL=C sort)
       fi
-    done < <(find "${_host}" ${_depth_args[@]+"${_depth_args[@]}"} -name .git -print -prune 2>/dev/null | LC_ALL=C sort)
+    done < <(find "${_host}" ${_depth_args[@]+"${_depth_args[@]}"} \( -name .git -prune -o -name .beads \) -print 2>/dev/null | LC_ALL=C sort)
 
     # Submodule .git files a capped scan missed: each repo's .gitmodules
     # names their paths. Walked as a queue so nested submodules are found.
@@ -315,6 +351,80 @@ _git_exec_covers() {
       [[ -n "${_entry}" ]] && printf '%s\n' -v "${_entry}:${_g}:ro"
     done < <(printf '%s' "${_gitfiles}" | LC_ALL=C sort -u)
   done <<< "${_mounts}"
+  return 0
+}
+
+# _beads_has_db DIR -- true when DIR holds a bd database (bd's own test,
+# hasBeadsDatabase, plus the proxied-server directory).
+_beads_has_db() {
+  local _f
+  [[ -d "$1/embeddeddolt" || -d "$1/dolt" || -d "$1/proxieddb" ]] && return 0
+  for _f in "$1"/*.db; do [[ -f "${_f}" ]] && return 0; done
+  return 1
+}
+
+# --------------------------------------------------------------------------
+# _beads_exec_covers HOST_BEADS GUEST_BEADS [COVERED]
+#
+# rip-cage-p4ss.14 (ADR-002 D11). Read-only mounts over every file in one
+# .beads directory that makes the host's bd run a script the guest wrote.
+# Measured on bd 1.3.4, each with a plain host `bd create`:
+#   hooks/              on_create, on_update and on_close are run
+#   redirect            names another .beads, whose hooks are run
+#   .env                may set BEADS_DIR, the same redirection
+#   config.yaml,        a `db:` key does the same; dolt.auto-push would make
+#   config.local.yaml   every write also run git
+# A missing one could be created by the guest, so rc creates it EMPTY on the
+# host first (bd reads an empty one as absent), says so in one line, and covers
+# it; it creates only where nothing exists, and refuses on a symlink or any
+# other odd type. --dry-run writes nothing and says "Would create". Same rules
+# as config.worktree in _git_exec_ro_covers.
+#
+# COVERED lists guest paths that already have a protected-paths cover (a .env
+# with content in it): that cover hides the content, so it stays.
+#
+# COST: in a cage, `bd config set` and `bd dolt remote add` cannot write
+# config.yaml. NOT COVERED: Dolt's own state, which bd must write. A host
+# `bd dolt push` or `bd dolt pull` runs git on a remote and a git cache named
+# there, so a guest can still reach a command through those two verbs.
+# --------------------------------------------------------------------------
+_beads_exec_covers() {
+  local _h="$1" _g="$2" _n _p _odd="" _created="" _would="" _missing=""
+  for _n in hooks redirect .env config.yaml config.local.yaml; do
+    _git_set_has "${_g}/${_n}" "${3:-}" && continue
+    _p="${_h}/${_n}"
+    if [[ ! -e "${_p}" && ! -L "${_p}" ]]; then
+      if [[ "${DRY_RUN:-}" == "true" ]]; then
+        if [[ ! -w "${_h}" ]]; then _missing+=" ${_p}"; continue; fi
+        _would+=" ${_p}"
+        printf '%s\n' -v "${_p}:${_g}/${_n}:ro"
+        continue
+      fi
+      # Exclusive create either way: mkdir and noclobber both refuse a name
+      # that appears in between.
+      if [[ "${_n}" == hooks ]]; then
+        mkdir "${_p}" 2>/dev/null || { _missing+=" ${_p}"; continue; }
+      else
+        ( set -C; : > "${_p}" ) 2>/dev/null || { _missing+=" ${_p}"; continue; }
+      fi
+      _created+=" ${_p}"
+    fi
+    if [[ -L "${_p}" ]] || { [[ "${_n}" == hooks ]] && [[ ! -d "${_p}" ]]; } || { [[ "${_n}" != hooks ]] && [[ ! -f "${_p}" ]]; }; then
+      _odd+=" ${_p}"
+      continue
+    fi
+    printf '%s\n' -v "${_p}:${_g}/${_n}:ro"
+  done
+  if [[ -n "${_odd}" ]]; then
+    echo "Error: the host's bd reads these to decide which scripts to run, and each is a symlink or not the expected type:${_odd}. rc can only make a plain directory (hooks) or a plain file (the others) read-only. Replace each with a plain one on the host and rerun. Refusing to launch rather than leaving them writable (ADR-002 D11, fail closed)." >&2
+    return 1
+  fi
+  if [[ -n "${_missing}" ]]; then
+    echo "Error: rc could not create these empty:${_missing}. A guest could create one and make the host's bd run its script, and rc can only make a path that exists read-only. Create them on the host (hooks is a directory, the rest are empty files) and rerun. Refusing to launch rather than leaving them open (ADR-002 D11, fail closed)." >&2
+    return 1
+  fi
+  [[ -n "${_would}" ]] && echo "Would create${_would} empty: the host's bd takes hooks and redirections from them (--dry-run writes nothing; the real launch creates them and mounts them read-only)." >&2
+  [[ -n "${_created}" ]] && echo "Note: rc created these empty (bd reads an empty one as absent) and mounts them read-only, so a cage cannot make the host's bd run a script:${_created}" >&2
   return 0
 }
 

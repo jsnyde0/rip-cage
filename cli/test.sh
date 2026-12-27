@@ -183,7 +183,7 @@ cmd_test() {
     # (absolute path, control chars, target does not resolve), it keeps the
     # workspace's own .beads, and so does this. Where up.sh refuses to launch,
     # this reports the same reason as a FAIL.
-    if [[ -f "${preflight_beads_dir}/redirect" ]]; then
+    if [[ -s "${preflight_beads_dir}/redirect" ]]; then
       local redirect_target
       redirect_target=$(cat "${preflight_beads_dir}/redirect")
       if [[ "$redirect_target" != /* ]] && [[ ! "$redirect_target" =~ [[:cntrl:]] ]]; then

@@ -574,7 +574,9 @@ _up_prepare_environment() {
   # Beads: configure container based on project's storage mode (metadata.json dolt_mode)
   local beads_dir="${_path}/.beads"
   # Resolve beads redirect (worktrees share .beads/ via a redirect file)
-  if [[ -f "${beads_dir}/redirect" ]]; then
+  # An empty one is no redirect: bd reads it so, and rc creates it as a
+  # placeholder (_beads_exec_covers, rip-cage-p4ss.14).
+  if [[ -s "${beads_dir}/redirect" ]]; then
     local redirect_target
     redirect_target=$(cat "${beads_dir}/redirect")
     # Security: reject absolute paths and control characters in redirect
@@ -2302,6 +2304,34 @@ _up_prepare_conf_secret_env() {
 }
 
 
+# --------------------------------------------------------------------------
+# _up_beads_argv PHASE ENTRY... -- the mounts for the .beads directories of one
+# launch, as msb argv tokens. ENTRY is KIND<TAB>HOST<TAB>GUEST (see
+# _git_exec_covers). Two phases, because a mount laid over a directory hides
+# what was mounted inside it before:
+#   dirs    the pin or whole-directory line; goes BEFORE the protected covers
+#   covers  the read-only files; goes after them. $_BEADS_COVERED lists the
+#           guest paths already covered.
+# A pin is the .git pin's reason: a mount point cannot be renamed, so the guest
+# cannot move .beads away and put its own in place.
+# --------------------------------------------------------------------------
+_up_beads_argv() {
+  local _phase="$1" _e _kind _h _g; shift
+  for _e in "$@"; do
+    IFS=$'\t' read -r _kind _h _g <<< "${_e}"
+    case "${_phase}:${_kind}" in
+      *:link)
+        echo "Error: ${_h} is a symlink inside a read-write mount. A guest could replace it with its own directory, whose hooks the host's bd would run, and rc cannot cover a symlink. Refusing to launch before any msb call (ADR-002 D11, fail closed). Fix: make it a real directory holding a redirect file that names the target (bd follows it), or mount that folder read-only." >&2
+        return 1 ;;
+      dirs:full) printf '%s\n' -v "${_h}:${_g}" ;;
+      dirs:ro) printf '%s\n' -v "${_h}:${_g}:ro" ;;
+      covers:full|covers:mount) _beads_exec_covers "${_h}" "${_g}" "${_BEADS_COVERED:-}" || return 1 ;;
+    esac
+  done
+  return 0
+}
+
+
 # _up_build_msb_create_argv NAME
 #
 # Populate the global array _UP_MSB_ARGV with the exact `msb create` argv.
@@ -2314,7 +2344,7 @@ _up_prepare_conf_secret_env() {
 # NO image positional -- the config's own `image:` key selects the image.
 #
 # Reads globals: _UP_CAGE_CONF, _UP_MSB_REPLACE, _UP_RUN_ARGS,
-# _UP_PROTECTED_COVERS.
+# _UP_PROTECTED_COVERS, _UP_BEADS_DIRS.
 # Returns 0; non-zero if the mount/env translator fails.
 _up_build_msb_create_argv() {
   local _name="$1"
@@ -2335,6 +2365,28 @@ _up_build_msb_create_argv() {
     _UP_MSB_ARGV+=(--vsock "$(_rc_state_dir "$_name")/host-tool.sock:${RC_HOST_TOOL_PORT}")
   fi
 
+  # rip-cage-p4ss.14: the .beads directories the git walk found, plus the one rc
+  # itself mounts at /workspace/.beads (a redirect target, or a worktree's main
+  # .beads), which takes the place of the config mount's own. The directory
+  # mounts go before the covers, the read-only files after them.
+  local _bd_e _bd_own="" _bd_out _bd_i _bd_dirs=() _gm_n=${#_UP_MSB_ARGV[@]}
+  for ((_bd_i = 0; _bd_i < ${#_UP_MSB_ARGV[@]} - 1; _bd_i++)); do
+    [[ "${_UP_MSB_ARGV[_bd_i]}" == "-v" && "${_UP_MSB_ARGV[_bd_i+1]}" == *:/workspace/.beads ]] || continue
+    _bd_own="${_UP_MSB_ARGV[_bd_i+1]%:/workspace/.beads}"
+    _bd_dirs+=("mount"$'\t'"${_bd_own}"$'\t'"/workspace/.beads")
+  done
+  for _bd_e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
+    [[ -n "$_bd_own" && "${_bd_e##*$'\t'}/" == /workspace/.beads/* ]] && continue
+    _bd_dirs+=("$_bd_e")
+  done
+  if ! _bd_out=$(_up_beads_argv dirs ${_bd_dirs[@]+"${_bd_dirs[@]}"}); then
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Beads cover refused the cage config ${_UP_CAGE_CONF}" "BEADS_COVER_REFUSED"
+    exit 1
+  fi
+  if [[ -n "$_bd_out" ]]; then
+    while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_bd_out"
+  fi
+
   # Covers go last: each is a more-specific mount over a tree declared above.
   if [[ -n "${_UP_PROTECTED_COVERS[*]:-}" ]]; then
     _UP_MSB_ARGV+=("${_UP_PROTECTED_COVERS[@]}")
@@ -2342,11 +2394,12 @@ _up_build_msb_create_argv() {
 
   # rip-cage-3w07: the rw mounts rc generates itself -- the .beads redirect
   # target and a worktree's main .git -- get the same leg (b) auto-cover as a
-  # config mount: _protected_paths_enforce over one synthetic row each, read off
+  # config mount (only the tokens before the .beads pins above: a pin's tree is
+  # the config mount's own, already covered): _protected_paths_enforce over one synthetic row each, read off
   # the final argv so a mount a hide dropped is not scanned. A refusal exits rc
   # (before any msb call; the dry-run EXIT trap replays its stderr).
   local _gm_i _gm_spec _gm_src _gm_guest _gm_covers
-  for ((_gm_i = 0; _gm_i < ${#_UP_MSB_ARGV[@]} - 1; _gm_i++)); do
+  for ((_gm_i = 0; _gm_i < _gm_n - 1; _gm_i++)); do
     [[ "${_UP_MSB_ARGV[_gm_i]}" == "-v" ]] || continue
     _gm_spec="${_UP_MSB_ARGV[_gm_i+1]}"
     case "$_gm_spec" in
@@ -2363,6 +2416,22 @@ _up_build_msb_create_argv() {
       while IFS= read -r _gm_spec; do _UP_MSB_ARGV+=("$_gm_spec"); done <<< "$_gm_covers"
     fi
   done
+
+  # rip-cage-p4ss.14: a protected-paths cover (--mount-file EMPTY:GUEST:ro)
+  # already hides a .beads/.env that has content; leave it on top.
+  local _BEADS_COVERED=""
+  for _line in "${_UP_MSB_ARGV[@]}"; do
+    [[ "$_line" == *:*/.beads/.env:ro ]] || continue
+    _line="${_line%:ro}"
+    _BEADS_COVERED+="${_line##*:}"$'\n'
+  done
+  if ! _bd_out=$(_up_beads_argv covers ${_bd_dirs[@]+"${_bd_dirs[@]}"}); then
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "Beads cover refused the cage config ${_UP_CAGE_CONF}" "BEADS_COVER_REFUSED"
+    exit 1
+  fi
+  if [[ -n "$_bd_out" ]]; then
+    while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_bd_out"
+  fi
   return 0
 }
 
@@ -3664,9 +3733,20 @@ _up_preflight_config() {
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the cage config ${_UP_CAGE_CONF}" "GIT_COVER_REFUSED"
     exit 1
   fi
+  # A "--rc-beads ENTRY" pair is a .beads directory (rip-cage-p4ss.14), held for
+  # _up_build_msb_create_argv: it never reaches the msb argv as is.
+  _UP_BEADS_DIRS=()
   if [[ -n "$_git_covers_out" ]]; then
+    local _cover_beads_next=false
     while IFS= read -r _cover_line; do
-      _UP_PROTECTED_COVERS+=("$_cover_line")
+      if [[ "$_cover_beads_next" == true ]]; then
+        _UP_BEADS_DIRS+=("$_cover_line")
+        _cover_beads_next=false
+      elif [[ "$_cover_line" == "--rc-beads" ]]; then
+        _cover_beads_next=true
+      else
+        _UP_PROTECTED_COVERS+=("$_cover_line")
+      fi
     done <<< "$_git_covers_out"
   fi
 }

@@ -238,7 +238,7 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 | `-p [0-9]*:[0-9]*` | mechanic | - | only when you pass `rc up --port`: `PORT:PORT`, the port number is the computed part |
 | `-v /workspace/.git-main` | mechanic | - | the project is a git worktree: the main `.git` mounted read-write |
 | `-v /workspace/.git:ro` | mechanic | - | the project is a git worktree: the corrected `.git` pointer file |
-| `-v /workspace/.beads` | mechanic | - | the project's `.beads/` is a redirect, or a worktree with no runtime data: the real `.beads/` mounted over it |
+| `-v /workspace/.beads` | mechanic | - | the project has a `.beads/`: mounted read-write over itself, so it cannot be renamed; or it is a redirect, or a worktree with no runtime data: the real `.beads/` mounted over it |
 | `-v [=/]*/.git` | floor | - | a repo in a read-write mount (the guest path is the mount's guest root plus the repo's relative path, which `rc` computes): its `.git` directory pinned over itself, so the covers below have a fixed target (ADR-002 D11) |
 | `-v [=/]*/.git/config:ro` | floor | - | a repo in a read-write mount: its git config read-only (ADR-002 D11) |
 | `-v [=/]*/.git/config.worktree:ro` | floor | - | same: `config.worktree`, read when `extensions.worktreeConfig` is on |
@@ -250,6 +250,13 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 | `-v [=/]*/.git/modules/*` | floor | - | a submodule's gitdir under `.git/modules/<name>`: pinned like the repo's `.git`, and its config, info, hooks read-only (the submodule's name and path are computed, so this one row names the pin and the covers) |
 | `-v [=/]*/.git:ro` | floor | - | a submodule or linked worktree's `.git` pointer file, read-only |
 | `-v /workspace/.git-main/*:ro` | floor | - | worktree mode: the main repo's config, info and hooks read-only |
+| `-v /*/*/.beads` | floor | - | a `.beads/` with a database deeper in a read-write mount: the same pin |
+| `-v /*/.beads:ro` | floor | - | a `.beads/` with no database (below a mount's root, or in a linked worktree): read-only as a whole |
+| `-v /*/.beads/hooks:ro` | floor | - | the scripts the host's `bd` runs on create, update and close (ADR-002 D11); created empty when missing |
+| `-v /*/.beads/redirect:ro` | floor | - | same: names another `.beads/`, whose hooks run |
+| `-v /*/.beads/.env:ro` | floor | - | same: may set `BEADS_DIR` |
+| `-v /*/.beads/config.yaml:ro` | floor | - | same: a `db:` key redirects |
+| `-v /*/.beads/config.local.yaml:ro` | floor | - | same: overrides `config.yaml` |
 | `-v hidden:*:ro` | floor | - | a git repo nested in a read-write mount: hidden behind one read-only placeholder (ADR-002 D11) |
 | `--tmpfs /*/{protected}` | floor | - | a directory whose name is a line of the protected-paths list, found inside a mounted tree: covered by an empty tmpfs (the path is computed from the tree; the matcher checks the last name is on that list) |
 | `--mount-file /*/{protected}:ro` | floor | - | a file whose name is a line of the protected-paths list, found inside a read-write mounted tree: covered by an empty read-only file (the matcher checks the guest path's last name is on that list) |

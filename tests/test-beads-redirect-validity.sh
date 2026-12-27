@@ -195,7 +195,7 @@ _conf="${T}/conf-B.yaml"
 printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\nnetwork:\n  policy: none\n' "$H/code/bare-root/wt" > "$_conf"
 UP_OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_conf" PATH="${BIN}:${PATH}" \
          bash "$RC" up --dry-run "$H/code/bare-root/wt" 2>&1 </dev/null)
-UP_DIR=$(grep -Eo -- '-v [^ ]+:/workspace/\.beads' <<<"$UP_OUT" | sed -e 's/^-v //' -e 's/:.*//')
+UP_DIR=$(grep -Eo -- '-v [^ ]+:/workspace/\.beads( |$)' <<<"$UP_OUT" | sed -e 's/^-v //' -e 's/:.*//')
 TEST_DIR=$(HOME="$H" PATH="${BIN}:${PATH}" bash -c '
   source "$1"
   verify_rc_container() { :; }; resolve_name() { echo cage; }
