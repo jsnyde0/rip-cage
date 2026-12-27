@@ -4,7 +4,7 @@
 #
 # rip-cage-tsf2.1 (msb migration epic rip-cage-tsf2): cmd_test's live-probe
 # path REWRITTEN onto msb -- was docker inspect (workspace mount source
-# discovery) + docker exec (in-guest safety/skills/bd/recipe-smoke checks).
+# discovery) + docker exec (in-guest safety/skills/recipe-smoke checks).
 # The workspace mount source is simply the cage's own rc.source.path label
 # (msb's `--mount-dir <path>:/workspace` args are built FROM that path at
 # create time, cli/up.sh's _up_prepare_docker_mounts -- so the label IS the
@@ -248,7 +248,7 @@ cmd_test() {
   # image's floor is broken, that is the finding. A missing probe is reported as
   # a FAIL line (overall_rc=1) and the probe is left out of the run.
   local floor_missing_line="" overall_rc=0
-  local suites=(floor-probe.sh test-safety-stack.sh test-skills.sh test-bd-roundtrip.sh run-recipe-smokes.sh test-host-tool.sh)
+  local suites=(floor-probe.sh test-safety-stack.sh test-skills.sh run-recipe-smokes.sh test-host-tool.sh)
   if floor_missing_line=$(_test_floor_probe_missing_line "$name"); then
     suites=("${suites[@]:1}")
     overall_rc=1
@@ -330,9 +330,8 @@ cmd_test() {
 
   # rip-cage-1as6.13: a suite that exits 0 having printed no PASS, FAIL or SKIP
   # line reported nothing, which must not read as green; both arms add a FAIL
-  # line for it. A SKIP line counts as a report (test-bd-roundtrip.sh skips by
-  # design with no /workspace/.beads; whether a skip earns its own status is
-  # rip-cage-ig22's call). run-recipe-smokes.sh is exempt: a minimal cage has no
+  # line for it. A SKIP line counts as a report (whether a skip earns its own
+  # status is rip-cage-ig22's call). run-recipe-smokes.sh is exempt: a minimal cage has no
   # recipe smokes, and its runner reports in SMOKE-PASS/SMOKE-FAIL lines.
   local zero_re='^(PASS|FAIL)[[:space:]]+\[|^SKIP[[:space:]:(]'
 

@@ -79,12 +79,22 @@ boot-descriptor entry: `start`, `health`, optional `state_dir`.
 
 ## Toolchain recipes
 
-Language runtimes and package managers the base image does not carry.
+Language runtimes, package managers and command-line tools. The default image already
+includes dev-tools; the others are yours to add.
 
 | Recipe | What it provides |
 |---|---|
+| [examples/dev-tools/](dev-tools/) | gh, uv, the C toolchain and a few small utilities. In the default image; paste it yourself only when you build `FROM` the floor. See [dev-tools/README.md](dev-tools/README.md). |
 | [examples/mise/](mise/) | The tool versions a project declares (`.tool-versions`, `.mise.toml`, `.nvmrc`, yarn in `packageManager`), installed at boot. See [mise/README.md](mise/README.md). |
 | [examples/bun/](bun/) | bun, for projects that use it. See [bun/README.md](bun/README.md). |
+
+---
+
+## Issue-tracker recipes
+
+| Recipe | What it provides |
+|---|---|
+| [examples/beads/](beads/) | beads (`bd`) and Dolt, for a project with a `.beads/` directory: the wrapper, a boot check, Claude's `bd prime` hooks and a roundtrip test. See [beads/README.md](beads/README.md). |
 
 ---
 

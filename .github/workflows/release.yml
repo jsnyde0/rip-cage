@@ -13,7 +13,7 @@ env:
 # rip-cage audience (ADR-008 D5 names macOS / bash 3.2 explicitly); shipping
 # only linux/amd64 would force Rosetta on M1/M2 and defeat the <90s first-run
 # target. Previously this built both arches on one amd64 runner with QEMU
-# emulating arm64 — compiling the Go (beads) + Rust (DCG) builder stages under
+# emulating arm64 — compiling the Go (beads) + Rust (DCG) builder stages it had then under
 # emulation took ~1.5h per tag. We now build each arch NATIVELY on its own
 # runner in parallel (GitHub's free arm64 hosted runners), push each by digest,
 # and stitch a manifest list at the end. No emulation; ~native build time per

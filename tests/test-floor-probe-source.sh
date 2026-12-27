@@ -77,7 +77,6 @@ run_probe() {
 }
 
 GUARD_REQ="/etc/rip-cage/release /etc/rip-cage/cage-env /etc/rip-cage/boot.json
-/usr/local/bin/bd /usr/local/bin/bd-real
 /usr/local/bin/init-rip-cage.sh /usr/local/bin/host-tool
 /usr/local/lib/rip-cage/floor-probe.sh /usr/local/lib/rip-cage/daemon-lib.sh /usr/local/lib/rip-cage/run-declared /usr/local/lib/rip-cage/as-agent.sha256
 /etc/ssh/ssh_known_hosts /etc/ssh/ssh_config.d/00-rip-cage.conf"
@@ -116,14 +115,12 @@ mk() {
   printf 'root:x:0:0:root:/root:/bin/sh\n' > "$C/etc/passwd"
   printf 'root:x:0:\n' > "$C/etc/group"
   for _p in $GUARD_REQ $GUARD_CLAUDE; do : > "$(g "$_p")"; done
-  printf '#!/bin/sh\necho bd\n' > "$(g /usr/local/bin/bd)"
-  : > "$(g /usr/local/bin/bd-real)"
   printf '#!/bin/sh\n' > "$(g /usr/local/bin/host-tool)"
   printf '%s\n' '{"permissions":{"deny":["Edit(.git/hooks/*)"]}}' > "$(g /etc/rip-cage/settings.json)"
   printf 'github.com ssh-ed25519 AAAA\n' > "$(g /etc/ssh/ssh_known_hosts)"
   printf 'agent ALL=(root) NOPASSWD: x\n' > "$(g /etc/sudoers.d/agent)"; chmod 440 "$(g /etc/sudoers.d/agent)"
   printf '{"tools":[]}\n' > "$(g /etc/rip-cage/boot.json)"
-  chmod 755 "$(g /usr/local/bin/bd)" "$(g /usr/local/bin/bd-real)" "$(g /usr/local/bin/host-tool)"
+  chmod 755 "$(g /usr/local/bin/host-tool)"
   sudo_out "$SUDO_LINE"
   printf 'agent\n' > "$C/stubs/user"; printf '1000\n' > "$C/stubs/uid"
   printf '/home/agent\n' > "$C/stubs/home"; : > "$C/stubs/owners"
@@ -195,8 +192,8 @@ esac
 
 echo "--- baseline (all pass)"
 t_rc 0 baseline
-t_has "=== Floor: 32 passed, 0 failed (of 32) ===" "baseline summary counts 32 passing checks"
-for p in runtime-user agent-home sudo-scope bd-wrapper "path-resolution bd" "path-resolution host-tool" \
+t_has "=== Floor: 28 passed, 0 failed (of 28) ===" "baseline summary counts 28 passing checks"
+for p in runtime-user agent-home sudo-scope "path-resolution host-tool" \
   git-hooks-deny ssh-host-key-pin python3 file-covers owned-dirs \
   "pane-helper $HELPER" "setuid-promise NoNewPrivs" "setuid-promise / not nosuid" "setuid-promise /proc no hidepid" \
   "hardlinks protected"; do t_pass "$p"; done
@@ -380,7 +377,7 @@ mk_opt() {
 mk; mk_opt; run_probe
 t_rc 0 "optional guard paths present and sound"
 for p in $OPT; do t_pass "guard-file $p"; done
-t_has "=== Floor: 37 passed, 0 failed (of 37) ===" "optional paths add five checks"
+t_has "=== Floor: 33 passed, 0 failed (of 33) ===" "optional paths add five checks"
 mk; mk_opt; for p in $OPT; do owner "$p" agent:agent; done; run_probe
 for p in $OPT; do t_fail "guard-file $p" "owned by agent:agent"; done
 mk; mk_opt
@@ -417,29 +414,14 @@ t_fail "guard-file $HD" "is a symlink"
 mk; mk_hook .hidden 666; run_probe
 t_fail "guard-file $HD/.hidden" "group/other-writable"
 
-echo "--- bd-wrapper"
-mk; printf '\177ELF' > "$(g /usr/local/bin/bd)"; chmod 555 "$(g /usr/local/bin/bd)"; run_probe
-t_fail bd-wrapper "is not a script"
-mk; rm "$(g /usr/local/bin/bd)"; run_probe
-t_fail bd-wrapper "is not a script"
-mk; chmod 444 "$(g /usr/local/bin/bd-real)"; run_probe
-t_fail bd-wrapper "bd-real is missing or not executable"
-mk; rm "$(g /usr/local/bin/bd-real)"; run_probe
-t_fail bd-wrapper "bd-real is missing or not executable"
-
 echo "--- path-resolution"
 shadow() { # <name>: an agent-writable ~/.local/bin/<name> ahead of /usr/local/bin
   mkdir -p "$C/home/agent/.local/bin"
   printf '#!/bin/sh\n' > "$C/home/agent/.local/bin/$1"; chmod 755 "$C/home/agent/.local/bin/$1"
 }
-mk; shadow bd; run_probe
-t_fail "path-resolution bd" "resolves to '/home/agent/.local/bin/bd'"
-t_pass "path-resolution host-tool"
 mk; shadow host-tool; run_probe
 t_fail "path-resolution host-tool" "resolves to '/home/agent/.local/bin/host-tool'"
-t_pass "path-resolution bd"
-mk; rm "$(g /usr/local/bin/bd)" "$(g /usr/local/bin/host-tool)"; run_probe
-t_fail "path-resolution bd" "resolves to 'nothing'"
+mk; rm "$(g /usr/local/bin/host-tool)"; run_probe
 t_fail "path-resolution host-tool" "resolves to 'nothing'"
 
 # rip-cage-ozx7: the probe resolves on the interactive PATH WITHOUT running the
@@ -447,23 +429,23 @@ t_fail "path-resolution host-tool" "resolves to 'nothing'"
 # defines a function over the name, neither runs nor changes the verdict.
 liar_rc() { # a ~/.zshrc and ~/.zshenv that leave a marker and lie about resolution
   printf '%s\n' ': > "$HOME/zshrc-ran"' 'export PATH=/usr/bin' \
-    'command() { echo /usr/local/bin/bd; }' 'bd() { :; }' 'host-tool() { :; }' \
+    'command() { echo /usr/local/bin/host-tool; }' 'host-tool() { :; }' \
     'alpha() { :; }' > "$C/home/agent/.zshrc"
-  printf '%s\n' ': > "$HOME/zshenv-ran"' 'command() { echo /usr/local/bin/bd; }' > "$C/home/agent/.zshenv"
+  printf '%s\n' ': > "$HOME/zshenv-ran"' 'command() { echo /usr/local/bin/host-tool; }' > "$C/home/agent/.zshenv"
 }
 no_rc_ran() {
   if [ -e "$C/home/agent/zshrc-ran" ] || [ -e "$C/home/agent/zshenv-ran" ]; then
     fail "$1: an agent rc file ran during the probe"
   else pass "$1: no agent rc file ran during the probe"; fi
 }
-mk; shadow bd; liar_rc; run_probe
-t_fail "path-resolution bd" "resolves to '/home/agent/.local/bin/bd'"
+mk; shadow host-tool; liar_rc; run_probe
+t_fail "path-resolution host-tool" "resolves to '/home/agent/.local/bin/host-tool'"
 no_rc_ran "lying rc + real shadow"
 mk; liar_rc; run_probe
-t_pass "path-resolution bd" "/usr/local/bin/bd"; t_pass "path-resolution host-tool" "/usr/local/bin/host-tool"
+t_pass "path-resolution host-tool" "/usr/local/bin/host-tool"
 no_rc_ran "lying rc, no shadow"
-mk; shadow bd; run_probe
-t_fail "path-resolution bd" "remove or rename /home/agent/.local/bin/bd"
+mk; shadow host-tool; run_probe
+t_fail "path-resolution host-tool" "remove or rename /home/agent/.local/bin/host-tool"
 mk; shadow go-bin-probe; mkdir -p "$C/home/agent/go/bin"
 printf '#!/bin/sh\n' > "$C/home/agent/go/bin/host-tool"; chmod 755 "$C/home/agent/go/bin/host-tool"; run_probe
 t_fail "path-resolution host-tool" "resolves to '/home/agent/go/bin/host-tool'"
@@ -507,7 +489,7 @@ printf '{"tools":[{"name":"alpha"}]}\n' > "$C/workspace/d.json"; run_probe RC_BO
 t_pass "path-resolution alpha"
 mk; mk_tools; printf '{"tools":[{"x":1},{"name":""},{"name":"alpha"}]}\n' > "$(g /etc/rip-cage/boot.json)"
 wrapcopy alpha; run_probe
-t_pass "path-resolution alpha"; t_has "=== Floor: 33 passed, 0 failed (of 33) ===" "nameless and empty entries skipped"
+t_pass "path-resolution alpha"; t_has "=== Floor: 29 passed, 0 failed (of 29) ===" "nameless and empty entries skipped"
 mk; mk_tools alpha; wrapcopy alpha; printf '{"tools":null}\n' > "$(g /etc/rip-cage/boot.json)"; run_probe
 t_absent "path-resolution alpha"; t_rc 0 "null tools"
 mk; mk_tools alpha; wrapcopy alpha; printf 'not json' > "$(g /etc/rip-cage/boot.json)"; run_probe
@@ -604,7 +586,7 @@ t_fail file-covers "expected root:root"
 echo "--- exit contract"
 mk; echo mallory > "$C/stubs/user"; run_probe
 t_rc 1 "any failure"
-t_has "=== Floor: 31 passed, 1 failed (of 32) ===" "summary counts one failure"
+t_has "=== Floor: 27 passed, 1 failed (of 28) ===" "summary counts one failure"
 t_has "FAIL: floor: runtime-user — running as 'mallory'" "failure repeated as FAIL: floor: line"
 
 # rip-cage-byfh: a program planted first on the INHERITED PATH (as msb's

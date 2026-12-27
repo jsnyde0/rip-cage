@@ -264,12 +264,12 @@ _rc_test_unexpected_fails() {
 # _rc_test_unfinished_suites OUTPUT_FILE -- name each suite whose closing line is
 # absent. A suite that dies half-way makes `rc test` exit 1 with no FAIL line of
 # its own, and a known-exception FAIL from another suite would then explain the
-# exit away (rip-cage-0q4y). Three suites share the "=== Results:" ending.
+# exit away (rip-cage-0q4y). Two suites share the "=== Results:" ending.
 _rc_test_unfinished_suites() {
   local _n
   grep -q '^=== Floor: [0-9]' "$1" || echo "floor-probe.sh"
   _n=$(grep -c '^=== Results: [0-9]' "$1" || true)
-  [[ "$_n" -eq 3 ]] || echo "one of test-safety-stack.sh, test-skills.sh, test-bd-roundtrip.sh (${_n} of 3 Results lines)"
+  [[ "$_n" -eq 2 ]] || echo "one of test-safety-stack.sh, test-skills.sh (${_n} of 2 Results lines)"
   grep -qE '^=== Recipe Smoke Summary: |^INFO: .*recipe smoke tests' "$1" || echo "run-recipe-smokes.sh"
   grep -qE '^host-tool checks: [0-9]' "$1" || echo "test-host-tool.sh"
 }
@@ -476,7 +476,7 @@ fi
 # Surface missing advisory tools as detail but do not fail.
 tools_missing=()
 tools_advisory_missing=()
-for tool in claude bd uv node gh git perl jq zsh; do
+for tool in claude uv node gh gcc git perl jq zsh; do
   if ! msb exec "$CONTAINER_NAME" -- which "$tool" > /dev/null 2>&1; then
     tools_missing+=("$tool")
   fi

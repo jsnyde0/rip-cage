@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# 40-beads -- the beads recipe's init hook (contract: ADR-027 D3; how-to in the
+# cage-image skill). Runs as the agent on every boot, so every step is idempotent.
+#
+# Says which storage mode the project's .beads/ uses, sets the folder mode bd expects,
+# and runs `bd prime` once, so a store this bd cannot open shows in the boot log. Every
+# failure is a warning: a broken tracker must not stop the cage.
+set -uo pipefail
+
+beads="${RC_WORKSPACE:-/workspace}/.beads"
+if [ ! -d "$beads" ]; then
+  echo "[rip-cage] beads: no .beads/ in the workspace, skipping"
+  exit 0
+fi
+
+# The host may have 0750; bd expects 0700.
+chmod 700 "$beads" 2>/dev/null || true
+
+# rc up passes BEADS_DOLT_SERVER_MODE and _HOST to every process of a server-mode cage.
+# Set here too, for a project that changed mode after its cage was created.
+mode=$(jq -r '.dolt_mode // empty' "$beads/metadata.json" 2>/dev/null || true)
+if [ -n "$mode" ] && [ "$mode" != "embedded" ]; then
+  export BEADS_DOLT_SERVER_MODE=1
+  export BEADS_DOLT_SERVER_HOST="${BEADS_DOLT_SERVER_HOST:-host.microsandbox.internal}"
+  echo "[rip-cage] beads: server mode (dolt_mode=${mode}), host Dolt server at ${BEADS_DOLT_SERVER_HOST}"
+else
+  echo "[rip-cage] beads: embedded mode, no Dolt server"
+fi
+
+if bd prime >/dev/null 2>/tmp/bd-prime.log; then
+  echo "[rip-cage] beads: ready"
+else
+  echo "[rip-cage] WARNING: bd prime failed; bd may not work in this cage. See /tmp/bd-prime.log" >&2
+fi
+exit 0

@@ -26,7 +26,7 @@ jobs:
         run: make lint
 
   # ---------------------------------------------------------------------------
-  # Job 2: Build — verify multi-stage Dockerfile compiles (Go builder + Debian runtime)
+  # Job 2: Build — verify the multi-stage Dockerfile builds (floor and default stages)
   # ---------------------------------------------------------------------------
   build:
     name: Build (docker build)
@@ -52,12 +52,13 @@ jobs:
         # hit on the build above: --target only stops earlier.
         run: docker build --target floor -t rip-cage:ci-floor -f cage/Dockerfile .
 
-      - name: Floor probe on the floor stage, and no agent in it
-        # The floor must hold on its own, without the claude and pi recipes the
-        # default stage pastes on top; and it must carry no agent or node.
+      - name: Floor probe on the floor stage, and no agent or optional tool in it
+        # The floor must hold on its own, without the dev-tools, claude and pi
+        # recipes the default stage pastes on top; and it must carry none of their tools,
+        # nor bd and Dolt (examples/beads).
         run: |
           docker run --rm --entrypoint /usr/local/lib/rip-cage/floor-probe.sh rip-cage:ci-floor
-          left=$(docker run --rm --entrypoint /bin/sh rip-cage:ci-floor -c 'for c in claude pi node npm bun; do command -v "$c"; done; true')
+          left=$(docker run --rm --entrypoint /bin/sh rip-cage:ci-floor -c 'for c in claude pi node npm bun bd dolt gh uv uvx gcc g++ make pkg-config wget gpg xxd; do command -v "$c"; done; true')
           if [ -n "$left" ]; then echo "::error::floor stage carries: $left"; exit 1; fi
 
   # ---------------------------------------------------------------------------

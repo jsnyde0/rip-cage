@@ -18,7 +18,7 @@ only such a file gets a warning at boot and no install.
 
 Without the recipe a cage has the image's own node and no yarn, go, ruby or rust.
 
-**A Python project does not need it.** `uv` is in the base image and reads
+**A Python project does not need it.** `uv` is in the default image and reads
 `.python-version` itself.
 
 It is not in the base image (ADR-005 D12, ADR-015).

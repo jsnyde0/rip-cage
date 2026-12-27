@@ -4,7 +4,7 @@ PASS=0
 FAIL=0
 TOTAL=0
 
-# SKIP_AUTH=1: auth/beads/git-identity checks become INFO-only (no FAIL contribution).
+# SKIP_AUTH=1: auth/git-identity checks become INFO-only (no FAIL contribution).
 # Use in integration tests running without real credentials.
 SKIP_AUTH="${SKIP_AUTH:-0}"
 
@@ -71,21 +71,27 @@ check "cwd is /workspace" "$([[ "$cwd_actual" == "/workspace" ]] && echo pass ||
 echo ""
 echo "-- Settings & Safety Stack --"
 
-# 5. settings.json exists
-check "settings.json exists" "$([[ -f ~/.claude/settings.json ]] && echo pass || echo fail)"
+# 5-7 and 9 read the settings file the claude recipe's init hook writes from the
+# template it bakes. An image without that recipe (the floor) has neither: INFO.
+if [[ -f /etc/rip-cage/settings.json ]]; then
+  # 5. settings.json exists
+  check "settings.json exists" "$([[ -f ~/.claude/settings.json ]] && echo pass || echo fail)"
 
-# 6. settings.json is valid JSON
-if jq . < ~/.claude/settings.json >/dev/null 2>&1; then
-  check "settings.json is valid JSON" "pass"
-else
-  check "settings.json is valid JSON" "fail"
-fi
+  # 6. settings.json is valid JSON
+  if jq . < ~/.claude/settings.json >/dev/null 2>&1; then
+    check "settings.json is valid JSON" "pass"
+  else
+    check "settings.json is valid JSON" "fail"
+  fi
 
-# 7. settings.json has bypassPermissions mode
-if jq -e '.permissions.defaultMode == "bypassPermissions"' ~/.claude/settings.json >/dev/null 2>&1; then
-  check "settings.json has bypassPermissions mode" "pass"
+  # 7. settings.json has bypassPermissions mode
+  if jq -e '.permissions.defaultMode == "bypassPermissions"' ~/.claude/settings.json >/dev/null 2>&1; then
+    check "settings.json has bypassPermissions mode" "pass"
+  else
+    check "settings.json has bypassPermissions mode" "fail"
+  fi
 else
-  check "settings.json has bypassPermissions mode" "fail"
+  info "settings.json checks" "this image bakes no /etc/rip-cage/settings.json (no Claude Code recipe)"
 fi
 
 # 8. managed-settings.json — floor-lock check (name-free, ADR-027 D1/D3).
@@ -147,7 +153,9 @@ else
 fi
 
 # 9. settings.json denies .git/hooks writes (floor property, name-free)
-if jq -e '.permissions.deny[] | select(startswith("Edit(.git/hooks"))' ~/.claude/settings.json >/dev/null 2>&1; then
+if [[ ! -f /etc/rip-cage/settings.json ]]; then
+  info "settings.json denies .git/hooks writes" "no Claude Code recipe in this image"
+elif jq -e '.permissions.deny[] | select(startswith("Edit(.git/hooks"))' ~/.claude/settings.json >/dev/null 2>&1; then
   check "settings.json denies .git/hooks writes" "pass"
 else
   check "settings.json denies .git/hooks writes" "fail"
@@ -205,15 +213,14 @@ fi
 echo ""
 echo "-- Tools --"
 
-# 16-23. Tool availability checks (tmux removed — opt-in multiplexer, not floor; rip-cage-1ssw)
-for tool_check in \
-  "claude:claude --version" \
-  "jq:jq --version" \
-  "bd:bd --version" \
-  "python3:python3 --version" \
-  "uv:uv --version" \
-  "node:node --version" \
-  "gh:gh --version"; do
+# 16-23. Tool availability checks. The floor's own tools always; claude and node when
+# the claude recipe is in the image. Every other tool is checked by its recipe's smoke
+# test (run-recipe-smokes.sh), so this list names no optional tool.
+_tool_checks=("jq:jq --version" "python3:python3 --version" "git:git --version" "curl:curl --version")
+if [[ -f /etc/rip-cage/settings.json ]]; then
+  _tool_checks+=("claude:claude --version" "node:node --version")
+fi
+for tool_check in "${_tool_checks[@]}"; do
   tool_name="${tool_check%%:*}"
   tool_cmd="${tool_check#*:}"
   if command -v "$tool_name" &>/dev/null; then
@@ -225,43 +232,10 @@ for tool_check in \
 done
 
 echo ""
-echo "-- Beads (functional) --"
+echo "-- Workspace Resolution --"
 
-# 25. bd can access beads data (embedded Dolt on bind mount, or host Dolt server)
-if [ -d /workspace/.beads ]; then
-  bd_output=$(cd /workspace && bd list 2>&1 || true)
-  if grep -qE "(Total:|No issues found)" <<<"$bd_output"; then
-    issue_count=$(echo "$bd_output" | sed -n 's/.*Total: \([0-9]*\).*/\1/p')
-    check_auth "bd can access beads data" "pass" "${issue_count} issues"
-  else
-    bd_err=$(echo "$bd_output" | head -1)
-    check_auth "bd can access beads data" "fail" "$bd_err"
-  fi
-else
-  info "bd can access beads data" "no .beads/ in workspace (skipped)"
-fi
-
-# 26. Workspace resolution (rip-cage-2cks; guards rip-cage-aq70): `bd status`
-# (NOT `bd ready` -- ready does not run the blocked-IDs query that surfaces a
-# schema mismatch, confirmed empirically against a real skewed cage) and
-# `git status` both exit clean from /workspace. Unlike the SKIP_AUTH-gated
-# check above, a schema error here is ALWAYS a hard fail (not an auth
-# concern, so check_auth's downgrade doesn't apply) -- this is the honest
-# aq70 symptom firing exactly when a baked bd can't read the store it's
-# handed. No .beads/ or no git repo is a skip-with-note, not a fail -- not
-# every cage workspace is a beads/git project.
-if [ -d /workspace/.beads ]; then
-  ws_bd_rc=0
-  ws_bd_out=$(cd /workspace && bd status 2>&1) || ws_bd_rc=$?
-  if [ "$ws_bd_rc" -eq 0 ]; then
-    check "bd status resolves cleanly from /workspace" "pass"
-  else
-    check "bd status resolves cleanly from /workspace" "fail" "$(echo "$ws_bd_out" | head -1)"
-  fi
-else
-  info "bd status resolves cleanly from /workspace" "no .beads/ in workspace (skipped)"
-fi
-
+# 26. `git status` exits clean from /workspace (rip-cage-2cks). No git repo is a
+# skip-with-note, not a fail: not every cage workspace is a git project.
 if git -C /workspace rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   ws_git_rc=0
   ws_git_out=$(cd /workspace && git status 2>&1) || ws_git_rc=$?
@@ -272,38 +246,6 @@ if git -C /workspace rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fi
 else
   info "git status resolves cleanly from /workspace" "not a git repo (skipped)"
-fi
-
-echo ""
-echo "-- Beads Wrapper --"
-
-# 26-27. The wrapper INDIRECTION checks (bd is a script, bd-real is executable)
-# LIFTED to the floor probe's `bd-wrapper` property, along with both files'
-# ownership and mode. What stays here is what the wrapper DOES — policy behavior,
-# not image floor.
-
-# 28. bd dolt start is blocked when BEADS_DOLT_SERVER_MODE=1
-wrapper_block=$(BEADS_DOLT_SERVER_MODE=1 /usr/local/bin/bd dolt start 2>&1 || true)
-if grep -q "BLOCKED" <<<"$wrapper_block"; then
-  check "bd dolt start blocked (BEADS_DOLT_SERVER_MODE=1)" "pass"
-else
-  check "bd dolt start blocked (BEADS_DOLT_SERVER_MODE=1)" "fail" "$wrapper_block"
-fi
-
-# 29. --verbose flag bypass prevented
-wrapper_verbose=$(BEADS_DOLT_SERVER_MODE=1 /usr/local/bin/bd --verbose dolt start 2>&1 || true)
-if grep -q "BLOCKED" <<<"$wrapper_verbose"; then
-  check "bd --verbose dolt start blocked (flag bypass prevented)" "pass"
-else
-  check "bd --verbose dolt start blocked (flag bypass prevented)" "fail" "$wrapper_verbose"
-fi
-
-# 30. bd dolt stop is NOT blocked (ADR-007 D2)
-wrapper_stop=$(BEADS_DOLT_SERVER_MODE=1 /usr/local/bin/bd dolt stop 2>&1 || true)
-if grep -q "BLOCKED" <<<"$wrapper_stop"; then
-  check "bd dolt stop NOT blocked (ADR-007 D2)" "fail" "got BLOCKED unexpectedly"
-else
-  check "bd dolt stop NOT blocked (ADR-007 D2)" "pass"
 fi
 
 echo ""
@@ -655,7 +597,9 @@ fi
 # on disk — coherency check, catches the silent-jq-skip regression. Reads
 # cage-env's value directly (not the shell's $CAGE_HOST_ADDR) so a stale shell
 # can't mask a disk/settings mismatch.
-if [ -f ~/.claude/settings.json ] && [ -f /etc/rip-cage/cage-env ]; then
+if [ ! -f /etc/rip-cage/settings.json ]; then
+  info "settings.json env.CAGE_HOST_ADDR matches cage-env" "no Claude Code recipe in this image"
+elif [ -f ~/.claude/settings.json ] && [ -f /etc/rip-cage/cage-env ]; then
   _disk_val=$(sed -n 's/^export CAGE_HOST_ADDR="\(.*\)"$/\1/p' /etc/rip-cage/cage-env | head -1)
   _settings_val=$(jq -r '.env.CAGE_HOST_ADDR // empty' ~/.claude/settings.json 2>/dev/null)
   if [ -n "$_disk_val" ] && [ "$_disk_val" = "$_settings_val" ]; then
@@ -720,8 +664,6 @@ manifest_tool() {
     out=$($cmd 2>&1 | head -1 || true)
     info "manifest: $label" "${out:-unavailable}"
 }
-manifest_tool "bd" "bd --version"
-manifest_tool "dolt" "dolt version"
 manifest_tool "claude" "claude --version"
 # dcg binary removed from base image (rip-cage-wlwc.10 / ADR-025 D2 — opt-in via examples/dcg recipe)
 manifest_tool "node" "node --version"

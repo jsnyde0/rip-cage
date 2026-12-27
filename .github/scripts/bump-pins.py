@@ -12,6 +12,7 @@ Every `ARG *_VERSION=` and `ARG *_IMAGE=` must be in PINS. NOT covered, bump the
   - cage/Dockerfile: the `# syntax=` digest
   - examples/dcg: `FROM rust:...`, and DCG_TAG in build-dcg-from-source.sh
   - unpinned installs: uv and the NodeSource Node 22 setup
+  - examples/beads: the two sha256 sums, which move with BEADS_VERSION (held, below)
   - .github/ci-tool-versions.env, which must match the developer host (ADR-008 D4)
   - GitHub Action versions in .github/workflows/
 """
@@ -36,7 +37,6 @@ PINS = {
     "MISE_VERSION": ("github", "jdx/mise"),
     "herdr": ("github", "herdrdev/herdr"),
     "DEBIAN_IMAGE": ("image", "debian"),  # the tag stays, its digest moves
-    "GOLANG_IMAGE": ("image", "golang"),  # the Go version in the tag moves too
 }
 # name -> why the pin stays put. A held pin is looked up and listed, never rewritten.
 # To hold one back, add it here and restore its old version, both on the bump PR's branch.
@@ -55,7 +55,6 @@ VERSION = re.compile(r"v?([0-9]{1,6}(?:\.[0-9]{1,6}){1,3})")
 NPM_PACKAGE = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 IMAGE = re.compile(r"([a-z]+):([a-z0-9.-]+)@" + DIGEST.pattern)
-GO_TAG = re.compile(rf"({VERSION.pattern})(-[a-z]+)")
 HERDR_URL = re.compile(r"github\.com/herdrdev/herdr/releases/download/v([^/\s\"']+)/")
 HERDR_ARCHES = ("aarch64", "x86_64")
 HERDR_README = "examples/herdr/README.md"
@@ -82,24 +81,11 @@ def key(version):
     return parts + [0] * (4 - len(parts))
 
 
-def newest_go_tag(tag):
-    """The tag with the newest stable Go in it, or the same tag when that is not newer."""
-    current, _, suffix = GO_TAG.fullmatch(tag).groups()
-    releases = json.loads(fetch("https://go.dev/dl/?mode=json")[0])
-    stable = [r["version"].removeprefix("go") for r in releases if r["stable"]]
-    for version in stable:
-        if not VERSION.fullmatch(version):
-            raise PinError(f"GOLANG_IMAGE: go.dev answered {version!r}, not a plain release version")
-    return max([current, max(stable, key=key)], key=key) + suffix
-
-
 def newest(name, current, upstream):
     kind = PINS[name][0]
     try:
         if kind == "image":
             tag = IMAGE.fullmatch(current[0])[2]
-            if name == "GOLANG_IMAGE":
-                tag = newest_go_tag(tag)
             token = json.loads(fetch("https://auth.docker.io/token?service=registry.docker.io"
                                      f"&scope=repository:library/{upstream}:pull")[0])["token"]
             _, headers = fetch(f"https://registry-1.docker.io/v2/library/{upstream}/manifests/{tag}",
@@ -165,7 +151,7 @@ def scan(root):
         for value in values[name]:
             if kind == "image":
                 match = IMAGE.fullmatch(value)
-                ok = match and match[1] == upstream and (name != "GOLANG_IMAGE" or GO_TAG.fullmatch(match[2]))
+                ok = match and match[1] == upstream
             else:
                 ok = VERSION.fullmatch(value)
             if not ok:

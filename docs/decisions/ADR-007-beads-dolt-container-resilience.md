@@ -20,6 +20,8 @@ On 2026-04-07, this stale port caused an agent to start a local Dolt server insi
 
 ### D1: bd wrapper script for dynamic port and server start guard
 
+> **Home moved 2026-12-27 (`rip-cage-0xm8.2`):** the wrapper is `examples/beads/bd-wrapper.sh`, installed by the beads recipe at the same paths. It behaves as before. Its presence check is the recipe's `smoke.sh`, no longer the floor probe or `test-safety-stack.sh` (D3).
+
 > [ADR-029 D7: EVOLVED — server-mode connectivity (the port-file re-read, the dial to `host.docker.internal`) goes half-dormant: `host.docker.internal` does not exist under msb, so this decision's server-mode half has no path forward as-is; the durable host-service topology is captured-not-committed in bead `rip-cage-o7tx`, decided later. The `bd dolt start` guard half gains *more* importance under ADR-029 D7's interim single-writer discipline — it is now one of the few active defenses against a second writer racing the embedded-Dolt store.]
 
 **Firmness: FIRM**

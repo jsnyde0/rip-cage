@@ -44,7 +44,7 @@ to add, and adding one is not how you fix a name that will not resolve.
 | `pypi.org`, `files.pythonhosted.org` | `pip` / `uv` resolve a package and then cannot download it — BOTH are needed |
 | `proxy.golang.org` | `go mod download` fails |
 | `crates.io`, `static.crates.io` | `cargo` resolves and then cannot fetch — again both |
-| `doltremoteapi.dolthub.com` | beads sync fails; drop it if the project does not track work in beads |
+| `doltremoteapi.dolthub.com` | `bd dolt push` fails. Not in the template: add it only for a project that syncs beads to DoltHub from an image with `examples/beads` |
 
 The pattern worth internalising: **an index host and a content host are two
 different names.** PyPI, crates.io and GitHub each need both, and allowing only

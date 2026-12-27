@@ -41,7 +41,7 @@ Climbed cheapest first. Each rung is named by what it reaches; the QA agent star
 
 
 ### `make lint` — bash-3.2 gate, then pinned shellcheck via Docker
-- **What it is:** `make lint` runs `tests/test-bash32-constructs.sh`, then `koalaman/shellcheck:v0.11.0` via Docker over the Makefile's `BASH_SCRIPTS` (`rc`, `cli/*.sh`, `cli/lib/*.sh`, `cage/init/init-rip-cage.sh`, `cage/floor/floor-probe.sh`, `cage/substrate/bd-wrapper.sh`, `tests/run-host.sh`, `tests/run-one.sh`, two test libs) and over `TEST_SCRIPTS` (a `tests/test-*.sh` glob, SC2329 off) so a new test cannot land unlinted. Read the Makefile for the authoritative set.
+- **What it is:** `make lint` runs `tests/test-bash32-constructs.sh`, then `koalaman/shellcheck:v0.11.0` via Docker over the Makefile's `BASH_SCRIPTS` (`rc`, `cli/*.sh`, `cli/lib/*.sh`, `cage/init/init-rip-cage.sh`, `cage/floor/floor-probe.sh`, `tests/run-host.sh`, `tests/run-one.sh`, two test libs) and over `TEST_SCRIPTS` (a `tests/test-*.sh` glob, SC2329 off) so a new test cannot land unlinted. Read the Makefile for the authoritative set.
 - **Portability note:** a bare `shellcheck` binary is NOT on PATH on every host (absent on this Linux box 2026-11-26; `docker` and `msb` are present). `make lint` needs only docker.
 - **Speed:** ~5-15s (image cached after first run)
 - **Catches:** quoting bugs, SC2086 word-splitting, unsafe `cd`, missing `-r` on `read`, bash-4+ constructs that break macOS bash 3.2
@@ -150,7 +150,7 @@ Tiers: host-only (hermetic, fake shims), live-cage (`NEEDS_CONTAINER` in `tests/
 ### `cage/floor/floor-probe.sh` — the fail-closed floor probe on the BUILT image
 - **What it is:** one root-owned 0555 script baked at `/usr/local/lib/rip-cage/floor-probe.sh`. Init runs it FIRST at every boot and refuses to start the agent shell on any failure; `rc test` runs the same file first. No escape hatch — no env var, no flag, no skip file — and a *missing* probe is itself a failure. It replaced the retired declaration validator ([ADR-005](../docs/decisions/ADR-005-ecosystem-tools.md) D11) per [ADR-031](../docs/decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D5(b).
 - **Speed:** under a second, inside a running cage
-- **Catches:** the one part of the floor an extension Dockerfile can change — image CONTENT. Runtime user and `$HOME`, the scoped sudo grant, every root-owned guard file's owner AND mode bits, the `bd` wrapper indirection, where the floor's wrappers resolve to in the INTERACTIVE shell's `PATH`, the `.git/hooks` deny rule in the baked settings template, the ssh host-key pin, `python3`.
+- **Catches:** the one part of the floor an extension Dockerfile can change — image CONTENT. Runtime user and `$HOME`, the scoped sudo grant, every root-owned guard file's owner AND mode bits, where the floor's wrappers resolve to in the INTERACTIVE shell's `PATH`, the `.git/hooks` deny rule in the baked settings template, the ssh host-key pin, `python3`.
 - **Useful when:** you changed `cage/Dockerfile`, or you are extending the image `FROM` it. **Read the probe's file header first** — it lists every check with the Dockerfile line it guards, and a floor property added to the Dockerfile but not to the probe is a containment gap that survives a green `rc test`.
 - **Less useful when:** the question is about MOUNTS or EGRESS — those are msb config `rc up` emits before the cage exists ([ADR-031](../docs/decisions/ADR-031-opinionated-distribution-of-microsandbox.md) D5(a)/(d)), and the probe deliberately asserts nothing about them.
 - **Its own harness:** `tests/test-floor-probe.sh` (NEEDS_CONTAINER) — boots the stock base, then two DELIBERATELY BROKEN extension images (one ending `USER root`, one with `chmod o+w` on a root-owned guard) and requires each to refuse the boot naming the property. Point it at a scratch base with `RC_FLOORPROBE_BASE_TAG=<tag>`.
@@ -158,12 +158,12 @@ Tiers: host-only (hermetic, fake shims), live-cage (`NEEDS_CONTAINER` in `tests/
 
 
 ### `./rc test <cage>` — in-cage safety stack
-- **What it is:** runs six suites inside a running cage, in the order `cli/test.sh` lists them: the floor probe (above), `test-safety-stack.sh`, `test-skills.sh`, `test-bd-roundtrip.sh`, `run-recipe-smokes.sh` (the generic recipe-test runner, globbing `/usr/local/lib/rip-cage/recipe-tests/*.sh`) and `test-host-tool.sh`; a declared host-tool arm adds a host-tools check. The suites are the copies baked into the image, not the repo's: after editing one, `rc build` and recreate the cage before trusting `rc test` (rip-cage-1as6.11). `rc test --host` = the host suite; `rc test --e2e` = `test-e2e-lifecycle.sh`; `rc test --e2e-security` = `test-security-model-injection.sh`.
+- **What it is:** runs five suites inside a running cage, in the order `cli/test.sh` lists them: the floor probe (above), `test-safety-stack.sh`, `test-skills.sh`, `run-recipe-smokes.sh` (the generic recipe-test runner, globbing `/usr/local/lib/rip-cage/recipe-tests/*.sh`) and `test-host-tool.sh`; a declared host-tool arm adds a host-tools check. The suites are the copies baked into the image, not the repo's: after editing one, `rc build` and recreate the cage before trusting `rc test` (rip-cage-1as6.11). `rc test --host` = the host suite; `rc test --e2e` = `test-e2e-lifecycle.sh`; `rc test --e2e-security` = `test-security-model-injection.sh`.
 - **Speed:** ~10-20s (needs a running cage)
-- **Catches:** the name-free floor (`.git/hooks` RO weld, managed-settings root-ownership, git identity, beads, skills mounted, CLAUDE.md topology, cwd + workspace-resolution cells) plus recipe behavioral depth. The recipe runner ACCUMULATES failures; an empty recipe dir is a clean no-op; `rc test` names zero guards (ADR-005 D12).
+- **Catches:** the name-free floor (`.git/hooks` RO weld, managed-settings root-ownership, git identity, skills mounted, CLAUDE.md topology, cwd + workspace-resolution cells) plus recipe behavioral depth. The recipe runner ACCUMULATES failures; an empty recipe dir is a clean no-op; `rc test` names zero guards (ADR-005 D12).
 - **Useful when:** after `rc up`, or after changes to the Dockerfile, init, `settings.json`, or a recipe's smoke
 - **Less useful when:** the cage failed to start (use `rc doctor`); it also does NOT prove a guard LOADS and FIRES under the agent runtime (see headless cells)
-- **Prereq:** working cage. `SKIP_AUTH=1` turns auth/beads/git-identity FAILs into INFO.
+- **Prereq:** working cage. `SKIP_AUTH=1` turns auth/git-identity FAILs into INFO.
 
 ### `./rc test --e2e` — full lifecycle E2E
 - **What it is:** `tests/test-e2e-lifecycle.sh` — up/destroy + regression guards across staged workspaces
@@ -183,7 +183,7 @@ Tiers: host-only (hermetic, fake shims), live-cage (`NEEDS_CONTAINER` in `tests/
 | msb lifecycle (create, resume, graceful stop, crashed state, version floor) | `test-msb-lifecycle-graceful-stop.sh`, `test-msb-lifecycle-cockpit-reregistration.sh`, `test-msb-crashed-state.sh`, `test-msb-version-floor.sh`, `test-msb-boot-smoke.sh`, `test-image-drift-resume.sh`, `test-build-msb-load.sh`. `test-msb-lifecycle-create-resume.sh`, `test-msb-lifecycle-doctor.sh`. `test-msb-runtime.sh` runs in NO harness (rip-cage-1as6.10) |
 | Host-tool line (ADR-032: declaration, gatekeeper, in-cage client) | `test-host-tool*.sh`, `test-host-tools-decl.sh`, `test-up-host-tools-site*.sh`, `test-doctor-host-tools.sh`; fixtures in `tests/fixtures/host-tool*` |
 | Boot descriptor / multiplexer selection | `test-boot-descriptor.sh`, `test-multiplexer-composable.sh`, `test-multiplexer-*-at-create.sh`, `test-tool-launch-wrapper-env.sh` |
-| Beads (bd wrapper, host preflight, roundtrip, redirect) | `test-bd-wrapper.sh`, `test-bd-host-preflight.sh`, `test-bd-roundtrip.sh`, `test-beads-redirect-validity.sh` |
+| Beads (bd wrapper, host preflight, roundtrip, redirect) | `test-bd-wrapper.sh`, `test-bd-host-preflight.sh`, `test-beads-redirect-validity.sh`; in a cage with the beads recipe, `examples/beads/smoke.sh` |
 | Skills mount / MCP shim | `test-skills.sh`, `tests/test_skill_server.py` (pytest; run via `uv run --with pytest pytest tests/test_skill_server.py`) |
 | Worktree / git mount / covers | `test-worktree-support.sh`, `test-worktree-gitdir-validity.sh`, `test-git-config-cover.sh` (+ `-live`), `test-guest-file-covers.sh` |
 | Claude home / config seeding / unattended start | `test-claude-home-*.sh`, `test-claude-json-seed-synthesis.sh`, `test-claude-recipe-bypass-preaccept.sh`, `test-claude-unattended-start-live.sh`, `test-init-mount-guard-live.sh` |
@@ -260,7 +260,7 @@ All follow the PASS/FAIL/TOTAL convention; grep for `FAIL` in output.
 - **Invariant:** hard-exits if `/etc/rip-cage/release` (root:root 0444, baked into every cage image, ADR-002 D14) is present; it never runs inside a cage.
 - **JSON mode:** `rc --output json <cmd>`; `--dry-run` previews `up`/`destroy` without side effects.
 
-### `bd` (beads) — issue tracking, host and in-cage
+### `bd` (beads) — issue tracking on the host, and in a cage whose image has `examples/beads`
 - **What it is:** the task tracker (see `CLAUDE.md`); host preflight `_bd_host_preflight` runs as part of `rc test`. Single-writer discipline over the msb mount (ADR-029 D7).
 
 ### Tools assumed present (not pinned)

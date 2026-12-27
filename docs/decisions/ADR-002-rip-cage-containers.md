@@ -277,6 +277,8 @@ The Dockerfile is structured to work as both a standalone container (via `rc` CL
 
 ### D10: Beads (bd) in the base image
 
+> **Superseded 2026-12-27 (human ruling, `rip-cage-0xm8.2`): bd and Dolt are in neither image.** They are the recipe `examples/beads`; the live decision is [ADR-005](ADR-005-ecosystem-tools.md) D2. The recipe installs bd's published binary, so the Go builder stage is gone, the change this decision's last line named. The text below is history.
+
 > [ADR-029 D7: REVERSED — `host.docker.internal` does not exist under msb, so the container-connects-to-host-Dolt-server mechanism this decision describes has no path forward as written. Interim posture (stated explicitly): while a cage is up rw on a repo, bd writes happen from exactly one side (single-writer discipline, convention-enforced, not physically guarded) — see [ADR-029](ADR-029-msb-migration.md) D7. The durable host-service topology is captured-not-committed in bead `rip-cage-o7tx`, decided later, not here.]
 
 **Firmness: FLEXIBLE**

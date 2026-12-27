@@ -1,0 +1,54 @@
+# beads, the bd issue tracker, and Dolt, its storage engine — paste into your own
+# Dockerfile, between FROM and the end. Works FROM the default rip-cage image or
+# the floor. Copy bd-wrapper.sh, claude-hooks.json, smoke.sh and init.d/ next to it.
+#
+# Installs bd behind a small wrapper, the dolt command, a boot step that checks the
+# project's .beads/ opens, and `bd prime` hooks for Claude Code. A project with no
+# .beads/ is left alone. Sync needs one more host in the cage config: see README.md.
+#
+# USER root is required for the root-owned files. The snippet ends on USER agent:
+# an image that ends on root boots a root shell with every mount stranded
+# (measured, rip-cage-ely4.16).
+
+USER root
+
+# bd, the release binary, checked against a pinned sha256 per CPU type. Keep the
+# version equal to your host's bd: another release can fail to read the store the
+# host wrote (rip-cage-t26l). A new version needs both sums from that release's
+# checksums.txt.
+ARG BEADS_VERSION=v1.3.0
+RUN arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+         amd64) sum=2f92b904ecf35b607e44dc5c39229173af69c54f1183e8d709f1773540cdcf3b ;; \
+         arm64) sum=4ce9446a68edc13202b76c84a47d66fb3dad2787b6464c9522a108faf9c1c608 ;; \
+         *) echo "no beads release binary for $arch" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL -o /tmp/beads.tar.gz "https://github.com/gastownhall/beads/releases/download/${BEADS_VERSION}/beads_${BEADS_VERSION#v}_linux_${arch}.tar.gz" \
+    && echo "${sum}  /tmp/beads.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/beads.tar.gz -C /tmp bd \
+    && install -o root -g root -m 0755 /tmp/bd /usr/local/bin/bd-real \
+    && rm -f /tmp/beads.tar.gz /tmp/bd
+
+# The wrapper is what runs as `bd`: it re-reads the host Dolt server's port on every
+# call and refuses `bd dolt start` when the host runs the server (ADR-007 D1/D2).
+COPY --chmod=0755 bd-wrapper.sh /usr/local/bin/bd
+
+# Dolt. Everyday bd commands use the engine built into bd; `bd compact --dolt` runs
+# this one. It moves together with BEADS_VERSION.
+ARG DOLT_VERSION=1.84.0
+RUN curl -fsSL https://github.com/dolthub/dolt/releases/download/v${DOLT_VERSION}/install.sh | bash
+
+# The boot step, root-owned 0555 so the agent cannot edit it (the floor probe checks
+# the folder). Remove this line and nothing about beads runs at boot.
+COPY --chmod=0555 init.d/40-beads /etc/rip-cage/init.d/40-beads
+
+# Claude Code runs `bd prime` at session start and before compaction. A drop-in file
+# of its own, so it adds to the hooks other recipes and your settings bring. Remove
+# this line and Claude Code loads no beads context by itself; without Claude Code the
+# file does nothing.
+COPY --chmod=0644 claude-hooks.json /etc/claude-code/managed-settings.d/40-beads.json
+
+# `rc test` runs every script in recipe-tests/.
+COPY --chmod=0755 smoke.sh /usr/local/lib/rip-cage/recipe-tests/beads-smoke.sh
+
+USER agent

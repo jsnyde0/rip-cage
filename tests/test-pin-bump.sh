@@ -41,10 +41,6 @@ def fetch(url, headers=None, method="GET"):
         if "raise" in stub:
             raise OSError(stub["raise"])
         return stub.get("body", "").encode(), stub.get("headers", {})
-    if url.startswith("https://go.dev/dl/"):
-        # Newest is not first, and an unstable one is newer still.
-        return json.dumps([{"version": "go1.0.1", "stable": True}, {"version": "go" + version, "stable": True},
-                           {"version": "go999999.9rc1", "stable": False}]).encode(), {}
     if "auth.docker.io" in url:
         return b'{"token": "t"}', {}
     if "registry-1.docker.io" in url:
@@ -118,9 +114,6 @@ _v_after=$(_args "${WORK}/cur" | sed -E 's/=(v?).*/=\1/' | sort)
 [[ "$_v_before" == "$_v_after" ]] && pass "B6 each value keeps or omits its leading v as before" || fail "B6 v prefix" "$_v_after"
 grep -qxF "ARG DEBIAN_IMAGE=debian:trixie@sha256:$(printf 'a%.0s' {1..64})" "${WORK}/cur/cage/Dockerfile" \
   && pass "B7 the base image digest is rewritten" || fail "B7 digest" "$(grep DEBIAN_IMAGE= "${WORK}/cur/cage/Dockerfile")"
-grep -qxF "ARG GOLANG_IMAGE=golang:999999.0.1-trixie@sha256:$(printf 'a%.0s' {1..64})" "${WORK}/cur/cage/Dockerfile" \
-  && pass "B13 the Go image gets the newest stable Go, its suffix kept, and that tag's digest" \
-  || fail "B13 golang" "$(grep GOLANG_IMAGE= "${WORK}/cur/cage/Dockerfile")"
 
 _url=https://github.com/herdrdev/herdr/releases/download/v999999.0.1/herdr-linux
 _bad=""
@@ -191,10 +184,6 @@ _lookup "F7 a trailing newline is refused" MISE_VERSION '{"match": "jdx/mise", "
 _lookup "F8 a prerelease is refused" BEADS_VERSION '{"match": "gastownhall/beads", "body": "{\"tag_name\": \"v999999.1.0-rc.1\"}"}'
 _lookup "F24 a package npm calls deprecated is not reported as fresh" PI_VERSION '{"match": "pi-coding-agent", "body": "{\"version\": \"0.0.1\", \"deprecated\": \"moved\"}"}'
 _lookup "F25 a held name that is no pin" NO_SUCH_VERSION '{"held": {"NO_SUCH_VERSION": "typo"}}'
-_lookup "F26 a failed go.dev lookup" GOLANG_IMAGE '{"match": "go.dev", "raise": "boom"}'
-_lookup "F27 go.dev lists no stable release" GOLANG_IMAGE '{"match": "go.dev", "body": "[]"}'
-_lookup "F28 a Go version carrying other text" GOLANG_IMAGE '{"match": "go.dev", "body": "[{\"version\": \"go1.99;x\", \"stable\": true}]"}'
-_lookup "F29 the new Go tag is not on the registry yet" GOLANG_IMAGE '{"match": "golang/manifests/999999.0.1-trixie", "raise": "404"}'
 _lookup "F9 a failed artifact download names herdr" herdr '{"match": "releases/download", "raise": "boom"}'
 _lookup "F10 an empty artifact is not hashed" herdr '{"match": "releases/download", "body": ""}'
 
@@ -219,10 +208,8 @@ _broken "F14 a current value that is not a version" BUN_VERSION examples/bun/Doc
 _broken "F15 an empty pin other than RC_VERSION" BUN_VERSION examples/bun/Dockerfile.snippet \
   's/^ARG BUN_VERSION=.*/ARG BUN_VERSION=""/'
 _broken "F16 an unpinned base image" DEBIAN_IMAGE cage/Dockerfile 's/^ARG DEBIAN_IMAGE=.*/ARG DEBIAN_IMAGE=debian:trixie/'
-_broken "F30 a Go image with no version in its tag" GOLANG_IMAGE cage/Dockerfile \
-  's/^ARG GOLANG_IMAGE=golang:[^@]*@/ARG GOLANG_IMAGE=golang:trixie@/'
 _broken "F31 an ARG *_IMAGE pin with no known upstream" FOO_IMAGE cage/Dockerfile \
-  $'s/^ARG GOLANG_IMAGE=.*/&\\\nARG FOO_IMAGE=foo:1@sha256:0/'
+  $'s/^ARG DEBIAN_IMAGE=.*/&\\\nARG FOO_IMAGE=foo:1@sha256:0/'
 _broken "F32 an unknown pin on a continued, lowercase ARG line" FOO_VERSION examples/bun/Dockerfile.snippet \
   's/^ARG BUN_VERSION=.*/&\narg A=1 \\\n  FOO_VERSION=1.2.3/'
 _broken "F33 two different tags under one image pin" DEBIAN_IMAGE cage/Dockerfile \

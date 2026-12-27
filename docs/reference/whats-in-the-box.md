@@ -1,25 +1,27 @@
 # What's in the Box
 
-The base image is `debian:trixie`, pinned by digest, built by a two-stage Dockerfile: a Go builder stage that compiles `bd` (beads), then the Debian runtime.
+The base image is `debian:trixie`, pinned by digest, built by one Dockerfile ([`cage/Dockerfile`](../../cage/Dockerfile)). It is the floor image plus three recipes, each pasted as a marked block: dev-tools, claude and pi.
 
-This is the **floor** — what every cage gets. Everything else is yours to add with `FROM ghcr.io/jsnyde0/rip-cage:latest` and a `RUN` line; see the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill.
+This is what a cage gets by default. To leave a recipe out, build `FROM` the floor image (`rip-cage:floor`) and paste only the recipes you want. Everything else is yours to add with `FROM ghcr.io/jsnyde0/rip-cage:latest` and a `RUN` line; see the [`cage-image`](../../.claude/skills/cage-image/SKILL.md) skill.
 
 ## What the base image carries
 
-| Tool | Why it is floor |
-|---|---|
-| Claude Code | The agent |
-| pi-coding-agent | Multi-provider agent (Anthropic, OpenAI/Codex, Gemini, …); `pi --version` in the cage for the installed version |
-| Node 22 | JS/TS runtime |
-| Python 3 + uv | Python runtime and package manager |
-| git + gh CLI | Version control, and GitHub over HTTPS |
-| Dolt + bd | Issue tracking (beads) |
-| zsh | The interactive shell |
-| floor probe | The fail-closed containment check; see [safety-stack.md](safety-stack.md) |
+| Tool | What it is for | Comes from |
+|---|---|---|
+| Claude Code | The agent | [`examples/claude/`](../../examples/claude/README.md) |
+| pi-coding-agent | Multi-provider agent (Anthropic, OpenAI/Codex, Gemini, …); `pi --version` in the cage for the installed version | [`examples/pi/`](../../examples/pi/README.md) |
+| Node 22 | JS/TS runtime | the claude and pi recipes |
+| uv, `python3-venv` | Python projects and packages | [`examples/dev-tools/`](../../examples/dev-tools/README.md) |
+| gh CLI | GitHub over HTTPS | dev-tools |
+| `build-essential`, `pkg-config` | Compile C and C++, for packages that build on install | dev-tools |
+| `wget`, `gnupg`, `xxd` | Small utilities | dev-tools |
+| git, Python 3, `jq`, `curl` | What init, the floor probe and the boot scripts run | floor |
+| zsh | The interactive shell | floor |
+| floor probe | The fail-closed containment check; see [safety-stack.md](safety-stack.md) | floor |
 
-Go is build-stage only — it compiles `bd` and is not present at runtime.
+**beads (`bd`) and Dolt are a recipe.** If a project tracks its work in a `.beads/` directory, add [`examples/beads/`](../../examples/beads/README.md).
 
-**mise and bun are recipes.** If a project declares tool versions (`.tool-versions`, `.mise.toml`, `.nvmrc`, yarn in `packageManager`), add [`examples/mise/`](../../examples/mise/README.md) and the cage installs them at boot. If it uses bun, add [`examples/bun/`](../../examples/bun/README.md).
+**mise and bun are recipes too.** If a project declares tool versions (`.tool-versions`, `.mise.toml`, `.nvmrc`, yarn in `packageManager`), add [`examples/mise/`](../../examples/mise/README.md) and the cage installs them at boot. If it uses bun, add [`examples/bun/`](../../examples/bun/README.md).
 
 **No multiplexer, and no command guard, are baked in.** `tmux`, `herdr` and a destructive-command guard are recipes in [`examples/`](../../examples/README.md); an image that declares one in its boot descriptor can be selected with `RC_MULTIPLEXER`. rip-cage blesses none of them ([ADR-005 D12](../decisions/ADR-005-ecosystem-tools.md)).
 
