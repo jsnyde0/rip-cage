@@ -93,7 +93,7 @@ _git_classify_repos() {
     [[ "${_phys##*/}" == .beads && "${_host##*/}" == .beads ]] && _phys="${_phys%/.beads}"
     case "$(printf '%s' "${_phys}" | tr '[:upper:]' '[:lower:]')/" in
       */.beads/*)
-        echo "Error: the cage config ${_conf} mounts ${_host} read-write at ${_guest}, and that source lies inside a .beads directory. A guest could write a hook or a redirection through it, which the host's bd runs. Refusing to launch before any msb call (ADR-002 D11). Fix: mount it read-only, mount the .beads directory itself, or drop the line." >&2
+        echo "Error: the cage config ${_conf} mounts ${_host} read-write at ${_guest}, and that source lies inside a .beads directory. A guest could write hooks or a redirection through it, which the host's bd runs. Refusing to launch before any msb call (ADR-002 D11). Fix: mount it read-only, mount the .beads directory itself, or drop the line." >&2
         return 1 ;;
     esac
   done <<< "${_mounts}"
