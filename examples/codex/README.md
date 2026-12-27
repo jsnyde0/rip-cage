@@ -2,9 +2,9 @@
 
 Runs OpenAI's `codex` CLI in a cage on your ChatGPT/Codex subscription. The
 guest holds only a **placeholder** token; msb holds the real one and puts it on
-the wire toward `chatgpt.com`. Proven on msb 0.7.8 and codex 0.167.0
-([spike](../../docs/2026-11-06-codex-cli-in-cage-spike.md), rip-cage-bygi.1;
-recipe live-checked under rip-cage-bygi.2).
+the wire toward `chatgpt.com`. Proven on codex 0.180.0 (rip-cage-8e55); first
+proven on msb 0.7.8 ([spike](../../docs/2026-11-06-codex-cli-in-cage-spike.md),
+rip-cage-bygi.1).
 
 Not floor, never on by default (ADR-005 D12 FIRM). Nothing in `rc` knows this
 recipe exists; it is composition you paste in yourself.

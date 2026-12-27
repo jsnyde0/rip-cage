@@ -160,9 +160,9 @@ The contract (agreed with dotpi for its grant-row `reach` section, dotpi-5nuz):
   hooks whose value is a literal, the attach hook's value winning a name both
   set. It reads the text, not the control flow: an export behind an `if` or
   `&&` in a hook is exported too. Only `attach` and `start` are read: the
-  optional `exec`, `new_session` and `teardown` hooks are not consulted, so an
-  export that lives only in `exec` is not carried. It names no multiplexer
-  itself. With none, it exports nothing.
+  optional `new_session` hook is not consulted, so an export that lives only
+  there is not carried. It names no multiplexer itself. With none, it exports
+  nothing.
 - `<argv...>` arrives verbatim: no shell re-parses it.
 - stdout and stderr pass through. It exits with the inner command's status,
   or 2 with a usage line when the `--` or the command after it is missing.

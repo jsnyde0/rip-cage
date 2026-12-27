@@ -79,7 +79,7 @@ runnability — it does not probe declared daemons.)
 `start` brings the server up at boot. `attach` is what `rc up` runs to put you
 in a session, and it receives the `--session` name as `$1` — handle the case
 where `$1` is empty, and the case where the named session does not exist yet.
-`new_session` backs `rc up --new`. `exec` and `teardown` are optional.
+`new_session` is optional and backs `rc up --new`.
 
 **The refusal worth knowing:** `rc up` reads `RC_MULTIPLEXER` and refuses,
 before any msb call, when it names a multiplexer this image's descriptor does
