@@ -19,7 +19,7 @@ the commands it runs (as "run" when a floor stage copies it).
 What it cannot read is an error (exit 1), never a short list: a script it
 cannot parse, a heredoc in the Dockerfile, a package named by a variable or a
 $(...), an installer or runner fed by xargs, given no package or with a ; & or |
-inside quotes, a runner option it does not know (its value could pass for the
+in a quoted word, a runner option it does not know (its value could pass for the
 package), a COPY source it cannot find.
 
 Not seen:
@@ -383,6 +383,17 @@ def installs(text, at):
         yield "/".join(re.sub(r"/v?$", "", fixed).split("/")[:3])
 
 
+def json_run(rest):
+    """RUN ["npx", "x"] as the shell line npx x; any other RUN as it is."""
+    m = re.match(r"(?:--\S+\s+)*(\[.*\])\s*$", rest)
+    try:
+        words = json.loads(m[1]) if m else [rest]
+    except ValueError:  # the shell's own [ ... ]
+        words = [rest]
+    # A word with a separator keeps its quotes: installs() stops on it, see CUT.
+    return " ".join('"%s"' % w if m and re.search("[;&|]", w) else w for w in map(str, words))
+
+
 def copied(root, rest, at):
     """The repo files a COPY or ADD without --from brings in."""
     words = [w for w in rest.split() if not w.startswith("--")]
@@ -454,8 +465,8 @@ def dockerfile(root, files, hooks):
                 files[path] = "floor" if files.get(path) == "floor" else kind
                 if "/init.d" in rest:
                     hooks.add(path)
-        if op == "RUN" and re.search(r'(^|\s)\[\s*"', rest):  # RUN ["npx", "x"]
-            rest = re.sub(r'"\s*,\s*"', " ", rest).replace('["', " ").replace('"]', " ")
+        if op == "RUN":
+            rest = json_run(rest)
         if op in ("RUN", "ADD"):
             for name in installs(rest, at):
                 yield kind, name, at
