@@ -58,7 +58,21 @@ As a second layer, `rc up` makes five paths in each `.beads` read-only. This sto
 
 `rc up` refuses when `.beads` is a symlink to something that exists on the host, or when one of the five is a symlink, has the wrong type or cannot be created. With `--output json` the code is then `BEADS_COVER_REFUSED`, and `error` carries the reason and the fix. A `.beads` symlink that leads to nothing on the host is treated as no `.beads` yet: the cage starts, nothing is mounted or created for it, and the warning above is printed.
 
-**Still open, switch or not:** after a cage has worked in a repo, a host `bd dolt push` or `bd dolt pull` can run a command the cage chose, through Dolt's own state. Run those two only when you trust what ran in the cage.
+**Syncing beads from the host:** after a cage has worked in a repo, a plain host `bd dolt push` or `bd dolt pull` can run a command the cage chose, through the git cache and the remote URL in Dolt's own state. `BD_NO_HOOKS` does not cover this. Stop the cage, then from the project root:
+
+1. Look at the remote. The `url` of `origin` must be exactly your own: the host is what follows the last `@`, and it must not be this machine. If anything differs, do not sync.
+
+   ```bash
+   bd dolt remote list --json | LC_ALL=C cat -v
+   ```
+
+2. Sync (`pull` works the same way):
+
+   ```bash
+   find -L .beads/embeddeddolt -maxdepth 3 -name git-remote-cache -exec rm -rf {} + && DOLT_SSH_COMMAND=false GIT_ALLOW_PROTOCOL=https:ssh bd dolt push
+   ```
+
+Step 2 deletes Dolt's git cache, which is downloaded again, lets git use only https and ssh, and turns off Dolt's own ssh transport (a `git+ssh://` remote still works). Git settings alone are not enough: at least one command setting in that cache cannot be overridden.
 
 **One user per host.** msb writes each cage's runtime logs readable and writable by every user of the machine (mode 0666, msb 0.8.5); its database is private (0600). `rc doctor` reads those logs. What keeps other users out is your home folder's own mode, so keep it closed to them (`chmod 750 ~` or tighter). rip-cage assumes nobody else on the machine is hostile.
 
