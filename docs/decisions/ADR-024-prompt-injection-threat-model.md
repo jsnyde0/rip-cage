@@ -166,7 +166,7 @@ Consequences of the posture:
 - **A script that a locked file points at.** `.claude/settings.json` may name `./scripts/hook.sh`, which stays writable, like any project code the host runs.
 - **The operator's own choice:** a read-write config line at or above a listed path, or a copy of the list without its `lock` lines. `rc up` says so for the second.
 - **A cage created before the lock, or before the file appeared,** until `rc up --replace`. `rc up` names the paths.
-- **Files that are not on the list.** `mise.toml` without the dot is the known one: mise reads it like `.mise.toml`, and locking it would stop an agent from adding a tool or a task to the project's main mise file. Not decided yet.
+- **Files that are not on the list.** `mise.toml` without the dot is the known one: mise reads it like `.mise.toml`, and locking it would stop an agent from adding a tool or a task to the project's main mise file. Left open so agents can edit it (brain:rip-cage, 2026-12-28).
 
 What to do: look at any of these that a cage added or changed before you open the project with those programs on the host.
 

@@ -98,6 +98,7 @@ _check "K2 a read-only mount gets no lock" "[[ \$RCODE -eq 0 ]] && ! grep -qF --
 
 # --- K3 ----------------------------------------------------------------------
 W3="${T}/k3"; mkdir -p "$W3/.claude"; echo '{}' > "$W3/.claude/settings.json"
+# shellcheck disable=SC2034  # read inside the _check string below
 BEFORE=$(find "$W3" | LC_ALL=C sort)
 _run "$W3"
 _check "K3 the present one is locked" "_has '${W3}/.claude/settings.json:/workspace/.claude/settings.json:ro'"
