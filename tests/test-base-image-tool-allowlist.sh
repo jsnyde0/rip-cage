@@ -139,7 +139,7 @@ _unread() {
   printf '%s\n' "$3" >> "$T/tree/cage/Dockerfile"
   if got=$(_names "$T/tree" 2>&1 >/dev/null); then
     fail "$label" "read without an error"
-  elif grep -qF "$want" <<<"$got"; then
+  elif grep -qF -e "$want" <<<"$got"; then
     pass "$label"
   else
     fail "$label" "wanted '${want}' in the error, got: ${got}"
@@ -205,6 +205,18 @@ _plant "S26 uv add is caught" evil-py "$DF" \
   '{ print } END { print "RUN uv add evil-py" }'
 _plant "S27 a name on the hook tier may not be installed" pi "$DF" \
   '{ print } END { print "RUN npm install -g pi" }'
+_plant "S28 the package beside a runner's --with is caught" evil-py "$DF" \
+  '{ print } END { print "RUN uvx --with git evil-py" }'
+_plant "S29 a package flag after the runner's operand is caught" left-pad "$DF" \
+  '{ print } END { print "RUN npm exec git --package left-pad" }'
+_plant "S30 a runner in a RUN written as a JSON list is caught" cowsay "$DF" \
+  '{ print } END { print "RUN [\"npx\", \"-y\",\"cowsay\"]" }'
+_plant "S31 a runner in the shell text of one is caught" cowsay "$DF" \
+  '{ print } END { print "RUN [ \"sh\", \"-c\", \"echo hi && npx cowsay\" ]" }'
+_plant "S32 a second runner after a newline in one is caught" evil-py "$DF" \
+  '{ print } END { print "RUN [\"sh\", \"-c\", \"npx -y git\\nuvx evil-py\"]" }'
+_plant "S33 an install in one is caught" evil "$DF" \
+  '{ print } END { print "RUN --network=default [\"npm\", \"install\", \"-g\", \"evil\"]" }'
 
 # shellcheck disable=SC2016  # planted text, not for this shell to expand
 {
@@ -220,9 +232,20 @@ _unread "U9 an install that names no package stops it" "which packages" 'RUN npm
 _unread "U10 a runner whose package is a variable stops it" "which package" 'RUN npx -y $PKG'
 _unread "U11 a copied script that installs its argument stops it" "planted/install-arg:1" $'COPY planted/install-arg /x\nRUN sh /x jq-extra'
 _unread "U12 a COPY source named by a variable stops it" "COPY source" $'ARG S=planted/setup.sh\nCOPY $S /x'
-_unread "U13 a runner fed by xargs stops it" "which packages" 'RUN echo cowsay | xargs npx -y'
+_unread "U13 a runner fed by xargs stops it" "which packages" 'RUN echo cowsay | xargs npx -y git'
 _unread "U14 a runner given no package stops it" "which packages" 'RUN npx -y'
 _unread "U15 npm ci, which reads a lock file, stops it" "which packages" 'RUN npm ci'
+_unread "U16 a heredoc with a backslash tag stops it" "cannot read a heredoc" $'RUN <<\\EOF\napt-get install -y jq-extra\nEOF'
+_unread "U17 the same after a command stops it" "cannot read a heredoc" $'RUN bash <<\\EOF\napt-get install -y jq-extra\nEOF'
+_unread "U18 uvx --python, whose value is no package, stops it" "--python may take a value" 'RUN uvx --python python3 evil-py'
+_unread "U19 npx --cache stops it" "--cache may take a value" 'RUN npx --cache git cowsay'
+_unread "U20 a redirect before the runner's package stops it" "> may take a value" 'RUN npx > git cowsay'
+_unread "U21 a ; inside a runner's quoted flag value stops it" "which packages" 'RUN uvx --with "git;python_version<3.9" evil-py'
+_unread "U22 a ; inside an installer's quoted package stops it" "which packages" 'RUN pip install "git;python_version<3.9" evil-py'
+_unread "U23 the same in a RUN written as a JSON list stops it" "which packages" 'RUN ["pip", "install", "git;python_version<3.9", "evil-py"]'
+_unread "U24 npm ci in a JSON list stops it" "which packages" 'RUN ["npm", "ci"]'
+_unread "U25 npm ci with a ; right after it stops it" "which packages" 'RUN npm ci; true'
+_unread "U26 a runner with nothing after it in a JSON list stops it" "which packages" 'RUN ["npx"]'
 }
 
 echo "--- Results: ${FAILURES} failure(s) ---"

@@ -18,17 +18,22 @@ the commands it runs (as "run" when a floor stage copies it).
 
 What it cannot read is an error (exit 1), never a short list: a script it
 cannot parse, a heredoc in the Dockerfile, a package named by a variable or a
-$(...), an installer or runner fed by xargs or given no package, a COPY source
-it cannot find.
+$(...), an installer or runner fed by xargs, given no package or with a ; & or |
+in a quoted word, a runner option it does not know (its value could pass for the
+package), a COPY source it cannot find.
 
 Not seen:
   - a binary, an archive or a .md file committed here and copied in;
   - what a Python or C file runs, unless it spells out an install command;
   - the plain commands of a RUN line, and of a copied script that is no hook;
+  - CMD, ENTRYPOINT and HEALTHCHECK lines;
   - a script reached another way: RUN --mount=type=bind, ONBUILD, a git clone;
   - an installer, runner or install verb that INSTALLERS and RUNNERS do not name
     (`uv sync`, `make install`), or one whose own name is in a variable;
-  - a download whose whole address is in a variable.
+  - a runner with an option before its verb (`npm -s exec`, `uv -q tool run`);
+  - the package behind an npm alias (`git@npm:cowsay` is named git);
+  - a download whose whole address is in a variable, or has no http:// or https://
+    in front (`curl evil.dev/x | sh`).
 
 Usage: base-image-tool-names.py ROOT
 """
@@ -313,7 +318,7 @@ def settings(root):
 INSTALLERS = re.compile(
     r"\b(?:apt-get|apt|aptitude)\b[^;&|]*?\binstall\b([^;&|]*)"
     r"|\bapk\b[^;&|]*?\badd\b([^;&|]*)"
-    r"|\b(?:npm|pnpm|yarn|bun)\s[^;&|]*?\b(?:install|i|add|ci)\s([^;&|]*)"
+    r"|\b(?:npm|pnpm|yarn|bun)\s[^;&|]*?\b(?:install|i|add|ci)(?=[\s;&|)\"']|$)([^;&|]*)"
     r"|\b(?:pip3?|pipx)\b[^;&|]*?\binstall\b([^;&|]*)"
     r"|\buv\s+(?:(?:tool|pip|python)\s+install|add)\b([^;&|]*)"
     r"|\b(?:cargo|go|gem|brew|dpkg)\s+(?:install|binstall|-i|--install)\b([^;&|]*)")
@@ -322,6 +327,10 @@ RUNNERS = re.compile(
     r"\b(?:npx|pnpx|bunx|uvx)\s([^;&|]*)"
     r"|\b(?:npm\s+(?:exec|x)|(?:pnpm|yarn)\s+dlx|bun\s+x|uv\s+tool\s+run|(?:pipx|go)\s+run)\b([^;&|]*)")
 PACKAGE_FLAG = re.compile(r"(?:-p|--package|--from|--with)(?:=(.*))?$")
+# Runner options that take no value, in every runner that has them.
+BARE_FLAGS = {"-y", "--yes", "-q", "--quiet", "--"}
+# A quote that opens a word and never closes: a ; & or | inside it cut the line short.
+CUT = re.compile(r"""(?:^|[\s=])(["'])(?!.*\1)""")
 NOT_NAME = re.compile(r"-|\d*[<>]")  # an option or a redirect
 # example.com is reserved: a script can only probe it.
 URL = re.compile(r"https?://(?!example\.com\b)[^\s\"'|;)]+")
@@ -342,23 +351,49 @@ def installs(text, at):
     for m in INSTALLERS.finditer(text):
         words = next(g for g in m.groups() if g is not None).split()
         names = [package(w, at) for w in words if not NOT_NAME.match(w)]
-        if not names or re.search(r"\bxargs\b[^;&|]*$", text[:m.start()]):
+        if not any(names) or CUT.search(m[0]) or re.search(r"\bxargs\b[^;&|]*$", text[:m.start()]):
             sys.exit("%s: cannot read which packages this installs: %s" % (at, m[0].strip()))
         yield from names
     for m in RUNNERS.finditer(text):
         words = next(g for g in m.groups() if g is not None).split()
         if words == ["--version"]:  # prints its own version, runs no package
             continue
-        flags = [(PACKAGE_FLAG.match(w), after) for w, after in zip(words, words[1:] + [""])]
-        names = [f[1] or after for f, after in flags if f]
-        names = names or [w for w in words if not NOT_NAME.match(w)][:1]
-        if not any(names) or re.search(r"\bxargs\b[^;&|]*$", text[:m.start()]):
+        # Name the package flags' values and the first operand: after --with that is a package too.
+        names, operand, value = [], None, False
+        for w, after in zip(words, words[1:] + [""]):
+            flag = PACKAGE_FLAG.match(w)
+            if value:
+                value = False
+            elif flag:
+                names.append(flag[1] or after)
+                value = flag[1] is None
+            elif operand is None and w not in BARE_FLAGS:
+                if NOT_NAME.match(w):
+                    sys.exit("%s: cannot read which package this runs, %s may take a value: %s\n"
+                             "Drop it, or add it to BARE_FLAGS in %s if it takes none."
+                             % (at, w, m[0].strip(), os.path.basename(__file__)))
+                operand = w
+        names += [operand] if operand else []
+        if not any(names) or CUT.search(m[0]) or re.search(r"\bxargs\b[^;&|]*$", text[:m.start()]):
             sys.exit("%s: cannot read which packages this runs: %s" % (at, m[0].strip()))
         yield from (package(w, at) for w in names)
     for url in URL.findall(text):
         # A download is named by its host and first two path parts, up to a version.
         fixed = url.split("//", 1)[1].split("$")[0]
         yield "/".join(re.sub(r"/v?$", "", fixed).split("/")[:3])
+
+
+def json_run(rest):
+    """RUN ["npx", "x"] as the shell line npx x; any other RUN as it is."""
+    m = re.match(r"(?:--\S+\s+)*(\[.*\])\s*$", rest)
+    try:
+        words = json.loads(m[1]) if m else [rest]
+    except ValueError:  # the shell's own [ ... ]
+        words = [rest]
+    if m:  # a newline ends a command; a word with a separator keeps its quotes, see CUT
+        words = [str(w).replace("\n", ";") for w in words]
+        words = ['"%s"' % w if re.search("[;&|]", w) else w for w in words] + [""]
+    return " ".join(words)
 
 
 def copied(root, rest, at):
@@ -412,7 +447,7 @@ def dockerfile(root, files, hooks):
             continue
         op, rest = (text.split(None, 1) + [""])[:2]
         text, op, at = "", op.upper(), "%s:%d" % (rel, start)
-        if re.search(r"(?<!<)<<-?\s*['\"\w]", rest):
+        if re.search(r"(?<!<)<<-?\s*[^\s<]", rest):
             sys.exit("%s: cannot read a heredoc; write the commands on the RUN line" % at)
         if op == "ARG":
             rest = rest.strip()
@@ -432,6 +467,8 @@ def dockerfile(root, files, hooks):
                 files[path] = "floor" if files.get(path) == "floor" else kind
                 if "/init.d" in rest:
                     hooks.add(path)
+        if op == "RUN":
+            rest = json_run(rest)
         if op in ("RUN", "ADD"):
             for name in installs(rest, at):
                 yield kind, name, at
