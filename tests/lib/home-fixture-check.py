@@ -163,6 +163,7 @@ OPAQUE_SITES = {
     'up.sh: _UP_MSB_ARGV[_i+1]="${_spec}:${_besto}"': (1, 'a mount already in the argv, given the quota=, nosuid, noexec and nodev of its config row; same guest path, test-mount-quota.sh'),
     'up.sh: _UP_MSB_ARGV+=("${_UP_PROTECTED_COVERS[@]}")': (1, 'the covers array; its sites are read here'),
     'up.sh: _UP_PROTECTED_COVERS+=("$_cover_line")': (2, 'output of _protected_paths_enforce and _git_exec_covers, whose sites are above'),
+    'up.sh: _UP_PROTECTED_COVERS+=(-v "$_val")': (1, 'output of _up_scan_config_locks: the config-lock rows; test-config-locks.sh'),
     'up.sh: _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")': (1, 'the same array with entries dropped'),
     'up.sh: _UP_RUN_ARGS+=("$_wt_line")': (1, 'output of _git_exec_ro_covers: row `-v /workspace/.git-main/*:ro`; A5'),
     'up.sh: _UP_RUN_ARGS+=(-e "$_dolt_port_env_arg")': (1, 'BEADS_DOLT_SERVER_PORT from _bd_dolt_port_inject_arg; live in the populated scenario'),

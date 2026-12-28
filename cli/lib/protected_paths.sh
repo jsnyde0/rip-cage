@@ -47,8 +47,6 @@
 
 # shellcheck source=cli/lib/git_covers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/git_covers.sh"
-# shellcheck source=cli/lib/config_locks.sh
-source "$(dirname "${BASH_SOURCE[0]}")/config_locks.sh"
 
 # --------------------------------------------------------------------------
 # Dependencies. yq reads the native msb config; jq normalizes its mount list.
@@ -637,7 +635,7 @@ _up_projection_rows_resolve() {
 # _agent_config_paths_resolve / _agent_config_paths_load
 #
 # The file, key and directory names three safety checks read: the config locks
-# (cli/lib/config_locks.sh, rip-cage-p4ss.3), and two older ones
+# (_up_scan_config_locks in cli/up.sh, rip-cage-p4ss.3), and two older ones
 # (rip-cage-n7kw.16.1 (e), ADR-031 D3): the workspace-trust base-URL check
 # (cli/up.sh, ADR-024 D1) and the beads-redirect dotdir rule below. The checks
 # stay here and fail closed; only the names are data. Precedence and failure
