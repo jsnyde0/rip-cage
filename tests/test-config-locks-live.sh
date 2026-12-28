@@ -10,7 +10,8 @@
 #   L3  `mv` of .claude, .pi and .vscode fails (the pin)
 #   L4  the rest of .claude stays writable: a new skill file lands on the host
 #   L5  an in-cage branch switch that changes a locked file does not change it on
-#       the host (the accepted cost: git fails on that file)
+#       the host. The accepted cost: git switches anyway (exit 0), says it could
+#       not replace the file, and shows it as modified
 #   L6  a path that appears on the host while the cage runs: rc up attaches, says
 #       it is not locked and names rc up --replace, which locks it
 #   L7  a stopped cage whose locked file is gone from the host: --no-reload
@@ -151,7 +152,8 @@ else
 fi
 
 out=$(g 60 "cd /workspace && git switch other-config 2>&1; echo rc=\$?; git status --short 2>&1; git switch main 2>&1")
-if [[ "$(cat "${WS}/.mcp.json")" == '{"from":"host"}' ]] && grep -q '\.mcp\.json' <<<"$out"; then
+if [[ "$(cat "${WS}/.mcp.json")" == '{"from":"host"}' ]] && grep -q "unable to unlink old '.mcp.json'" <<<"$out" \
+    && grep -qx 'rc=0' <<<"$out" && grep -qx ' M .mcp.json' <<<"$out"; then
   pass "L5 a branch switch that changes .mcp.json leaves the host file as it was; git said: $(one_line "$out")"
 else
   fail "L5 branch switch over a locked file" "out='$(one_line "$out")' host='$(cat "${WS}/.mcp.json" 2>&1)'"
@@ -181,13 +183,22 @@ else
   fail "L7 locked file gone" "no-reload rc=${_nr} ($(one_line "$(tail -2 "${T}/up4.log")")) up rc=${UP_RC} out='$(one_line "$out")' ($(one_line "$(tail -4 "${T}/up5.log")"))"
 fi
 
-# Last, because it leaves the cage unstartable.
-msb stop "$NAME" > "${T}/stop2.log" 2>&1 < /dev/null || true
-rm -f "${OTHER}/.mcp.json"
-if perl -e 'alarm shift; exec @ARGV' 60 msb start "$NAME" > "${T}/start.log" 2>&1 < /dev/null; then
-  fail "L8 msb start on a missing mount source" "it started; _up_config_locks_gone recreates for nothing"
+# Last, because it leaves the cage unstartable. The first start is the control:
+# the same cage, stopped the same way, starts while its sources are there.
+_msb_start() {  # _msb_start LOG -- stop, then a bare msb start with the secret set
+  msb stop "$NAME" > "${T}/stop2.log" 2>&1 < /dev/null || true
+  CCTOK=fixture perl -e 'alarm shift; exec @ARGV' 60 msb start "$NAME" > "$1" 2>&1 < /dev/null
+}
+if ! _msb_start "${T}/start1.log"; then
+  fail "L8 control: msb start with every source present" "$(one_line "$(tail -3 "${T}/start1.log")")"
 else
-  pass "L8 msb start on a missing mount source fails: $(one_line "$(tail -2 "${T}/start.log")")"
+  msb stop "$NAME" > "${T}/stop3.log" 2>&1 < /dev/null || true
+  rm -f "${OTHER}/.mcp.json"
+  if _msb_start "${T}/start2.log"; then
+    fail "L8 msb start on a missing mount source" "it started; _up_config_locks_gone recreates for nothing"
+  else
+    pass "L8 msb start works with the source there and fails without it: $(one_line "$(tail -3 "${T}/start2.log")")"
+  fi
 fi
 
 echo ""

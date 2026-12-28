@@ -76,7 +76,7 @@ _run() {
 _tail() { tail -2 <<<"$OUT" | cut -c1-300; }
 _has() { grep -qF -- " -v $1 " <<<"$ARGV"; }
 _warned() { awk '/^Warning: this cage can write project/ {on=1; print; next} on && /^  / {print; next} {on=0}' <<<"$OUT"; }
-_named() { _warned | grep -F -- "  $1: " | grep -qE -- " ${2//./\\.}( |\$)"; }  # _named PROJECT PATH
+_named() { _warned | grep -F -- "  $1: " | grep -cE -- " ${2//./\\.}( |\$)" >/dev/null; }  # _named PROJECT PATH
 _check() { if eval "$2"; then pass "$1"; else fail "$1 (rc ${RCODE}: $(_tail))"; fi; }
 
 # --- K1 ----------------------------------------------------------------------
