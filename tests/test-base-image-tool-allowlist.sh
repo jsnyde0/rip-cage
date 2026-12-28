@@ -111,7 +111,8 @@ EOF
   echo 'apt-get install -y "$1"' > "$T/tree/planted/install-arg"
   printf '#!/bin/sh\ndolt version\n' > "$T/tree/planted/50-x"
   printf '#!/bin/sh\nnp\\\nx -y cowsay\n' > "$T/tree/planted/split.sh"
-  printf '#!/bin/sh\nsu agent -c "\n  apt-get install -y git"\n' > "$T/tree/planted/multi.sh"
+  printf '#!/bin/sh\nsu agent -c "\n  apt-get install -y git"\nsu agent -c "\n  apt-get install -y git" || die "not installed"\n' \
+    > "$T/tree/planted/multi.sh"
 }
 
 # _plant LABEL WANT FILE AWK -- rewrite FILE in a copy of the tree with the awk
@@ -163,7 +164,7 @@ _quiet() {
 }
 
 DF=cage/Dockerfile
-_plant "S1an apt package added at the end of the Dockerfile is caught" jq-extra "$DF" \
+_plant "S1 an apt package added at the end of the Dockerfile is caught" jq-extra "$DF" \
   '{ print } END { print "RUN apt-get install -y jq-extra" }'
 _plant "S2 an apt package added to the floor's own install list is caught" ripgrep "$DF" \
   '{ print } /^    curl git openssh-client/ { print "    ripgrep \\" }'
@@ -254,6 +255,8 @@ _plant "S42 a runner after a for list, in the same line, is caught" cowsay "$DF"
   '{ print } END { print "RUN for x in a b & npx -y cowsay" }'
 _plant "S43 a runner after a message that ends in an escaped quote is caught" cowsay "$DF" \
   '{ print } END { print "RUN echo \"a 5\\\"\"; npx -y cowsay; echo \"all done\"" }'
+_plant "S44 a message piped into a shell is read" cowsay "$DF" \
+  '{ print } END { print "RUN echo \"a \\\"b\\\"; npx -y cowsay\" | sh" }'
 
 # shellcheck disable=SC2016  # planted text, not for this shell to expand
 {

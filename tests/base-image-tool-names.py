@@ -32,6 +32,8 @@ Not seen:
     (`uv sync`, `make install`), or one whose own name is in a variable
     or has a backslash in it (`n\\px`);
   - a runner with an option before its verb (`npm -s exec`, `uv -q tool run`);
+  - the text of an echo "..." that runs later, unless it is piped straight into a
+    shell (`echo "npx x" > run.sh`);
   - the package behind an npm alias (`git@npm:cowsay` is named git);
   - which registry a name comes from: apt, npm and PyPI names share one list, so
     `npx -y curl` passes because apt's curl is on it;
@@ -338,10 +340,10 @@ QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""")
 # Quotes around plain characters change nothing: "npx" and n"p"x are npx. An escaped quote is none.
 NEEDLESS = re.compile(r"""\\.|(["'])([\w./@+-]*)\1""")
 VERSIONED = re.compile(r"(?<![\w/@.-])(npx|pnpx|bunx|uvx|npm|pnpm|yarn|bun|uv|pipx)@[^\s;&|\"')]+")
-# An echo of a plain message. SPANS also steps over other quoted text, so that an echo cannot
+# An echo of a plain message, unless a shell is fed it. SPANS also steps over other quoted text, so that an echo cannot
 # start inside one and end outside it.
 MESSAGE = r'"(?:\\.|[^"\\`$]|\$(?!\())*"'
-ECHO = re.compile(r"\becho\s+" + MESSAGE)
+ECHO = re.compile(r"\becho\s+" + MESSAGE + r"(?!\s*\|\s*(?:ba|da|z)?sh\b)")
 SPANS = re.compile(ECHO.pattern + r"""|\\.|'[^']*'|"(?:\\.|[^"\\`$]|\$(?!\()|\$\([^()]*\))*\"""")
 # A for list, where a command can start.
 FOR = re.compile(r"""((?:^|[;&|(){`]|["'](?=for))\s*(?:(?:do|then|else)\s+)?)for\s+\w+\s+in\b(?:[^;&|`$]|\$(?!\())*""")
@@ -364,9 +366,8 @@ def cut(text, m):
     around, rest = re.search("[\"']", QUOTED.sub("", text[:m.start()])), m[0]
     if around and around[0] in rest:  # the quote around the whole command closes
         rest = rest.split(around[0], 1)[1]
-    left = re.search("[\"']", QUOTED.sub("", rest))
-    # With no partner further on, it closes a string that a line above opened.
-    return left is not None and left[0] in text[m.end():]
+    # Where the quotes of the whole line do not pair up, this one closes a string from a line above.
+    return bool(re.search("[\"']", QUOTED.sub("", rest))) and not re.search("[\"']", QUOTED.sub("", text))
 
 
 def installs(text, at):
