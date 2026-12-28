@@ -271,7 +271,7 @@ When the config line a mount sits in carries `quota=`, `nosuid`, `noexec` or `no
 | `-v /*/.beads/.env:ro` | floor | - | same: may set `BEADS_DIR`; created empty when missing |
 | `-v /*/.beads/config.yaml:ro` | floor | - | same: a `db:` key redirects; created empty when missing |
 | `-v /*/.beads/config.local.yaml:ro` | floor | - | same: overrides `config.yaml`; created empty when missing |
-| `-v [=/]*/.claude` | floor | - | a `lock` line of the [agent-config-paths list](cli-reference.md#the-agent-config-paths-list) names a file in this folder, and it exists at the root of a read-write mount: the folder pinned over itself, so it cannot be renamed away (ADR-002 D11) |
+| `-v [=/]*/.claude` | floor | - | a `lock` line of the [agent-config-paths list](cli-reference.md#the-agent-config-paths-list) names a file in this folder, and it exists at the root of a read-write mount: the folder pinned over itself, so it cannot be renamed away (ADR-002 D11). When that mount root also lies inside another read-write mount, each folder from the outer mount down to it is pinned the same way |
 | `-v [=/]*/.claude/settings.json:ro` | floor | - | a `lock` line: project config a host program runs commands from, read-only where it exists at the root of a read-write mount |
 | `-v [=/]*/.claude/settings.local.json:ro` | floor | - | same |
 | `-v [=/]*/.mcp.json:ro` | floor | - | same |
