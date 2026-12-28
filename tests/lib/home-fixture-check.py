@@ -174,6 +174,9 @@ OPAQUE_SITES = {
     'up.sh: printf \'%s\\n\' "-v" "$_spec"': (1, 'the translator, one _UP_RUN_ARGS entry in and out'),
 }
 
+# First path component of each shipped `lock` line (share/rip-cage/agent-config-paths).
+LOCKED = {".claude", ".mcp.json", ".pi", ".vscode", ".envrc", ".mise.toml"}
+
 DYN = "\0"  # stands for one shell expansion inside a word
 
 
@@ -544,7 +547,8 @@ def check_sources(matcher, rows, args):
         # A git cover pins the host path over itself; an empty placeholder is
         # right only for a hidden repo or a protected file, never a .git or .beads piece.
         parts = guest.split("/")
-        if ".git" in parts or ".git-main" in parts or (flag == "-v" and ".beads" in parts):
+        # The same holds for a config lock (LOCKED): the project's own file, read-only.
+        if ".git" in parts or ".git-main" in parts or (flag == "-v" and (".beads" in parts or LOCKED & set(parts))):
             near = max((r for r in roots if under(guest, r[1])), key=lambda r: len(r[1]), default=None)
             want = [near[0] + guest[len(near[1]):]] if near else []
         else:

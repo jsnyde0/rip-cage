@@ -3865,11 +3865,11 @@ _up_preflight_config() {
 # below one of these stays visible.
 #
 # What cannot be locked is printed as a pair, never an msb token:
-#   --rc-lock-open HOST   absent. A mount needs its target to exist, and rc makes
+#   --rc-lock-open ROOT<TAB>PATH   absent. A mount needs its target to exist, and rc makes
 #                         no file in a project, so the guest can create it.
 #                         Printed only for a project: the mount PATH is in, or
 #                         one with a .git at its root
-#   --rc-lock-odd HOST    a symlink (the guest can replace the link itself), the
+#   --rc-lock-odd ROOT<TAB>PATH    a symlink (the guest can replace the link itself), the
 #                         wrong type, or a ':' in the path (msb has no escape)
 #
 # A mount root that also lies inside another read-write mount is locked at that
@@ -3930,13 +3930,13 @@ _up_scan_config_locks_at() {
     if [[ -z "${_odd}" ]]; then
       if [[ -L "${_cur}" ]]; then _odd="${_cur}"
       elif [[ ! -e "${_cur}" ]]; then
-        [[ -n "${_report}" ]] && _up_scan_config_locks_once --rc-lock-open "${_cur}"
+        [[ -n "${_report}" ]] && _up_scan_config_locks_once --rc-lock-open "${_h}"$'\t'"${_rel}"
         continue
       elif [[ -n "${_dir}" && ! -d "${_cur}" ]] || [[ -z "${_dir}" && ! -f "${_cur}" ]] || [[ "${_cur}${_g}" == *:* ]]; then
         _odd="${_cur}"
       fi
     fi
-    if [[ -n "${_odd}" ]]; then _up_scan_config_locks_once --rc-lock-odd "${_odd}"; continue; fi
+    if [[ -n "${_odd}" ]]; then _up_scan_config_locks_once --rc-lock-odd "${_h}"$'\t'"${_odd#"${_h}/"}"; continue; fi
     while IFS= read -r _s; do
       [[ -n "${_s}" ]] && _up_scan_config_locks_once -v "${_s}"
     done <<< "${_pins}"
@@ -3957,7 +3957,7 @@ _up_scan_config_locks_once() {
 # the read-only ones in _UP_CONFIG_LOCKS for the resume checks, and warn about
 # what a mount cannot lock. Exits when the list cannot be read.
 _up_load_config_locks() {
-  local _out _tok _val _covered="" _open="" _odd="" _list _i
+  local _out _tok _val _covered="" _open="" _note _last="" _list _i
   for ((_i = 0; _i < ${#_UP_PROTECTED_COVERS[@]} - 1; _i++)); do
     _val="${_UP_PROTECTED_COVERS[_i+1]}"
     case "${_UP_PROTECTED_COVERS[_i]}" in
@@ -3972,8 +3972,11 @@ _up_load_config_locks() {
   fi
   while IFS= read -r _tok && IFS= read -r _val; do
     case "$_tok" in
-      --rc-lock-open) _open+=" ${_val}" ;;
-      --rc-lock-odd) _odd+=" ${_val}" ;;
+      --rc-lock-*)
+        _note="not there yet"; [[ "$_tok" == --rc-lock-odd ]] && _note="a symlink or not the expected type"
+        _note=$'\n'"  ${_val%%$'\t'*}: ${_note}:"
+        [[ "$_note" == "$_last" ]] || _open+="$_note"
+        _last="$_note"; _open+=" ${_val#*$'\t'}" ;;
       -v)
         _UP_PROTECTED_COVERS+=(-v "$_val")
         [[ "$_val" == *:ro ]] && _UP_CONFIG_LOCKS+="${_val}"$'\n' ;;
@@ -3982,11 +3985,8 @@ _up_load_config_locks() {
   if ! _agent_config_paths_load 2>/dev/null | grep -c '^lock' >/dev/null; then
     _list=$(_agent_config_paths_resolve 2>/dev/null) || _list="the agent-config-paths list"
     echo "Warning: ${_list} has no lock lines, so a cage can write the project config files that programs on this host run commands from. Copy the lock lines from the shipped list beside rc (share/rip-cage/agent-config-paths), or keep it so knowingly." >&2
-  elif [[ -n "$_open$_odd" ]]; then
-    _val=""
-    [[ -n "$_open" ]] && _val+=" These do not exist yet, so the cage could create them:${_open}."
-    [[ -n "$_odd" ]] && _val+=" These are symlinks or not the expected type, so the cage could replace them:${_odd}."
-    echo "Warning: this cage can write project config that programs on this host (agents, editors, shell tools) may run commands from.${_val} rc locks only a plain file or folder that exists at launch. Look at any that appear or change before you use the project on this host (docs/reference/safety-stack.md)." >&2
+  elif [[ -n "$_open" ]]; then
+    echo "Warning: this cage can write project config that programs on this host (agents, editors, shell tools) may run commands from. rc locks only a plain file or folder that exists at launch. Look at any of these that appear or change before you use the project on this host (docs/reference/safety-stack.md):${_open}" >&2
   fi
   return 0
 }

@@ -75,7 +75,8 @@ _run() {
 }
 _tail() { tail -2 <<<"$OUT" | cut -c1-300; }
 _has() { grep -qF -- " -v $1 " <<<"$ARGV"; }
-_warned() { grep '^Warning: this cage can' <<<"$OUT"; }
+_warned() { awk '/^Warning: this cage can write project/ {on=1; print; next} on && /^  / {print; next} {on=0}' <<<"$OUT"; }
+_named() { _warned | grep -F -- "  $1: " | grep -qE -- " ${2//./\\.}( |\$)"; }  # _named PROJECT PATH
 _check() { if eval "$2"; then pass "$1"; else fail "$1 (rc ${RCODE}: $(_tail))"; fi; }
 
 # --- K1 ----------------------------------------------------------------------
@@ -101,13 +102,13 @@ BEFORE=$(find "$W3" | LC_ALL=C sort)
 _run "$W3"
 _check "K3 the present one is locked" "_has '${W3}/.claude/settings.json:/workspace/.claude/settings.json:ro'"
 for f in .claude/settings.local.json .mcp.json .pi .vscode .envrc .mise.toml; do
-  _check "K3 absent ${f}: no mount, and warned about" "! grep -qF -- ':/workspace/${f}:ro' <<<\"\$ARGV\" && grep -qF -- '${W3}/${f}' <<<\"\$(_warned)\""
+  _check "K3 absent ${f}: no mount, and warned about" "! grep -qF -- ':/workspace/${f}:ro' <<<\"\$ARGV\" && _named '${W3}' '${f}'"
 done
-_check "K3 one warning, not naming the locked file" "[[ \$RCODE -eq 0 && \$(_warned | wc -l) -eq 1 ]] && ! grep -qF -- '${W3}/.claude/settings.json' <<<\"\$(_warned)\""
+_check "K3 one warning, not naming the locked file" "[[ \$RCODE -eq 0 && \$(_warned | grep -c ^Warning) -eq 1 && \$(_warned | wc -l) -eq 2 ]] && ! _named '${W3}' .claude/settings.json"
 _check "K3 nothing created on the host" "[[ \"\$(find '$W3' | LC_ALL=C sort)\" == \"\$BEFORE\" ]]"
 W3B="${T}/k3b"; mkdir -p "$W3B"
 _run "$W3B" "${W3}/.claude:/state"
-_check "K3 a plain state mount is not warned about" "[[ \$(_warned | wc -l) -eq 1 ]] && grep -qF -- '${W3B}/.mcp.json' <<<\"\$(_warned)\""
+_check "K3 a plain state mount is not warned about" "[[ \$(_warned | wc -l) -eq 2 ]] && _named '${W3B}' .mcp.json"
 
 # --- K4 ----------------------------------------------------------------------
 W4="${T}/k4"; mkdir -p "$W4/.vscode" "${T}/dot/.claude" "$W4/.mise.toml"
@@ -115,7 +116,7 @@ echo '{}' > "${T}/dot/.claude/settings.json"; echo '{}' > "${T}/dot/mcp.json"
 ln -s "${T}/dot/.claude" "$W4/.claude"; ln -s ../dot/mcp.json "$W4/.mcp.json"; ln -s /nowhere/pi "$W4/.pi"
 _run "$W4"
 for f in .claude .mcp.json .pi .mise.toml; do
-  _check "K4 ${f} (link or wrong type): launches, no mount, named" "[[ \$RCODE -eq 0 ]] && ! grep -qE -- ':/workspace/${f//./\\.}(/[^ ]*)?(:ro)? ' <<<\"\$ARGV\" && grep -qF -- '${W4}/${f}' <<<\"\$(_warned)\""
+  _check "K4 ${f} (link or wrong type): launches, no mount, named" "[[ \$RCODE -eq 0 ]] && ! grep -qE -- ':/workspace/${f//./\\.}(/[^ ]*)?(:ro)? ' <<<\"\$ARGV\" && _named '${W4}' '${f}'"
 done
 _check "K4 the plain one beside them is still locked" "_has '${W4}/.vscode:/workspace/.vscode:ro'"
 

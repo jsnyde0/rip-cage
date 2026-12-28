@@ -80,7 +80,9 @@ An rc-added argument above is not named in docs/reference/config.md: add a row (
   _n=$(grep -c '' "$T/dump/populated-home.argv")
   if [[ "$_n" -ge 40 ]]; then pass "A2b the live populated argv has ${_n} lines (not vacuous)"; else fail "A2b" "live populated argv has ${_n} lines"; fi
   _absent=""
-  for _w in "-p" "--cpus=2" "--memory=2G" "--replace" "--vsock" "--tmpfs" "--mount-file" "rc.state-dir=" ":/workspace/nested-repo:ro"; do
+  for _w in "-p" "--cpus=2" "--memory=2G" "--replace" "--vsock" "--tmpfs" "--mount-file" "rc.state-dir=" ":/workspace/nested-repo:ro" \
+    ":/workspace/.claude" ":/workspace/.claude/settings.json:ro" ":/workspace/.claude/settings.local.json:ro" \
+    ":/workspace/.mcp.json:ro" ":/workspace/.pi:ro" ":/workspace/.vscode:ro" ":/workspace/.mise.toml:ro"; do
     grep -qF -- "$_w" "$T/dump/full.argv" || _absent+=" [full.argv lacks $_w]"
   done
   for _w in "-p" "--cpus=2" "--vsock" "--tmpfs" "--mount-file" "--replace"; do
@@ -115,7 +117,8 @@ echo "=== A5: each floor mount comes from the host path its row is about ==="
 # The e2e scrub writes the fixture HOME as <TEST_HOME>.
 _src_args=(--list "$LIST" --root "<TEST_HOME>/workspace=/workspace"
   --hidden-src "<TEST_HOME>/.cache/rc/hidden-repo" --cover-src "<TEST_HOME>/.cache/rc/protected-cover.*.empty")
-_need=('--need-row=-v hidden:*:ro' '--need-row=--mount-file /*/{protected}:ro' '--need-row=-v [=/]*/.git/hooks:ro')
+_need=('--need-row=-v hidden:*:ro' '--need-row=--mount-file /*/{protected}:ro' '--need-row=-v [=/]*/.git/hooks:ro'
+  '--need-row=-v [=/]*/.claude' '--need-row=-v [=/]*/.mcp.json:ro')
 for _d in empty-home populated-home full dry-run; do
   if [[ "$_d" == full || "$_d" == dry-run ]]; then
     run_py "$HOMECHECK" "${_src_args[@]}" --sources "$T/dump/${_d}.argv" "${_need[@]}"

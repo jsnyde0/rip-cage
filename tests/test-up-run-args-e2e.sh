@@ -368,6 +368,10 @@ populate_full_sandbox() {
   HOME="$h" XDG_CONFIG_HOME="$h/.config" git -C "$TEST_WS/nested-repo" init -q 2>/dev/null
   echo "x" > "$TEST_WS/.ssh/known"
   echo "SECRET=1" > "$TEST_WS/.env"
+  # project config a host program runs commands from: the config locks (rip-cage-p4ss.3)
+  mkdir -p "$TEST_WS/.claude" "$TEST_WS/.pi" "$TEST_WS/.vscode"
+  echo '{}' > "$TEST_WS/.claude/settings.json"; echo '{}' > "$TEST_WS/.claude/settings.local.json"
+  echo '{}' > "$TEST_WS/.mcp.json"; echo '[tools]' > "$TEST_WS/.mise.toml"
 }
 
 if [[ -n "${RC_ARGV_DUMP_DIR:-}" ]]; then
