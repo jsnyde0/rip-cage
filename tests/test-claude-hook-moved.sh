@@ -64,8 +64,9 @@ trap 'rm -f "$PRO" "$PRO.run"' EXIT
 _run() { # WANT NAME BODY
   local _got=0
   { cat "$PRO"; printf '%s\n' "$3"; } > "$PRO.run"
-  # A signal ignored when bash starts cannot be trapped; CI runners start with SIGPIPE ignored.
-  env --default-signal=PIPE bash "$PRO.run" >/dev/null 2>&1 </dev/null || _got=$?
+  # A signal ignored when bash starts cannot be trapped: CI runners start with SIGPIPE ignored,
+  # and a job started with & has SIGINT ignored.
+  env --default-signal=PIPE,INT bash "$PRO.run" >/dev/null 2>&1 </dev/null || _got=$?
   if [[ "$_got" -eq "$1" ]]; then pass "P $2 -> exit $1"; else fail "P $2" "wanted $1, got $_got"; fi
 }
 # shellcheck disable=SC2016  # the body is script text for the child bash, not for this shell
