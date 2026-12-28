@@ -209,6 +209,10 @@ _plant "S28 the package beside a runner's --with is caught" evil-py "$DF" \
   '{ print } END { print "RUN uvx --with git evil-py" }'
 _plant "S29 a package flag after the runner's operand is caught" left-pad "$DF" \
   '{ print } END { print "RUN npm exec git --package left-pad" }'
+_plant "S30 a runner in a RUN written as a JSON list is caught" cowsay "$DF" \
+  '{ print } END { print "RUN [\"npx\", \"-y\",\"cowsay\"]" }'
+_plant "S31 an install in one is caught" evil "$DF" \
+  '{ print } END { print "RUN --network=default [\"npm\", \"install\", \"-g\", \"evil\"]" }'
 
 # shellcheck disable=SC2016  # planted text, not for this shell to expand
 {
@@ -232,6 +236,8 @@ _unread "U17 the same after a command stops it" "cannot read a heredoc" $'RUN ba
 _unread "U18 uvx --python, whose value is no package, stops it" "--python may take a value" 'RUN uvx --python python3 evil-py'
 _unread "U19 npx --cache stops it" "--cache may take a value" 'RUN npx --cache git cowsay'
 _unread "U20 a redirect before the runner's package stops it" "> may take a value" 'RUN npx > git cowsay'
+_unread "U21 a ; inside a runner's quoted flag value stops it" "which packages" 'RUN uvx --with "git;python_version<3.9" evil-py'
+_unread "U22 a ; inside an installer's quoted package stops it" "which packages" 'RUN pip install "git;python_version<3.9" evil-py'
 }
 
 echo "--- Results: ${FAILURES} failure(s) ---"
