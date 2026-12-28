@@ -13,21 +13,21 @@ Used by tests/test-base-image-tool-allowlist.sh (rip-cage-0xm8.3). Prints one
 
 The floor's scripts are those in SCRIPT_DIRS. Any other file a COPY or ADD
 brings in from this repo is read too: the packages and downloads it names, and
-for a boot hook or a file from cage/guards also the commands it runs (as "run"
-when a floor stage copies it).
+for a boot hook (from or into an init.d folder) or a file from cage/guards also
+the commands it runs (as "run" when a floor stage copies it).
 
 What it cannot read is an error (exit 1), never a short list: a script it
 cannot parse, a heredoc in the Dockerfile, a package named by a variable or a
-$(...), an installer fed by xargs or given no package, a COPY source it cannot
-find.
+$(...), an installer or runner fed by xargs or given no package, a COPY source
+it cannot find.
 
 Not seen:
-  - a binary or archive committed here and copied in;
+  - a binary, an archive or a .md file committed here and copied in;
   - what a Python or C file runs, unless it spells out an install command;
   - the plain commands of a RUN line, and of a copied script that is no hook;
   - a script reached another way: RUN --mount=type=bind, ONBUILD, a git clone;
-  - an installer or runner that INSTALLERS and RUNNERS do not name, or one
-    whose own name is in a variable;
+  - an installer, runner or install verb that INSTALLERS and RUNNERS do not name
+    (`uv sync`, `make install`), or one whose own name is in a variable;
   - a download whose whole address is in a variable.
 
 Usage: base-image-tool-names.py ROOT
@@ -313,14 +313,14 @@ def settings(root):
 INSTALLERS = re.compile(
     r"\b(?:apt-get|apt|aptitude)\b[^;&|]*?\binstall\b([^;&|]*)"
     r"|\bapk\b[^;&|]*?\badd\b([^;&|]*)"
-    r"|\b(?:npm|pnpm|yarn|bun)\s[^;&|]*?\b(?:install|i|add)\s([^;&|]*)"
+    r"|\b(?:npm|pnpm|yarn|bun)\s[^;&|]*?\b(?:install|i|add|ci)\s([^;&|]*)"
     r"|\b(?:pip3?|pipx)\b[^;&|]*?\binstall\b([^;&|]*)"
-    r"|\buv\s+(?:tool|pip|python)\s+install\b([^;&|]*)"
-    r"|\b(?:cargo|go|gem|brew|dpkg)\s+(?:install|-i)\b([^;&|]*)")
+    r"|\buv\s+(?:(?:tool|pip|python)\s+install|add)\b([^;&|]*)"
+    r"|\b(?:cargo|go|gem|brew|dpkg)\s+(?:install|binstall|-i|--install)\b([^;&|]*)")
 # One group per command that downloads a package and runs it at once.
 RUNNERS = re.compile(
-    r"\b(?:npx|pnpx|bunx|uvx)\b([^;&|]*)"
-    r"|\b(?:npm\s+(?:exec|x)|(?:pnpm|yarn)\s+dlx|bun\s+x|uv\s+tool\s+run|pipx\s+run)\b([^;&|]*)")
+    r"\b(?:npx|pnpx|bunx|uvx)\s([^;&|]*)"
+    r"|\b(?:npm\s+(?:exec|x)|(?:pnpm|yarn)\s+dlx|bun\s+x|uv\s+tool\s+run|(?:pipx|go)\s+run)\b([^;&|]*)")
 PACKAGE_FLAG = re.compile(r"(?:-p|--package|--from|--with)(?:=(.*))?$")
 NOT_NAME = re.compile(r"-|\d*[<>]")  # an option or a redirect
 # example.com is reserved: a script can only probe it.
@@ -328,7 +328,7 @@ URL = re.compile(r"https?://(?!example\.com\b)[^\s\"'|;)]+")
 
 
 def package(word, at):
-    name = re.sub(r"(?<=.)[@=].*$", "", word.strip("'\""))
+    name = re.sub(r"(?<=.)[@=].*$", "", word.strip("'\")"))
     if "$" in name or "`" in name:
         sys.exit("%s: cannot read which package %s names; write the name out" % (at, word))
     return name
@@ -336,8 +336,9 @@ def package(word, at):
 
 def installs(text, at):
     """The packages and downloads one shell command line names."""
-    text = re.sub(r'\becho\s+"[^"]*"', "echo", text)  # a message installs nothing
-    text = re.sub(r"\bfor\s+\w+\s+in\b[^;]*", "for", text)  # a list runs nothing; see package() for its $x
+    # A message or a for list runs nothing, short of a $(...) in it; see package() for the loop's $x.
+    text = re.sub(r'\becho\s+"(?:[^"`$]|\$(?!\())*"', "echo", text)
+    text = re.sub(r"\bfor\s+\w+\s+in\b(?:[^;`$]|\$(?!\())*", "for ", text)
     for m in INSTALLERS.finditer(text):
         words = next(g for g in m.groups() if g is not None).split()
         names = [package(w, at) for w in words if not NOT_NAME.match(w)]
@@ -346,10 +347,14 @@ def installs(text, at):
         yield from names
     for m in RUNNERS.finditer(text):
         words = next(g for g in m.groups() if g is not None).split()
+        if words == ["--version"]:  # prints its own version, runs no package
+            continue
         flags = [(PACKAGE_FLAG.match(w), after) for w, after in zip(words, words[1:] + [""])]
         names = [f[1] or after for f, after in flags if f]
         names = names or [w for w in words if not NOT_NAME.match(w)][:1]
-        yield from filter(None, (package(w, at) for w in names))
+        if not any(names) or re.search(r"\bxargs\b[^;&|]*$", text[:m.start()]):
+            sys.exit("%s: cannot read which packages this runs: %s" % (at, m[0].strip()))
+        yield from (package(w, at) for w in names)
     for url in URL.findall(text):
         # A download is named by its host and first two path parts, up to a version.
         fixed = url.split("//", 1)[1].split("$")[0]
@@ -391,8 +396,9 @@ def file_installs(root, rel):
             text = ""
 
 
-def dockerfile(root, files):
-    """The names in the Dockerfile. Adds each file it copies in to FILES, {path: kind}."""
+def dockerfile(root, files, hooks):
+    """The names in the Dockerfile. Adds each file it copies in to FILES, {path: kind},
+    and each it copies into an init.d folder to HOOKS."""
     rel = "cage/Dockerfile"
     with open(os.path.join(root, rel), encoding="utf-8") as f:
         rows = [(n, row.rstrip()) for n, row in enumerate(f.read().split("\n"), 1)
@@ -404,11 +410,12 @@ def dockerfile(root, files):
         text += row.rstrip("\\") + " "
         if row.endswith("\\"):
             continue
-        op, _, rest = text.strip().partition(" ")
+        op, rest = (text.split(None, 1) + [""])[:2]
         text, op, at = "", op.upper(), "%s:%d" % (rel, start)
         if re.search(r"(?<!<)<<-?\s*['\"\w]", rest):
             sys.exit("%s: cannot read a heredoc; write the commands on the RUN line" % at)
         if op == "ARG":
+            rest = rest.strip()
             args[rest.partition("=")[0]] = rest.partition("=")[2].strip("\"'")
         elif op == "FROM":
             words = [w for w in rest.split() if not w.startswith("--")]
@@ -423,6 +430,8 @@ def dockerfile(root, files):
                 yield kind, m[1], at
             for path in [] if m else copied(root, rest, at):
                 files[path] = "floor" if files.get(path) == "floor" else kind
+                if "/init.d" in rest:
+                    hooks.add(path)
         if op in ("RUN", "ADD"):
             for name in installs(rest, at):
                 yield kind, name, at
@@ -431,12 +440,12 @@ def dockerfile(root, files):
 def main():
     root = sys.argv[1]
     own = {d + "/" + n: "run" for d in SCRIPT_DIRS for n in os.listdir(os.path.join(root, d))}
-    files = {}
-    rows = list(dockerfile(root, files))
+    files, into_hooks = {}, set()
+    rows = list(dockerfile(root, files, into_hooks))
     for rel, kind in {**files, **dict.fromkeys(own, "floor")}.items():
         rows += [(kind, name, "%s:%d" % (rel, n)) for name, n in file_installs(root, rel)]
     hooks = {rel: "run" if kind == "floor" else "hook" for rel, kind in files.items()
-             if "/init.d/" in rel or rel.startswith("cage/guards/")}
+             if rel in into_hooks or "/init.d/" in rel or rel.startswith("cage/guards/")}
     rows += scripts(root, {**hooks, **own})
     rows += settings(root)
     for row in rows:
