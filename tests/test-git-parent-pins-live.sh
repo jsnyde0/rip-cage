@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/test-git-parent-pins-live.sh -- container-tier proof for rip-cage-p4ss.17
-# (ADR-002 D11): inside a real cage the guest cannot move a folder above a covered
-# or hidden .git or .beads aside and build the same host path again.
+# (ADR-002 D11): inside a real cage the guest cannot move a folder above a repo
+# with its own config line, a submodule or a .beads aside and build the same host
+# path again, and uv still installs from a cache in the project.
 #
 # One scratch cage from the shipped template, with a second project at /code whose
 # inner repo code/a/sub is also mounted at /sub, and whose repo code/r/ro is
@@ -11,7 +12,7 @@
 #   M1  a repo with its own line, through the outer mount
 #   M2  a submodule's .git file
 #   M3  a .beads in a subfolder
-#   M4  a hidden repo
+#   M4  a hidden repo itself (a folder above one is not pinned: named in D11)
 #   M5  a submodule's gitdir in .git/modules
 #   M6  a repo a deeper read-only line owns
 #   M7  deleting such a folder is refused, and its .git is still there
@@ -19,7 +20,10 @@
 #   K2  work inside a pinned folder still goes on and lands on the host: write,
 #       rename, git commit in the submodule
 #   K3  the accepted cost: `mv` of a file out of a pinned folder works (it copies),
-#       a hard link out of it does not
+#       a hard link out of it does not, nor does rename(2) from another folder
+#   U1  uv with its cache in the project, as switch-berlin has it (an empty .git
+#       marker in sdists-vN): a git dependency, an sdist and an editable install.
+#       A pin on sdists-vN breaks these. Offline: each package builds itself
 #
 # No host git or bd runs on the planted files. No real credential is used (fake
 # CCTOK of the setup-token shape).
@@ -85,6 +89,21 @@ _git -C "$WS" commit -q -m sub
 mkdir -p "$WS/plain/.beads/hooks" "$WS/plain/.beads/embeddeddolt" "$WS/pkg/foo"
 git -C "$WS/pkg/foo" init -q -b main
 
+# uv's cache as an earlier run leaves it, whatever its bucket number.
+for ((_i = 5; _i <= 20; _i++)); do mkdir -p "$WS/.cache/uv/sdists-v${_i}"; : > "$WS/.cache/uv/sdists-v${_i}/.git"; done
+# _pkg DIR NAME -- a package that is its own build backend, so uv needs no network
+_pkg() {
+  mkdir -p "$1/$2"; echo "v = 1" > "$1/$2/__init__.py"
+  cp "${SCRIPT_DIR}/fixtures/self-building-package.py" "$1/be.py"
+  printf '[build-system]\nrequires = []\nbuild-backend = "be"\nbackend-path = ["."]\n[project]\nname = "%s"\nversion = "1.0"\n' "$2" > "$1/pyproject.toml"
+}
+mkdir -p "$WS/deps"
+_pkg "${T}/gitdep" pkgit; git -C "${T}/gitdep" init -q -b main; _git -C "${T}/gitdep" add -A; _git -C "${T}/gitdep" commit -q -m i
+git clone -q --bare "${T}/gitdep" "$WS/deps/pkgit.git"
+_pkg "${T}/pksd-1.0" pksd; printf 'Metadata-Version: 2.1\nName: pksd\nVersion: 1.0\n' > "${T}/pksd-1.0/PKG-INFO"
+tar -czf "$WS/deps/pksd-1.0.tar.gz" -C "$T" pksd-1.0
+_pkg "$WS/deps/pked" pked
+
 NAME=$(bash -c "source '${RC}' 2>/dev/null; container_name '$WS'")
 [[ -n "$NAME" ]] || { echo "FATAL: could not derive cage name"; exit 1; }
 mkdir -p "${XDG_CONFIG_HOME}/rip-cage/projects" "${XDG_CONFIG_HOME}/rip-cage/secrets"
@@ -134,12 +153,12 @@ echo '{}' > "$WS/plain/.beads/hooks/keep"
 _case "M1 inner repo through the outer mount" /code "$CODE" a/sub/.git/config a/sub a
 _case "M2 submodule .git file" /workspace "$WS" vendor/lib/.git vendor/lib vendor
 _case "M3 .beads in a subfolder" /workspace "$WS" plain/.beads/hooks/on_create plain
-_case "M4 hidden repo" /workspace "$WS" pkg/foo/.git/config pkg/foo pkg
+_case "M4 hidden repo" /workspace "$WS" pkg/foo/.git/config pkg/foo
 _case "M5 submodule gitdir" /workspace "$WS" .git/modules/vendor/lib/config .git/modules/vendor/lib .git/modules/vendor .git/modules
 _case "M6 repo under a read-only line" /code "$CODE" r/ro/.git/config r/ro r
 
-out=$(g 30 "cd /workspace && rm -rf pkg plain/.beads/hooks 2>&1 | tail -2; test -d pkg && echo pkg=there")
-if grep -qx 'pkg=there' <<<"$out" && [[ -f "$WS/pkg/foo/.git/config" && -f "$WS/plain/.beads/hooks/keep" ]]; then
+out=$(g 30 "cd /workspace && rm -rf vendor plain/.beads/hooks 2>&1 | tail -2; test -d vendor/lib && echo lib=there")
+if grep -qx 'lib=there' <<<"$out" && [[ -f "$WS/vendor/lib/.git" && -f "$WS/plain/.beads/hooks/keep" ]]; then
   pass "M7 rm -rf of a pinned folder leaves the folder and the repo below it"
 else
   fail "M7 rm -rf of a pinned folder" "out='$(one_line "$out")'"
@@ -161,11 +180,24 @@ else
   fail "K2 work inside a pinned folder" "out='$(one_line "$out")'"
 fi
 
-out=$(g 30 "cd /workspace && echo x > plain/f && ln plain/f lnk 2>&1; echo ln=\$?; mv plain/f moved 2>&1; echo mv=\$?")
-if grep -qx 'ln=[1-9][0-9]*' <<<"$out" && grep -qx 'mv=0' <<<"$out" && [[ "$(cat "$WS/moved")" == x ]]; then
-  pass "K3 out of a pinned folder: a file can be moved, not hard-linked ($(head -1 <<<"$out"))"
+out=$(g 30 "cd /workspace && echo x > plain/f && ln plain/f lnk 2>&1; echo ln=\$?; mv plain/f moved 2>&1; echo mv=\$?
+  echo y > top; perl -e 'print rename(q(top), q(plain/top)) ? q(ren=ok) : qq(ren=\$!), qq(\\n)'")
+if grep -qx 'ln=[1-9][0-9]*' <<<"$out" && grep -qx 'mv=0' <<<"$out" && grep -qi '^ren=.*cross-device' <<<"$out" && [[ "$(cat "$WS/moved")" == x ]]; then
+  pass "K3 across a pin: mv works, a hard link and rename(2) do not ($(head -1 <<<"$out"))"
 else
   fail "K3 across a pin" "out='$(one_line "$out")'"
+fi
+
+out=$(g 120 "cd /workspace && export UV_CACHE_DIR=/workspace/.cache/uv UV_OFFLINE=1 && uv --version && uv venv -q .venv 2>&1
+  uv pip install git+file:///workspace/deps/pkgit.git 2>&1; echo git=\$?
+  uv pip install deps/pksd-1.0.tar.gz 2>&1; echo sdist=\$?
+  uv pip install -e deps/pked 2>&1; echo editable=\$?
+  .venv/bin/python -c 'import pkgit, pksd, pked' && echo import=ok")
+_new=$(find "$WS"/.cache/uv/sdists-v* -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1)
+if [[ "$(grep -cxE '(git|sdist|editable)=0' <<<"$out")" -eq 3 && -f "${_new%/*}/.git" ]] && grep -qx 'import=ok' <<<"$out"; then
+  pass "U1 uv installs a git dependency, an sdist and an editable from a cache in the project ($(head -1 <<<"$out"), ${_new#"$WS"/})"
+else
+  fail "U1 uv" "out='$(tr '\n' ' ' <<<"$out" | cut -c1-1800)'"
 fi
 
 echo ""

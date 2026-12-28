@@ -78,7 +78,7 @@ mounts:
 | Where the cage writes | Limit per start | To change it |
 |---|---|---|
 | The project (`/workspace`) | 20 GB in the shipped template | `quota=` on that line |
-| Each `.git`, submodule git folder and `.beads` in the project | the project's number again, for each one (`rc` mounts them separately and passes `quota=` on) | same line |
+| Each `.git`, submodule git folder and `.beads` in the project, and each folder `rc` pins above one | the project's number again, for each one (`rc` mounts them separately and passes `quota=` on) | same line |
 | Any other host path, session folders included | 4 GB (msb's default) | add `quota=` to its line |
 | The cage's own disk | 4 GB (msb's default) | no config key; msb has only the `--root-disk` flag, which `rc` does not pass |
 | **A named volume** (`rc-state-…`, `rc-history-…`) | **none** | msb refuses `quota` on a config's volume line |
@@ -253,7 +253,7 @@ When the config line a mount sits in carries `quota=`, `nosuid`, `noexec` or `no
 | `-v /workspace/.git-main` | mechanic | - | the project is a git worktree: the main `.git` mounted read-write |
 | `-v /workspace/.git:ro` | mechanic | - | the project is a git worktree: the corrected `.git` pointer file |
 | `-v /workspace/.beads` | mechanic | - | the project has a `.beads/`: mounted read-write over itself, so it cannot be renamed; or it is a redirect, or a worktree with no runtime data: the real `.beads/` mounted over it |
-| `-v [=/]*/.git` | floor | - | a repo in a read-write mount (the guest path is the mount's guest root plus the repo's relative path, which `rc` computes): its `.git` directory pinned over itself, so the covers below have a fixed target (ADR-002 D11). Each folder between the mount's root and a `.git` or `.beads` below it is pinned the same way, a submodule's or a hidden repo's included, so a cage cannot move the folder away and build the same path again. Such a pin has the folder's own path, so no row can name it, and it is one device per folder |
+| `-v [=/]*/.git` | floor | - | a repo in a read-write mount (the guest path is the mount's guest root plus the repo's relative path, which `rc` computes): its `.git` directory pinned over itself, so the covers below have a fixed target (ADR-002 D11). Each folder between the mount's root and a repo with a config line of its own, a submodule of such a repo or a `.beads` is pinned the same way, so a cage cannot move the folder away and build the same path again. Such a pin has the folder's own path, so no row can name it, and it is one device per folder. Pins that do not fit under the device ceiling are left out, submodules first and `.beads` next, and `rc up` names each place left open |
 | `-v [=/]*/.git/config:ro` | floor | - | a repo in a read-write mount: its git config read-only (ADR-002 D11) |
 | `-v [=/]*/.git/config.worktree:ro` | floor | - | same: `config.worktree`, read when `extensions.worktreeConfig` is on |
 | `-v [=/]*/.git/commondir:ro` | floor | - | same: the `commondir` pointer |

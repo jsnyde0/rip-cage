@@ -2373,27 +2373,38 @@ _up_warn_beads_hooks() {
 }
 
 
-# _up_parent_pins PLACES TARGETS ARGV... -- rip-cage-p4ss.17 (ADR-002 D11): print
-# a pin, HOST:GUEST, for every folder strictly between a mount root and a .git or
-# .beads below it. A mount point cannot be renamed, so a guest cannot move the
-# folder away and build the same host path again with its own files (measured:
-# without the pin it can, though the .git itself is pinned). PLACES: one
-# HOST_ROOT<TAB>GUEST_ROOT<TAB>RELATIVE_PATH per line; TARGETS: every mount target
+# _up_parent_pins PLACES TARGETS ROOM ARGV... -- rip-cage-p4ss.17 (ADR-002 D11):
+# for every folder strictly between a mount root and a place below it that the
+# host's git or bd reaches by itself, print `pin<TAB>HOST:GUEST`. A mount point
+# cannot be renamed, so a guest cannot move the folder away and build the same
+# host path again with its own files (measured: without the pin it can, though the
+# .git itself is pinned). PLACES: the --rc-above lines of _git_exec_covers,
+# RANK<TAB>HOST_ROOT<TAB>GUEST_ROOT<TAB>RELATIVE_PATH; TARGETS: every mount target
 # of the config; ARGV: the msb argv so far. A pin is a writable mount, so there is
 # none where it would open or replace something: at or under a deeper config line,
 # on a mount already in ARGV, or where the deepest ARGV mount above it inside this
-# view is read-only, a tmpfs, or another host folder. Each is one device.
-# .git/worktrees/<name> gets none: that is one device per linked worktree, and a
-# guest can already create .git/commondir, which D11 names.
+# view is read-only, a tmpfs, or another host folder.
+#
+# Each pin is one device, and ROOM is how many are free (empty: no known limit). A
+# guest can make folders, so a pin never costs the launch: places are taken by
+# RANK, then by depth, and one whose pins do not all fit gets none (a chain with
+# a hole holds nothing) and is printed as `open<TAB>PLACE<TAB>HOST<TAB>GUEST`,
+# HOST and GUEST being its topmost unpinned folder. Non-zero when a place did not
+# come through, so a broken step cannot pass for "nothing to pin".
 _up_parent_pins() {
-  local _places="$1" _targets="$2"; shift 2
+  local _places="$1" _targets="$2" _room="$3" _line _n=0 _out; shift 3
   [[ -n "${_places}" ]] || return 0
-  {
-    printf '%s\n' "${_targets}" | sed 's/^/T\t/'
-    printf '%s\n' "$@" | sed 's/^/A\t/'
-    printf '%s\n' "${_places}" | sed 's/^/P\t/'
-  } | awk -F'\t' '
+  _out=$({
+    while IFS= read -r _line; do printf 'T\t%s\n' "$_line"; done <<< "${_targets}"
+    printf 'A\t%s\n' "$@"
+    while IFS= read -r _line; do [[ -n "$_line" ]] && printf 'P\t%s\n' "$_line"; done <<< "${_places}"
+    true
+  } | awk -F'\t' -v room="${_room:--}" '
     function under(p, top) { return p == top || index(p, top "/") == 1 }
+    function owned(g, view,   t) {
+      for (t in own) if (index(t, view "/") == 1 && under(g, t)) return 1
+      return 0
+    }
     $1 == "T" && $2 != "" { t = $2; sub(/\/+$/, "", t); own[t] = 1 }
     $1 == "A" {
       if (flag == "-v" || flag == "--mount-file") {
@@ -2401,19 +2412,66 @@ _up_parent_pins() {
       } else if (flag == "--tmpfs") { split($2, f, ":"); src[f[1]] = ""; ro[f[1]] = 1 }
       flag = (flag ~ /^(-v|--mount-file|--tmpfs)$/) ? "" : $2
     }
-    $1 == "P" && $4 != "" {
-      n = split($4, d, "/"); h = $2; g = $3
+    $1 == "P" && NF == 5 {
+      np++; rank[np] = $2; hr[np] = $3; gr[np] = $4; rel[np] = $5
+      deep[np] = split($5, d, "/"); if (deep[np] > most) most = deep[np]
+    }
+    function place(p,   n, i, h, g, m, top, k) {
+      n = split(rel[p], d, "/"); h = hr[p]; g = gr[p]; k = 0
       for (i = 1; i < n; i++) {
         h = h "/" d[i]; g = g "/" d[i]
         if (g in done) continue
-        for (t in own) if (index(t, $3 "/") == 1 && under(g, t)) next
+        if (owned(g, gr[p])) break
         if (g in src) continue
         top = ""
-        for (m in src) if (index(m, $3 "/") == 1 && under(g, m) && length(m) > length(top)) top = m
-        if (top != "" && (ro[top] || src[top] substr(g, length(top) + 1) != h)) next
-        done[g] = 1; print h ":" g
+        for (m in src) if (index(m, gr[p] "/") == 1 && under(g, m) && length(m) > length(top)) top = m
+        if (top != "" && (ro[top] || src[top] substr(g, length(top) + 1) != h)) break
+        k++; needh[k] = h; needg[k] = g
       }
-    }'
+      if (k == 0) return
+      if (room != "-" && k > room) { print "open\t" hr[p] "/" rel[p] "\t" needh[1] "\t" needg[1]; return }
+      if (room != "-") room -= k
+      for (i = 1; i <= k; i++) { done[needg[i]] = 1; print "pin\t" needh[i] ":" needg[i] }
+    }
+    END {
+      for (r = 1; r <= 3; r++) for (l = 1; l <= most; l++) for (p = 1; p <= np; p++)
+        if (rank[p] == r && deep[p] == l) { place(p); seen++ }
+      print "end\t" seen + 0
+    }') || return 1
+  while IFS= read -r _line; do [[ -n "$_line" ]] && _n=$((_n + 1)); done <<< "${_places}"
+  [[ "${_out##*$'\n'}" == "end"$'\t'"${_n}" ]] || return 1
+  _out="${_out%"end"$'\t'"${_n}"}"
+  printf '%s' "${_out}"
+}
+
+# _up_add_parent_pins -- append the pins of _up_parent_pins to _UP_MSB_ARGV and
+# name what stays open for want of devices, once per run (the argv is built twice
+# on --replace). Exits when the pins cannot be worked out. When the cage is past
+# the ceiling without any pin, _up_device_ceiling_check refuses it: say nothing.
+_up_add_parent_pins() {
+  local _targets _out _counts _room="" _kind _a _h _g
+  [[ -n "${_UP_GIT_ABOVE:-}" ]] || return 0
+  _room=$(_up_device_ceiling)
+  if [[ -n "$_room" ]] && _counts=$(_up_device_count "$_UP_CAGE_CONF"); then
+    _room=$((_room - ${_counts% *} - ${_counts#* }))
+  fi
+  if ! _targets=$(_protected_paths_conf_targets "$_UP_CAGE_CONF") \
+      || ! _out=$(_up_parent_pins "$_UP_GIT_ABOVE" "$(cut -f2 <<<"$_targets")" "$_room" "${_UP_MSB_ARGV[@]}"); then
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "rc could not work out which folders to pin for ${_UP_CAGE_CONF}" "GIT_COVER_REFUSED"
+    echo "Error: rc could not work out which folders to pin above the repos and .beads directories in ${_UP_CAGE_CONF}. A guest could move such a folder away and give the host's git a config of its own. Refusing to launch (ADR-002 D11, fail closed)." >&2
+    exit 1
+  fi
+  while IFS=$'\t' read -r _kind _a _h _g; do
+    if [[ "$_kind" == pin ]]; then
+      _UP_MSB_ARGV+=(-v "$_a")
+    elif [[ "$_kind" == open && "${_room:-0}" -ge 0 && "${_UP_PINS_OPEN_SAID:-}" != *$'\n'"$_a"$'\n'* ]]; then
+      _UP_PINS_OPEN_SAID="${_UP_PINS_OPEN_SAID:-$'\n'}${_a}"$'\n'
+      # A folder in a .git cannot become a config line of its own.
+      _h="- \"${_h}:${_g}:ro\""; [[ "$_g/" == */.git/* ]] && _h=""
+      echo "Warning: rc cannot pin the folders above ${_a}: the cage has no devices left for them. The cage starts, but it can move one of them away and build the same path with files the host's git or bd runs commands from (ADR-002 D11).${_h:+ If the cage need not write there, this line under mounts: in ${_UP_CAGE_CONF} closes it: ${_h}}" >&2
+    fi
+  done <<< "$_out"
+  return 0
 }
 
 # _up_pass_on_mount_options CONF -- rip-cage-p4ss.6, rip-cage-u105. rc lays its
@@ -2568,15 +2626,7 @@ _up_build_msb_create_argv() {
 
   # Last, because each depends on every mount above; msb mounts by depth, so a
   # pin does not hide what is mounted below it.
-  if ! _bd_targets=$(_protected_paths_conf_targets "$_UP_CAGE_CONF") \
-      || ! _bd_out=$(_up_parent_pins "${_UP_GIT_ABOVE:-}" "$(cut -f2 <<<"$_bd_targets")" "${_UP_MSB_ARGV[@]}"); then
-    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "rc could not work out which folders to pin for ${_UP_CAGE_CONF}" "GIT_COVER_REFUSED"
-    echo "Error: rc could not work out which folders to pin above the repos and .beads directories in ${_UP_CAGE_CONF}. A guest could move such a folder away and give the host's git a config of its own. Refusing to launch (ADR-002 D11, fail closed)." >&2
-    exit 1
-  fi
-  while IFS= read -r _line; do
-    [[ -n "$_line" ]] && _UP_MSB_ARGV+=(-v "$_line")
-  done <<< "$_bd_out"
+  _up_add_parent_pins
   _up_pass_on_mount_options "$_UP_CAGE_CONF"
   return 0
 }
@@ -2591,6 +2641,12 @@ _up_build_msb_create_argv() {
 # RegisterGenerationDevice(IrqsExhausted)). Other platforms
 # have no measured ceiling; rc prints the count and proceeds there.
 _RC_DEVICE_CEILING_LINUX_X86_64=104
+
+# _up_device_ceiling -- the measured ceiling of this platform; nothing when there is none.
+_up_device_ceiling() {
+  [[ "$(uname -s) $(uname -m)" == "Linux x86_64" ]] && printf '%s\n' "$_RC_DEVICE_CEILING_LINUX_X86_64"
+  return 0
+}
 
 # _up_device_count CONF -- print "CONF_N ARGV_N", the cage's device count split: the config file's bind
 # mounts and named volumes (its tmpfs lines cost none; the config's own mounts
@@ -2638,9 +2694,7 @@ _up_device_ceiling_check() {
   read -r _conf_n _argv_n <<<"$_counts"
   _count=$((_conf_n + _argv_n))
   _platform="$(uname -s) $(uname -m)"
-  case "$_platform" in
-    "Linux x86_64") _ceiling="$_RC_DEVICE_CEILING_LINUX_X86_64" ;;
-  esac
+  _ceiling=$(_up_device_ceiling)
   if [[ -n "$_ceiling" ]]; then
     _over=false
     [[ "$_count" -gt "$_ceiling" ]] && _over=true
