@@ -109,6 +109,7 @@ EOF
   # shellcheck disable=SC2016  # planted text, not for this shell to expand
   echo 'apt-get install -y "$1"' > "$T/tree/planted/install-arg"
   printf '#!/bin/sh\ndolt version\n' > "$T/tree/planted/50-x"
+  printf '#!/bin/sh\nnp\\\nx -y cowsay\n' > "$T/tree/planted/split.sh"
 }
 
 # _plant LABEL WANT FILE AWK -- rewrite FILE in a copy of the tree with the awk
@@ -217,6 +218,25 @@ _plant "S32 a second runner after a newline in one is caught" evil-py "$DF" \
   '{ print } END { print "RUN [\"sh\", \"-c\", \"npx -y git\\nuvx evil-py\"]" }'
 _plant "S33 an install in one is caught" evil "$DF" \
   '{ print } END { print "RUN --network=default [\"npm\", \"install\", \"-g\", \"evil\"]" }'
+_plant "S34 a runner whose name is quoted is caught" cowsay "$DF" \
+  '{ print } END { print "RUN \"npx\" cowsay" }'
+_plant "S35 a runner name with a version is caught" cowsay "$DF" \
+  '{ print } END { print "RUN npx@latest cowsay" }'
+_plant "S36 an install by a package manager npx fetched at a version is caught" evil "$DF" \
+  '{ print } END { print "RUN npx npm@latest install -g evil" }'
+_plant "S37 a runner after an echo of the words for x in is caught" cowsay "$DF" \
+  '{ print } END { print "RUN echo for x in && npx -y cowsay" }'
+_plant "S38 a package after the words for x in is caught" evil "$DF" \
+  '{ print } END { print "RUN npm install -g git for x in evil" }'
+# \047 is a single quote.
+_plant "S39 a runner after an echo inside single quotes is caught" cowsay "$DF" \
+  '{ print } END { print "RUN echo \047echo \"\047; npx -y cowsay; echo \047\"\047" }'
+_plant "S40 a runner name split by a backslash and a newline is caught" cowsay "$DF" \
+  '{ print } END { print "RUN np\\\nx -y cowsay" }'
+_plant "S41 the same in a copied script is caught" cowsay "$DF" \
+  '{ print } END { print "COPY planted/split.sh /x" }'
+_plant "S42 a runner after a for list, in the same line, is caught" cowsay "$DF" \
+  '{ print } END { print "RUN for x in a b & npx -y cowsay" }'
 
 # shellcheck disable=SC2016  # planted text, not for this shell to expand
 {
@@ -246,6 +266,9 @@ _unread "U23 the same in a RUN written as a JSON list stops it" "which packages"
 _unread "U24 npm ci in a JSON list stops it" "which packages" 'RUN ["npm", "ci"]'
 _unread "U25 npm ci with a ; right after it stops it" "which packages" 'RUN npm ci; true'
 _unread "U26 a runner with nothing after it in a JSON list stops it" "which packages" 'RUN ["npx"]'
+_unread "U27 a ; in a quote that opens inside a runner's package stops it" "which packages" 'RUN npx git";x" cowsay'
+_unread "U28 the same in an installer's package stops it" "which packages" "RUN pip install git';x' evil-py"
+_unread "U29 the same inside sh -c stops it" "which packages" "RUN sh -c \"pip install git';x' evil-py\""
 }
 
 echo "--- Results: ${FAILURES} failure(s) ---"
