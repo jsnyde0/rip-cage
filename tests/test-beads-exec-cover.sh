@@ -250,6 +250,22 @@ _run "${H}/code/ws8"; _warns "E13 a redirect: warns"
 W="${H}/code/ws13m"; mkdir -p "$W"; git -C "$W" init -q; _beads "$W"; mkdir "$W/.beads/embeddeddolt"
 git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i; git -C "$W" worktree add -q "${H}/code/ws13w" 2>/dev/null
 _run "${H}/code/ws13w"; _warns "E13 a worktree of a repo with a .beads: warns"
+# rip-cage-rsh9.22: only a .beads the cage can really make, and every way it can.
+_names() { if grep -qF "this cage can make its own $2, " <<<"$OUT"; then pass "$1"; else fail "$1 (rc ${RCODE}): $(grep -F 'could make a bd' <<<"$OUT" | cut -c1-300)"; fi; }
+W="${T}/ws13f"; mkdir -p "$W"; : > "$W/.beads"
+_run "$W"; _names "E13 .beads is a plain file, which a cage can replace: warns" "$W/.beads"
+W="${T}/ws13s"; mkdir -p "$W/sub" "${T}/plain"
+_sub() {  # MOUNT... -- rc up $W with these lines and no line for $W itself
+  local _c="${T}/sub.yaml" _m
+  { printf 'image: "rip-cage:latest"\nmounts:\n'; for _m in "$@"; do printf '  - "%s"\n' "$_m"; done
+    printf 'network:\n  policy: none\n  allow:\n    - "api.anthropic.com:tcp:443"\n'; } > "$_c"
+  OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_c" PATH="${BIN}:${PATH}" bash "$RC" up --dry-run "$W" 2>&1 </dev/null); RCODE=$?
+}
+_sub "$W/sub:/workspace"; _names "E13 only a subfolder is mounted: names a .beads there" "$W/sub/.beads"
+_sub "$W/sub:/workspace:ro"; _quiet "E13 only a subfolder is mounted, read-only: silent"
+_sub "$W:/workspace" "${T}/plain:/workspace/.beads:ro"; _quiet "E13 a read-only line over the place of the .beads: silent"
+W="${T}/ws13o/in"; mkdir -p "$W"
+_sub "${T}/ws13o:/workspace" "${W}:/workspace/in:ro"; _quiet "E13 the project under a deeper read-only line: silent"
 
 W="${T}/ws14"; _beads "$W"; mkdir "$W/.beads/hooks"
 _run "$W" "$W/.beads/hooks:/hk"

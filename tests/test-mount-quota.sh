@@ -16,7 +16,7 @@ set -uo pipefail
 #   Q8  a map-form row owns its subtree (no quota), and an odd spelling of a
 #       guest path (//second/./) still matches
 #   Q9  a map-form row's nosuid, noexec and nodev are passed on, false ones not,
-#       and the ro covers stay plain ro
+#       and the ro covers get the same three after their ro (rip-cage-p4ss.19)
 #   Q10 a string row's noexec and nodev are accepted and passed on (rip-cage-l17j)
 #   Q7  a path that only shares a prefix (/workspace2) is not the project
 
@@ -105,7 +105,7 @@ _want "Q6 nosuid beside a quota: both passed on" "$W/.git:/workspace/.git:nosuid
 
 _run "" "{bind: $S, target: /second, nosuid: true, noexec: true, nodev: true}" "{bind: $S, target: /third, nosuid: true, noexec: false}"
 _want "Q9 a map-form row's restrictions reach the .beads inside it" \
-  "$S/.beads:/second/.beads:nosuid,noexec,nodev" "$S/.beads/hooks:/second/.beads/hooks:ro" \
+  "$S/.beads:/second/.beads:nosuid,noexec,nodev" "$S/.beads/hooks:/second/.beads/hooks:ro,nosuid,noexec,nodev" \
   "$S/.beads:/third/.beads:nosuid" "$W/.beads:/workspace/.beads"
 
 _run ":noexec,nodev" "$S:/second:rw,nodev,quota=3G"

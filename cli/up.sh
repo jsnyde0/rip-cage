@@ -303,6 +303,31 @@ _up_detect_worktree() {
 }
 
 
+# _up_refuse_rc_worktree PATH MAIN_GIT -- rip-cage-rsh9.22: for a git worktree rc
+# mounts the main .git, and may mount the main .beads, read-write. When those lie
+# in the folder rc runs from, that is the write access
+# _protected_paths_conf_rc_dir_mount refuses in a config line: exit, same code.
+_up_refuse_rc_worktree() {
+  local _sd _why
+  if ! _sd=$(_protected_paths_rc_dir); then
+    _why="rc could not resolve the folder it runs from (${SCRIPT_DIR:-unset}), so it cannot tell whether the main .git of the worktree $1 lies in it. Refusing to launch (ADR-031 D5(a))."
+  elif [[ "$2" == "${_sd}"/* ]]; then
+    _why="$1 is a git worktree of ${_sd}, the folder this rc runs from. For a worktree rc mounts the main repo's .git and .beads with write access, so an agent inside the cage could write in that folder (ADR-031 D5(a)). Refusing to launch. Fix: use a second clone instead of a worktree (git clone ${_sd} <another folder>) and keep running rc from ${_sd}."
+  else
+    return 0
+  fi
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_why" "RC_DIR_INSIDE_MOUNT"
+  echo "Error: ${_why}" >&2
+  exit 1
+}
+
+# _up_refusal_reason CMD [ARGS...] -- run a check that has just refused once more
+# and print the text of its Error lines on one line, for the JSON error: the
+# reason and the fix are otherwise only on stderr.
+_up_refusal_reason() {
+  "$@" 2>&1 >/dev/null | sed -n 's/^Error: //p' | paste -sd' ' -
+}
+
 # _check_lfs_stubs <path>
 # If the project uses git-lfs and has unmaterialized pointer stubs in the
 # working tree, print an advisory warning to stderr. rip-cage cannot fetch
@@ -1350,10 +1375,13 @@ _up_warn_weak_allow_rules() {
       _why="an address, so no DNS or request-host check applies"
     elif [[ "$_target" == "host.microsandbox.internal" ]]; then
       _why="reaches services on this host"
+    elif [[ "$_target" == "dns" ]]; then
+      # Measured, msb 0.8.5: every name resolves; a connection to one is still denied.
+      _why="a DNS lookup of any name, and a lookup can carry data out. It opens no connection to that name"
     elif [[ "$_target" != *.* ]]; then
       _why="a whole group of addresses, not one host"
     fi
-    if [[ "$_rest" != "tcp:443" ]]; then
+    if [[ "$_target" != "dns" && "$_rest" != "tcp:443" ]]; then
       _why="${_why:+${_why}; }not tcp:443, so msb does not check which host the request names"
     fi
     [[ -n "$_why" ]] && _out+="         ${_rule}: ${_why}"$'\n'
@@ -2346,7 +2374,7 @@ _up_beads_argv() {
 # .beads, and a redirect its target, neither of which the mount scan lists.
 # Reads _UP_MOUNT_ROWS (HOST, GUEST, MODE) for the project with no .beads.
 _up_warn_beads_hooks() {
-  local _e _dir="" _can="write in" _h _g _m
+  local _e _dir="" _can="write in" _h _g _m _t _p _g2 _over
   case "${BD_NO_HOOKS:-}" in 1|t|T|true|TRUE|True) return 0 ;; esac
   for _e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
     [[ "$_e" == full$'\t'* || "$_e" == mount$'\t'* ]] || continue
@@ -2361,9 +2389,21 @@ _up_warn_beads_hooks() {
       _dir="${_e#*$'\t'}"; _dir="${_dir%%$'\t'*}"; break
     done
   fi
-  if [[ -z "$_dir" && ! -e "$1/.beads" && ! -L "$1/.beads" ]]; then
+  # The project, or a folder of it that is mounted on its own, where the cage can
+  # make a .beads directory: none there yet, and no deeper mount or hide over it.
+  if [[ -z "$_dir" ]]; then
+    _t=$(_protected_paths_conf_targets "$_UP_CAGE_CONF" 2>/dev/null | cut -f2) || _t=""
     while IFS=$'\t' read -r _h _g _m; do
-      if [[ -n "$_h" && "$_m" == rw && "$1/" == "${_h%/}/"* ]]; then _dir="$1/.beads"; break; fi
+      _h="${_h%/}"; _g="${_g%/}"
+      [[ -d "$_h" && "$_m" == rw ]] || continue
+      if [[ "$1/" == "${_h}/"* ]]; then _p="$1"; _g2="${_g}${1#"$_h"}"
+      elif [[ "$_h" == "$1/"* ]]; then _p="$_h"; _g2="$_g"
+      else continue; fi
+      [[ ! -d "$_p/.beads" ]] || continue
+      _over=$(while IFS= read -r _e; do [[ "$_e" == "${_g}/"* ]] && printf "%s\n" "${_e%/}"; done <<< "$_t"; true)
+      _git_at_or_under "${_g2}/.beads" "$_over" && continue
+      _up_hidden_repo_at "$_g2" >/dev/null && continue
+      _dir="$_p/.beads"; break
     done <<< "${_UP_MOUNT_ROWS:-}"
   fi
   [[ -n "$_dir" ]] || return 0
@@ -2457,8 +2497,9 @@ _up_add_parent_pins() {
   fi
   if ! _targets=$(_protected_paths_conf_targets "$_UP_CAGE_CONF") \
       || ! _out=$(_up_parent_pins "$_UP_GIT_ABOVE" "$(cut -f2 <<<"$_targets")" "$_room" "${_UP_MSB_ARGV[@]}"); then
-    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "rc could not work out which folders to pin for ${_UP_CAGE_CONF}" "GIT_COVER_REFUSED"
-    echo "Error: rc could not work out which folders to pin above the repos and .beads directories in ${_UP_CAGE_CONF}. A guest could move such a folder away and give the host's git a config of its own. Refusing to launch (ADR-002 D11, fail closed)." >&2
+    _a="rc could not work out which folders to pin above the repos and .beads directories in ${_UP_CAGE_CONF}. A guest could move such a folder away and give the host's git a config of its own. Refusing to launch (ADR-002 D11, fail closed)."
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "$_a" "GIT_COVER_REFUSED"
+    echo "Error: $_a" >&2
     exit 1
   fi
   while IFS=$'\t' read -r _kind _a _h _g; do
@@ -2480,7 +2521,9 @@ _up_add_parent_pins() {
 # the config line sets. Give each read-write -v in _UP_MSB_ARGV that has no
 # options the quota=, nosuid, noexec and nodev of the deepest config mount its
 # guest path lies in. (msb caps a mount that names no quota at 4 GiB of growth
-# per run.) Rows with none of these change nothing.
+# per run.) Rows with none of these change nothing. A read-only -v of rc's own
+# gets the three flags after its ro, and no quota: nothing is written there
+# (rip-cage-p4ss.19).
 _up_pass_on_mount_options() {
   local _rows _i _spec _g _t _o _best _besto
   _rows=$(yq -o=json '.mounts // []' "$1" 2>/dev/null | jq -r "${_PP_JQ_CANON}"'
@@ -2494,13 +2537,19 @@ _up_pass_on_mount_options() {
   for ((_i = 0; _i < ${#_UP_MSB_ARGV[@]} - 1; _i++)); do
     [[ "${_UP_MSB_ARGV[_i]}" == "-v" ]] || continue
     _spec="${_UP_MSB_ARGV[_i+1]}"
-    _g="${_spec#*:}"
+    _g="${_spec#*:}"; _g="${_g%:ro}"
     [[ "$_g" == /* && "$_g" != *:* ]] || continue
     _best="" _besto="-"
     while IFS=$'\t' read -r _t _o; do
       [[ -n "$_t" && ( "$_g" == "$_t" || "$_g" == "$_t"/* ) && ${#_t} -gt ${#_best} ]] && { _best="$_t"; _besto="$_o"; }
     done <<< "$_rows"
-    [[ "$_besto" == "-" ]] || _UP_MSB_ARGV[_i+1]="${_spec}:${_besto}"
+    [[ "$_besto" == "-" ]] && continue
+    if [[ "$_spec" == *:ro ]]; then
+      _besto=$(jq -rn --arg o "$_besto" '$o | split(",") | map(select(startswith("quota=") | not)) | join(",")')
+      [[ -z "$_besto" ]] || _UP_MSB_ARGV[_i+1]="${_spec},${_besto}"
+    else
+      _UP_MSB_ARGV[_i+1]="${_spec}:${_besto}"
+    fi
   done
   return 0
 }
@@ -3885,7 +3934,7 @@ _up_preflight_config() {
   # to both enforcers below as an argument (they run inside $(...)).
   local _up_repo_class
   if ! _up_repo_class="$(_git_classify_repos "$_UP_CAGE_CONF" "$_up_mount_rows")"; then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Nested-repo check refused the cage config ${_UP_CAGE_CONF}" "NESTED_REPO_REFUSED"
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Nested-repo check refused the cage config ${_UP_CAGE_CONF}: $(_up_refusal_reason _git_classify_repos "$_UP_CAGE_CONF" "$_up_mount_rows")" "NESTED_REPO_REFUSED"
     exit 1
   fi
   # Held for the mounts rc generates itself (_up_drop_hidden_run_args).
@@ -3934,7 +3983,7 @@ _up_preflight_config() {
   # host's git runs (rip-cage-rsh9.2). Same before-any-msb-call floor.
   local _git_covers_out
   if ! _git_covers_out=$(_git_exec_covers "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_repo_class"); then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the cage config ${_UP_CAGE_CONF}" "GIT_COVER_REFUSED"
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the cage config ${_UP_CAGE_CONF}: $(_up_refusal_reason _git_exec_covers "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_repo_class")" "GIT_COVER_REFUSED"
     exit 1
   fi
   # A "--rc-beads ENTRY" pair is a .beads directory (rip-cage-p4ss.14), held for
@@ -4099,21 +4148,56 @@ _up_scan_config_locks_at() {
 # folder. A line of the operator's own (_targets) below the locked folder starts a
 # writable view of its own, where pins are still needed.
 _up_scan_config_locks_pins() {
-  local _s _g _r _t _own
+  local _s
   while IFS= read -r _s; do
     [[ -n "${_s}" ]] || continue
-    _g="${_s##*:}"
-    while IFS= read -r _r; do
-      _git_at_or_under "${_g}" "${_r}" || continue
-      _own=""
-      while IFS= read -r _t; do
-        [[ "${_t%/}" == "${_r}/"* ]] && _own+="${_t%/}"$'\n'
-      done <<< "${_targets}"
-      _git_at_or_under "${_g}" "${_own}" || continue 2
-    done <<< "${_ro}"
-    _up_scan_config_locks_once -v "${_s}"
+    _up_in_config_lock "${_s##*:}" "${_ro}" "${_targets}" || _up_scan_config_locks_once -v "${_s}"
   done <<< "$1"
   return 0
+}
+
+# _up_in_config_lock GUEST LOCKED TARGETS -- true when GUEST is at or under one of
+# LOCKED (guest paths rc makes read-only) and no line of the operator's own config
+# (TARGETS) below that one opens it again.
+_up_in_config_lock() {
+  local _r _t _own
+  while IFS= read -r _r; do
+    _git_at_or_under "$1" "${_r}" || continue
+    _own=""
+    while IFS= read -r _t; do
+      [[ "${_t%/}" == "${_r}/"* ]] && _own+="${_t%/}"$'\n'
+    done <<< "$3"
+    _git_at_or_under "$1" "${_own}" || return 0
+  done <<< "$2"
+  return 1
+}
+
+# _up_drop_locked_pins CONF -- rip-cage-p4ss.19: the .git and .beads mounts were
+# worked out before the locks were known. Drop each writable one inside a locked
+# folder, which would reopen that part, and each .beads there as a whole: it is
+# read-only already, so rc need not create files in it.
+_up_drop_locked_pins() {
+  local _i _v _locked="" _targets _kept=()
+  while IFS= read -r _v; do
+    _v="${_v%:ro}"
+    [[ -n "$_v" ]] && _locked+="${_v##*:}"$'\n'
+  done <<< "$_UP_CONFIG_LOCKS"
+  [[ -n "$_locked" ]] || return 0
+  _targets="$(_protected_paths_conf_targets "$1" | cut -f2)" || return 1
+  for ((_i = 0; _i < ${#_UP_PROTECTED_COVERS[@]}; _i++)); do
+    _v="${_UP_PROTECTED_COVERS[_i+1]:-}"
+    if [[ "${_UP_PROTECTED_COVERS[_i]}" == "-v" && "$_v" != *:ro ]] && _up_in_config_lock "${_v#*:}" "$_locked" "$_targets"; then
+      _i=$((_i + 1))
+      continue
+    fi
+    _kept+=("${_UP_PROTECTED_COVERS[_i]}")
+  done
+  _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")
+  _kept=()
+  for _v in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
+    _up_in_config_lock "${_v##*$'\t'}" "$_locked" "$_targets" || _kept+=("$_v")
+  done
+  _UP_BEADS_DIRS=(${_kept[@]+"${_kept[@]}"})
 }
 
 # _up_scan_config_locks_once TOKEN VALUE -- print the pair unless VALUE was printed already.
@@ -4156,6 +4240,10 @@ _up_load_config_locks() {
         [[ "$_val" == *:ro ]] && _UP_CONFIG_LOCKS+="${_val}"$'\n' ;;
     esac
   done <<< "$_out"
+  if ! _up_drop_locked_pins "$1"; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Config locks refused the cage config $1 -- see stderr" "CONFIG_LOCK_REFUSED"
+    exit 1
+  fi
   if ! _agent_config_paths_load 2>/dev/null | grep -c '^lock' >/dev/null; then
     _list=$(_agent_config_paths_resolve 2>/dev/null) || _list="the agent-config-paths list"
     echo "Warning: ${_list} has no lock lines, so a cage can write the project config files that programs on this host run commands from. Copy the lock lines from the shipped list beside rc (share/rip-cage/agent-config-paths), or keep it so knowingly." >&2
@@ -4559,10 +4647,11 @@ _up_resolve_cage() {
 
   # Git worktree: fix .git pointer for container (the .git file contains host-absolute paths)
   _up_detect_worktree "$path"
+  [[ "$wt_detected" == "true" ]] && _up_refuse_rc_worktree "$path" "$wt_main_git"
   # D11: worktree mode covers the main .git rc mounts itself. Refuse here,
   # where stderr is visible; the dry-run mount preview below silences it.
   if [[ "$wt_detected" == "true" ]] && ! _git_exec_ro_covers "${wt_main_git}" /workspace/.git-main >/dev/null; then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the worktree's main .git ${wt_main_git}" "GIT_COVER_REFUSED"
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the worktree's main .git ${wt_main_git}: $(_up_refusal_reason _git_exec_ro_covers "${wt_main_git}" /workspace/.git-main)" "GIT_COVER_REFUSED"
     exit 1
   fi
 

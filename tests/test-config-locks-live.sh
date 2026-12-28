@@ -21,6 +21,9 @@
 #       guest cannot build that host path again with its own files
 #   L10 the way out for a runtime folder in .pi: with a read-write config line of
 #       its own, .pi/factory is writable and the rest of .pi is not
+#   L11 a repo in the locked .pi that also has a line of its own at /tool: its
+#       .git is read-only through /workspace and writable at /tool
+#   L12 a lock on a line with noexec (/code) keeps the noexec
 #   L8  (last) why L7 recreates: msb itself does not start a cage on a missing source
 #
 # No real credential is used (fake CCTOK of the setup-token shape).
@@ -86,6 +89,9 @@ done
 CODE="${T}/code"
 mkdir -p "${WS}/.pi/factory" "${CODE}/a/sub"
 echo '{"from":"host"}' > "${CODE}/a/sub/.mcp.json"
+mkdir -p "${WS}/.pi/tool" "${CODE}/.pi"
+git -C "${WS}/.pi/tool" init -q
+for _f in "${CODE}/.pi/x.sh" "${WS}/.pi/x.sh"; do printf '#!/bin/sh\necho ran\n' > "$_f"; chmod +x "$_f"; done
 git -C "$WS" switch -q -c other-config
 echo '{"from":"branch"}' > "$WS/.mcp.json"
 git -C "$WS" -c user.email=t@t -c user.name=t commit -q -am branch
@@ -100,8 +106,9 @@ sed -e 's#:/workspace:quota=20G"#:/workspace"#' -e "s#<ABSOLUTE_PATH_TO_YOUR_PRO
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
     -e "s#^  - \"${WS}:/workspace\"#&\\
   - \"${OTHER}:/other\"\\
-  - \"${CODE}:/code\"\\
+  - \"${CODE}:/code:noexec\"\\
   - \"${CODE}/a/sub:/sub\"\\
+  - \"${WS}/.pi/tool:/tool\"\\
   - \"${WS}/.pi/factory:/workspace/.pi/factory\"#" \
     "${REPO_ROOT}/share/rip-cage/cage.yaml.template" \
     > "${XDG_CONFIG_HOME}/rip-cage/projects/${NAME}.yaml"
@@ -180,6 +187,20 @@ if grep -qx 'factory=0' <<<"$out" && [[ "$(grep -cE '^(ext|new)=[1-9]' <<<"$out"
   pass "L10 a config line for .pi/factory makes it writable, the rest of .pi stays read-only"
 else
   fail "L10 .pi/factory by its own config line" "out='$(one_line "$out")'"
+fi
+
+out=$(g 30 "echo x > /tool/.git/probe && rm /tool/.git/probe && echo own=ok; (echo x > /workspace/.pi/tool/.git/probe) 2>/dev/null; echo locked=\$?")
+if grep -qx 'own=ok' <<<"$out" && grep -qx 'locked=[1-9]' <<<"$out" && [[ ! -e "${WS}/.pi/tool/.git/probe" ]]; then
+  pass "L11 a mounted repo's .git stays read-only through the locked folder, writable at its own mount"
+else
+  fail "L11 repo inside a locked folder" "out='$(one_line "$out")'"
+fi
+
+out=$(g 30 "/workspace/.pi/x.sh; /code/.pi/x.sh 2>/dev/null; echo code=\$?; grep ' /code/.pi ' /proc/mounts")
+if grep -qx 'ran' <<<"$out" && grep -qx 'code=126' <<<"$out" && grep -qE ' /code/\.pi virtiofs ro,.*noexec' <<<"$out"; then
+  pass "L12 a locked folder keeps the noexec of its config line; without one, a script in it runs"
+else
+  fail "L12 noexec on a lock" "out='$(one_line "$out")'"
 fi
 
 out=$(g 60 "cd /workspace && git switch other-config 2>&1; echo rc=\$?; git status --short 2>&1; git switch main 2>&1")

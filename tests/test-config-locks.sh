@@ -30,6 +30,10 @@ export BD_NO_HOOKS=1
 #       inside a locked one is not
 #   K11 no pin (a writable mount) lands at or under a folder locked read-only,
 #       except below a line of the operator's own that opens part of it
+#   K12 the same for the .git and .beads pins: a repo or a beads database inside
+#       a locked folder gets no writable mount there, and nothing is created in it
+#   K13 a read-only mount rc lays over part of a config line keeps that line's
+#       nosuid, noexec and nodev, and never its quota
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -102,7 +106,7 @@ _run "$W" "${T}/k2rw:/other" "${T}/k2ro:/refs:ro"
 _check "K2 a second read-write mount is locked" "_has '${T}/k2rw/.claude/settings.json:/other/.claude/settings.json:ro' && _has '${T}/k2rw/.pi:/other/.pi:ro' && _has '${T}/k2rw/.claude:/other/.claude'"
 _check "K2 a read-only mount gets no lock" "[[ \$RCODE -eq 0 ]] && ! grep -qF -- ' -v ${T}/k2ro/' <<<\"\$ARGV\""
 _run "$W" "${T}/k2rw:/other:nosuid,quota=9G"
-_check "K2 a pin keeps the options of the config line it lies in" "[[ \$RCODE -eq 0 ]] && _has '${T}/k2rw/.claude:/other/.claude:nosuid,quota=9G' && _has '${T}/k2rw/.pi:/other/.pi:ro'"
+_check "K2 a pin keeps the options of the config line it lies in" "[[ \$RCODE -eq 0 ]] && _has '${T}/k2rw/.claude:/other/.claude:nosuid,quota=9G' && _has '${T}/k2rw/.pi:/other/.pi:ro,nosuid'"
 
 # --- K3 ----------------------------------------------------------------------
 W3="${T}/k3"; mkdir -p "$W3/.claude"; echo '{}' > "$W3/.claude/settings.json"
@@ -229,6 +233,26 @@ _check "K11 a listed file below a listed folder does not reopen the folder" "[[ 
 mkdir -p "$W11/.pi/factory/x/.claude"; echo '{}' > "$W11/.pi/factory/x/.claude/settings.json"
 _run "$W11" "${W11}/.pi/factory:/workspace/.pi/factory" "${W11}/.pi/factory/x:/x"
 _check "K11 below the operator's own line inside a locked folder, pins stay" "[[ \$RCODE -eq 0 ]] && _has '${W11}/.pi:/workspace/.pi:ro' && ! _has '${W11}/.pi:/workspace/.pi' && _has '${W11}/.pi/factory/x:/workspace/.pi/factory/x' && _has '${W11}/.pi/factory/x/.claude:/workspace/.pi/factory/x/.claude'"
+
+# --- K12 ---------------------------------------------------------------------
+W12="${T}/k12"
+for d in .pi .vscode; do
+  mkdir -p "$W12/$d/tool/.beads/embeddeddolt" "$W12/$d/db/.beads/embeddeddolt"
+  git -C "$W12/$d/tool" init -q
+done
+for d in .pi .vscode; do
+  _run "$W12" "${W12}/$d/tool:/inner"
+  _check "K12 a mounted repo in ${d}: no writable mount in the locked folder" "[[ \$RCODE -eq 0 ]] && _has '${W12}/$d:/workspace/$d:ro' && [[ -z \"\$(_rw_at /workspace/$d)\" ]]"
+  _check "K12 a mounted repo in ${d}: its own mount keeps the .git and .beads pins" "_has '${W12}/$d/tool/.git:/inner/.git' && _has '${W12}/$d/tool/.git/config:/inner/.git/config:ro' && _has '${W12}/$d/tool/.beads:/inner/.beads'"
+done
+_check "K12 rc plans no new file in a locked .beads that only the locked view shows" "! grep -F 'Would create' <<<\"\$OUT\" | grep -qF '/db/.beads/'"
+_run "$W12" "${W12}/.pi/tool:/workspace/.pi/tool"
+_check "K12 a line of the operator's own inside the locked folder keeps the pins" "[[ \$RCODE -eq 0 ]] && _has '${W12}/.pi:/workspace/.pi:ro' && _has '${W12}/.pi/tool/.git:/workspace/.pi/tool/.git' && _has '${W12}/.pi/tool/.beads:/workspace/.pi/tool/.beads'"
+
+# --- K13 ---------------------------------------------------------------------
+_run "$W" "${T}/k2rw:/other:nosuid,noexec,nodev,quota=9G"
+_check "K13 a lock keeps nosuid, noexec and nodev of its config line, not its quota" "[[ \$RCODE -eq 0 ]] && _has '${T}/k2rw/.pi:/other/.pi:ro,nosuid,noexec,nodev' && _has '${T}/k2rw/.mcp.json:/other/.mcp.json:ro,nosuid,noexec,nodev'"
+_check "K13 a lock on a line without them is unchanged" "_has '${W}/.pi:/workspace/.pi:ro'"
 
 echo ""
 if [[ $FAILURES -eq 0 ]]; then echo "ALL CHECKS PASSED"; exit 0; fi

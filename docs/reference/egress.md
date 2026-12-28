@@ -41,6 +41,7 @@ Measured on 0.7.3:
 | Any port but 443, or no port (`example.org:tcp:80`, `example.org`) | No TLS interception, so no request-host check. On port 80 the traffic is also plain text. |
 | A suffix (`*.example.org:tcp:443`) | Every name under it. A lookup of `<data>.example.org` reaches that domain's own DNS server, so names can carry data out. |
 | A group (`private`, `host`, `public`) or `host.microsandbox.internal` | Your LAN, or services on this machine. |
+| `dns` | A DNS lookup of any name, through msb's own resolver, so names can carry data out. It opens no connection to the name it looked up (measured, msb 0.8.5). The hostname rules do not need it: each already allows the lookup of its own name. |
 | `strict: false` while a secret is bound | The request-host check, for every rule. With no secret bound it is the right line, and `rc up` stays quiet. |
 
 Measured on msb 0.8.5 (2026-12-27) in a scratch cage with four hostname rules on port 443, aimed at this host's own addresses, with a listener running and a second cage that allowed `private` and `host` as the control:

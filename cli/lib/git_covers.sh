@@ -536,7 +536,8 @@ _beads_exec_covers() {
 _beads_create_missing() {
   local _t _prev="" _p _created=""
   for _t in "$@"; do
-    if [[ "${_prev}" == "-v" && "${_t}" == *:ro ]]; then
+    # ":ro", or ":ro,noexec" and the like (_up_pass_on_mount_options).
+    if [[ "${_prev}" == "-v" && ( "${_t}" == *:ro || "${_t}" == *:ro,* ) ]]; then
       _p="${_t%%:*}"
       case "${_p}" in
         */.beads/hooks|*/.beads/redirect|*/.beads/.env|*/.beads/config.yaml|*/.beads/config.local.yaml)

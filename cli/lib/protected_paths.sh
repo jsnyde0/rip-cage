@@ -891,6 +891,14 @@ _protected_paths_conf_outside_mounts() {
   return 0
 }
 
+# _protected_paths_rc_dir -- the folder rc runs from, by full realpath; non-zero
+# when it cannot be resolved.
+_protected_paths_rc_dir() {
+  local _sd
+  [[ -n "${SCRIPT_DIR:-}" ]] && _sd="$(_protected_paths_walk_path "${SCRIPT_DIR}")" && [[ -n "${_sd}" ]] || return 1
+  printf '%s\n' "${_sd}"
+}
+
 # --------------------------------------------------------------------------
 # _protected_paths_conf_rc_dir_mount CONF_FILE [ROWS]
 #
@@ -904,13 +912,10 @@ _protected_paths_conf_outside_mounts() {
 # check cannot be made.
 # --------------------------------------------------------------------------
 _protected_paths_conf_rc_dir_mount() {
-  local _conf="$1" _sd="" _mounts _host _guest _mode _real
+  local _conf="$1" _sd _mounts _host _guest _mode _real
   _mounts="$(_protected_paths_conf_rows "$@")" || return 1
   [[ -z "${_mounts}" ]] && return 0
-  if [[ -n "${SCRIPT_DIR:-}" ]]; then
-    _sd="$(_protected_paths_walk_path "${SCRIPT_DIR}")" || _sd=""
-  fi
-  if [[ -z "${_sd}" ]]; then
+  if ! _sd="$(_protected_paths_rc_dir)"; then
     echo "Error: rc could not resolve the folder it runs from (${SCRIPT_DIR:-unset}), so it cannot tell whether ${_conf} gives the cage write access to it. Refusing to launch before any msb call (ADR-031 D5(a))." >&2
     return 1
   fi

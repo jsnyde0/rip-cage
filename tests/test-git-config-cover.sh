@@ -613,6 +613,25 @@ else
   fail "H14 json code (rc ${RCODE}): $(grep -o '"code":"[A-Z_]*"' <<<"$OUT")"
 fi
 
+# H14b (rip-cage-rsh9.22): these two refusals carry their reason and fix in the
+# JSON error, not only on stderr.
+_json_reason() {  # LABEL CODE REASON FIX
+  local _j; _j=$(grep '^{' <<<"$OUT")
+  if [[ $RCODE -ne 0 ]] && jq -e --arg c "$2" --arg r "$3" --arg f "$4" '.code == $c and (.error | contains($r) and contains($f))' <<<"$_j" >/dev/null 2>&1; then
+    pass "$1"
+  else
+    fail "$1 (rc ${RCODE}): ${_j:0:300}"
+  fi
+}
+_mkconf "${T}/h14b.yaml" "${FX}/pkg/.git:/g"
+SCAN_DEPTH="" _dry_run "${T}/h14b.yaml" "$WS" --output json
+_json_reason "H14b NESTED_REPO_REFUSED json names the reason and the fix" NESTED_REPO_REFUSED "${FX}/pkg/.git" "mount it read-only"
+ODD="${T}/oddwt"; mkdir -p "$ODD"; git -C "$ODD" init -q; git -C "$ODD" config extensions.worktreeConfig true
+ln -s /nowhere "$ODD/.git/config.worktree"
+_mkconf "${T}/h14c.yaml" "${ODD}:/odd"
+SCAN_DEPTH="" _dry_run "${T}/h14c.yaml" "$WS" --output json
+_json_reason "H14b GIT_COVER_REFUSED json names the reason and the fix" GIT_COVER_REFUSED "${ODD}/.git/config.worktree" "Replace each with an empty regular file"
+
 # H15: a repo whose .git is a pointer FILE (--separate-git-dir) under a
 # protected-name tmpfs dir gets no rc line under the tmpfs.
 P2="${T}/p2"
