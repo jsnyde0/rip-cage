@@ -1,4 +1,4 @@
-# rip-cage agent-config paths — the agent file, key and directory names two of
+# rip-cage agent-config paths — the file, key and directory names three of
 # rc's safety checks read. The checks are rc's and fail closed; only the names
 # live here, so a new agent is a line in your copy, never an `rc` change.
 #
@@ -37,6 +37,15 @@
 #       refused when it is, lies inside, or is an ancestor of PATH, compared
 #       by realpath so a symlinked dotdir counts. PATH is `~/...` or absolute.
 #       Every $HOME dotdir is refused anyway; this adds the symlinked case.
+#
+#   lock PATH
+#       A project file that a program on the host runs commands from by itself.
+#       `rc up` mounts it read-only at the root of every read-write mount where
+#       it exists, and pins the folders above it so they cannot be renamed away
+#       (ADR-002 D11). A trailing `/` locks a whole folder. PATH is relative to
+#       the mount root. What a mount cannot lock (a PATH absent at launch, or a
+#       symlink) is named in a warning (ADR-024). A copy of this list with no
+#       `lock` line locks nothing, and `rc up` says so.
 
 # Claude Code
 redirect .claude/settings.json ANTHROPIC_BASE_URL
@@ -44,6 +53,18 @@ redirect .claude/settings.json OPENAI_BASE_URL
 redirect .claude/settings.json ANTHROPIC_API_URL
 redirect .claude/settings.json OPENAI_API_BASE
 dotdir ~/.claude
+lock .claude/settings.json
+lock .claude/settings.local.json
+lock .mcp.json
 
 # pi
 dotdir ~/.pi
+lock .pi/
+
+# VS Code. The whole folder: settings.json there can name programs to run too.
+lock .vscode/
+
+# direnv and mise. An .envrc is normally under its protected-paths cover already,
+# which is read-only too; this line holds if you take it off that list.
+lock .envrc
+lock .mise.toml

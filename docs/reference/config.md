@@ -271,6 +271,14 @@ When the config line a mount sits in carries `quota=`, `nosuid`, `noexec` or `no
 | `-v /*/.beads/.env:ro` | floor | - | same: may set `BEADS_DIR`; created empty when missing |
 | `-v /*/.beads/config.yaml:ro` | floor | - | same: a `db:` key redirects; created empty when missing |
 | `-v /*/.beads/config.local.yaml:ro` | floor | - | same: overrides `config.yaml`; created empty when missing |
+| `-v [=/]*/.claude` | floor | - | a `lock` line of the [agent-config-paths list](cli-reference.md#the-agent-config-paths-list) names a file in this folder, and it exists at the root of a read-write mount: the folder pinned over itself, so it cannot be renamed away (ADR-002 D11). When that mount root also lies inside another read-write mount, each folder from the outer mount down to it is pinned the same way |
+| `-v [=/]*/.claude/settings.json:ro` | floor | - | a `lock` line: project config a host program runs commands from, read-only where it exists at the root of a read-write mount |
+| `-v [=/]*/.claude/settings.local.json:ro` | floor | - | same |
+| `-v [=/]*/.mcp.json:ro` | floor | - | same |
+| `-v [=/]*/.pi:ro` | floor | - | same: the whole folder |
+| `-v [=/]*/.vscode:ro` | floor | - | same: the whole folder |
+| `-v [=/]*/.envrc:ro` | floor | - | same; only when your protected-paths list does not already cover it |
+| `-v [=/]*/.mise.toml:ro` | floor | - | same |
 | `-v hidden:*:ro` | floor | - | a git repo nested in a read-write mount: hidden behind one read-only placeholder (ADR-002 D11) |
 | `--tmpfs /*/{protected}` | floor | - | a directory whose name is a line of the protected-paths list, found inside a mounted tree: covered by an empty tmpfs (the path is computed from the tree; the matcher checks the last name is on that list) |
 | `--mount-file /*/{protected}:ro` | floor | - | a file whose name is a line of the protected-paths list, found inside a read-write mounted tree: covered by an empty read-only file (the matcher checks the guest path's last name is on that list) |

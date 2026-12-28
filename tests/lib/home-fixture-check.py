@@ -163,6 +163,7 @@ OPAQUE_SITES = {
     'up.sh: _UP_MSB_ARGV[_i+1]="${_spec}:${_besto}"': (1, 'a mount already in the argv, given the quota=, nosuid, noexec and nodev of its config row; same guest path, test-mount-quota.sh'),
     'up.sh: _UP_MSB_ARGV+=("${_UP_PROTECTED_COVERS[@]}")': (1, 'the covers array; its sites are read here'),
     'up.sh: _UP_PROTECTED_COVERS+=("$_cover_line")': (2, 'output of _protected_paths_enforce and _git_exec_covers, whose sites are above'),
+    'up.sh: _UP_PROTECTED_COVERS+=(-v "$_val")': (1, 'output of _up_scan_config_locks: the config-lock rows; test-config-locks.sh'),
     'up.sh: _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")': (1, 'the same array with entries dropped'),
     'up.sh: _UP_RUN_ARGS+=("$_wt_line")': (1, 'output of _git_exec_ro_covers: row `-v /workspace/.git-main/*:ro`; A5'),
     'up.sh: _UP_RUN_ARGS+=(-e "$_dolt_port_env_arg")': (1, 'BEADS_DOLT_SERVER_PORT from _bd_dolt_port_inject_arg; live in the populated scenario'),
@@ -172,6 +173,9 @@ OPAQUE_SITES = {
     'up.sh: printf \'%s\\n\' "-e" "$_efline"': (1, "the translator: a line of the operator's own --env-file"),
     'up.sh: printf \'%s\\n\' "-v" "$_spec"': (1, 'the translator, one _UP_RUN_ARGS entry in and out'),
 }
+
+# First path component of each shipped `lock` line (share/rip-cage/agent-config-paths).
+LOCKED = {".claude", ".mcp.json", ".pi", ".vscode", ".envrc", ".mise.toml"}
 
 DYN = "\0"  # stands for one shell expansion inside a word
 
@@ -543,7 +547,8 @@ def check_sources(matcher, rows, args):
         # A git cover pins the host path over itself; an empty placeholder is
         # right only for a hidden repo or a protected file, never a .git or .beads piece.
         parts = guest.split("/")
-        if ".git" in parts or ".git-main" in parts or (flag == "-v" and ".beads" in parts):
+        # The same holds for a config lock (LOCKED): the project's own file, read-only.
+        if ".git" in parts or ".git-main" in parts or (flag == "-v" and (".beads" in parts or LOCKED & set(parts))):
             near = max((r for r in roots if under(guest, r[1])), key=lambda r: len(r[1]), default=None)
             want = [near[0] + guest[len(near[1]):]] if near else []
         else:

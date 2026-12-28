@@ -181,7 +181,9 @@ else
   fail "B1: exit=${EX} ok=${_b_ok} err=${ERR}"
 fi
 # B2 and B3 count only in a run that listed the other pieces (B1's exit and lines).
-if [[ "$EX" -eq 0 && "$_b_ok" == 1 ]] && ! grep -q "settings.json" <<<"$ERR"; then
+# B2 reads offered rows and pi's own path: the config-lock warning names the
+# project's .claude/settings.json, which is another file.
+if [[ "$EX" -eq 0 && "$_b_ok" == 1 ]] && ! grep -qE '^  - .*settings\.json|\.pi/agent/settings\.json' <<<"$ERR"; then
   pass "B2: pi's cage-config leaf settings.json is never offered"
 else
   fail "B2: pi's cage-config leaf settings.json is named, or the run listed no pieces: exit=${EX} ok=${_b_ok}"
