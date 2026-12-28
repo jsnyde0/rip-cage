@@ -3881,13 +3881,14 @@ _up_preflight_config() {
 # second guest path too, or the outer view would undo the lock. There every
 # folder from the outer mount down to that root is pinned as well: the guest
 # could move one away and build the same host path again with its own files.
+# No pin is printed at or under a folder that is locked read-only in that view.
 # Left alone: anything at or under a guest path in COVERED (newline-separated:
 # protected-paths covers), a hidden or skipped repo, or a deeper line of the
 # operator's own config, which owns its subtree.
 # NOT locked: a listed file in a plain subfolder (ADR-024 residual).
 # --------------------------------------------------------------------------
 _up_scan_config_locks() {
-  local _conf="$1" _rows="$2" _path="$4" _covers="$5" _tbl _locks _targets _owned _seen=$'\n'
+  local _conf="$1" _rows="$2" _path="$4" _covers="$5" _tbl _locks _targets _owned _seen=$'\n' _held="" _ro=""
   _tbl=$(_agent_config_paths_load) || return 1
   _locks=$(printf '%s\n' "${_tbl}" | awk -F'\t' '$1 == "lock" { print $2 }')
   [[ -n "${_locks}" && -n "${_rows}" ]] || return 0
@@ -3924,14 +3925,16 @@ _up_scan_config_locks() {
       [[ -z "${_names}" ]] || _up_scan_config_locks_once --rc-lock-view "${_p2}"$'\t'"${_g2}"$'\t'"${_names}"
     done <<< "${_roots}${_files}"
   done <<< "${_roots}"
-  return 0
+  # Last, when every read-only path is known: one may come from a later root.
+  _up_scan_config_locks_pins "${_held}"
 }
 
 # _up_scan_config_locks_at HOST GUEST VIEW [OUTER] -- the locks of one root HOST seen at
 # GUEST, through the mount whose target is VIEW. OUTER is that mount's host folder
 # when HOST lies below it: with anything locked or covered here, each folder from
 # OUTER down to HOST is pinned. Reads _locks, _targets, _owned, _covers and
-# _report, and keeps _seen, all in _up_scan_config_locks.
+# _report, keeps _seen, and adds its pins to _held and its read-only guest paths to
+# _ro, all in _up_scan_config_locks.
 _up_scan_config_locks_at() {
   local _h="$1" _g="$2" _t _shadow="${_owned}"$'\n' _l _dir _rel _cur _rest _odd _pins _above=""
   while IFS= read -r _t; do
@@ -3951,7 +3954,7 @@ _up_scan_config_locks_at() {
     _rel="${_l%/}"
     if _git_at_or_under "${_g}/${_rel}" "${_shadow}"; then
       # A protected-paths cover on the path itself needs the pins as a lock does.
-      _git_set_has "${_g}/${_rel}" "${_covers}" && _up_scan_config_locks_pins "${_above}"
+      _git_set_has "${_g}/${_rel}" "${_covers}" && _held+="${_above}"
       continue
     fi
     # Walk down from the root: each folder on the way must be a real one.
@@ -3972,17 +3975,31 @@ _up_scan_config_locks_at() {
       fi
     fi
     if [[ -n "${_odd}" ]]; then _up_scan_config_locks_once --rc-lock-odd "${_h}"$'\t'"${_odd#"${_h}/"}"; continue; fi
-    _up_scan_config_locks_pins "${_above}${_pins}"
+    _held+="${_above}${_pins}"
+    _ro+="${_g}/${_rel}"$'\n'
     _up_scan_config_locks_once -v "${_cur}:${_g}/${_rel}:ro"
   done <<< "${_locks}"
   return 0
 }
 
-# _up_scan_config_locks_pins SPECS -- print each HOST:GUEST line as a pin.
+# _up_scan_config_locks_pins SPECS -- print each HOST:GUEST line as a pin, unless
+# GUEST is at or under a path in _ro: a pin is writable, so it would reopen that
+# folder. A line of the operator's own (_targets) below the locked folder starts a
+# writable view of its own, where pins are still needed.
 _up_scan_config_locks_pins() {
-  local _s
+  local _s _g _r _t _own
   while IFS= read -r _s; do
-    [[ -n "${_s}" ]] && _up_scan_config_locks_once -v "${_s}"
+    [[ -n "${_s}" ]] || continue
+    _g="${_s##*:}"
+    while IFS= read -r _r; do
+      _git_at_or_under "${_g}" "${_r}" || continue
+      _own=""
+      while IFS= read -r _t; do
+        [[ "${_t%/}" == "${_r}/"* ]] && _own+="${_t%/}"$'\n'
+      done <<< "${_targets}"
+      _git_at_or_under "${_g}" "${_own}" || continue 2
+    done <<< "${_ro}"
+    _up_scan_config_locks_once -v "${_s}"
   done <<< "$1"
   return 0
 }

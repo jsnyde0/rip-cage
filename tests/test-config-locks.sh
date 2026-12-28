@@ -28,6 +28,8 @@ export BD_NO_HOOKS=1
 #   K10 a second read-write line whose source is a locked path, or a folder
 #       holding one, launches and is named in a warning; a line for a folder
 #       inside a locked one is not
+#   K11 no pin (a writable mount) lands at or under a folder locked read-only,
+#       except below a line of the operator's own that opens part of it
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -99,6 +101,8 @@ _all "${T}/k2rw"; _all "${T}/k2ro"
 _run "$W" "${T}/k2rw:/other" "${T}/k2ro:/refs:ro"
 _check "K2 a second read-write mount is locked" "_has '${T}/k2rw/.claude/settings.json:/other/.claude/settings.json:ro' && _has '${T}/k2rw/.pi:/other/.pi:ro' && _has '${T}/k2rw/.claude:/other/.claude'"
 _check "K2 a read-only mount gets no lock" "[[ \$RCODE -eq 0 ]] && ! grep -qF -- ' -v ${T}/k2ro/' <<<\"\$ARGV\""
+_run "$W" "${T}/k2rw:/other:nosuid,quota=9G"
+_check "K2 a pin keeps the options of the config line it lies in" "[[ \$RCODE -eq 0 ]] && _has '${T}/k2rw/.claude:/other/.claude:nosuid,quota=9G' && _has '${T}/k2rw/.pi:/other/.pi:ro'"
 
 # --- K3 ----------------------------------------------------------------------
 W3="${T}/k3"; mkdir -p "$W3/.claude"; echo '{}' > "$W3/.claude/settings.json"
@@ -202,6 +206,29 @@ _check "K10 a read-write line over the locked path itself is named" "[[ \$RCODE 
 mkdir -p "$W/.pi/factory" "$W/.claude/skills"
 _run "$W" "${W}/.pi/factory:/workspace/.pi/factory" "${W}/.claude/skills:/skills" "${W}/.pi:/pi2:ro"
 _check "K10 a line for a folder inside a locked one, a folder holding none, or a read-only line: silent, .pi still locked" "[[ \$RCODE -eq 0 && -z \"\$(_views)\" ]] && _has '${W}/.pi:/workspace/.pi:ro'"
+
+# --- K11 ---------------------------------------------------------------------
+W11="${T}/k11"
+for d in .pi .vscode; do
+  mkdir -p "$W11/$d/tool" "$W11/$d/env"
+  echo '{}' > "$W11/$d/tool/.mcp.json"; echo 'export A=1' > "$W11/$d/env/.envrc"
+done
+_rw_at() { grep -oE -- "-v [^ ]*:$1(/[^ ]*)? " <<<"$ARGV" | grep -v ':ro $'; }  # _rw_at GUEST -- the writable mounts at or under it
+for d in .pi .vscode; do
+  for sub in tool env; do
+    _run "$W11" "${W11}/$d/${sub}:/inner"
+    _check "K11 an inner root ${d}/${sub}: ${d} stays read-only, no writable mount at or under it" "[[ \$RCODE -eq 0 ]] && _has '${W11}/$d:/workspace/$d:ro' && [[ -z \"\$(_rw_at /workspace/$d)\" ]]"
+  done
+done
+W11B="${T}/k11b"; mkdir -p "$W11B/a/.pi/tool"; echo '{}' > "$W11B/a/.pi/tool/.mcp.json"
+_run "$W11B" "${W11B}/a/.pi/tool:/tool" "${W11B}/a:/a"
+_check "K11 the same when the locked folder belongs to an inner root listed later" "[[ \$RCODE -eq 0 ]] && _has '${W11B}/a/.pi:/workspace/a/.pi:ro' && _has '${W11B}/a:/workspace/a' && [[ -z \"\$(_rw_at /workspace/a/.pi)\$(_rw_at /a/.pi)\" ]]"
+{ cat "$SHIPPED"; echo 'lock .pi/tool/.mcp.json'; } > "${T}/acp"
+ENVS=("RC_AGENT_CONFIG_PATHS=${T}/acp"); _run "$W11"; ENVS=()
+_check "K11 a listed file below a listed folder does not reopen the folder" "[[ \$RCODE -eq 0 ]] && _has '${W11}/.pi:/workspace/.pi:ro' && [[ -z \"\$(_rw_at /workspace/.pi)\" ]]"
+mkdir -p "$W11/.pi/factory/x/.claude"; echo '{}' > "$W11/.pi/factory/x/.claude/settings.json"
+_run "$W11" "${W11}/.pi/factory:/workspace/.pi/factory" "${W11}/.pi/factory/x:/x"
+_check "K11 below the operator's own line inside a locked folder, pins stay" "[[ \$RCODE -eq 0 ]] && _has '${W11}/.pi:/workspace/.pi:ro' && ! _has '${W11}/.pi:/workspace/.pi' && _has '${W11}/.pi/factory/x:/workspace/.pi/factory/x' && _has '${W11}/.pi/factory/x/.claude:/workspace/.pi/factory/x/.claude'"
 
 echo ""
 if [[ $FAILURES -eq 0 ]]; then echo "ALL CHECKS PASSED"; exit 0; fi
