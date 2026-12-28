@@ -18,8 +18,9 @@ the commands it runs (as "run" when a floor stage copies it).
 
 What it cannot read is an error (exit 1), never a short list: a script it
 cannot parse, a heredoc in the Dockerfile, a package named by a variable or a
-$(...), an installer or runner fed by xargs or given no package, a COPY source
-it cannot find.
+$(...), an installer or runner fed by xargs or given no package, a runner option
+it does not know (its value could pass for the package), a COPY source it cannot
+find.
 
 Not seen:
   - a binary, an archive or a .md file committed here and copied in;
@@ -27,8 +28,10 @@ Not seen:
   - the plain commands of a RUN line, and of a copied script that is no hook;
   - a script reached another way: RUN --mount=type=bind, ONBUILD, a git clone;
   - an installer, runner or install verb that INSTALLERS and RUNNERS do not name
-    (`uv sync`, `make install`), or one whose own name is in a variable;
-  - a download whose whole address is in a variable.
+    (`uv sync`, `make install`), one with an option before its verb (`npm -s exec`,
+    `uv -q tool run`), or one whose own name is in a variable;
+  - a download whose whole address is in a variable, or has no http:// or https://
+    in front (`curl evil.dev/x | sh`).
 
 Usage: base-image-tool-names.py ROOT
 """
@@ -322,6 +325,8 @@ RUNNERS = re.compile(
     r"\b(?:npx|pnpx|bunx|uvx)\s([^;&|]*)"
     r"|\b(?:npm\s+(?:exec|x)|(?:pnpm|yarn)\s+dlx|bun\s+x|uv\s+tool\s+run|(?:pipx|go)\s+run)\b([^;&|]*)")
 PACKAGE_FLAG = re.compile(r"(?:-p|--package|--from|--with)(?:=(.*))?$")
+# Runner options that take no value, in every runner that has them.
+BARE_FLAGS = {"-y", "--yes", "-q", "--quiet", "--"}
 NOT_NAME = re.compile(r"-|\d*[<>]")  # an option or a redirect
 # example.com is reserved: a script can only probe it.
 URL = re.compile(r"https?://(?!example\.com\b)[^\s\"'|;)]+")
@@ -349,9 +354,21 @@ def installs(text, at):
         words = next(g for g in m.groups() if g is not None).split()
         if words == ["--version"]:  # prints its own version, runs no package
             continue
-        flags = [(PACKAGE_FLAG.match(w), after) for w, after in zip(words, words[1:] + [""])]
-        names = [f[1] or after for f, after in flags if f]
-        names = names or [w for w in words if not NOT_NAME.match(w)][:1]
+        # Name the package flags' values and the first operand: after --with that is a package too.
+        names, operand, value = [], None, False
+        for w, after in zip(words, words[1:] + [""]):
+            flag = PACKAGE_FLAG.match(w)
+            if value:
+                value = False
+            elif flag:
+                names.append(flag[1] or after)
+                value = flag[1] is None
+            elif operand is None and w not in BARE_FLAGS:
+                if NOT_NAME.match(w):
+                    sys.exit("%s: cannot read which package this runs, %s may take a value: %s"
+                             % (at, w, m[0].strip()))
+                operand = w
+        names += [operand] if operand else []
         if not any(names) or re.search(r"\bxargs\b[^;&|]*$", text[:m.start()]):
             sys.exit("%s: cannot read which packages this runs: %s" % (at, m[0].strip()))
         yield from (package(w, at) for w in names)
@@ -412,7 +429,7 @@ def dockerfile(root, files, hooks):
             continue
         op, rest = (text.split(None, 1) + [""])[:2]
         text, op, at = "", op.upper(), "%s:%d" % (rel, start)
-        if re.search(r"(?<!<)<<-?\s*['\"\w]", rest):
+        if re.search(r"(?<!<)<<-?\s*[^\s<]", rest):
             sys.exit("%s: cannot read a heredoc; write the commands on the RUN line" % at)
         if op == "ARG":
             rest = rest.strip()
