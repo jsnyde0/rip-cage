@@ -2385,7 +2385,7 @@ _up_pass_on_mount_options() {
   _rows=$(yq -o=json '.mounts // []' "$1" 2>/dev/null | jq -r "${_PP_JQ_CANON}"'
     .[]?
     | if type == "string" then split(":") | select(length > 1)
-        | [ (.[1] | canon), ((.[2] // "") | split(",") | map(select(startswith("quota=") or . == "nosuid"))) ]
+        | [ (.[1] | canon), ((.[2] // "") | split(",") | map(select(startswith("quota=") or IN("nosuid", "noexec", "nodev")))) ]
       elif type == "object" then . as $m
         | [ ((.target // "") | canon), (["nosuid", "noexec", "nodev"] | map(select($m[.] == true))) ]
       else empty end

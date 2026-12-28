@@ -128,6 +128,12 @@ _want="$T/plain"$'\t'"/w"$'\t'"rw"$'\n'"$T/plain"$'\t'"/v"$'\t'"rw"$'\n'"$T/plai
 if [[ $_r -eq 0 && "$_rows" == "$_want" ]]; then pass "N1 :nosuid, :rw,nosuid, :ro,nosuid read as rw/rw/ro"; else fail "N1 misread (rc $_r): $_rows / $(cat "$T/n1.err")"; fi
 run "$T/n1.yaml"
 if [[ $_rc -eq 0 ]]; then pass "N2 _protected_paths_enforce admits nosuid rows"; else fail "N2 enforce refused nosuid rows (rc $_rc, err: $_err)"; fi
+# N4 (rip-cage-l17j): so are noexec and nodev.
+conf "$T/n4.yaml" "  - \"$T/plain:/w:noexec\"
+  - \"$T/plain:/v:rw,nodev\"
+  - \"$T/plain:/r:ro,noexec,nodev\""
+_rows=$(_protected_paths_conf_bind_mounts "$T/n4.yaml" 2>"$T/n4.err"); _r=$?
+if [[ $_r -eq 0 && "$_rows" == "$_want" ]]; then pass "N4 :noexec, :rw,nodev, :ro,noexec,nodev read as rw/rw/ro"; else fail "N4 misread (rc $_r): $_rows / $(cat "$T/n4.err")"; fi
 conf "$T/n3.yaml" "  - \"$T/plain:/ref:nosuidx\""; refused "N3 an unknown bare option still fails closed" "$T/n3.yaml"
 
 # --- E1: the reported repro, end to end ------------------------------------
