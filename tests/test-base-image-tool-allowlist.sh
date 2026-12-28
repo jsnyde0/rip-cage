@@ -257,6 +257,8 @@ _plant "S43 a runner after a message that ends in an escaped quote is caught" co
   '{ print } END { print "RUN echo \"a 5\\\"\"; npx -y cowsay; echo \"all done\"" }'
 _plant "S44 a message piped into a shell is read" cowsay "$DF" \
   '{ print } END { print "RUN echo \"a \\\"b\\\"; npx -y cowsay\" | sh" }'
+_plant "S45 the same through sudo and a path" cowsay "$DF" \
+  '{ print } END { print "RUN echo \"npx -y cowsay\" | sudo -u agent /bin/bash" }'
 
 # shellcheck disable=SC2016  # planted text, not for this shell to expand
 {

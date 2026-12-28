@@ -343,7 +343,7 @@ VERSIONED = re.compile(r"(?<![\w/@.-])(npx|pnpx|bunx|uvx|npm|pnpm|yarn|bun|uv|pi
 # An echo of a plain message, unless a shell is fed it. SPANS also steps over other quoted text, so that an echo cannot
 # start inside one and end outside it.
 MESSAGE = r'"(?:\\.|[^"\\`$]|\$(?!\())*"'
-ECHO = re.compile(r"\becho\s+" + MESSAGE + r"(?!\s*\|\s*(?:ba|da|z)?sh\b)")
+ECHO = re.compile(r"\becho\s+" + MESSAGE + r"(?!\s*\|[^;&|]*\b(?:ba|da|z)?sh\b)")
 SPANS = re.compile(ECHO.pattern + r"""|\\.|'[^']*'|"(?:\\.|[^"\\`$]|\$(?!\()|\$\([^()]*\))*\"""")
 # A for list, where a command can start.
 FOR = re.compile(r"""((?:^|[;&|(){`]|["'](?=for))\s*(?:(?:do|then|else)\s+)?)for\s+\w+\s+in\b(?:[^;&|`$]|\$(?!\())*""")
