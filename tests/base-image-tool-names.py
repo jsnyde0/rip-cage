@@ -29,7 +29,8 @@ Not seen:
   - CMD, ENTRYPOINT and HEALTHCHECK lines;
   - a script reached another way: RUN --mount=type=bind, ONBUILD, a git clone;
   - an installer, runner or install verb that INSTALLERS and RUNNERS do not name
-    (`uv sync`, `make install`), or one whose own name is in a variable;
+    (`uv sync`, `make install`), or one whose own name is in a variable
+    or has a backslash in it (`n\\px`);
   - a runner with an option before its verb (`npm -s exec`, `uv -q tool run`);
   - the package behind an npm alias (`git@npm:cowsay` is named git);
   - which registry a name comes from: apt, npm and PyPI names share one list, so
@@ -334,11 +335,14 @@ BARE_FLAGS = {"-y", "--yes", "-q", "--quiet", "--"}
 # A quote that opens a word and never closes: a ; & or | inside it cut the line short.
 CUT = re.compile(r"""(?:^|[\s=])(["'])(?!.*\1)""")
 QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""")
-# Quotes around plain characters change nothing: "npx" and n"p"x are npx.
-NEEDLESS = re.compile(r"""(["'])([\w./@+-]*)\1""")
+# Quotes around plain characters change nothing: "npx" and n"p"x are npx. An escaped quote is none.
+NEEDLESS = re.compile(r"""\\.|(["'])([\w./@+-]*)\1""")
 VERSIONED = re.compile(r"(?<![\w/@.-])(npx|pnpx|bunx|uvx|npm|pnpm|yarn|bun|uv|pipx)@[^\s;&|\"')]+")
-# An echo of a plain message; the other branches step over quoted text, where an echo is no command.
-ECHO = re.compile(r"""\becho\s+"(?:[^"`$]|\$(?!\())*"|""" + QUOTED.pattern)
+# An echo of a plain message. SPANS also steps over other quoted text, so that an echo cannot
+# start inside one and end outside it.
+MESSAGE = r'"(?:\\.|[^"\\`$]|\$(?!\())*"'
+ECHO = re.compile(r"\becho\s+" + MESSAGE)
+SPANS = re.compile(ECHO.pattern + r"""|\\.|'[^']*'|"(?:\\.|[^"\\`$]|\$(?!\()|\$\([^()]*\))*\"""")
 # A for list, where a command can start.
 FOR = re.compile(r"""((?:^|[;&|(){`]|["'](?=for))\s*(?:(?:do|then|else)\s+)?)for\s+\w+\s+in\b(?:[^;&|`$]|\$(?!\())*""")
 NOT_NAME = re.compile(r"-|\d*[<>]")  # an option or a redirect
@@ -360,14 +364,16 @@ def cut(text, m):
     around, rest = re.search("[\"']", QUOTED.sub("", text[:m.start()])), m[0]
     if around and around[0] in rest:  # the quote around the whole command closes
         rest = rest.split(around[0], 1)[1]
-    return re.search("[\"']", QUOTED.sub("", rest)) is not None
+    left = re.search("[\"']", QUOTED.sub("", rest))
+    # With no partner further on, it closes a string that a line above opened.
+    return left is not None and left[0] in text[m.end():]
 
 
 def installs(text, at):
     """The packages and downloads one shell command line names."""
     # A message or a for list runs nothing, short of a $(...) in it; see package() for the loop's $x.
-    text = VERSIONED.sub(r"\1", NEEDLESS.sub(r"\2", text))
-    text = ECHO.sub(lambda m: "echo" if m[0].startswith("echo") else m[0], text)
+    text = VERSIONED.sub(r"\1", NEEDLESS.sub(lambda m: m[2] if m[1] else m[0], text))
+    text = SPANS.sub(lambda m: ECHO.sub("echo", m[0]), text)
     text = FOR.sub(r"\1for ", text)
     for m in INSTALLERS.finditer(text):
         words = next(g for g in m.groups() if g is not None).split()

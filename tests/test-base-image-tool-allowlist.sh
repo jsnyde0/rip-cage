@@ -14,6 +14,7 @@
 #   F3 every listed name is still found.
 #   S* self-checks: a tool planted in a copy of the tree is reported by name.
 #   U* self-checks: a planted line the reader cannot read is an error.
+#   Q* self-checks: a planted ordinary line that installs nothing new is quiet.
 #
 # Host-only: python3 and awk; no docker, no msb.
 set -uo pipefail
@@ -110,6 +111,7 @@ EOF
   echo 'apt-get install -y "$1"' > "$T/tree/planted/install-arg"
   printf '#!/bin/sh\ndolt version\n' > "$T/tree/planted/50-x"
   printf '#!/bin/sh\nnp\\\nx -y cowsay\n' > "$T/tree/planted/split.sh"
+  printf '#!/bin/sh\nsu agent -c "\n  apt-get install -y git"\n' > "$T/tree/planted/multi.sh"
 }
 
 # _plant LABEL WANT FILE AWK -- rewrite FILE in a copy of the tree with the awk
@@ -147,8 +149,21 @@ _unread() {
   fi
 }
 
+# _quiet LABEL TEXT -- with TEXT at the end of the Dockerfile the reader reads on
+# and reports nothing off the list.
+_quiet() {
+  local label="$1" got
+  _tree
+  printf '%s\n' "$2" >> "$T/tree/cage/Dockerfile"
+  if ! got=$(_names "$T/tree" 2>&1 >"$T/planted"); then
+    fail "$label" "the reader stopped: ${got}"; return
+  fi
+  got=$(_unlisted "$T/planted")
+  if [[ -z "$got" ]]; then pass "$label"; else fail "$label" "reported: ${got}"; fi
+}
+
 DF=cage/Dockerfile
-_plant "S1 an apt package added at the end of the Dockerfile is caught" jq-extra "$DF" \
+_plant "S1an apt package added at the end of the Dockerfile is caught" jq-extra "$DF" \
   '{ print } END { print "RUN apt-get install -y jq-extra" }'
 _plant "S2 an apt package added to the floor's own install list is caught" ripgrep "$DF" \
   '{ print } /^    curl git openssh-client/ { print "    ripgrep \\" }'
@@ -237,6 +252,8 @@ _plant "S41 the same in a copied script is caught" cowsay "$DF" \
   '{ print } END { print "COPY planted/split.sh /x" }'
 _plant "S42 a runner after a for list, in the same line, is caught" cowsay "$DF" \
   '{ print } END { print "RUN for x in a b & npx -y cowsay" }'
+_plant "S43 a runner after a message that ends in an escaped quote is caught" cowsay "$DF" \
+  '{ print } END { print "RUN echo \"a 5\\\"\"; npx -y cowsay; echo \"all done\"" }'
 
 # shellcheck disable=SC2016  # planted text, not for this shell to expand
 {
@@ -269,6 +286,10 @@ _unread "U26 a runner with nothing after it in a JSON list stops it" "which pack
 _unread "U27 a ; in a quote that opens inside a runner's package stops it" "which packages" 'RUN npx git";x" cowsay'
 _unread "U28 the same in an installer's package stops it" "which packages" "RUN pip install git';x' evil-py"
 _unread "U29 the same inside sh -c stops it" "which packages" "RUN sh -c \"pip install git';x' evil-py\""
+_quiet "Q1 an install on the last line of a string over several lines" $'COPY planted/multi.sh /x'
+_quiet "Q2 a quoted package after a string that ends in an escaped quote" 'RUN printf "export A=\"b\"" >> /etc/profile && apt-get install -y "git=1:2.*"'
+_quiet "Q3 an echo of an install, inside single quotes" "RUN su agent -c 'echo \"next: npm install -g foo\"'"
+_quiet "Q4 an echo of an install, in a \$(...) in double quotes" 'RUN x="$(echo "next: npm install -g foo")"'
 }
 
 echo "--- Results: ${FAILURES} failure(s) ---"
