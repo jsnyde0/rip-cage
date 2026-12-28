@@ -2368,32 +2368,33 @@ _up_warn_beads_hooks() {
 }
 
 
-# _up_pass_on_quotas CONF -- rip-cage-p4ss.6. msb counts each mount on its own,
-# and caps one that names no quota at 4 GiB of growth per run. rc lays its own
-# read-write mounts (.git, .git-main, .beads) over part of a config mount, so
-# without this they would not follow the number the config sets. Give each
-# read-write -v in _UP_MSB_ARGV that has no options the quota= of the deepest
-# config mount its guest path lies in. Rows without quota= change nothing.
-_up_pass_on_quotas() {
-  local _rows _i _spec _g _t _q _best _bestq
+# _up_pass_on_mount_options CONF -- rip-cage-p4ss.6, rip-cage-u105. rc lays its
+# own read-write mounts (.git, .git-main, .beads) over part of a config mount,
+# and msb treats each mount on its own: without this they would lose the limits
+# the config line sets. Give each read-write -v in _UP_MSB_ARGV that has no
+# options the quota=, nosuid, noexec and nodev of the deepest config mount its
+# guest path lies in. (msb caps a mount that names no quota at 4 GiB of growth
+# per run.) Rows with none of these change nothing.
+_up_pass_on_mount_options() {
+  local _rows _i _spec _g _t _o _best _besto
   _rows=$(yq -o=json '.mounts // []' "$1" 2>/dev/null | jq -r "${_PP_JQ_CANON}"'
     .[]?
     | if type == "string" then split(":") | select(length > 1)
-        | [ (.[1] | canon), ((.[2] // "") | split(",") | map(select(startswith("quota="))) | first // "-") ]
-      elif type == "object" then [ ((.target // "") | canon), "-" ]
+        | [ (.[1] | canon), ((.[2] // "") | split(",") | map(select(startswith("quota=") or . == "nosuid"))) ]
+      elif type == "object" then . as $m
+        | [ ((.target // "") | canon), (["nosuid", "noexec", "nodev"] | map(select($m[.] == true))) ]
       else empty end
-    | select(.[0] != "") | @tsv' 2>/dev/null) || return 0
-  [[ "$_rows" == *quota=* ]] || return 0
+    | select(.[0] != "") | [ .[0], (.[1] | if . == [] then "-" else join(",") end) ] | @tsv' 2>/dev/null) || return 0
   for ((_i = 0; _i < ${#_UP_MSB_ARGV[@]} - 1; _i++)); do
     [[ "${_UP_MSB_ARGV[_i]}" == "-v" ]] || continue
     _spec="${_UP_MSB_ARGV[_i+1]}"
     _g="${_spec#*:}"
     [[ "$_g" == /* && "$_g" != *:* ]] || continue
-    _best="" _bestq="-"
-    while IFS=$'\t' read -r _t _q; do
-      [[ -n "$_t" && ( "$_g" == "$_t" || "$_g" == "$_t"/* ) && ${#_t} -gt ${#_best} ]] && { _best="$_t"; _bestq="$_q"; }
+    _best="" _besto="-"
+    while IFS=$'\t' read -r _t _o; do
+      [[ -n "$_t" && ( "$_g" == "$_t" || "$_g" == "$_t"/* ) && ${#_t} -gt ${#_best} ]] && { _best="$_t"; _besto="$_o"; }
     done <<< "$_rows"
-    [[ "$_bestq" == "-" ]] || _UP_MSB_ARGV[_i+1]="${_spec}:${_bestq}"
+    [[ "$_besto" == "-" ]] || _UP_MSB_ARGV[_i+1]="${_spec}:${_besto}"
   done
   return 0
 }
@@ -2516,7 +2517,7 @@ _up_build_msb_create_argv() {
   if [[ -n "$_bd_out" ]]; then
     while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_bd_out"
   fi
-  _up_pass_on_quotas "$_UP_CAGE_CONF"
+  _up_pass_on_mount_options "$_UP_CAGE_CONF"
   return 0
 }
 

@@ -64,7 +64,7 @@ DOWNLOADS = {
 # To hold one back, add it here and restore its old version, both on the bump PR's branch.
 HELD = {
     "BEADS_VERSION": "moves with the host's bd",
-    # `bd compact --dolt` runs this dolt on bd's own store, and 1.x cannot always read what 2.x wrote.
+    # this dolt opens bd's own store, and an older one cannot read what bd's built-in engine wrote.
     "DOLT_VERSION": "moves with the host's bd",
 }
 # Printed beside a bump in the PR body: what CI on that PR does not check.

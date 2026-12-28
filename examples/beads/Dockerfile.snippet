@@ -16,9 +16,9 @@ USER root
 # version equal to your host's bd: another release can fail to read the store the
 # host wrote (rip-cage-t26l). A new version needs both sums from that release's
 # checksums.txt.
-ARG BEADS_VERSION=v1.3.0
-ARG BEADS_SHA256_AMD64=2f92b904ecf35b607e44dc5c39229173af69c54f1183e8d709f1773540cdcf3b
-ARG BEADS_SHA256_ARM64=4ce9446a68edc13202b76c84a47d66fb3dad2787b6464c9522a108faf9c1c608
+ARG BEADS_VERSION=v1.3.4
+ARG BEADS_SHA256_AMD64=175c26904bde3ff9168d2282ff6b56f17b17f60c22fa5acb3dacc9fb3465303a
+ARG BEADS_SHA256_ARM64=f4ee6eb3ec79bb2d7eb9d717c73efbcb6fa763cc70f726b4d055b72afdd68ad5
 RUN arch="$(dpkg --print-architecture)" \
     && case "$arch" in \
          amd64) sum="$BEADS_SHA256_AMD64" ;; \
@@ -35,12 +35,15 @@ RUN arch="$(dpkg --print-architecture)" \
 # call and refuses `bd dolt start` when the host runs the server (ADR-007 D1/D2).
 COPY --chmod=0755 bd-wrapper.sh /usr/local/bin/bd
 
-# Dolt. Everyday bd commands use the engine built into bd; `bd compact --dolt` runs
-# this one. It moves together with BEADS_VERSION, and its two sums with it: they are
-# the sha256 of that release's dolt-linux-<cpu>.tar.gz files.
-ARG DOLT_VERSION=1.84.0
-ARG DOLT_SHA256_AMD64=afcdaa9530ae0b4f317ed6041a41d20096e156b2556eb0e03c7c57a624ccc0b3
-ARG DOLT_SHA256_ARM64=743ab050b28ff2e95d81088f250986a4d75aca08225a88e56a6663c4c9a3762b
+# Dolt. Everyday bd commands use the engine built into bd; this one is for opening the
+# store by hand, and for `bd admin compact --dolt` on a store in Dolt server mode. It
+# moves together with BEADS_VERSION: take the first Dolt release that contains the
+# github.com/dolthub/dolt/go commit in that bd release's go.mod. An older one cannot
+# read the tables bd wrote (1.84.0 on a bd 1.3.4 store: "table has unknown fields").
+# Its two sums are the sha256 of that release's dolt-linux-<cpu>.tar.gz files.
+ARG DOLT_VERSION=2.2.4
+ARG DOLT_SHA256_AMD64=7308fab7e92c2bfc39b70e6cfa2a482a4c5a77b49af7ee16e7f1e8876c5c78e7
+ARG DOLT_SHA256_ARM64=8561bd72a44c18bdc246a5f4a8db459f3b161219a477582c11a13b4eed76398e
 RUN cpu="$(dpkg --print-architecture)" \
     && case "$cpu" in \
          amd64) sum="$DOLT_SHA256_AMD64" ;; \
