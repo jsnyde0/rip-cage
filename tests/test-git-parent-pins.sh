@@ -28,7 +28,7 @@ export BD_NO_HOOKS=1
 #   P10 the filter: no pin where another host folder is mounted
 #   P11 linked worktrees' folders in .git/worktrees are not pinned (named in D11)
 #   P12 pins never refuse a launch by count: those past the device ceiling are
-#       left out, submodules first, each named with its fix
+#       left out, submodules first, each named with its fix, once per view
 #   P13 when the pins cannot be worked out, or a place is lost on the way, the
 #       launch is refused
 #   P14 a sed that knows no \t (macOS) changes nothing
@@ -185,6 +185,9 @@ if [[ "$(uname -s) $(uname -m)" == "Linux x86_64" ]]; then
   _check "P12 a .beads 110 deep: launches, the short one is pinned, the deep one is named with its fix" "[[ \$RCODE -eq 0 && \$(_warns) -eq 1 ]] && _has '${W12D}/one:/workspace/one' && ! _has '${W12D}/d:/workspace/d' && grep -qF '${W12D}/${DEEP}.beads' <<<\"\$OUT\" && grep -qF -- '- \"${W12D}/d:/workspace/d:ro\"' <<<\"\$OUT\""
   _run "$W12D" "${W12D}/d:/workspace/d:ro"
   _check "P12 with that line in the config the warning is gone" "[[ \$RCODE -eq 0 && \$(_warns) -eq 0 ]]"
+  _run "$W" "${W12D}:/code" "${W12D}:/second"
+  _check "P12 seen through two outer mounts: each is named with its own line" "[[ \$RCODE -eq 0 && \$(_warns) -eq 2 ]] && grep -qF -- '- \"${W12D}/d:/code/d:ro\"' <<<\"\$OUT\" && grep -qF -- '- \"${W12D}/d:/second/d:ro\"' <<<\"\$OUT\""
+  _check "P12 and the warning says that line may need a free device" "[[ \$(grep 'cannot pin' <<<\"\$OUT\" | grep -c 'may itself need a free device') -eq 2 ]]"
   W12B="${T}/k12b"; _repo "$W12B"; _git -C "$W12B" submodule --quiet add "${T}/lib" aa/lib
   for ((i = 0; i < 47; i++)); do _bd "$W12B/d$i"; done
   _run "$W12B"

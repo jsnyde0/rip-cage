@@ -2445,7 +2445,7 @@ _up_parent_pins() {
 }
 
 # _up_add_parent_pins -- append the pins of _up_parent_pins to _UP_MSB_ARGV and
-# name what stays open for want of devices, once per run (the argv is built twice
+# name what stays open for want of devices, once per view and run (the argv is built twice
 # on --replace). Exits when the pins cannot be worked out. When the cage is past
 # the ceiling without any pin, _up_device_ceiling_check refuses it: say nothing.
 _up_add_parent_pins() {
@@ -2464,11 +2464,11 @@ _up_add_parent_pins() {
   while IFS=$'\t' read -r _kind _a _h _g; do
     if [[ "$_kind" == pin ]]; then
       _UP_MSB_ARGV+=(-v "$_a")
-    elif [[ "$_kind" == open && "${_room:-0}" -ge 0 && "${_UP_PINS_OPEN_SAID:-}" != *$'\n'"$_a"$'\n'* ]]; then
-      _UP_PINS_OPEN_SAID="${_UP_PINS_OPEN_SAID:-$'\n'}${_a}"$'\n'
+    elif [[ "$_kind" == open && "${_room:-0}" -ge 0 && "${_UP_PINS_OPEN_SAID:-}" != *$'\n'"${_a}"$'\t'"${_g}"$'\n'* ]]; then
+      _UP_PINS_OPEN_SAID="${_UP_PINS_OPEN_SAID:-$'\n'}${_a}"$'\t'"${_g}"$'\n'
       # A folder in a .git cannot become a config line of its own.
       _h="- \"${_h}:${_g}:ro\""; [[ "$_g/" == */.git/* ]] && _h=""
-      echo "Warning: rc cannot pin the folders above ${_a}: the cage has no devices left for them. The cage starts, but it can move one of them away and build the same path with files the host's git or bd runs commands from (ADR-002 D11).${_h:+ If the cage need not write there, this line under mounts: in ${_UP_CAGE_CONF} closes it: ${_h}}" >&2
+      echo "Warning: rc cannot pin the folders above ${_a}, from ${_g} down in the cage: the cage has no devices left for them. The cage starts, but it can move one of them away and build the same path with files the host's git or bd runs commands from (ADR-002 D11).${_h:+ If the cage need not write there, this line under mounts: in ${_UP_CAGE_CONF} closes it (the line may itself need a free device): ${_h}}" >&2
     fi
   done <<< "$_out"
   return 0
