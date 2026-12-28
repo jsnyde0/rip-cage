@@ -318,7 +318,7 @@ def settings(root):
 INSTALLERS = re.compile(
     r"\b(?:apt-get|apt|aptitude)\b[^;&|]*?\binstall\b([^;&|]*)"
     r"|\bapk\b[^;&|]*?\badd\b([^;&|]*)"
-    r"|\b(?:npm|pnpm|yarn|bun)\s[^;&|]*?\b(?:install|i|add|ci)\s([^;&|]*)"
+    r"|\b(?:npm|pnpm|yarn|bun)\s[^;&|]*?\b(?:install|i|add|ci)(?=[\s;&|)\"']|$)([^;&|]*)"
     r"|\b(?:pip3?|pipx)\b[^;&|]*?\binstall\b([^;&|]*)"
     r"|\buv\s+(?:(?:tool|pip|python)\s+install|add)\b([^;&|]*)"
     r"|\b(?:cargo|go|gem|brew|dpkg)\s+(?:install|binstall|-i|--install)\b([^;&|]*)")
@@ -351,7 +351,7 @@ def installs(text, at):
     for m in INSTALLERS.finditer(text):
         words = next(g for g in m.groups() if g is not None).split()
         names = [package(w, at) for w in words if not NOT_NAME.match(w)]
-        if not names or CUT.search(m[0]) or re.search(r"\bxargs\b[^;&|]*$", text[:m.start()]):
+        if not any(names) or CUT.search(m[0]) or re.search(r"\bxargs\b[^;&|]*$", text[:m.start()]):
             sys.exit("%s: cannot read which packages this installs: %s" % (at, m[0].strip()))
         yield from names
     for m in RUNNERS.finditer(text):
@@ -390,8 +390,10 @@ def json_run(rest):
         words = json.loads(m[1]) if m else [rest]
     except ValueError:  # the shell's own [ ... ]
         words = [rest]
-    # A word with a separator keeps its quotes: installs() stops on it, see CUT.
-    return " ".join('"%s"' % w if m and re.search("[;&|]", w) else w for w in map(str, words))
+    if m:  # a newline ends a command; a word with a separator keeps its quotes, see CUT
+        words = [str(w).replace("\n", ";") for w in words]
+        words = ['"%s"' % w if re.search("[;&|]", w) else w for w in words] + [""]
+    return " ".join(words)
 
 
 def copied(root, rest, at):

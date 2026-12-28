@@ -213,7 +213,9 @@ _plant "S30 a runner in a RUN written as a JSON list is caught" cowsay "$DF" \
   '{ print } END { print "RUN [\"npx\", \"-y\",\"cowsay\"]" }'
 _plant "S31 a runner in the shell text of one is caught" cowsay "$DF" \
   '{ print } END { print "RUN [ \"sh\", \"-c\", \"echo hi && npx cowsay\" ]" }'
-_plant "S32 an install in one is caught" evil "$DF" \
+_plant "S32 a second runner after a newline in one is caught" evil-py "$DF" \
+  '{ print } END { print "RUN [\"sh\", \"-c\", \"npx -y git\\nuvx evil-py\"]" }'
+_plant "S33 an install in one is caught" evil "$DF" \
   '{ print } END { print "RUN --network=default [\"npm\", \"install\", \"-g\", \"evil\"]" }'
 
 # shellcheck disable=SC2016  # planted text, not for this shell to expand
@@ -241,6 +243,9 @@ _unread "U20 a redirect before the runner's package stops it" "> may take a valu
 _unread "U21 a ; inside a runner's quoted flag value stops it" "which packages" 'RUN uvx --with "git;python_version<3.9" evil-py'
 _unread "U22 a ; inside an installer's quoted package stops it" "which packages" 'RUN pip install "git;python_version<3.9" evil-py'
 _unread "U23 the same in a RUN written as a JSON list stops it" "which packages" 'RUN ["pip", "install", "git;python_version<3.9", "evil-py"]'
+_unread "U24 npm ci in a JSON list stops it" "which packages" 'RUN ["npm", "ci"]'
+_unread "U25 npm ci with a ; right after it stops it" "which packages" 'RUN npm ci; true'
+_unread "U26 a runner with nothing after it in a JSON list stops it" "which packages" 'RUN ["npx"]'
 }
 
 echo "--- Results: ${FAILURES} failure(s) ---"
