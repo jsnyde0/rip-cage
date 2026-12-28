@@ -195,8 +195,9 @@ def extract_tokens(argv_lines):
 def mount_key(spec):
     parts = spec.split(":")
     src, dst = parts[0], parts[1] if len(parts) > 1 else ""
-    # quota= is the config row's own number passed on (rip-cage-p4ss.6), not a different mount.
-    opts = [o for o in ":".join(parts[2:]).split(",") if o and not o.startswith("quota=")]
+    # The config row's own limits passed on (rip-cage-p4ss.6, rip-cage-u105), not a different mount.
+    opts = [o for o in ":".join(parts[2:]).split(",")
+            if o and not o.startswith("quota=") and o not in ("nosuid", "noexec", "nodev")]
     mode = ":" + ",".join(opts) if opts else ""
     if HIDDEN_SRC.search(src):
         return f"hidden:{dst}{mode}"

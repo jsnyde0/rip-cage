@@ -160,7 +160,7 @@ OPAQUE_SITES = {
     'lib/protected_paths.sh: _covers+=(--tmpfs "${_guest_target}")': (1, 'row `--tmpfs /*/{protected}`; live in the full scenario'),
     'up.sh: _UP_MSB_ARGV+=("$_gm_spec")': (1, 'output of _protected_paths_enforce, whose sites are above'),
     'up.sh: _UP_MSB_ARGV+=("$_line")': (3, '_UP_RUN_ARGS after translation, and the two phases of _up_beads_argv; their sites are read here'),
-    'up.sh: _UP_MSB_ARGV[_i+1]="${_spec}:${_bestq}"': (1, 'a mount already in the argv, given the quota= of its config row; same guest path, test-mount-quota.sh'),
+    'up.sh: _UP_MSB_ARGV[_i+1]="${_spec}:${_besto}"': (1, 'a mount already in the argv, given the quota=, nosuid, noexec and nodev of its config row; same guest path, test-mount-quota.sh'),
     'up.sh: _UP_MSB_ARGV+=("${_UP_PROTECTED_COVERS[@]}")': (1, 'the covers array; its sites are read here'),
     'up.sh: _UP_PROTECTED_COVERS+=("$_cover_line")': (2, 'output of _protected_paths_enforce and _git_exec_covers, whose sites are above'),
     'up.sh: _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")': (1, 'the same array with entries dropped'),
