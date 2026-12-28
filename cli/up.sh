@@ -2373,6 +2373,49 @@ _up_warn_beads_hooks() {
 }
 
 
+# _up_parent_pins PLACES TARGETS ARGV... -- rip-cage-p4ss.17 (ADR-002 D11): print
+# a pin, HOST:GUEST, for every folder strictly between a mount root and a .git or
+# .beads below it. A mount point cannot be renamed, so a guest cannot move the
+# folder away and build the same host path again with its own files (measured:
+# without the pin it can, though the .git itself is pinned). PLACES: one
+# HOST_ROOT<TAB>GUEST_ROOT<TAB>RELATIVE_PATH per line; TARGETS: every mount target
+# of the config; ARGV: the msb argv so far. A pin is a writable mount, so there is
+# none where it would open or replace something: at or under a deeper config line,
+# on a mount already in ARGV, or where the deepest ARGV mount above it inside this
+# view is read-only, a tmpfs, or another host folder. Each is one device.
+# .git/worktrees/<name> gets none: that is one device per linked worktree, and a
+# guest can already create .git/commondir, which D11 names.
+_up_parent_pins() {
+  local _places="$1" _targets="$2"; shift 2
+  [[ -n "${_places}" ]] || return 0
+  {
+    printf '%s\n' "${_targets}" | sed 's/^/T\t/'
+    printf '%s\n' "$@" | sed 's/^/A\t/'
+    printf '%s\n' "${_places}" | sed 's/^/P\t/'
+  } | awk -F'\t' '
+    function under(p, top) { return p == top || index(p, top "/") == 1 }
+    $1 == "T" && $2 != "" { t = $2; sub(/\/+$/, "", t); own[t] = 1 }
+    $1 == "A" {
+      if (flag == "-v" || flag == "--mount-file") {
+        split($2, f, ":"); src[f[2]] = f[1]; ro[f[2]] = ("," f[3] ",") ~ /,ro,/
+      } else if (flag == "--tmpfs") { split($2, f, ":"); src[f[1]] = ""; ro[f[1]] = 1 }
+      flag = (flag ~ /^(-v|--mount-file|--tmpfs)$/) ? "" : $2
+    }
+    $1 == "P" && $4 != "" {
+      n = split($4, d, "/"); h = $2; g = $3
+      for (i = 1; i < n; i++) {
+        h = h "/" d[i]; g = g "/" d[i]
+        if (g in done) continue
+        for (t in own) if (index(t, $3 "/") == 1 && under(g, t)) next
+        if (g in src) continue
+        top = ""
+        for (m in src) if (index(m, $3 "/") == 1 && under(g, m) && length(m) > length(top)) top = m
+        if (top != "" && (ro[top] || src[top] substr(g, length(top) + 1) != h)) next
+        done[g] = 1; print h ":" g
+      }
+    }'
+}
+
 # _up_pass_on_mount_options CONF -- rip-cage-p4ss.6, rip-cage-u105. rc lays its
 # own read-write mounts (.git, .git-main, .beads) over part of a config mount,
 # and msb treats each mount on its own: without this they would lose the limits
@@ -2416,7 +2459,7 @@ _up_pass_on_mount_options() {
 # NO image positional -- the config's own `image:` key selects the image.
 #
 # Reads globals: _UP_CAGE_CONF, _UP_MSB_REPLACE, _UP_RUN_ARGS,
-# _UP_PROTECTED_COVERS, _UP_BEADS_DIRS.
+# _UP_PROTECTED_COVERS, _UP_BEADS_DIRS, _UP_GIT_ABOVE.
 # Returns 0; non-zero if the mount/env translator fails.
 _up_build_msb_create_argv() {
   local _name="$1"
@@ -2522,6 +2565,18 @@ _up_build_msb_create_argv() {
   if [[ -n "$_bd_out" ]]; then
     while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_bd_out"
   fi
+
+  # Last, because each depends on every mount above; msb mounts by depth, so a
+  # pin does not hide what is mounted below it.
+  if ! _bd_targets=$(_protected_paths_conf_targets "$_UP_CAGE_CONF") \
+      || ! _bd_out=$(_up_parent_pins "${_UP_GIT_ABOVE:-}" "$(cut -f2 <<<"$_bd_targets")" "${_UP_MSB_ARGV[@]}"); then
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "rc could not work out which folders to pin for ${_UP_CAGE_CONF}" "GIT_COVER_REFUSED"
+    echo "Error: rc could not work out which folders to pin above the repos and .beads directories in ${_UP_CAGE_CONF}. A guest could move such a folder away and give the host's git a config of its own. Refusing to launch (ADR-002 D11, fail closed)." >&2
+    exit 1
+  fi
+  while IFS= read -r _line; do
+    [[ -n "$_line" ]] && _UP_MSB_ARGV+=(-v "$_line")
+  done <<< "$_bd_out"
   _up_pass_on_mount_options "$_UP_CAGE_CONF"
   return 0
 }
@@ -3830,18 +3885,21 @@ _up_preflight_config() {
   fi
   # A "--rc-beads ENTRY" pair is a .beads directory (rip-cage-p4ss.14), held for
   # _up_build_msb_create_argv: it never reaches the msb argv as is.
+  # So is a "--rc-above PLACE" pair, whose parent folders get pins there
+  # (rip-cage-p4ss.17).
   _UP_BEADS_DIRS=()
+  _UP_GIT_ABOVE=""
   if [[ -n "$_git_covers_out" ]]; then
-    local _cover_beads_next=false
+    local _cover_held=""
     while IFS= read -r _cover_line; do
-      if [[ "$_cover_beads_next" == true ]]; then
-        _UP_BEADS_DIRS+=("$_cover_line")
-        _cover_beads_next=false
-      elif [[ "$_cover_line" == "--rc-beads" ]]; then
-        _cover_beads_next=true
-      else
-        _UP_PROTECTED_COVERS+=("$_cover_line")
-      fi
+      case "$_cover_held" in
+        --rc-beads) _UP_BEADS_DIRS+=("$_cover_line"); _cover_held=""; continue ;;
+        --rc-above) _UP_GIT_ABOVE+="$_cover_line"$'\n'; _cover_held=""; continue ;;
+      esac
+      case "$_cover_line" in
+        --rc-beads|--rc-above) _cover_held="$_cover_line" ;;
+        *) _UP_PROTECTED_COVERS+=("$_cover_line") ;;
+      esac
     done <<< "$_git_covers_out"
   fi
   _up_load_config_locks "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_repo_class" "$path"

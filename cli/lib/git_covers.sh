@@ -234,6 +234,12 @@ _git_classify_repos() {
 #          guest can already make a .beads where none exists, so refusing this
 #          one would protect nothing
 #
+# A guest can also move a folder ABOVE one of these and build the same host path
+# again (rip-cage-p4ss.17). So each .git and .beads found, those a deeper line, a
+# hide or a tmpfs owns included, and each submodule gitdir, is also one
+# `--rc-above` line followed by HOST_ROOT<TAB>GUEST_ROOT<TAB>RELATIVE_PATH, never
+# an msb token: _up_parent_pins (cli/up.sh) pins the folders between the two.
+#
 # COSTS, accepted by the human ruling: in-cage git cannot write repo config, so
 # `git push -u`, `--set-upstream-to` and `--track` push or branch but record
 # no upstream (git prints "could not write config file", exits 0), `git remote
@@ -299,6 +305,7 @@ _git_exec_covers() {
         return 1
       fi
       _g="${_guest%/}/${_rel}"
+      [[ "${_rel}" == */* && -e "${_entry}" ]] && printf '%s\n' --rc-above "${_host}"$'\t'"${_guest%/}"$'\t'"${_rel}"
       _git_at_or_under "${_g}" "${_shadow}" && continue
       if [[ "${_entry##*/}" == .beads ]]; then
         [[ -L "${_entry}" || -d "${_entry}" ]] || continue
@@ -354,6 +361,7 @@ _git_exec_covers() {
           _sub="$(dirname "${_sub}")"
           [[ -f "${_sub}/HEAD" && -d "${_sub}/objects" ]] || continue
           _git_exec_covers_one "${_sub}" "${_g}${_sub#"${_entry}"}" || return 1
+          printf '%s\n' --rc-above "${_host}"$'\t'"${_guest%/}"$'\t'"${_sub#"${_host}/"}"
         done < <(find "${_entry}/modules" -name objects -prune -o -type f -name config -print 2>/dev/null | LC_ALL=C sort)
       fi
     done < <(find "${_host}" ${_depth_args[@]+"${_depth_args[@]}"} \( -name .git -prune -o -name .beads \) -print 2>/dev/null | LC_ALL=C sort)
@@ -371,6 +379,7 @@ _git_exec_covers() {
         _rel="${_entry#"${_host}/"}"
         [[ "${_rel}" == "${_entry}" ]] && continue
         _g="${_guest%/}/${_rel}"
+        printf '%s\n' --rc-above "${_host}"$'\t'"${_guest%/}"$'\t'"${_rel}"
         _git_at_or_under "${_g}" "${_shadow}" && continue
         _git_at_or_under "${_g%/.git}" "${_hide_g}" && continue
         _git_at_or_under "${_g%/.git}" "${_skip_g}" && continue

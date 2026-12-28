@@ -253,7 +253,7 @@ When the config line a mount sits in carries `quota=`, `nosuid`, `noexec` or `no
 | `-v /workspace/.git-main` | mechanic | - | the project is a git worktree: the main `.git` mounted read-write |
 | `-v /workspace/.git:ro` | mechanic | - | the project is a git worktree: the corrected `.git` pointer file |
 | `-v /workspace/.beads` | mechanic | - | the project has a `.beads/`: mounted read-write over itself, so it cannot be renamed; or it is a redirect, or a worktree with no runtime data: the real `.beads/` mounted over it |
-| `-v [=/]*/.git` | floor | - | a repo in a read-write mount (the guest path is the mount's guest root plus the repo's relative path, which `rc` computes): its `.git` directory pinned over itself, so the covers below have a fixed target (ADR-002 D11) |
+| `-v [=/]*/.git` | floor | - | a repo in a read-write mount (the guest path is the mount's guest root plus the repo's relative path, which `rc` computes): its `.git` directory pinned over itself, so the covers below have a fixed target (ADR-002 D11). Each folder between the mount's root and a `.git` or `.beads` below it is pinned the same way, a submodule's or a hidden repo's included, so a cage cannot move the folder away and build the same path again. Such a pin has the folder's own path, so no row can name it, and it is one device per folder |
 | `-v [=/]*/.git/config:ro` | floor | - | a repo in a read-write mount: its git config read-only (ADR-002 D11) |
 | `-v [=/]*/.git/config.worktree:ro` | floor | - | same: `config.worktree`, read when `extensions.worktreeConfig` is on |
 | `-v [=/]*/.git/commondir:ro` | floor | - | same: the `commondir` pointer |
@@ -264,7 +264,7 @@ When the config line a mount sits in carries `quota=`, `nosuid`, `noexec` or `no
 | `-v [=/]*/.git/modules/*` | floor | - | a submodule's gitdir under `.git/modules/<name>`: pinned like the repo's `.git`, and its config, info, hooks read-only (the submodule's name and path are computed, so this one row names the pin and the covers) |
 | `-v [=/]*/.git:ro` | floor | - | a submodule or linked worktree's `.git` pointer file, read-only |
 | `-v /workspace/.git-main/*:ro` | floor | - | worktree mode: the main repo's config, info and hooks read-only |
-| `-v /*/*/.beads` | floor | - | a `.beads/` with a database deeper in a read-write mount: the same pin |
+| `-v /*/*/.beads` | floor | - | a `.beads/` with a database deeper in a read-write mount: the same pin, on it and on each folder above it |
 | `-v /*/.beads:ro` | floor | - | a `.beads/` with no database (below a mount's root, or in a linked worktree): read-only as a whole |
 | `-v /*/.beads/hooks:ro` | floor | - | the scripts the host's `bd` runs on create, update and close (ADR-002 D11); created empty when missing |
 | `-v /*/.beads/redirect:ro` | floor | - | same: names another `.beads/`, whose hooks run; created empty when missing |
