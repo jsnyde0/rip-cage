@@ -3871,26 +3871,37 @@ _up_preflight_config() {
 #                         one with a .git at its root
 #   --rc-lock-odd ROOT<TAB>PATH    a symlink (the guest can replace the link itself), the
 #                         wrong type, or a ':' in the path (msb has no escape)
+#   --rc-lock-view HOST<TAB>GUEST<TAB>PATHS   a read-write line of the config whose
+#                         source is a lock path, or a folder holding some, of another
+#                         read-write mount: at GUEST they stay writable, which is
+#                         the operator's choice. A line for something inside a
+#                         locked folder is not reported
 #
 # A mount root that also lies inside another read-write mount is locked at that
-# second guest path too, or the outer view would undo the lock.
+# second guest path too, or the outer view would undo the lock. There every
+# folder from the outer mount down to that root is pinned as well: the guest
+# could move one away and build the same host path again with its own files.
 # Left alone: anything at or under a guest path in COVERED (newline-separated:
 # protected-paths covers), a hidden or skipped repo, or a deeper line of the
 # operator's own config, which owns its subtree.
 # NOT locked: a listed file in a plain subfolder (ADR-024 residual).
 # --------------------------------------------------------------------------
 _up_scan_config_locks() {
-  local _conf="$1" _rows="$2" _path="$4" _tbl _locks _targets _owned _seen=$'\n'
+  local _conf="$1" _rows="$2" _path="$4" _covers="$5" _tbl _locks _targets _owned _seen=$'\n'
   _tbl=$(_agent_config_paths_load) || return 1
   _locks=$(printf '%s\n' "${_tbl}" | awk -F'\t' '$1 == "lock" { print $2 }')
   [[ -n "${_locks}" && -n "${_rows}" ]] || return 0
   _targets="$(_protected_paths_conf_targets "${_conf}" | cut -f2)" || return 1
   _owned="$5"$'\n'"$(_git_class_guests hide "$3")"$'\n'"$(_git_class_guests skip "$3")"
 
-  local _host _guest _mode _phys _h2 _g2 _m2 _p2 _report _roots=""
+  local _host _guest _mode _phys _g2 _p2 _report _roots="" _files="" _l _names
   while IFS=$'\t' read -r _host _guest _mode; do
-    [[ -n "${_host}" && "${_mode}" != "ro" && -d "${_host}" ]] || continue
-    _roots+="$(cd -P "${_host}" 2>/dev/null && pwd -P)"$'\t'"${_guest%/}"$'\n'
+    [[ -n "${_host}" && "${_mode}" != "ro" ]] || continue
+    if [[ -d "${_host}" ]]; then
+      _roots+="$(cd -P "${_host}" 2>/dev/null && pwd -P)"$'\t'"${_guest%/}"$'\n'
+    elif [[ -f "${_host}" ]]; then
+      _files+="$(cd -P "$(dirname "${_host}")" 2>/dev/null && pwd -P)/${_host##*/}"$'\t'"${_guest%/}"$'\n'
+    fi
   done <<< "${_rows}"
 
   while IFS=$'\t' read -r _phys _guest; do
@@ -3901,24 +3912,48 @@ _up_scan_config_locks() {
     _report=""
     while IFS=$'\t' read -r _p2 _g2; do
       [[ -n "${_p2}" && "${_p2}" == "${_phys%/}/"* ]] || continue
-      _up_scan_config_locks_at "${_p2}" "${_guest}/${_p2#"${_phys%/}/"}" "${_guest}" || return 1
+      _up_scan_config_locks_at "${_p2}" "${_guest}/${_p2#"${_phys%/}/"}" "${_guest}" "${_phys%/}" || return 1
     done <<< "${_roots}"
+    while IFS=$'\t' read -r _p2 _g2; do
+      [[ -n "${_p2}" && "${_p2}" == "${_phys%/}/"* ]] || continue
+      _names=""
+      while IFS= read -r _l; do
+        _l="${_l%/}"
+        [[ "${_phys%/}/${_l}/" == "${_p2}/"* && -e "${_phys%/}/${_l}" && ! -L "${_phys%/}/${_l}" ]] && _names+=" ${_l}"
+      done <<< "${_locks}"
+      [[ -z "${_names}" ]] || _up_scan_config_locks_once --rc-lock-view "${_p2}"$'\t'"${_g2}"$'\t'"${_names}"
+    done <<< "${_roots}${_files}"
   done <<< "${_roots}"
   return 0
 }
 
-# _up_scan_config_locks_at HOST GUEST VIEW -- the locks of one root HOST seen at GUEST,
-# through the mount whose target is VIEW. Reads _locks, _targets, _owned and
+# _up_scan_config_locks_at HOST GUEST VIEW [OUTER] -- the locks of one root HOST seen at
+# GUEST, through the mount whose target is VIEW. OUTER is that mount's host folder
+# when HOST lies below it: with anything locked or covered here, each folder from
+# OUTER down to HOST is pinned. Reads _locks, _targets, _owned, _covers and
 # _report, and keeps _seen, all in _up_scan_config_locks.
 _up_scan_config_locks_at() {
-  local _h="$1" _g="$2" _t _shadow="${_owned}"$'\n' _l _dir _rel _cur _rest _odd _pins _s
+  local _h="$1" _g="$2" _t _shadow="${_owned}"$'\n' _l _dir _rel _cur _rest _odd _pins _above=""
   while IFS= read -r _t; do
     [[ -n "${_t}" && "${_t%/}" == "$3/"* ]] && _shadow+="${_t%/}"$'\n'
   done <<< "${_targets}"
+  # All of this view is someone else's: a pin here would lay HOST over it.
+  _git_at_or_under "${_g}" "${_shadow}" && return 0
+  if [[ -n "${4:-}" ]]; then
+    _cur="$4" _rest="${_h#"$4"/}/"
+    while [[ -n "${_rest}" ]]; do
+      _cur+="/${_rest%%/*}"; _rest="${_rest#*/}"
+      _above+="${_cur}:$3${_cur#"$4"}"$'\n'
+    done
+  fi
   while IFS= read -r _l; do
     _dir=""; [[ "${_l}" == */ ]] && _dir=1
     _rel="${_l%/}"
-    _git_at_or_under "${_g}/${_rel}" "${_shadow}" && continue
+    if _git_at_or_under "${_g}/${_rel}" "${_shadow}"; then
+      # A protected-paths cover on the path itself needs the pins as a lock does.
+      _git_set_has "${_g}/${_rel}" "${_covers}" && _up_scan_config_locks_pins "${_above}"
+      continue
+    fi
     # Walk down from the root: each folder on the way must be a real one.
     _cur="" _rest="${_rel}" _odd="" _pins=""
     while [[ "${_rest}" == */* ]]; do
@@ -3937,11 +3972,18 @@ _up_scan_config_locks_at() {
       fi
     fi
     if [[ -n "${_odd}" ]]; then _up_scan_config_locks_once --rc-lock-odd "${_h}"$'\t'"${_odd#"${_h}/"}"; continue; fi
-    while IFS= read -r _s; do
-      [[ -n "${_s}" ]] && _up_scan_config_locks_once -v "${_s}"
-    done <<< "${_pins}"
+    _up_scan_config_locks_pins "${_above}${_pins}"
     _up_scan_config_locks_once -v "${_cur}:${_g}/${_rel}:ro"
   done <<< "${_locks}"
+  return 0
+}
+
+# _up_scan_config_locks_pins SPECS -- print each HOST:GUEST line as a pin.
+_up_scan_config_locks_pins() {
+  local _s
+  while IFS= read -r _s; do
+    [[ -n "${_s}" ]] && _up_scan_config_locks_once -v "${_s}"
+  done <<< "$1"
   return 0
 }
 
@@ -3957,7 +3999,7 @@ _up_scan_config_locks_once() {
 # the read-only ones in _UP_CONFIG_LOCKS for the resume checks, and warn about
 # what a mount cannot lock. Exits when the list cannot be read.
 _up_load_config_locks() {
-  local _out _tok _val _covered="" _open="" _note _last="" _list _i
+  local _out _tok _val _covered="" _open="" _views="" _note _last="" _list _i
   for ((_i = 0; _i < ${#_UP_PROTECTED_COVERS[@]} - 1; _i++)); do
     _val="${_UP_PROTECTED_COVERS[_i+1]}"
     case "${_UP_PROTECTED_COVERS[_i]}" in
@@ -3972,6 +4014,9 @@ _up_load_config_locks() {
   fi
   while IFS= read -r _tok && IFS= read -r _val; do
     case "$_tok" in
+      --rc-lock-view)
+        _note="${_val#*$'\t'}"
+        _views+=$'\n'"  ${_val%%$'\t'*} at ${_note%%$'\t'*}:${_note#*$'\t'}" ;;
       --rc-lock-*)
         _note="not there yet"; [[ "$_tok" == --rc-lock-odd ]] && _note="a symlink or not the expected type"
         _note=$'\n'"  ${_val%%$'\t'*}: ${_note}:"
@@ -3988,6 +4033,7 @@ _up_load_config_locks() {
   elif [[ -n "$_open" ]]; then
     echo "Warning: this cage can write project config that programs on this host (agents, editors, shell tools) may run commands from. rc locks only a plain file or folder that exists at launch. Look at any of these that appear or change before you use the project on this host (docs/reference/safety-stack.md):${_open}" >&2
   fi
+  [[ -z "$_views" ]] || echo "Warning: these lines of the cage config $1 mount project config read-write that programs on this host may run commands from, so the cage can change it there. rc keeps your lines as they are. If you did not mean that, make each one read-only (:ro) or drop it:${_views}" >&2
   return 0
 }
 
@@ -4033,7 +4079,7 @@ _up_report_config_locks() {
     _l="${_l%:ro}"
     _git_set_has "${_l##*:}" "$_guests" || _lack+=" ${_l%:*}"
   done <<< "$_UP_CONFIG_LOCKS"
-  [[ -z "$_lack" ]] || echo "Warning: cage $1 was created without a read-only mount on these, so it can still write them, and programs on this host may run commands from them:${_lack}. rc up --replace locks them." >&2
+  [[ -z "$_lack" ]] || echo "Warning: cage $1 was created without a read-only mount on these, so it can still write them, and programs on this host may run commands from them:${_lack}. If they appeared after the cage was created, the cage may have written them. Read them first, then lock them with rc up --replace." >&2
   return 0
 }
 

@@ -18,12 +18,16 @@ export BD_NO_HOOKS=1
 #   K6  .envrc keeps its one protected-paths cover; with .envrc off that list it
 #       is locked instead
 #   K7  a mount root that also lies inside another read-write mount is locked at
-#       both guest paths; a listed file in a plain subfolder is not
+#       both guest paths, and every folder from the outer mount down to it is
+#       pinned there; a listed file in a plain subfolder is not
 #   K8  the list: a malformed lock line refuses; an operator copy with no lock
 #       line launches unlocked and says so
 #   K9  a stopped cage whose locked file is gone from the host is recreated, and
 #       --no-reload refuses; one that lacks a lock the scan now wants resumes,
-#       and rc up says rc up --replace applies it
+#       and rc up says to read it, then rc up --replace
+#   K10 a second read-write line whose source is a locked path, or a folder
+#       holding one, launches and is named in a warning; a line for a folder
+#       inside a locked one is not
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -141,6 +145,16 @@ _run "$W7" "${W7}/app:/app"
 _check "K7 an inner mount root is locked at its own path and in the outer view" "_has '${W7}/app/.mcp.json:/app/.mcp.json:ro' && _has '${W7}/app/.mcp.json:/workspace/app/.mcp.json:ro' && _has '${W7}/app/.claude:/workspace/app/.claude'"
 _check "K7 a plain subfolder's file is not" "[[ \$RCODE -eq 0 ]] && ! grep -qF -- '/plain/.mcp.json' <<<\"\$ARGV\""
 
+W7D="${T}/k7deep"; _all "$W7D/a/b"
+_run "$W7D" "${W7D}/a/b:/b"
+_check "K7 every folder from the outer mount down to the inner root is pinned in the outer view" "[[ \$RCODE -eq 0 ]] && _has '${W7D}/a:/workspace/a' && _has '${W7D}/a/b:/workspace/a/b' && _has '${W7D}/a/b/.pi:/workspace/a/b/.pi:ro'"
+W7E="${T}/k7env"; mkdir -p "$W7E/sub" "$W7E/bare"; echo 'export A=1' > "$W7E/sub/.envrc"
+_run "$W7E" "${W7E}/sub:/sub" "${W7E}/bare:/bare"
+_check "K7 an inner root with only a covered .envrc is pinned, one with nothing listed is not" "_has '${W7E}/sub:/workspace/sub' && ! _has '${W7E}/bare:/workspace/bare'"
+mkdir -p "${T}/own"
+_run "$W7D" "${W7D}/a/b:/b" "${T}/own:/workspace/a"
+_check "K7 an operator line above the inner root keeps its place: no pin over it" "[[ \$RCODE -eq 0 ]] && _has '${W7D}/a/b/.pi:/b/.pi:ro' && ! grep -qF -- ':/workspace/a/b' <<<\"\$ARGV\" && ! _has '${W7D}/a:/workspace/a'"
+
 # --- K8 ----------------------------------------------------------------------
 SHIPPED="${REPO_ROOT}/share/rip-cage/agent-config-paths"
 for bad in 'lock' 'lock a b' 'lock /abs' 'lock a/../b' 'lock ./a' 'lock a//b' 'lock a:b'; do
@@ -174,8 +188,20 @@ OUT=$(_drift _up_check_no_reload_locks "$(_ins .mcp.json .claude)")
 _check "K9 --no-reload refuses that" "grep -qx rc=1 <<<\"\$OUT\" && grep -q '^Error: --no-reload' <<<\"\$OUT\""
 OUT=$(_drift _up_report_config_locks "$(_ins .claude)")
 _check "K9 a cage without a lock the scan wants: rc up --replace is named" "grep -qF '${W9}/.mcp.json' <<<\"\$OUT\" && grep -qF 'rc up --replace' <<<\"\$OUT\""
+_check "K9 and it says to read them first, since the cage may have written them" "grep -qE 'the cage may have written them.*[Rr]ead them.*rc up --replace' <<<\"\$OUT\""
 OUT=$(_drift _up_report_config_locks "$(_ins .mcp.json)")
 _check "K9 a cage that has it: silent" "[[ \"\$OUT\" == rc=0 ]]"
+
+# --- K10 ---------------------------------------------------------------------
+_views() { awk '/^Warning: these lines of the cage config/ {on=1; print; next} on && /^  / {print; next} {on=0}' <<<"$OUT"; }
+_run "$W" "${W}/.claude:/home/agent/pc" "${W}/.pi:/pi2" "${W}/.mcp.json:/tmp/m.json"
+_check "K10 lines that show a locked path elsewhere launch, and are named" "[[ \$RCODE -eq 0 ]] && grep -qF '${W}/.claude at /home/agent/pc: .claude/settings.json .claude/settings.local.json' <<<\"\$(_views)\" && grep -qF '${W}/.pi at /pi2: .pi' <<<\"\$(_views)\" && grep -qF '${W}/.mcp.json at /tmp/m.json: .mcp.json' <<<\"\$(_views)\""
+_check "K10 the project's own view stays locked" "_has '${W}/.pi:/workspace/.pi:ro' && _has '${W}/.claude/settings.json:/workspace/.claude/settings.json:ro'"
+_run "$W" "${W}/.pi:/workspace/.pi"
+_check "K10 a read-write line over the locked path itself is named" "[[ \$RCODE -eq 0 ]] && grep -qF '${W}/.pi at /workspace/.pi: .pi' <<<\"\$(_views)\""
+mkdir -p "$W/.pi/factory" "$W/.claude/skills"
+_run "$W" "${W}/.pi/factory:/workspace/.pi/factory" "${W}/.claude/skills:/skills" "${W}/.pi:/pi2:ro"
+_check "K10 a line for a folder inside a locked one, a folder holding none, or a read-only line: silent, .pi still locked" "[[ \$RCODE -eq 0 && -z \"\$(_views)\" ]] && _has '${W}/.pi:/workspace/.pi:ro'"
 
 echo ""
 if [[ $FAILURES -eq 0 ]]; then echo "ALL CHECKS PASSED"; exit 0; fi

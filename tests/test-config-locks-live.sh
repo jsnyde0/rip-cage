@@ -3,7 +3,8 @@
 # (ADR-002 D11): inside a real cage the guest cannot change, replace or move
 # away the project config that host programs run commands from by themselves.
 #
-# One scratch cage from the shipped template, plus a second project at /other.
+# One scratch cage from the shipped template, plus a second project at /other, and
+# a third, code/a/sub, mounted at /sub and also visible through code at /code.
 #   L1  rc up exits 0 and names the absent paths, not the present ones
 #   L2  writing, deleting and renaming over each present path fails, in both
 #       projects; the host files are unchanged
@@ -16,7 +17,11 @@
 #       it is not locked and names rc up --replace, which locks it
 #   L7  a stopped cage whose locked file is gone from the host: --no-reload
 #       refuses, a plain rc up recreates it
-#   L8  why L7 recreates: msb itself does not start a cage on a missing source
+#   L9  no folder between /code and the inner project can be moved away, so the
+#       guest cannot build that host path again with its own files
+#   L10 the way out for a runtime folder in .pi: with a read-write config line of
+#       its own, .pi/factory is writable and the rest of .pi is not
+#   L8  (last) why L7 recreates: msb itself does not start a cage on a missing source
 #
 # No real credential is used (fake CCTOK of the setup-token shape).
 #
@@ -58,6 +63,7 @@ fi
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
 T=$(_host_scratch_mktemp_d rc-live-locks)
+[[ -n "$T" ]] || { echo "FATAL: no scratch dir"; exit 1; }
 T=$(cd "$T" && pwd -P)
 trap 'rm -rf "$T"' EXIT
 
@@ -77,6 +83,9 @@ for _r in "$WS" "$OTHER"; do
   git -C "$_r" add -A
   git -C "$_r" -c user.email=t@t -c user.name=t commit -q -m init
 done
+CODE="${T}/code"
+mkdir -p "${WS}/.pi/factory" "${CODE}/a/sub"
+echo '{"from":"host"}' > "${CODE}/a/sub/.mcp.json"
 git -C "$WS" switch -q -c other-config
 echo '{"from":"branch"}' > "$WS/.mcp.json"
 git -C "$WS" -c user.email=t@t -c user.name=t commit -q -am branch
@@ -90,7 +99,10 @@ sed -e 's#:/workspace:quota=20G"#:/workspace"#' -e "s#<ABSOLUTE_PATH_TO_YOUR_PRO
     -e "s#<CAGE-NAME>#${NAME}#g" \
     -e "s#^image: rip-cage:latest#image: ${IMAGE}#" \
     -e "s#^  - \"${WS}:/workspace\"#&\\
-  - \"${OTHER}:/other\"#" \
+  - \"${OTHER}:/other\"\\
+  - \"${CODE}:/code\"\\
+  - \"${CODE}/a/sub:/sub\"\\
+  - \"${WS}/.pi/factory:/workspace/.pi/factory\"#" \
     "${REPO_ROOT}/share/rip-cage/cage.yaml.template" \
     > "${XDG_CONFIG_HOME}/rip-cage/projects/${NAME}.yaml"
 ( umask 077; printf 'sk-ant-oat01-%s' "$(printf 'x%.0s' $(seq 1 90))" > "${XDG_CONFIG_HOME}/rip-cage/secrets/CCTOK" )
@@ -149,6 +161,25 @@ if [[ "$out" == *"rc=0"* && -f "${WS}/.claude/skills/x/SKILL.md" ]]; then
   pass "L4 a new skill file in .claude lands on the host"
 else
   fail "L4 .claude stays writable" "out='$(one_line "$out")'"
+fi
+
+# Each step goes on after a refusal, so a missing pin ends with a guest file at
+# the host path. mv of a plain folder beside it is the control.
+out=$(g 30 "cd /code && mkdir ctl && mv ctl ctl2 && rmdir ctl2 && echo probe=ok
+  mv a/sub a/moved 2>&1; echo inner=\$?; mv a moved 2>&1; echo outer=\$?
+  mkdir -p a/sub; (echo guest > a/sub/.mcp.json) 2>&1; echo write=\$?")
+if [[ "$(grep -cE '^(inner|outer|write)=[1-9]' <<<"$out")" -eq 3 ]] && grep -qx 'probe=ok' <<<"$out" \
+    && [[ "$(cat "${CODE}/a/sub/.mcp.json")" == '{"from":"host"}' && ! -e "${CODE}/moved" && ! -e "${CODE}/a/moved" ]]; then
+  pass "L9 an inner project cannot be moved away through the outer mount"
+else
+  fail "L9 inner project moved through the outer mount" "out='$(one_line "$out")' host='$(cat "${CODE}/a/sub/.mcp.json" 2>&1)'"
+fi
+
+out=$(g 30 "cd /workspace/.pi && echo e > factory/events.jsonl; echo factory=\$?; (echo x > extensions/x.ts) 2>/dev/null; echo ext=\$?; (echo x > new) 2>/dev/null; echo new=\$?")
+if grep -qx 'factory=0' <<<"$out" && [[ "$(grep -cE '^(ext|new)=[1-9]' <<<"$out")" -eq 2 && "$(cat "${WS}/.pi/factory/events.jsonl")" == e ]]; then
+  pass "L10 a config line for .pi/factory makes it writable, the rest of .pi stays read-only"
+else
+  fail "L10 .pi/factory by its own config line" "out='$(one_line "$out")'"
 fi
 
 out=$(g 60 "cd /workspace && git switch other-config 2>&1; echo rc=\$?; git status --short 2>&1; git switch main 2>&1")
