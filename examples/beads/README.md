@@ -20,10 +20,11 @@ carried it; a cage that tracks work in beads adds this recipe when it moves past
    ```
 
 2. Set `BEADS_VERSION` to your host's version, with a `v` in front: when `bd --version`
-   says `1.3.0`, write `v1.3.0`. A different release can fail to read the store the host
+   says `1.3.4`, write `v1.3.4`. A different release can fail to read the store the host
    wrote. For a version other than the shipped one,
    replace both sha256 sums with the `linux_amd64` and `linux_arm64` lines of that
    release's `checksums.txt`.
+   Move `DOLT_VERSION` and its two sums too; the comment above it says which release.
 
 3. Build it:
 
@@ -48,7 +49,7 @@ carried it; a cage that tracks work in beads adds this recipe when it moves past
 | Line in the snippet | What it does | Without it |
 |---|---|---|
 | `bd-real`, `bd-wrapper.sh` | bd, behind a wrapper that re-reads the host Dolt server's port on every call and blocks `bd dolt start` when the host runs the server (ADR-007) | no `bd` |
-| Dolt | the `dolt` command, which `bd compact --dolt` runs | everyday bd commands still work; delete the `dolt version` line in `beads-smoke.sh` too, or `rc test` fails |
+| Dolt | the `dolt` command, for opening the store by hand and for `bd admin compact --dolt` in server mode | everyday bd commands still work; delete the `dolt version` line in `beads-smoke.sh` too, or `rc test` fails |
 | `init.d/40-beads` | at boot, sets the mode bd expects on `.beads/` and runs `bd prime` once, so a store this bd cannot open is a warning in the boot log | bd still works; the problem shows on first use |
 | `claude-hooks.json` | Claude Code runs `bd prime` at session start and before compaction | the agent learns the beads workflow only if it asks; delete its path in `beads-smoke.sh` too |
 | `beads-smoke.sh` | `rc test` checks the install and runs a create, list, update, close roundtrip on a copy of the store | `rc test` says nothing about beads |
