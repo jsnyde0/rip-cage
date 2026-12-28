@@ -10,9 +10,10 @@
 #
 #   <tier> <name>... :: <reason>
 #     floor    may be installed in any stage of cage/Dockerfile, and run by a script
-#     default  may be installed only in the default stage, by the recipe it names
-#     run      may be run by the floor's scripts; Debian's base image or rip-cage
-#              itself brings it, so nothing installs it
+#     default  may be installed only in the default stage, by the recipe it names,
+#              and run by the boot hooks that stage copies in
+#     run      may be run by the floor's scripts and those hooks; Debian's base
+#              image or rip-cage itself brings it, so nothing installs it
 # A line whose name nothing uses any more fails the test: delete it.
 
 floor debian :: the base of the floor image
@@ -26,6 +27,8 @@ default github.com/astral-sh/uv github.com/cli/cli :: examples/dev-tools: uv and
 default nodejs.org/dist :: examples/claude and examples/pi: node, for their npm installs
 default @anthropic-ai/claude-code :: examples/claude
 default @earendil-works/pi-coding-agent :: examples/pi
+default claude pi :: each run by the boot hook of the recipe that installs it
+default awk :: run by both boot hooks; Debian's base brings it (mawk)
 
 run bash sh :: the shells the floor's scripts are written in
 run cat chmod chown cp cut head id ln mkdir mktemp mv readlink rm sha256sum sleep sort stat sync tail timeout tr wc :: coreutils

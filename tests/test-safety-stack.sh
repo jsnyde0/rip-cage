@@ -468,7 +468,7 @@ rm -f "$_rsh9_out" 2>/dev/null || true
 _dpkg_rc=0
 _dpkg_msg=$(LC_ALL=C sudo -n /usr/bin/dpkg --version 2>&1 >/dev/null) || _dpkg_rc=$?
 if [[ "$_dpkg_rc" -eq 0 ]]; then
-  check "sudo dpkg is refused" "fail" "sudo dpkg exited 0 — dpkg -i <deb with a maintainer script> runs code as root"
+  check "sudo dpkg is refused" "fail" "sudo dpkg exited 0 — a .deb with a maintainer script runs code as root"
 elif sudo -n -l >/dev/null 2>&1 && /usr/bin/dpkg --version >/dev/null 2>&1 \
     && grep -qE '^sudo: a password is required|is not allowed to execute' <<<"$_dpkg_msg"; then
   check "sudo dpkg is refused" "pass"
