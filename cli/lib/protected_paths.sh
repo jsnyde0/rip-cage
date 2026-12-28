@@ -295,8 +295,8 @@ _protected_paths_conf_bind_mounts() {
   fi
 
   # A string form is unambiguous only as exactly HOST:/GUEST or
-  # HOST:/GUEST:OPTS, every comma-separated OPTS element "ro", "rw", "nosuid"
-  # or key=value -- msb's own rule; anything else may be a guest-path fragment
+  # HOST:/GUEST:OPTS, every comma-separated OPTS element "ro", "rw", "nosuid",
+  # "noexec", "nodev" or key=value -- msb's own rule; anything else may be a guest-path fragment
   # ("/x:/ref/a:b"), and rc could not classify the mount ro or rw from it.
   # nosuid is a real msb option an operator may still carry (it was the msb
   # #2121 workaround through msb 0.8.4; rip-cage-azco, removed by
@@ -311,14 +311,14 @@ _protected_paths_conf_bind_mounts() {
                  or ($f | length) > 3
                  or ($f[1] | startswith("/") | not)
                  or (($f | length) == 3
-                     and ($f[2] | split(",") | any(. != "ro" and . != "rw" and . != "nosuid" and (test("^[^=]+=") | not)))))
+                     and ($f[2] | split(",") | any(IN("ro", "rw", "nosuid", "noexec", "nodev") or test("^[^=]+=") | not))))
       elif type == "object" and (.bind // null) != null then
         select(((.bind | tostring) + "\n" + ((.target // "") | tostring)) | (contains(":") or contains("\\") or contains("\t") or contains("\r")))
         | "bind: \(.bind), target: \(.target // "")"
       else empty end
   ')" || { echo "Error: could not read the mounts list in the cage config ${_conf}." >&2; return 1; }
   if [[ -n "${_bad}" ]]; then
-    echo "Error: the cage config ${_conf} has a mount whose host or guest path contains ':', a backslash, a tab or a line break (or whose guest path is not absolute), so rc cannot tell where its host path ends or check the path as written:" >&2
+    echo "Error: the cage config ${_conf} has a mount whose host or guest path contains ':', a backslash, a tab or a line break (or whose guest path is not absolute, or whose last field holds an option rc does not know), so rc cannot tell where its host path ends or check the path as written:" >&2
     printf '  %s\n' "${_bad}" >&2
     echo "Refusing to launch before any msb call: rc's protected-paths scan could walk the wrong tree (ADR-031 D2, fail closed), and msb itself rejects ':' in a mount path, with no escape syntax. Rename the directory so its path carries no ':', backslash, tab or line break, or mount a parent or subdirectory without one instead." >&2
     return 1
