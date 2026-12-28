@@ -11,7 +11,7 @@
 # ends with a guest file on the host.
 #   M1  a repo with its own line, through the outer mount
 #   M2  a submodule's .git file
-#   M3  a .beads in a subfolder
+#   M3  a .beads in a subfolder: one with a database, one with only a redirect
 #   M4  a hidden repo itself (a folder above one is not pinned: named in D11)
 #   M5  a submodule's gitdir in .git/modules
 #   M6  a repo a deeper read-only line owns
@@ -22,8 +22,9 @@
 #   K3  the accepted cost: `mv` of a file out of a pinned folder works (it copies),
 #       a hard link out of it does not, nor does rename(2) from another folder
 #   U1  uv with its cache in the project, as switch-berlin has it (an empty .git
-#       marker in sdists-vN): a git dependency, an sdist and an editable install.
-#       A pin on sdists-vN breaks these. Offline: each package builds itself
+#       marker in sdists-vN) and an unpacked package there that ships a .beads
+#       folder: a git dependency, an sdist and an editable install. A pin on
+#       sdists-vN breaks these. Offline: each package builds itself
 #
 # No host git or bd runs on the planted files. No real credential is used (fake
 # CCTOK of the setup-token shape).
@@ -86,11 +87,12 @@ for _r in "$WS" "$CODE/a/sub" "$CODE/r/ro" "${T}/lib"; do
 done
 _git -C "$WS" submodule --quiet add "${T}/lib" vendor/lib
 _git -C "$WS" commit -q -m sub
-mkdir -p "$WS/plain/.beads/hooks" "$WS/plain/.beads/embeddeddolt" "$WS/pkg/foo"
+mkdir -p "$WS/plain/.beads/hooks" "$WS/plain/.beads/embeddeddolt" "$WS/pkg/foo" "$WS/redir/.beads"
+echo ../.beads > "$WS/redir/.beads/redirect"
 git -C "$WS/pkg/foo" init -q -b main
 
 # uv's cache as an earlier run leaves it, whatever its bucket number.
-for ((_i = 5; _i <= 20; _i++)); do mkdir -p "$WS/.cache/uv/sdists-v${_i}"; : > "$WS/.cache/uv/sdists-v${_i}/.git"; done
+for ((_i = 5; _i <= 20; _i++)); do mkdir -p "$WS/.cache/uv/sdists-v${_i}/pypi/x/1.0/r/src/.beads"; : > "$WS/.cache/uv/sdists-v${_i}/.git"; done
 # _pkg DIR NAME -- a package that is its own build backend, so uv needs no network
 _pkg() {
   mkdir -p "$1/$2"; echo "v = 1" > "$1/$2/__init__.py"
@@ -153,6 +155,7 @@ echo '{}' > "$WS/plain/.beads/hooks/keep"
 _case "M1 inner repo through the outer mount" /code "$CODE" a/sub/.git/config a/sub a
 _case "M2 submodule .git file" /workspace "$WS" vendor/lib/.git vendor/lib vendor
 _case "M3 .beads in a subfolder" /workspace "$WS" plain/.beads/hooks/on_create plain
+_case "M3 .beads with only a redirect" /workspace "$WS" redir/.beads/redirect redir
 _case "M4 hidden repo" /workspace "$WS" pkg/foo/.git/config pkg/foo
 _case "M5 submodule gitdir" /workspace "$WS" .git/modules/vendor/lib/config .git/modules/vendor/lib .git/modules/vendor .git/modules
 _case "M6 repo under a read-only line" /code "$CODE" r/ro/.git/config r/ro r
@@ -193,7 +196,7 @@ out=$(g 120 "cd /workspace && export UV_CACHE_DIR=/workspace/.cache/uv UV_OFFLIN
   uv pip install deps/pksd-1.0.tar.gz 2>&1; echo sdist=\$?
   uv pip install -e deps/pked 2>&1; echo editable=\$?
   .venv/bin/python -c 'import pkgit, pksd, pked' && echo import=ok")
-_new=$(find "$WS"/.cache/uv/sdists-v* -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1)
+_new=$(find "$WS"/.cache/uv/sdists-v* -mindepth 1 -maxdepth 1 -type d ! -name pypi 2>/dev/null | head -1)
 if [[ "$(grep -cxE '(git|sdist|editable)=0' <<<"$out")" -eq 3 && -f "${_new%/*}/.git" ]] && grep -qx 'import=ok' <<<"$out"; then
   pass "U1 uv installs a git dependency, an sdist and an editable from a cache in the project ($(head -1 <<<"$out"), ${_new#"$WS"/})"
 else

@@ -240,12 +240,13 @@ _git_classify_repos() {
 # RANK<TAB>HOST_ROOT<TAB>GUEST_ROOT<TAB>RELATIVE_PATH, never an msb token:
 # _up_parent_pins (cli/up.sh) pins the folders between the two. RANK 1, pinned
 # first: a repo that some config line mounts by its own directory. 2: a .beads
-# outside every hidden repo (a guest can add these to use up the devices, so they
-# come after). 3: a submodule of a rank 1 repo or of one at a mount root
-# (_git_own_submodule), and its gitdir. Those a deeper line owns, and a .beads
-# under a protected-name tmpfs, are included. No line for a
-# hidden repo or any other .git file: tools keep those in folders they rename
-# into (uv's cache holds an empty .git marker), and rename(2) onto a pin fails.
+# in use (_beads_in_use) outside every hidden repo (a guest can add these to use
+# up the devices, so they come after). 3: a submodule of a rank 1 repo or of one
+# at a mount root (_git_own_submodule), and its gitdir. Those a deeper line owns,
+# and a .beads under a protected-name tmpfs, are included. No line for a hidden
+# repo, any other .git file or any other .beads: tools keep those in folders they
+# rename into (uv's cache holds an empty .git marker, and unpacked packages that
+# may ship a .beads), and rename(2) onto a pin fails.
 #
 # COSTS, accepted by the human ruling: in-cage git cannot write repo config, so
 # `git push -u`, `--set-upstream-to` and `--track` push or branch but record
@@ -316,7 +317,7 @@ _git_exec_covers() {
       fi
       _g="${_guest%/}/${_rel}"
       if [[ "${_entry##*/}" == .beads ]]; then
-        [[ -d "${_entry}" ]] && ! _git_at_or_under "${_g}" "${_hide_g}" && _git_above 2 "${_host}" "${_guest%/}" "${_rel}"
+        _beads_in_use "${_entry}" && ! _git_at_or_under "${_g}" "${_hide_g}" && _git_above 2 "${_host}" "${_guest%/}" "${_rel}"
       elif [[ "${_line_phys}" == *$'\n'"$(cd -P "${_entry%/*}" 2>/dev/null && pwd -P)"$'\n'* ]]; then
         _git_above 1 "${_host}" "${_guest%/}" "${_rel}"
       elif _git_own_submodule "${_entry}" "${_line_phys}"; then
@@ -459,6 +460,13 @@ _beads_has_db() {
   [[ -d "$1/embeddeddolt" || -d "$1/dolt" || -d "$1/proxieddb" || -f "$1/dolt-server.port" ]] && return 0
   for _f in "$1"/*.db; do [[ -f "${_f}" ]] && return 0; done
   return 1
+}
+
+# _beads_in_use DIR -- true when DIR is a folder where the operator runs bd: it
+# holds a database, or a redirect to one. rc itself creates empty redirect files,
+# and bd reads an empty one as none, so only a non-empty one counts.
+_beads_in_use() {
+  _beads_has_db "$1" || [[ -f "$1/redirect" && -s "$1/redirect" ]]
 }
 
 # --------------------------------------------------------------------------
