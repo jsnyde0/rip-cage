@@ -1129,6 +1129,11 @@ _up_converge_needed() {
     return 0
   fi
 
+  # A config lock whose host file is gone: msb cannot start this cage as it is.
+  if _up_config_locks_gone "$_name"; then
+    return 0
+  fi
+
   # A host-tool declaration added or removed since the cage was created
   # changes the create-time route: recreate, like a changed sha. Judged on
   # presence alone, before the sha (a label-less cage reads as absent).
@@ -3839,6 +3844,92 @@ _up_preflight_config() {
       fi
     done <<< "$_git_covers_out"
   fi
+  _up_load_config_locks "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_repo_class" "$path"
+}
+
+# _up_load_config_locks CONF ROWS CLASS PATH -- rip-cage-p4ss.3 (ADR-002 D11):
+# add the config locks (cli/lib/config_locks.sh) to _UP_PROTECTED_COVERS, keep
+# the read-only ones in _UP_CONFIG_LOCKS for the resume checks, and warn about
+# what a mount cannot lock. Exits when the list cannot be read.
+_up_load_config_locks() {
+  local _out _tok _val _covered="" _open="" _odd="" _list _i
+  for ((_i = 0; _i < ${#_UP_PROTECTED_COVERS[@]} - 1; _i++)); do
+    _val="${_UP_PROTECTED_COVERS[_i+1]}"
+    case "${_UP_PROTECTED_COVERS[_i]}" in
+      --tmpfs) _covered+="${_val}"$'\n' ;;
+      --mount-file) _val="${_val%:ro}"; _covered+="${_val##*:}"$'\n' ;;
+    esac
+  done
+  _UP_CONFIG_LOCKS=""
+  if ! _out=$(_config_locks "$1" "$2" "$3" "$4" "$_covered"); then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Config locks refused the cage config $1 -- see stderr" "CONFIG_LOCK_REFUSED"
+    exit 1
+  fi
+  while IFS= read -r _tok && IFS= read -r _val; do
+    case "$_tok" in
+      --rc-lock-open) _open+=" ${_val}" ;;
+      --rc-lock-odd) _odd+=" ${_val}" ;;
+      -v)
+        _UP_PROTECTED_COVERS+=(-v "$_val")
+        [[ "$_val" == *:ro ]] && _UP_CONFIG_LOCKS+="${_val}"$'\n' ;;
+    esac
+  done <<< "$_out"
+  if ! _agent_config_paths_load 2>/dev/null | grep -c '^lock' >/dev/null; then
+    _list=$(_agent_config_paths_resolve 2>/dev/null) || _list="the agent-config-paths list"
+    echo "Warning: ${_list} has no lock lines, so a cage can write the project config files that programs on this host run commands from. Copy the lock lines from the shipped list beside rc (share/rip-cage/agent-config-paths), or keep it so knowingly." >&2
+  elif [[ -n "$_open$_odd" ]]; then
+    _val=""
+    [[ -n "$_open" ]] && _val+=" These do not exist yet, so the cage could create them:${_open}."
+    [[ -n "$_odd" ]] && _val+=" These are symlinks or not the expected type, so the cage could replace them:${_odd}."
+    echo "Warning: this cage can write project config that programs on this host (agents, editors, shell tools) may run commands from.${_val} rc locks only a plain file or folder that exists at launch. Look at any that appear or change before you use the project on this host (docs/reference/safety-stack.md)." >&2
+  fi
+  return 0
+}
+
+# _up_config_locks_gone NAME -- 0, naming them through log, when cage NAME was
+# created with a config lock or pin whose host path is gone or is a symlink now
+# (a branch switch does that): msb cannot start on it, and rc makes no file in a
+# project, so the cage has to be recreated.
+_up_config_locks_gone() {
+  local _h _g _l _gone=""
+  while IFS=$'\t' read -r _h _g; do
+    [[ -n "$_h" ]] || continue
+    [[ -L "$_h" || ! -e "$_h" ]] || continue
+    while IFS=$'\t' read -r _l _l; do
+      _l="${_l%/}"
+      while [[ -n "$_l" ]]; do
+        if [[ "$_g" == */"$_l" && "$_h" == */"$_l" ]]; then _gone+=" ${_h}"; break 2; fi
+        [[ "$_l" == */* ]] || break
+        _l="${_l%/*}"
+      done
+    done < <(_agent_config_paths_load 2>/dev/null | grep '^lock')
+  done < <(_msb_inspect_json "$1" 2>/dev/null | jq -r '.config.mounts[]? | [.host // "", .guest // ""] | @tsv' 2>/dev/null)
+  [[ -n "$_gone" ]] || return 1
+  log "Cage $1 was created with these mounted read-only, and they are gone from this host (or are symlinks now):${_gone}. It cannot start on them."
+}
+
+# _up_check_no_reload_locks NAME -- --no-reload cannot start such a cage: one
+# Error: line and return 1. Same shape as _up_check_no_reload_hidden.
+_up_check_no_reload_locks() {
+  _up_config_locks_gone "$1" || return 0
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "--no-reload cannot resume cage $1: a read-only config mount it was created with is gone from the host" "CONFIG_LOCK_NO_RELOAD"
+  echo "Error: --no-reload was given, but cage $1 has to be recreated to start without them. Drop --no-reload, or put them back." >&2
+  return 1
+}
+
+# _up_report_config_locks NAME -- on resume or attach: a cage keeps the mounts it
+# was created with, so say which locks of the current scan it lacks.
+_up_report_config_locks() {
+  local _guests _l _lack=""
+  [[ -n "${_UP_CONFIG_LOCKS:-}" ]] || return 0
+  _guests=$(_msb_inspect_json "$1" 2>/dev/null | jq -r '.config.mounts[]?.guest // empty' 2>/dev/null) || return 0
+  while IFS= read -r _l; do
+    [[ -n "$_l" ]] || continue
+    _l="${_l%:ro}"
+    _git_set_has "${_l##*:}" "$_guests" || _lack+=" ${_l%:*}"
+  done <<< "$_UP_CONFIG_LOCKS"
+  [[ -z "$_lack" ]] || echo "Warning: cage $1 was created without a read-only mount on these, so it can still write them, and programs on this host may run commands from them:${_lack}. rc up --replace locks them." >&2
+  return 0
 }
 
 # _up_preflight_workspace: stage B2 of cmd_up (workspace checks before any image or cage work).
@@ -4335,6 +4426,7 @@ _up_dry_run_plan_stopped() {
       if [[ -n "$rc_up_no_reload" ]]; then
         _up_check_no_reload_presence "$name" || exit 1
         _up_check_no_reload_hidden "$name" || exit 1
+        _up_check_no_reload_locks "$name" || exit 1
       fi
       if [[ -z "$rc_up_no_reload" ]] && _up_converge_needed "$name" "$_UP_CAGE_CONF"; then
         # A recreate fixes a STALE image but cannot fix an ABSENT one, so the
@@ -4521,6 +4613,7 @@ _up_attach_running() {
     # ADR-002 D11: which repos this cage was created hiding; the scan may have
     # moved on. log keeps it off stdout under --output json.
     _up_report_hidden_repos "$name"
+    _up_report_config_locks "$name"
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
       _up_json_output "$name" "attached" "$path" "running"
       return
@@ -4549,6 +4642,7 @@ _up_resume_stopped() {
     if [[ -n "$rc_up_no_reload" ]]; then
       _up_check_no_reload_presence "$name" || exit 1
       _up_check_no_reload_hidden "$name" || exit 1
+      _up_check_no_reload_locks "$name" || exit 1
     fi
     if [[ -z "$rc_up_no_reload" ]] && _up_converge_needed "$name" "$_UP_CAGE_CONF"; then
         # Same split as the dry-run mirror above: stale is converge-able,
@@ -4605,6 +4699,7 @@ _up_resume_stopped() {
     log "Resuming stopped container $name..."
     _up_warn_create_only_flags "$name"
     _up_report_hidden_repos "$name"
+    _up_report_config_locks "$name"
     # rip-cage-3y9g: RESUME-GUARDS-REAL-STOPPED BEGIN (mirrored by the
     # dry-run stopped sub-branch above — see RESUME-GUARDS-DRY-RUN-STOPPED)
     # rip-cage-jnvb / D-b, D-f: image-ID drift guard — FIRST, before any other

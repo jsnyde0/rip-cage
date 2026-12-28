@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+set -uo pipefail
+export BD_NO_HOOKS=1
+
+# tests/test-config-locks.sh -- host-tier proof for rip-cage-p4ss.3 (ADR-002
+# D11): the project config files that host tools run by themselves are read-only
+# at the root of every read-write mount. Fake docker+msb; the in-cage proof is
+# tests/test-config-locks-live.sh.
+#
+#   K1  every listed path that exists at the workspace root gets a ro mount, and
+#       .claude is pinned over itself so it cannot be renamed away
+#   K2  the same at the root of a second read-write mount; none under a ro one
+#   K3  absent paths: no mount, nothing created on the host, one warning naming
+#       them; a project with all of them gets no warning
+#   K4  symlinks, resolving or dangling, and a folder where a file belongs: the
+#       launch goes on, no mount for them, and the warning names them
+#   K5  a config line of the operator's own at, or above, a listed path owns it
+#   K6  .envrc keeps its one protected-paths cover; with .envrc off that list it
+#       is locked instead
+#   K7  a mount root that also lies inside another read-write mount is locked at
+#       both guest paths; a listed file in a plain subfolder is not
+#   K8  the list: a malformed lock line refuses; an operator copy with no lock
+#       line launches unlocked and says so
+#   K9  a stopped cage whose locked file is gone from the host is recreated, and
+#       --no-reload refuses; one that lacks a lock the scan now wants resumes,
+#       and rc up says rc up --replace applies it
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+RC="${REPO_ROOT}/rc"
+FAILURES=0
+pass() { echo "PASS: $1"; }
+fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
+command -v yq >/dev/null 2>&1 || { echo "SKIP: yq not on PATH (rc's config reads need it)"; exit 0; }
+
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/_host-sandbox-lib.sh"
+T=$(_host_scratch_mktemp_d rc-config-locks)
+[[ -n "$T" ]] || { echo "FATAL: no scratch dir"; exit 1; }
+T=$(cd "$T" && pwd -P)
+trap 'rm -rf "$T"' EXIT
+
+BIN="${T}/bin"; H="${T}/home"
+mkdir -p "$BIN" "$H/.config/rip-cage/secrets"
+printf '#!/usr/bin/env bash\nexit 0\n' > "${BIN}/docker"
+cat > "${BIN}/msb" <<'FAKE'
+#!/usr/bin/env bash
+[[ "${1:-}" == "--version" ]] && { echo "msb 0.8.5"; exit 0; }
+[[ "${1:-}" == "context" ]] && { echo '{"kind":"local","source":"default"}'; exit 0; }
+exit 0
+FAKE
+chmod +x "${BIN}/docker" "${BIN}/msb"
+
+LOCKED=(.claude/settings.json .claude/settings.local.json .mcp.json .pi .vscode .envrc .mise.toml)
+_all() {  # _all DIR -- a project with every listed path
+  mkdir -p "$1/.claude" "$1/.pi/extensions" "$1/.vscode"
+  local _f
+  for _f in .claude/settings.json .claude/settings.local.json .mcp.json .vscode/tasks.json; do echo '{}' > "$1/${_f}"; done
+  echo 'export A=1' > "$1/.envrc"; echo '[tools]' > "$1/.mise.toml"
+}
+
+ENVS=()
+# _run WS [EXTRA_MOUNT...] -- dry-run WS; sets OUT, RCODE, ARGV
+_run() {
+  local _ws="$1" _m _conf="${T}/cage.yaml"; shift
+  {
+    printf 'image: "rip-cage:latest"\nmounts:\n  - "%s:/workspace"\n' "$_ws"
+    for _m in "$@"; do printf '  - "%s"\n' "$_m"; done
+    printf 'network:\n  policy: none\n  allow:\n    - "api.anthropic.com:tcp:443"\n'
+  } > "$_conf"
+  OUT=$(env HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_conf" PATH="${BIN}:${PATH}" ${ENVS[@]+"${ENVS[@]}"} \
+        bash "$RC" up --dry-run "$_ws" 2>&1 </dev/null)
+  RCODE=$?
+  ARGV=" $(grep '^Would run: msb create' <<<"$OUT") "
+}
+_tail() { tail -2 <<<"$OUT" | cut -c1-300; }
+_has() { grep -qF -- " -v $1 " <<<"$ARGV"; }
+_warned() { grep '^Warning: this cage can' <<<"$OUT"; }
+_check() { if eval "$2"; then pass "$1"; else fail "$1 (rc ${RCODE}: $(_tail))"; fi; }
+
+# --- K1 ----------------------------------------------------------------------
+W="${T}/k1"; _all "$W"
+_run "$W"
+for f in "${LOCKED[@]}"; do
+  [[ "$f" == .envrc ]] && continue
+  _check "K1 ${f} is read-only" "_has '${W}/${f}:/workspace/${f}:ro'"
+done
+_check "K1 .envrc is under its protected-paths cover" "grep -q -- '--mount-file [^ ]*:/workspace/.envrc:ro ' <<<\"\$ARGV\""
+_check "K1 .claude is pinned" "_has '${W}/.claude:/workspace/.claude'"
+_check "K1 nothing to warn about" "[[ \$RCODE -eq 0 && -z \"\$(_warned)\" ]]"
+
+# --- K2 ----------------------------------------------------------------------
+_all "${T}/k2rw"; _all "${T}/k2ro"
+_run "$W" "${T}/k2rw:/other" "${T}/k2ro:/refs:ro"
+_check "K2 a second read-write mount is locked" "_has '${T}/k2rw/.claude/settings.json:/other/.claude/settings.json:ro' && _has '${T}/k2rw/.pi:/other/.pi:ro' && _has '${T}/k2rw/.claude:/other/.claude'"
+_check "K2 a read-only mount gets no lock" "[[ \$RCODE -eq 0 ]] && ! grep -qF -- ' -v ${T}/k2ro/' <<<\"\$ARGV\""
+
+# --- K3 ----------------------------------------------------------------------
+W3="${T}/k3"; mkdir -p "$W3/.claude"; echo '{}' > "$W3/.claude/settings.json"
+BEFORE=$(find "$W3" | LC_ALL=C sort)
+_run "$W3"
+_check "K3 the present one is locked" "_has '${W3}/.claude/settings.json:/workspace/.claude/settings.json:ro'"
+for f in .claude/settings.local.json .mcp.json .pi .vscode .envrc .mise.toml; do
+  _check "K3 absent ${f}: no mount, and warned about" "! grep -qF -- ':/workspace/${f}:ro' <<<\"\$ARGV\" && grep -qF -- '${W3}/${f}' <<<\"\$(_warned)\""
+done
+_check "K3 one warning, not naming the locked file" "[[ \$RCODE -eq 0 && \$(_warned | wc -l) -eq 1 ]] && ! grep -qF -- '${W3}/.claude/settings.json' <<<\"\$(_warned)\""
+_check "K3 nothing created on the host" "[[ \"\$(find '$W3' | LC_ALL=C sort)\" == \"\$BEFORE\" ]]"
+W3B="${T}/k3b"; mkdir -p "$W3B"
+_run "$W3B" "${W3}/.claude:/state"
+_check "K3 a plain state mount is not warned about" "[[ \$(_warned | wc -l) -eq 1 ]] && grep -qF -- '${W3B}/.mcp.json' <<<\"\$(_warned)\""
+
+# --- K4 ----------------------------------------------------------------------
+W4="${T}/k4"; mkdir -p "$W4/.vscode" "${T}/dot/.claude" "$W4/.mise.toml"
+echo '{}' > "${T}/dot/.claude/settings.json"; echo '{}' > "${T}/dot/mcp.json"
+ln -s "${T}/dot/.claude" "$W4/.claude"; ln -s ../dot/mcp.json "$W4/.mcp.json"; ln -s /nowhere/pi "$W4/.pi"
+_run "$W4"
+for f in .claude .mcp.json .pi .mise.toml; do
+  _check "K4 ${f} (link or wrong type): launches, no mount, named" "[[ \$RCODE -eq 0 ]] && ! grep -qE -- ':/workspace/${f//./\\.}(/[^ ]*)?(:ro)? ' <<<\"\$ARGV\" && grep -qF -- '${W4}/${f}' <<<\"\$(_warned)\""
+done
+_check "K4 the plain one beside them is still locked" "_has '${W4}/.vscode:/workspace/.vscode:ro'"
+
+# --- K5 ----------------------------------------------------------------------
+mkdir -p "${T}/mypi" "${T}/myclaude" "${T}/skills"; echo '{}' > "${T}/mymcp.json"
+_run "$W" "${T}/mypi:/workspace/.pi" "${T}/mymcp.json:/workspace/.mcp.json:ro" "${T}/myclaude:/workspace/.claude"
+_check "K5 the operator's own lines own .pi, .mcp.json and all of .claude" "[[ \$RCODE -eq 0 ]] && ! grep -qE -- ' ${W}/\\.(pi|mcp\\.json|claude)[:/]' <<<\"\$ARGV\" && _has '${W}/.vscode:/workspace/.vscode:ro'"
+_run "$W" "${T}/skills:/workspace/.claude/skills:ro"
+_check "K5 a line below .claude leaves the settings locked" "[[ \$RCODE -eq 0 ]] && _has '${W}/.claude/settings.json:/workspace/.claude/settings.json:ro'"
+
+# --- K6 ----------------------------------------------------------------------
+_run "$W"
+_check "K6 .envrc is mounted once" "[[ \$(grep -oF -- ':/workspace/.envrc:ro' <<<\"\$ARGV\" | wc -l) -eq 1 ]]"
+grep -vx '.envrc' "${REPO_ROOT}/share/rip-cage/protected-paths" > "${T}/pp"
+ENVS=("RC_PROTECTED_PATHS=${T}/pp"); _run "$W"; ENVS=()
+_check "K6 off the protected list, .envrc is locked" "_has '${W}/.envrc:/workspace/.envrc:ro'"
+
+# --- K7 ----------------------------------------------------------------------
+W7="${T}/k7"; _all "$W7/app"; mkdir -p "$W7/plain"; echo '{}' > "$W7/plain/.mcp.json"
+_run "$W7" "${W7}/app:/app"
+_check "K7 an inner mount root is locked at its own path and in the outer view" "_has '${W7}/app/.mcp.json:/app/.mcp.json:ro' && _has '${W7}/app/.mcp.json:/workspace/app/.mcp.json:ro' && _has '${W7}/app/.claude:/workspace/app/.claude'"
+_check "K7 a plain subfolder's file is not" "[[ \$RCODE -eq 0 ]] && ! grep -qF -- '/plain/.mcp.json' <<<\"\$ARGV\""
+
+# --- K8 ----------------------------------------------------------------------
+SHIPPED="${REPO_ROOT}/share/rip-cage/agent-config-paths"
+for bad in 'lock' 'lock a b' 'lock /abs' 'lock a/../b' 'lock ./a' 'lock a//b' 'lock a:b'; do
+  { cat "$SHIPPED"; echo "$bad"; } > "${T}/acp"
+  ENVS=("RC_AGENT_CONFIG_PATHS=${T}/acp"); _run "$W"; ENVS=()
+  _check "K8 '${bad}' refuses" "[[ \$RCODE -ne 0 && -z \"\${ARGV// /}\" ]] && grep -q \"'lock'\" <<<\"\$OUT\""
+done
+grep -v '^lock ' "$SHIPPED" > "${T}/acp"
+ENVS=("RC_AGENT_CONFIG_PATHS=${T}/acp"); _run "$W"; ENVS=()
+_check "K8 a copy with no lock line launches and says so" "[[ \$RCODE -eq 0 ]] && ! _has '${W}/.mcp.json:/workspace/.mcp.json:ro' && grep -qF '${T}/acp has no lock lines' <<<\"\$OUT\""
+
+# --- K9 ----------------------------------------------------------------------
+# The drift helpers, driven on a stubbed inspect.
+W9="${T}/k9"; _all "$W9"
+_drift() {  # _drift FN INSPECT_JSON -- run FN with a config that mounts W9
+  # shellcheck disable=SC2016  # expanded in the child
+  env HOME="$H" INS="$2" FN="$1" W9="$W9" RCF="$RC" bash -c '
+    source "$RCF" 2>/dev/null; set +e
+    _msb_inspect_json() { printf "%s" "$INS"; }
+    OUTPUT_FORMAT=""
+    _UP_CONFIG_LOCKS="${W9}/.mcp.json:/workspace/.mcp.json:ro"
+    "$FN" cage; echo "rc=$?"' 2>&1
+}
+_ins() { jq -nc --arg w "$W9" '{config:{mounts:[$ARGS.positional[] | {host:($w+"/"+.), guest:("/workspace/"+.)}]}}' --args "$@"; }
+OUT=$(_drift _up_config_locks_gone "$(_ins .mcp.json .claude src/gone)"); RCODE=0
+_check "K9 every locked source present: no recreate" "grep -qx rc=1 <<<\"\$OUT\""
+rm "$W9/.mcp.json"
+OUT=$(_drift _up_config_locks_gone "$(_ins .mcp.json .claude)")
+_check "K9 a locked file gone from the host: recreate, naming it" "grep -qx rc=0 <<<\"\$OUT\" && grep -qF '${W9}/.mcp.json' <<<\"\$OUT\""
+OUT=$(_drift _up_check_no_reload_locks "$(_ins .mcp.json .claude)")
+_check "K9 --no-reload refuses that" "grep -qx rc=1 <<<\"\$OUT\" && grep -q '^Error: --no-reload' <<<\"\$OUT\""
+OUT=$(_drift _up_report_config_locks "$(_ins .claude)")
+_check "K9 a cage without a lock the scan wants: rc up --replace is named" "grep -qF '${W9}/.mcp.json' <<<\"\$OUT\" && grep -qF 'rc up --replace' <<<\"\$OUT\""
+OUT=$(_drift _up_report_config_locks "$(_ins .mcp.json)")
+_check "K9 a cage that has it: silent" "[[ \"\$OUT\" == rc=0 ]]"
+
+echo ""
+if [[ $FAILURES -eq 0 ]]; then echo "ALL CHECKS PASSED"; exit 0; fi
+echo "${FAILURES} CHECK(S) FAILED"
+exit 1

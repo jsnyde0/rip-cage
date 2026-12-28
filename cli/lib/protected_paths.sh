@@ -47,6 +47,8 @@
 
 # shellcheck source=cli/lib/git_covers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/git_covers.sh"
+# shellcheck source=cli/lib/config_locks.sh
+source "$(dirname "${BASH_SOURCE[0]}")/config_locks.sh"
 
 # --------------------------------------------------------------------------
 # Dependencies. yq reads the native msb config; jq normalizes its mount list.
@@ -634,7 +636,8 @@ _up_projection_rows_resolve() {
 # --------------------------------------------------------------------------
 # _agent_config_paths_resolve / _agent_config_paths_load
 #
-# The agent file, key and directory names two safety checks read
+# The file, key and directory names three safety checks read: the config locks
+# (cli/lib/config_locks.sh, rip-cage-p4ss.3), and two older ones
 # (rip-cage-n7kw.16.1 (e), ADR-031 D3): the workspace-trust base-URL check
 # (cli/up.sh, ADR-024 D1) and the beads-redirect dotdir rule below. The checks
 # stay here and fail closed; only the names are data. Precedence and failure
@@ -644,8 +647,8 @@ _up_projection_rows_resolve() {
 # malformed line or a list with no entries is an error on stderr, return 1.
 #
 # _agent_config_paths_load prints one TAB-separated entry per line:
-# `redirect FILE KEY` or `dotdir PATH` (PATH with `~/` expanded against
-# $HOME, trailing `/` dropped). Grammar: the shipped file's header.
+# `redirect FILE KEY`, `lock PATH` (as written) or `dotdir PATH` (PATH with
+# `~/` expanded against $HOME, trailing `/` dropped). Grammar: the shipped file's header.
 # --------------------------------------------------------------------------
 _agent_config_paths_resolve() {
   _rc_list_resolve agent-config-paths RC_AGENT_CONFIG_PATHS \
@@ -683,7 +686,13 @@ _agent_config_paths_load() {
           *) _bad+="  line ${_n}: PATH '${_p}' is neither ~/... nor absolute"$'\n'; continue ;;
         esac
         _tbl+="dotdir"$'\t'"${_p%/}"$'\t'"${_a%/}"$'\n' ;;
-      *) _bad+="  line ${_n}: '${_verb}' is not redirect or dotdir"$'\n' ;;
+      lock)
+        case "/${_a%/}/" in
+          //*|*//*|*/../*|*/./*|*:*) _bad+="  line ${_n}: 'lock' takes one PATH relative to the project, with no '.', '..' or empty component and no ':'"$'\n'; continue ;;
+        esac
+        if [[ -n "$_b" ]]; then _bad+="  line ${_n}: 'lock' takes one PATH"$'\n'; continue; fi
+        _tbl+="lock"$'\t'"${_a}"$'\n' ;;
+      *) _bad+="  line ${_n}: '${_verb}' is not redirect, dotdir or lock"$'\n' ;;
     esac
   done <"$_f"
   if [[ -n "$_bad" ]]; then
