@@ -233,6 +233,8 @@ _git_classify_repos() {
 #          so no mount and nothing created, only the BD_NO_HOOKS warning. A
 #          guest can already make a .beads where none exists, so refusing this
 #          one would protect nothing
+#   locked  set later, by _up_drop_locked_pins: a full or mount one inside a
+#          folder rc locks; no mount, only the refusal of a symlink in it
 #
 # A guest can also move a folder ABOVE one of these and build the same host path
 # again (rip-cage-p4ss.17). So each place the host's git or bd reaches by itself
@@ -470,7 +472,7 @@ _beads_in_use() {
 }
 
 # --------------------------------------------------------------------------
-# _beads_exec_covers HOST_BEADS GUEST_BEADS [COVERED]
+# _beads_exec_covers HOST_BEADS GUEST_BEADS [COVERED] [LOCKED]
 #
 # rip-cage-p4ss.14 (ADR-002 D11). Read-only mounts over every file in one
 # .beads directory that makes the host's bd run a script the guest wrote.
@@ -489,6 +491,10 @@ _beads_in_use() {
 # COVERED lists guest paths that already have a protected-paths cover (a .env
 # with content in it): that cover hides the content, so it stays.
 #
+# LOCKED non-empty: the .beads lies in a folder rc makes read-only (a config
+# lock), so nothing is mounted or created. A symlink is still refused: what it
+# leads to may be writable.
+#
 # COST: in a cage, `bd config set` and `bd dolt remote add` cannot write
 # config.yaml. A PARTIAL LAYER: bd must write metadata.json and Dolt's state, and
 # metadata.json can name a data directory elsewhere, whose hooks bd then runs.
@@ -501,6 +507,7 @@ _beads_exec_covers() {
   for _n in hooks redirect .env config.yaml config.local.yaml; do
     _git_set_has "${_g}/${_n}" "${3:-}" && continue
     _p="${_h}/${_n}"
+    [[ -n "${4:-}" && ! -L "${_p}" ]] && continue
     if [[ ! -e "${_p}" && ! -L "${_p}" ]]; then
       # Named here, made by _beads_create_missing once nothing can refuse the
       # launch any more: a preview or a refused launch leaves no file behind.

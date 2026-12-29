@@ -266,6 +266,8 @@ _sub "$W/sub:/workspace:ro"; _quiet "E13 only a subfolder is mounted, read-only:
 _sub "$W:/workspace" "${T}/plain:/workspace/.beads:ro"; _quiet "E13 a read-only line over the place of the .beads: silent"
 W="${T}/ws13o/in"; mkdir -p "$W"
 _sub "${T}/ws13o:/workspace" "${W}:/workspace/in:ro"; _quiet "E13 the project under a deeper read-only line: silent"
+mkdir -p "${T}/ws13l/.vscode"; W="${T}/ws13l/.vscode"
+_sub "${T}/ws13l:/workspace"; _quiet "E13 the project is a folder rc locks: silent"
 
 W="${T}/ws14"; _beads "$W"; mkdir "$W/.beads/hooks"
 _run "$W" "$W/.beads/hooks:/hk"

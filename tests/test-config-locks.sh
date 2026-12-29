@@ -249,6 +249,18 @@ _check "K12 rc plans no new file in a locked .beads that only the locked view sh
 _run "$W12" "${W12}/.pi/tool:/workspace/.pi/tool"
 _check "K12 a line of the operator's own inside the locked folder keeps the pins" "[[ \$RCODE -eq 0 ]] && _has '${W12}/.pi:/workspace/.pi:ro' && _has '${W12}/.pi/tool/.git:/workspace/.pi/tool/.git' && _has '${W12}/.pi/tool/.beads:/workspace/.pi/tool/.beads'"
 
+# A symlink there leads out of the locked folder, to a place the cage can write.
+W12b="${T}/k12b"; mkdir -p "$W12b/.pi/x" "$W12b/store/embeddeddolt" "$W12b/store/hooks"
+ln -s ../../store "$W12b/.pi/x/.beads"
+_run "$W12b"
+_check "K12 a .beads symlink in a locked folder is refused" "[[ \$RCODE -ne 0 ]] && grep -qF '${W12b}/.pi/x/.beads is a symlink' <<<\"\$OUT\""
+rm "$W12b/.pi/x/.beads"; mkdir -p "$W12b/.pi/x/.beads/embeddeddolt"
+_run "$W12b"
+_check "K12 a plain .beads in a locked folder launches with no mount of its own" "[[ \$RCODE -eq 0 ]] && ! _has '${W12b}/.pi/x/.beads/hooks:/workspace/.pi/x/.beads/hooks:ro' && [[ -z \"\$(_rw_at /workspace/.pi)\" ]]"
+ln -s ../../../store/hooks "$W12b/.pi/x/.beads/hooks"
+_run "$W12b"
+_check "K12 a hooks symlink in a locked .beads is refused" "[[ \$RCODE -ne 0 ]] && grep -qF '${W12b}/.pi/x/.beads/hooks' <<<\"\$OUT\""
+
 # --- K13 ---------------------------------------------------------------------
 _run "$W" "${T}/k2rw:/other:nosuid,noexec,nodev,quota=9G"
 _check "K13 a lock keeps nosuid, noexec and nodev of its config line, not its quota" "[[ \$RCODE -eq 0 ]] && _has '${T}/k2rw/.pi:/other/.pi:ro,nosuid,noexec,nodev' && _has '${T}/k2rw/.mcp.json:/other/.mcp.json:ro,nosuid,noexec,nodev'"

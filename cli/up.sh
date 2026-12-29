@@ -2359,6 +2359,7 @@ _up_beads_argv() {
       dirs:full) printf '%s\n' -v "${_h}:${_g}" ;;
       dirs:ro) printf '%s\n' -v "${_h}:${_g}:ro" ;;
       covers:full|covers:mount) _beads_exec_covers "${_h}" "${_g}" "${_BEADS_COVERED:-}" || return 1 ;;
+      covers:locked) _beads_exec_covers "${_h}" "${_g}" "${_BEADS_COVERED:-}" locked || return 1 ;;
     esac
   done
   return 0
@@ -2402,6 +2403,7 @@ _up_warn_beads_hooks() {
       [[ ! -d "$_p/.beads" ]] || continue
       _over=$(while IFS= read -r _e; do [[ "$_e" == "${_g}/"* ]] && printf "%s\n" "${_e%/}"; done <<< "$_t"; true)
       _git_at_or_under "${_g2}/.beads" "$_over" && continue
+      _up_in_config_lock "${_g2}/.beads" "$(_up_locked_guests)" "$_t" && continue
       _up_hidden_repo_at "$_g2" >/dev/null && continue
       _dir="$_p/.beads"; break
     done <<< "${_UP_MOUNT_ROWS:-}"
@@ -4172,16 +4174,19 @@ _up_in_config_lock() {
   return 1
 }
 
+# _up_locked_guests -- the guest paths of _UP_CONFIG_LOCKS (HOST:GUEST:ro), one per line.
+_up_locked_guests() {
+  sed -n 's/:ro$//; s/.*://p' <<< "${_UP_CONFIG_LOCKS:-}"
+}
+
 # _up_drop_locked_pins CONF -- rip-cage-p4ss.19: the .git and .beads mounts were
 # worked out before the locks were known. Drop each writable one inside a locked
-# folder, which would reopen that part, and each .beads there as a whole: it is
-# read-only already, so rc need not create files in it.
+# folder, which would reopen that part. A .beads there is read-only already: no
+# mount and no file created, but a symlink there is still refused, because what it
+# leads to may be writable.
 _up_drop_locked_pins() {
-  local _i _v _locked="" _targets _kept=()
-  while IFS= read -r _v; do
-    _v="${_v%:ro}"
-    [[ -n "$_v" ]] && _locked+="${_v##*:}"$'\n'
-  done <<< "$_UP_CONFIG_LOCKS"
+  local _i _v _locked _targets _kept=()
+  _locked=$(_up_locked_guests)
   [[ -n "$_locked" ]] || return 0
   _targets="$(_protected_paths_conf_targets "$1" | cut -f2)" || return 1
   for ((_i = 0; _i < ${#_UP_PROTECTED_COVERS[@]}; _i++)); do
@@ -4195,7 +4200,13 @@ _up_drop_locked_pins() {
   _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")
   _kept=()
   for _v in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
-    _up_in_config_lock "${_v##*$'\t'}" "$_locked" "$_targets" || _kept+=("$_v")
+    if _up_in_config_lock "${_v##*$'\t'}" "$_locked" "$_targets"; then
+      case "$_v" in
+        full$'\t'*|mount$'\t'*) _v="locked"$'\t'"${_v#*$'\t'}" ;;
+        ro$'\t'*) continue ;;
+      esac
+    fi
+    _kept+=("$_v")
   done
   _UP_BEADS_DIRS=(${_kept[@]+"${_kept[@]}"})
 }
