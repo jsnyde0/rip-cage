@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# tests/test-mount-quota-live.sh -- container-tier proof for rip-cage-p4ss.6:
-# a cage that keeps writing into the project stops at the quota= on the
-# project's config line, and the host keeps the rest of its disk.
+# tests/test-mount-quota-live.sh -- container-tier proof for rip-cage-p4ss.6
+# and rip-cage-tfeb: a cage that keeps writing into the project stops at the
+# quota= on the project's config line, and the host keeps the rest of its disk;
+# the noexec and nodev of a map-form project line hold on rc's own mounts too.
 #
 # One scratch cage from the shipped template, its 20G turned down to 64M.
 #   V1  rc up exits 0
@@ -9,6 +10,9 @@
 #       each fails with "No space left on device"
 #   V3  on the host each file is at most 64 MiB, and more than 40: the 40 MiB
 #       that was in the project before the start did not count
+#   V4  the same cage recreated with the project line in map form, noexec: true
+#       and nodev: true: the guest lists both flags on /workspace/.git and
+#       /workspace/.beads, and a script there does not run (it does in /tmp)
 #
 # No real credential is used (fake CCTOK of the setup-token shape).
 # Image: RC_IMAGE, an explicit scratch tag, never rip-cage:latest.
@@ -108,6 +112,27 @@ for d in . .git .beads; do
     fail "V3 ${d}" "the host file is ${sz} bytes"
   fi
 done
+
+sed -i.bak "s#^  - \"${WS}:/workspace:quota=64M\"#  - {bind: \"${WS}\", target: /workspace, noexec: true, nodev: true}#" "$CONF"
+grep -qF 'target: /workspace, noexec: true, nodev: true}' "$CONF" || { echo "FATAL: the project row did not change to map form"; exit 1; }
+if ! "$RC" up --replace "$WS" < /dev/null > "${T}/up2.log" 2>&1; then
+  fail "V4 rc up --replace with noexec and nodev" "log tail: $(tail -5 "${T}/up2.log" | tr '\n' ' ')"
+else
+  out=$(g 30 "grep ' /workspace' /proc/mounts
+    for d in /tmp /workspace/.git /workspace/.beads; do
+      printf '#!/bin/sh\necho ran\n' > \$d/x.sh; chmod +x \$d/x.sh; \$d/x.sh >/dev/null 2>&1; echo \"\$d=\$?\"
+    done")
+  echo "$out"
+  grep -qx '/tmp=0' <<<"$out" || fail "V4 control: a script in /tmp runs" "out='$(tr '\n' ' ' <<<"$out")'"
+  for d in .git .beads; do
+    opts=$(awk -v m="/workspace/$d" '$2 == m { print "," $4 "," }' <<<"$out")
+    if [[ "$opts" == *,noexec,* && "$opts" == *,nodev,* ]] && grep -qxF "/workspace/${d}=126" <<<"$out"; then
+      pass "V4 ${d} is noexec and nodev in the guest, and a script there does not run"
+    else
+      fail "V4 ${d}" "mount options='${opts}' out='$(tr '\n' ' ' <<<"$out")'"
+    fi
+  done
+fi
 
 echo
 if [[ "$FAILS" -gt 0 ]]; then echo "${FAILS} LIVE CHECK(S) FAILED"; exit 1; fi
