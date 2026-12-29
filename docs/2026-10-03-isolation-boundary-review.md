@@ -42,6 +42,7 @@ Filed after this review, from follow-up work:
 | `rip-cage-p4ss.15` | A host `bd dolt push` or `pull` can run a command the cage chose. **Disposition 2026-12-28:** residual accepted (ADR-002 D11). The safe way to sync is documented in `docs/reference/safety-stack.md`, not enforced. |
 | `rip-cage-p4ss.16` | Named volumes have no disk limit. **Disposition 2026-12-27:** open, waits on msb. |
 | `rip-cage-p4ss.17` | A guest could rename a folder above a covered `.git` or `.beads` and build the same host path again. **Disposition 2026-12-28:** fixed (`fb0c1923`, `a0966898`, `f3343492`, `6b119ebb`) for mounted repos, submodules and a `.beads` in use. Pins that do not fit under the device ceiling are left out and named by `rc up`; ADR-002 D11 lists what is not covered. macOS is untested (`rip-cage-p4ss.18`). |
+| `rip-cage-p4ss.19` | A repo or `.beads` inside a locked folder got a writable mount there, and a lock dropped `noexec` and `nosuid` of its config line. **Disposition 2026-12-29:** both real, both fixed (`719841e1`). |
 
 Each bead carries file:line evidence, the gap, a fix direction, the live probe where one is needed, and its own `## Verification target`.
 
