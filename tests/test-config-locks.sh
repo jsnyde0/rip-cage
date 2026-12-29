@@ -245,7 +245,7 @@ for d in .pi .vscode; do
   _check "K12 a mounted repo in ${d}: no writable mount in the locked folder" "[[ \$RCODE -eq 0 ]] && _has '${W12}/$d:/workspace/$d:ro' && [[ -z \"\$(_rw_at /workspace/$d)\" ]]"
   _check "K12 a mounted repo in ${d}: its own mount keeps the .git and .beads pins" "_has '${W12}/$d/tool/.git:/inner/.git' && _has '${W12}/$d/tool/.git/config:/inner/.git/config:ro' && _has '${W12}/$d/tool/.beads:/inner/.beads'"
 done
-_check "K12 rc plans no new file in a locked .beads that only the locked view shows" "! grep -F 'Would create' <<<\"\$OUT\" | grep -qF '/db/.beads/'"
+_check "K12 rc plans no new file in a locked .beads that only the locked view shows" "! grep -qE 'Would create.*/db/[.]beads/' <<<\"\$OUT\""
 _run "$W12" "${W12}/.pi/tool:/workspace/.pi/tool"
 _check "K12 a line of the operator's own inside the locked folder keeps the pins" "[[ \$RCODE -eq 0 ]] && _has '${W12}/.pi:/workspace/.pi:ro' && _has '${W12}/.pi/tool/.git:/workspace/.pi/tool/.git' && _has '${W12}/.pi/tool/.beads:/workspace/.pi/tool/.beads'"
 
