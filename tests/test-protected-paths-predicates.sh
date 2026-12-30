@@ -184,6 +184,36 @@ _res="$(_beads_redirect_refusal "${T}/bd/.beads")"; rc=$?
 if [[ "$rc" -eq 0 && -z "$_res" ]]; then pass "beads redirect accepts a plain .beads dir"; else fail "plain .beads: rc=$rc res=$_res"; fi
 _res="$(_beads_redirect_refusal "${T}/notbeads")"; rc=$?
 if [[ "$rc" -eq 1 && "$_res" == *"is not a .beads dir"* ]]; then pass "beads redirect refuses a non-.beads dir with rc 1"; else fail "non-.beads: rc=$rc res=$_res"; fi
+# A `lock DIR/` line locks a folder whole (ADR-002 D11), so a redirect into one is
+# refused (rip-cage-p4ss.20). The folder names come from the list, never the code.
+LOCK_LIST="${T}/lock-list"
+printf 'dotdir ~/.claude\nlock .pi/\nlock .vscode/\nlock .mcp.json\nlock a/b/\n' > "$LOCK_LIST"
+# _locked FOLDER|- NAME TARGET [UNAME] -- check a .beads at TARGET; - means it may mount
+_locked() {
+  mkdir -p "$3"; printf '{}\n' > "$3/metadata.json"
+  # shellcheck disable=SC2329  # uname is called by the function under test
+  _res="$(if [[ -n "${4:-}" ]]; then FAKE_UNAME="$4"; uname() { echo "$FAKE_UNAME"; }; fi; RC_AGENT_CONFIG_PATHS="$LOCK_LIST" _beads_redirect_refusal "$3")"; rc=$?
+  if [[ "$1" == - && "$rc" -eq 0 && -z "$_res" ]]; then pass "locked folder: $2 is not refused"
+  elif [[ "$1" != - && "$rc" -eq 2 && "$_res" == "$3 "*"'$1'"*"outside it, or delete it" ]]; then pass "locked folder: $2 is refused, naming $1"
+  else fail "locked folder: $2: rc=$rc res=$_res"; fi
+}
+_locked .pi/ "a target inside .pi/" "${T}/proj/.pi/.beads"
+_locked .vscode/ "a target deep inside .vscode/" "${T}/proj/.vscode/x/y/.beads"
+_locked a/b/ "a target inside a two-part locked folder" "${T}/proj/a/b/.beads"
+_locked - "a sibling whose name starts the same" "${T}/proj/.pivot/.beads"
+_locked - "a sibling whose name ends the same" "${T}/proj/my.pi/.beads"
+_locked - "the folder above a two-part locked folder" "${T}/proj/a/.beads"
+_locked - "a target under a name the list locks as a file" "${T}/proj/.mcp.json/.beads"
+_locked - "foo/ while the list does not lock it" "${T}/proj/foo/.beads"
+printf 'lock foo/\n' >> "$LOCK_LIST"
+_locked foo/ "foo/ once the list locks it" "${T}/proj/foo/.beads"
+printf 'lock .beads/\n' >> "$LOCK_LIST"
+_locked .beads/ "the locked folder itself" "${T}/proj/.beads"
+printf 'lock [x]/\n' > "$LOCK_LIST"
+_locked - "x/ when the list locks a folder named [x]" "${T}/proj/x/.beads"
+printf 'lock .PI/\n' > "$LOCK_LIST"
+_locked .PI/ "another letter case on macOS" "${T}/proj/.pi/.beads" Darwin
+_locked - "another letter case on Linux" "${T}/proj/.pi/.beads" Linux
 if [[ "$(uname -s)" != "Darwin" ]]; then
   mkdir -p "${T}/Dots" "${T}/dots/.beads"
   printf '{}\n' > "${T}/dots/.beads/metadata.json"

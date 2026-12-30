@@ -42,10 +42,12 @@
 #       A project file that a program on the host runs commands from by itself.
 #       `rc up` mounts it read-only at the root of every read-write mount where
 #       it exists, and pins the folders above it so they cannot be renamed away
-#       (ADR-002 D11). A trailing `/` locks a whole folder. PATH is relative to
-#       the mount root. What a mount cannot lock (a PATH absent at launch, or a
-#       symlink) is named in a warning (ADR-024). A copy of this list with no
-#       `lock` line locks nothing, and `rc up` says so.
+#       (ADR-002 D11). A trailing `/` locks a whole folder, and a
+#       `.beads/redirect` target inside a folder of that name, in any project,
+#       is refused. PATH is relative to the mount root. What a mount cannot
+#       lock (a PATH absent at launch, or a symlink) is named in a warning
+#       (ADR-024). A copy of this list with no `lock` line locks nothing, and
+#       `rc up` says so.
 
 # Claude Code
 redirect .claude/settings.json ANTHROPIC_BASE_URL

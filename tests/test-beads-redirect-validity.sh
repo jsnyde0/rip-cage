@@ -17,6 +17,8 @@ set -uo pipefail
 #   D   redirect -> a .beads inside a $HOME dotdir         -> refused
 #   P   redirect -> a sibling project ROOT (not a .beads)  -> refused
 #   M   redirect -> a .beads dir without metadata.json     -> refused
+#   K   redirect -> a .beads inside the project's .pi/     -> refused
+#   V   redirect -> a .beads inside a sibling's .vscode/   -> refused
 #   N   redirect -> a symlink whose realpath has a newline -> refused
 #
 # Each refused case fails exactly ONE rule and passes the others, so a refusal
@@ -156,6 +158,34 @@ _expect_refuse P
 echo "=== M: a .beads dir without metadata.json ==="
 _dry_run M "../nometa/.beads"
 _expect_refuse M
+
+echo "=== K, V: a .beads inside a folder the shipped list locks whole (rip-cage-p4ss.20) ==="
+mkdir -p "$H/code/locked/.vscode/x/.beads" "${T}/ws-K/.pi/.beads"
+printf '{}\n' > "$H/code/locked/.vscode/x/.beads/metadata.json"
+printf '{}\n' > "${T}/ws-K/.pi/.beads/metadata.json"
+_dry_run K ".pi/.beads"
+_expect_refuse K
+if [[ "$OUT" == *"${H}/code/ws-K/.pi/.beads is "*"'.pi/'"* ]]; then
+  pass "K the refusal names the target and the locked folder"
+else
+  fail "K message: $(tail -2 <<<"$OUT")"
+fi
+# rc test reports the reason rc up refused with.
+K_REASON=$(sed -n 's/^Error: \.beads\/redirect (.*) is refused: \(.*\)\. Refusing to launch.*/\1/p' <<<"$OUT")
+K_TEST=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" PATH="${BIN}:${PATH}" bash -c '
+  source "$1"
+  verify_rc_container() { :; }; resolve_name() { echo cage; }
+  _msb_exec() { return 0; }
+  _test_floor_probe_missing_line() { return 1; }
+  _msb_label() { [[ "$2" != rc.source.path ]] || echo "$WS"; }
+  WS="$2" cmd_test cage 2>/dev/null' _ "$RC" "$H/code/ws-K" | grep '^FAIL \[0\] beads-host-dolt')
+if [[ -n "$K_REASON" && "$K_TEST" == *"$K_REASON"* ]]; then
+  pass "K rc test fails with the same reason"
+else
+  fail "K rc test: reason='${K_REASON}' line='${K_TEST}'"
+fi
+_dry_run V "../locked/.vscode/x/.beads"
+_expect_refuse V
 
 echo "=== N: realpath carries a newline ==="
 _dry_run N "../nl-link/.beads"

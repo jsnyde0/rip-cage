@@ -725,6 +725,27 @@ _beads_redirect_dotdir_hit() {
   return 0
 }
 
+# _beads_redirect_locked_hit TARGET -- echo the first `lock DIR/` line
+# (agent-config-paths list) whose folder TARGET is or lies inside, in any
+# project: rc locks DIR at the root of every read-write mount, and TARGET may be
+# in a tree this cage does not mount. TARGET is a realpath; compared lowercased
+# on macOS. Echo nothing on no hit. Return 1 when the list cannot be loaded.
+_beads_redirect_locked_hit() {
+  local _t="$1/" _tbl _k _dir _rest _cmp
+  _tbl=$(_agent_config_paths_load) || return 1
+  [[ "$(uname -s)" == "Darwin" ]] && _t=$(printf '%s' "$_t" | tr '[:upper:]' '[:lower:]')
+  while IFS=$'\t' read -r _k _dir _rest; do
+    [[ "$_k" == lock && "$_dir" == */ ]] || continue
+    _cmp="$_dir"
+    [[ "$(uname -s)" == "Darwin" ]] && _cmp=$(printf '%s' "$_cmp" | tr '[:upper:]' '[:lower:]')
+    if [[ "$_t" == *"/$_cmp"* ]]; then
+      printf '%s\n' "$_dir"
+      return 0
+    fi
+  done <<<"$_tbl"
+  return 0
+}
+
 # --------------------------------------------------------------------------
 # _beads_redirect_refusal RESOLVED_TARGET
 #
@@ -737,7 +758,7 @@ _beads_redirect_dotdir_hit() {
 #   0  nothing to refuse, nothing echoed;
 #   1  not a mountable beads dir -- the caller's "point the redirect at the
 #      main repo's .beads, or delete it" advice applies;
-#   2  a real beads dir under a protected path -- the reason carries its own
+#   2  a real beads dir under a protected or locked path -- the reason carries its own
 #      advice, because pointing at the main repo's .beads is no fix there.
 #
 # The target would be mounted READ-WRITE at /workspace/.beads, and the
@@ -747,8 +768,9 @@ _beads_redirect_dotdir_hit() {
 #      line, so a newline would inject mount tokens) -- rip-cage-p4ss.1;
 #   2. it is a beads dir: named .beads and holding metadata.json;
 #   3. it is not inside a $HOME dotdir, and is not, is not inside and is no
-#      ancestor of a `dotdir` the agent-config-paths list names (by realpath);
-#      a list rc cannot read refuses, return 2 (fail closed);
+#      ancestor of a `dotdir` the agent-config-paths list names (by realpath),
+#      nor inside a folder that list locks whole (`lock DIR/`, ADR-002 D11,
+#      rip-cage-p4ss.20); a list rc cannot read refuses, return 2 (fail closed);
 #   4. no component matches the protected-paths list;
 #   5. it does not expose the secrets dir (ADR-031 D5(a));
 #   6. it does not equal or contain an rc authority directory, nor lie inside
@@ -759,7 +781,7 @@ _beads_redirect_dotdir_hit() {
 #      (rip-cage-wz81): the workspace's .git gets covers, this mount none.
 # --------------------------------------------------------------------------
 _beads_redirect_refusal() {
-  local _target="$1" _home_real _pat _list _bd_git _bd_dot=""
+  local _target="$1" _home_real _pat _list _bd_git _bd_dot="" _bd_lock=""
   _home_real=$(realpath "$HOME" 2>/dev/null) || _home_real="$HOME"
   if [[ "$_target" =~ [[:cntrl:]] ]]; then
     echo "its resolved path contains control characters"
@@ -767,11 +789,14 @@ _beads_redirect_refusal() {
     echo "${_target} is not a .beads dir (needs the name .beads and a metadata.json)"
   elif [[ "$_target" == "${_home_real}"/.* ]]; then
     echo "${_target} is inside a home dotdir"
-  elif ! _bd_dot=$(_beads_redirect_dotdir_hit "$_target"); then
-    echo "rc cannot read its agent-config-paths list, so it cannot check ${_target} against the agent dotdirs (see the error above). Fix the list, then retry"
+  elif ! _bd_dot=$(_beads_redirect_dotdir_hit "$_target") || ! _bd_lock=$(_beads_redirect_locked_hit "$_target"); then
+    echo "rc cannot read its agent-config-paths list, so it cannot check ${_target} against the agent dotdirs and locked folders (see the error above). Fix the list, then retry"
     return 2
   elif [[ -n "$_bd_dot" ]]; then
     echo "${_target} is, is inside, or is an ancestor of ${_bd_dot} (compared by realpath, so a symlinked dotdir counts; the agent-config-paths list names it)"
+  elif [[ -n "$_bd_lock" ]]; then
+    echo "${_target} is inside '${_bd_lock}', a folder the agent-config-paths list locks read-only as a whole (ADR-002 D11). Point the redirect at a .beads outside it, or delete it"
+    return 2
   elif _pat=$(_protected_paths_path_match "$_target"); then
     _list=$(_protected_paths_resolve 2>/dev/null) || _list="your protected-paths list"
     echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there; otherwise point the redirect at a .beads outside every protected path, or delete it"
