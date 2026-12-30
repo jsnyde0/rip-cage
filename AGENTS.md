@@ -116,6 +116,8 @@ Cutting a release has rip-cage-specific steps the global `/release` skill does n
 
 `bd show` / `bd list` read the embedded Dolt store and are authoritative. `.beads/issues.jsonl` is a lagging derived export, NOT rewritten on `bd update`/`create`/`close` — reading it returns stale state. If a file reader genuinely needs current data, flush first: `bd export --all -o .beads/issues.jsonl`. Auto-export is intentionally off here; `.beads/config.yaml` carries the rationale.
 
+**No `bd dolt push` or `bd dolt pull` in rip-cage, ever.** The Dolt history holds security-finding detail and the repo is public, so the committed `.beads/issues.jsonl` export is the only published bead record (human ruling 2026-12-30, rip-cage-0jsb).
+
 ## Beads task tracking
 
 Use `bd` for all project task tracking, not markdown TODO lists or agent-local
