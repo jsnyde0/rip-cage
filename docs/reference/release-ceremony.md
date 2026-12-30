@@ -195,9 +195,11 @@ docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)-floor"
 # :latest and :floor must be this version (no output from diff):
 diff <(docker manifest inspect ghcr.io/jsnyde0/rip-cage:latest) <(docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)")
 diff <(docker manifest inspect ghcr.io/jsnyde0/rip-cage:floor) <(docker manifest inspect "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)-floor")
-#   A difference is right only when this version is not the highest (a patch to an older line).
+#   A difference is right only when this version is not the highest (a patch to an older line), or a pre-release.
 #   The release run's warning names the higher tag. If that tag was a typo, it holds both back on
-#   every later release too: move them by hand, once per release, until a real version passes it:
+#   every later release too: move them by hand, once per release, until a real version passes it.
+#   These two write to the registry, so log in first (docker login ghcr.io) with a token that
+#   has the write:packages scope:
 #   docker buildx imagetools create -t ghcr.io/jsnyde0/rip-cage:latest "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)"
 #   docker buildx imagetools create -t ghcr.io/jsnyde0/rip-cage:floor "ghcr.io/jsnyde0/rip-cage:$(cat VERSION)-floor"
 

@@ -97,6 +97,16 @@ done
 for _m in 'Write' 'Bas' 'BashOutput, Write' 'Ba sh' '^Bash.+' '('; do
   _wired no "matcher '$_m'" ".hooks.PreToolUse[0].matcher = \"$_m\""
 done
+# Matchers that jq accepts though JavaScript rejects them or reads them another way, so Claude
+# Code would not run the guard (rip-cage-rsh9.21). Each is spelled as a jq string.
+for _m in '(?i)bash' '\\ABash\\z' 'Ba**' '[[:alpha:]]' '.\\K'; do
+  _wired no "matcher '$_m'" ".hooks.PreToolUse[0].matcher = \"$_m\""
+done
+for _m in '^(?:Bash|mcp__.*)$' '^(?!Write)' '[A-Z]a\\w+?'; do
+  _wired yes "matcher '$_m'" ".hooks.PreToolUse[0].matcher = \"$_m\""
+done
+_wired yes "shell bash" '.hooks.PreToolUse[0].hooks[0].shell = "bash"'
+_wired no "shell powershell" '.hooks.PreToolUse[0].hooks[0].shell = "powershell"'
 _wired yes "short timeout" '.hooks.PreToolUse[0].hooks[0].timeout = 1'
 _wired no "async" '.hooks.PreToolUse[0].hooks[0].async = true'
 _wired no "asyncRewake" '.hooks.PreToolUse[0].hooks[0].asyncRewake = true'
@@ -116,6 +126,11 @@ _dropin() { # WANT NAME MESSAGE JSON [ODD-SUFFIX] -- shipped settings plus one d
 }
 _dropin 0 "harmless drop-in" 'guard verified' '{"model": "x"}'
 _dropin 100 "drop-in sets disableAllHooks" 'sets disableAllHooks' '{"disableAllHooks": true}'
+# Measured on Claude Code 2.1.358: an empty or blank drop-in reads as {}, and null stops the start.
+_dropin 0 "empty drop-in" 'guard verified' ''
+_dropin 0 "blank drop-in" 'guard verified' $' \n'
+_dropin 100 "null drop-in" 'not one valid JSON' 'null'
+_dropin 100 "two documents in a drop-in" 'not one valid JSON' '{} {}'
 _dropin 100 "drop-in with a stray }" 'not one valid JSON' '{"model": "x"}}'
 _dropin 100 "agent owns a drop-in" "owned by 'agent'" '{}' managed-settings.d/10-x.json:agent:644
 _dropin 100 "agent owns the drop-in folder" "owned by 'agent'" '{}' managed-settings.d:agent:755
@@ -129,6 +144,29 @@ _owned "agent owns the file" "owned by 'agent'" /managed-settings.json:agent:644
 _owned "agent owns the folder" "owned by 'agent'" :agent:755
 _owned "group-writable file" "with mode 664" /managed-settings.json:root:664
 _owned "world-writable folder" "with mode 757" :root:757
+
+# The hook's check of pi's launch line, on a scratch boot descriptor (rip-cage-rsh9.21). jq prints
+# true for a good first document and then fails on what follows, so its exit status must count.
+PI_BLOCK=$(sed -n '/^    _pi_desc=\/etc\/rip-cage\/boot.json$/,/^    fi$/p' "${DCG_HOOK_SRC:-$HOOK}")
+[[ "$PI_BLOCK" == *'_pi_loads_gate='*'exit 100'* ]] && pass "L0 pi launch check extracted" \
+  || fail "L0 pi launch check" "no _pi_desc=/etc/rip-cage/boot.json ... fi block in the hook"
+{
+  echo 'set -Eeuo pipefail'
+  # shellcheck disable=SC2016  # $PI_SCRATCH is for the child bash
+  printf '%s\n' "${PI_BLOCK:-exit 1}" | sed '1s|=.*|=$PI_SCRATCH|'
+} > "$CC/pi-block.sh"
+_pi_launch() { # WANT NAME DESCRIPTOR
+  local _got=0 _out
+  printf '%s' "$3" > "$CC/boot.json"
+  _out=$(PI_SCRATCH="$CC/boot.json" bash "$CC/pi-block.sh" 2>&1) || _got=$?
+  if [[ "$_got" -eq "$1" && ( "$1" -eq 0 || "$_out" == *"does not carry"* ) ]]; then pass "L $2 -> exit $1"
+  else fail "L $2" "wanted exit $1, got $_got: $_out"; fi
+}
+PI_GOOD='{"tools": [{"name": "pi", "launch": "pi -e /etc/rip-cage/pi/dcg-gate.ts"}]}'
+_pi_launch 0 "launch line loads the guard" "$PI_GOOD"
+_pi_launch 100 "good descriptor, then a stray }" "$PI_GOOD}"
+_pi_launch 100 "launch line without the guard" '{"tools": [{"name": "pi", "launch": "pi"}]}'
+_pi_launch 100 "empty descriptor" ''
 
 # The fail-closed prologue, taken from the hook file itself (never retyped), run in front of
 # small bodies. An unbound variable inside a function must exit 100, which an ERR trap alone
