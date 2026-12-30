@@ -268,7 +268,7 @@ _doctor_dead_file_mounts() {
 # Renders _doctor_dead_file_mounts' raw findings into the doctor probe
 # display string (OK/WARN/FAIL, matching the convention of the other live
 # probes in cmd_doctor). Kept separate from the raw enumerator so it's
-# independently unit-testable (test-doctor-dead-mount.sh stubs docker and
+# independently unit-testable (test-doctor-dead-mount.sh stubs msb and
 # calls each helper directly — no live cage / no full cmd_doctor stub surface
 # needed).
 _doctor_format_dead_mounts() {

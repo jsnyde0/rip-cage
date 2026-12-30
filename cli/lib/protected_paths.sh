@@ -205,10 +205,10 @@ _protected_paths_entry_hit() {
 #
 # This is the single-path form, for paths rc computes from the host filesystem
 # rather than reads from the cage config. Callers split by what a hit means:
-#   - generated best-effort mounts (the read-only parent mounts behind a
-#     symlinked skill or agent, the worktree auto-redirect to the main repo's
-#     .beads, and similar): ADR-023 D6's warn-and-skip, so a protected parent
-#     drops out of the mount set with a warning rather than failing the launch;
+#   - generated best-effort mounts (a worktree's main .git, the worktree
+#     auto-redirect to the main repo's .beads): ADR-023 D6's warn-and-skip, so
+#     a protected source drops out of the mount set with a warning rather than
+#     failing the launch;
 #   - a target the workspace or operator names (an explicit .beads/redirect,
 #     via _beads_redirect_refusal; an --env-file path or an env-file
 #     pointer, via _emit_denylist_denial; both in cli/up.sh): a hard refusal.
@@ -693,7 +693,7 @@ _protected_paths_conf_outside_mounts() {
   #
   # The projection-rows list (rip-cage-3egg) and the agent-config-paths list
   # (rip-cage-3egg.1) get the same leg: the first decides which rows rc up
-  # suggests (the cage-config skill appends them), the second names what two
+  # suggests (the cage-config skill appends them), the second names what three
   # safety checks read. Each one's own loader refuses a missing or broken list,
   # so an unresolvable list is skipped here, as for protected-paths.
   # Each spec: NAME TAB RESOLVER TAB ENV-VAR TAB WHAT-AN-EDIT-REACHES (fixed
@@ -705,7 +705,7 @@ _protected_paths_conf_outside_mounts() {
   for _spec in \
     "protected-paths"$'\t'"_protected_paths_resolve"$'\t'"RC_PROTECTED_PATHS"$'\t'"delete the line that protects a credential" \
     "projection-rows"$'\t'"_up_projection_rows_resolve"$'\t'"RC_PROJECTION_ROWS"$'\t'"change which mount rows rc up suggests" \
-    "agent-config-paths"$'\t'"_agent_config_paths_resolve"$'\t'"RC_AGENT_CONFIG_PATHS"$'\t'"change the names two safety checks read"; do
+    "agent-config-paths"$'\t'"_agent_config_paths_resolve"$'\t'"RC_AGENT_CONFIG_PATHS"$'\t'"change the names three safety checks read"; do
     IFS=$'\t' read -r _name _fn _env _what <<<"${_spec}"
     _l="$("${_fn}" 2>/dev/null)" || continue
     [[ -n "${_l}" ]] || continue

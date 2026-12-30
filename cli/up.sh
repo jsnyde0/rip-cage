@@ -814,7 +814,7 @@ _up_prepare_environment() {
     # (no port file, no server dolt/ dir, no embedded dolt dir). A fresh git
     # worktree inherits tracked .beads/ files (metadata.json, config.yaml) but
     # not the gitignored runtime files. Without this fallback, bd inside the
-    # container would connect to host.docker.internal:0 (no port) or try to
+    # container would connect to host.microsandbox.internal:0 (no port) or try to
     # use an empty embedded engine. Fix: mount the main repo's .beads/ over
     # the worktree's .beads/, same mechanism as an explicit redirect.
     local main_beads_dir resolved_main_beads
@@ -961,7 +961,7 @@ _up_msb_argv_mount_sources() {
 
 # _up_drop_create_mount SRC -- remove the computed -v row whose (resolved)
 # host source is SRC from _UP_CREATE_FLAGS. Non-zero when no such row exists (the
-# source came from a cover or a --mount row, which are not droppable).
+# source came from a cover, which is not droppable).
 _up_drop_create_mount() {
   local _src="$1" _i=0 _n=${#_UP_CREATE_FLAGS[@]} _a _spec _found=1
   local _new=()
@@ -990,7 +990,7 @@ _up_drop_create_mount() {
 # locals). 1) every computed mount source (not a config row) is run through
 # the authority-directory predicate: a hit is dropped with the standard
 # warning and the argv rebuilt ONCE; a second hit, or a hit with nothing
-# droppable behind it (a cover, an explicit --mount row), refuses. 2) with a
+# droppable behind it (a cover), refuses. 2) with a
 # declaration present: the declaration is loaded against that source list, the
 # python3 prerequisite is checked against it, and the socket path is rechecked
 # with the FINAL cage name (site 1 saw the pre-disambiguation one). Returns 1
