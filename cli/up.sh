@@ -371,7 +371,7 @@ _check_lfs_stubs() {
 }
 
 
-# _up_prepare_docker_mounts — build the mount (-v) part of _UP_CREATE_FLAGS, plus its
+# _up_prepare_create_mounts — build the mount (-v) part of _UP_CREATE_FLAGS, plus its
 # --workdir and -e rows. Not a pure builder: it creates the host sources of
 # agent-state rows (_up_precreate_state_sources) and may write a worktree gitfile.
 #
@@ -380,7 +380,7 @@ _check_lfs_stubs() {
 # Parameters:
 #   $1  path  — validated workspace path
 #   $2  name  — container name (used for gitfile path)
-_up_prepare_docker_mounts() {
+_up_prepare_create_mounts() {
   local _path="$1" _name="$2"
 
   # The workspace mount is a line in the cage's own config file now, not a
@@ -2819,7 +2819,7 @@ _up_dry_run_argv() {
   _rc_dry_preparing=1
   _rc_dry_status=0
   trap '_rc_dry_status=$?; if [[ $_rc_dry_status -ne 0 ]]; then cat "$_UP_DRY_PREP_ERR" >&7 || true; if [[ -n "$_rc_dry_preparing" && "$OUTPUT_FORMAT" == "json" ]]; then _up_dry_prep_refusal_json >&8 || true; fi; fi; rm -f "$_UP_DRY_PREP_ERR" "$_UP_DRY_PREP_OUT"; exit $_rc_dry_status' EXIT
-  if _up_prepare_docker_mounts "$path" "$name" >"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
+  if _up_prepare_create_mounts "$path" "$name" >"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
       && _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" >>"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
       && _rc_dry_preparing="" \
       && _up_build_msb_create_argv "$name"; then
@@ -2865,7 +2865,7 @@ _up_dry_run_argv() {
 
 # _up_start_container NAME — create the msb sandbox with the prepared
 # _UP_CREATE_FLAGS: `msb create` flags appended by _up_create_cage,
-# _up_prepare_docker_mounts and _up_prepare_environment. It runs the argv
+# _up_prepare_create_mounts and _up_prepare_environment. It runs the argv
 # _up_build_msb_create_argv assembles from them. Egress and credential bindings are the
 # --conf file's own network.allow and secrets: block, not flags.
 #
@@ -4220,6 +4220,9 @@ _up_preflight_workspace() {
     if [[ ! -f "$resolved_env" ]]; then
       echo "Error: env file is not a regular file: $env_file" >&2; exit 1
     fi
+    if [[ ! -r "$resolved_env" ]]; then
+      echo "Error: cannot read env file: $env_file" >&2; exit 1
+    fi
     validate_path "$(dirname "$resolved_env")"
     # ADR-023 D6: denylist check — env-file surface (FIRM insertion-point discipline:
     # inside env-file branch only, after realpath, NOT at top of validate_path).
@@ -4802,7 +4805,7 @@ _up_dry_run_report_human() {
   fi
   echo "Would mount $path -> /workspace"
   if [[ "$wt_detected" == "true" ]]; then
-    # Mirror of the skip in _up_prepare_docker_mounts (ADR-032 D2).
+    # Mirror of the skip in _up_prepare_create_mounts (ADR-032 D2).
     if ! _mount_src_authority_warn "worktree main .git mount" "$wt_main_git" "${_UP_CONF_DIR:-}" "$_UP_WT_SKIP_NOTE"; then
       echo "Would mount worktree main .git/ ($wt_main_git) -> /workspace/.git-main (writable)"
       echo "Would mount corrected .git pointer -> /workspace/.git:ro"
@@ -4830,7 +4833,7 @@ _up_dry_run_report_human() {
   # _UP_DRY_RUN_NO_SIDE_EFFECTS (set in _up_dry_run_argv) makes the shared
   # preparation write nothing outside its own temp files: the worktree gitfile
   # and the state-source mkdir both read it (ADR-003 D2). A new host-side
-  # write in _up_prepare_docker_mounts / _up_prepare_environment must read it too.
+  # write in _up_prepare_create_mounts / _up_prepare_environment must read it too.
   if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
     # rip-cage-n7kw.16.3: the create path's state warning, previewed (a read only).
     _up_state_decls_load "$(_up_conf_image "$_UP_CAGE_CONF")" || true
@@ -5185,7 +5188,7 @@ _up_create_cage() {
   _up_state_decls_load "$(_up_conf_image "$_UP_CAGE_CONF")" || true
   _up_warn_unpersisted_state "$_UP_CAGE_CONF" "${_UP_MOUNT_ROWS:-}"
 
-  _up_prepare_docker_mounts "$path" "$name"
+  _up_prepare_create_mounts "$path" "$name"
 
   # The absent-source refusal preflight deferred (see _up_check_mount_sources),
   # now final: state sources exist, so an absent row is a real miss.

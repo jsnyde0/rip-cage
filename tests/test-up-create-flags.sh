@@ -6,7 +6,7 @@
 #   R1-R6  _up_resolve_mount_source_path (rip-cage-6v34.7): msb refuses a bind
 #          mount whose host source goes through a symlink, naming only the guest path.
 #   P1-P4  _up_prepare_environment: port, limits, env file, beads redirect
-#   W1-W2  _up_prepare_docker_mounts: the worktree mounts and covers
+#   W1-W2  _up_prepare_create_mounts: the worktree mounts and covers
 #   D1     _up_drop_create_mount drops the row by the source msb would see
 #   F1     every flag the producers emitted is one `msb create` takes
 set -uo pipefail
@@ -58,6 +58,16 @@ _err=$( (_UP_CREATE_FLAGS=(); _up_prepare_environment "$T/ws" "" "$T/no-such-env
 if [[ "$_st" -ne 0 && "$_err" == *"cannot read env file: $T/no-such-env"* ]]; then pass "P3 an env file that cannot be read refuses"
 else fail "P3 an env file that cannot be read refuses" "exit=$_st err='$_err'"; fi
 
+# P3b: the same refusal comes from the workspace checks, before any image work.
+if [[ "$(id -u)" -eq 0 ]]; then echo "SKIP  P3b: root reads a mode-000 file"
+else
+  : > "$T/locked-env"; chmod 000 "$T/locked-env"
+  # shellcheck disable=SC2034  # read by _up_preflight_workspace through dynamic scope
+  _err=$( (path="$T/ws" env_file="$T/locked-env"; _up_preflight_workspace) 2>&1 >/dev/null); _st=$?
+  if [[ "$_st" -eq 1 && "$_err" == *"cannot read env file: $T/locked-env"* ]]; then pass "P3b an unreadable env file refuses before image work"
+  else fail "P3b an unreadable env file refuses before image work" "exit=$_st err='$_err'"; fi
+fi
+
 mkdir -p "$T/ws/.beads" "$T/main/.beads"
 echo '{"dolt_mode":"embedded"}' > "$T/main/.beads/metadata.json"
 echo '../main/.beads' > "$T/ws/.beads/redirect"
@@ -72,7 +82,7 @@ ln -s "$T/repo" "$T/repolink"
 wt_detected=true wt_name=w1 wt_main_git="$T/repolink/.git" _UP_WT_SKIP_NOTE=""
 _UP_PROTECTED_COVERS=()
 _UP_CREATE_FLAGS=()
-_up_prepare_docker_mounts "$T/ws" cage1 >/dev/null 2>&1; show
+_up_prepare_create_mounts "$T/ws" cage1 >/dev/null 2>&1; show
 want="--workdir|/workspace|-v|$T/repo/.git:/workspace/.git-main|-v|$T/home/.cache/rc/cage1.gitfile:/workspace/.git:ro|"
 if [[ "$GOT" == "$want"* ]]; then pass "W1 worktree mounts: physical sources, no docker option"; else fail "W1 worktree mounts" "got='$GOT' want prefix '$want'"; fi
 if [[ "$GOT" == *"|-v|$T/repo/.git/hooks:/workspace/.git-main/hooks:ro|"* && "$GOT" != *repolink* ]]; then pass "W2 the covers' sources are physical too"

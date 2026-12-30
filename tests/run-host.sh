@@ -1197,7 +1197,7 @@ _run_all_tests() {
   # that could never catch a real regression (adversarial review finding,
   # 2026-07-13). test-up-run-args-e2e.sh below drives the REAL `cmd_up`
   # (not a hand-copy) and captures the REAL `msb create` argv, so it
-  # already covers the full post-translation msb-flag surface with
+  # already covers the full msb-flag surface with
   # strictly higher fidelity than the retired replica ever modeled -- no
   # separate helper-level companion needed.
   run_test "${SCRIPT_DIR}/test-up-run-args-e2e.sh"        # §3(i) CRITICAL gate, e2e: real cmd_up through the content-keyed docker+msb shims

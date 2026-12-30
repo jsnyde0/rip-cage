@@ -7,7 +7,7 @@
 # discovery) + docker exec (in-guest safety/skills/recipe-smoke checks).
 # The workspace mount source is simply the cage's own rc.source.path label
 # (msb's `--mount-dir <path>:/workspace` args are built FROM that path at
-# create time, cli/up.sh's _up_prepare_docker_mounts -- so the label IS the
+# create time, cli/up.sh's _up_prepare_create_mounts -- so the label IS the
 # mount source, no need to walk a Mounts array the way docker's inspect
 # shape required).
 

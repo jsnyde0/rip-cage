@@ -124,17 +124,17 @@ _rc_up "$WS" --dry-run
 check "Nested hooks mount added after the .git-main mount it nests inside" \
   "$([[ "$ARGV" == *"${MAIN}/.git:/workspace/.git-main "*"/workspace/.git-main/hooks:ro"* ]] && echo true || echo false)"
 
-# Test 15: _up_prepare_docker_mounts adds the worktree mounts and NO
+# Test 15: _up_prepare_create_mounts adds the worktree mounts and NO
 # .rc-context projection row. It used to be an ordering check (worktree mounts
 # before the generic skills/commands/agents block); that block moved into the
 # cage config's rows (rip-cage-1spv), so the invariant is now its absence.
-mounts_fn=$(awk '/^_up_prepare_docker_mounts\(\)/,/^}/ { print NR": "$0 }' "$RC_FILE")
+mounts_fn=$(awk '/^_up_prepare_create_mounts\(\)/,/^}/ { print NR": "$0 }' "$RC_FILE")
 wt_line=$(echo "$mounts_fn" | grep 'wt_main_git}:/workspace/\.git-main")' | head -1 | cut -d: -f1)
 projection_line=$(echo "$mounts_fn" | grep -v '^[0-9]*: *#' | grep '\.rc-context' | head -1 | cut -d: -f1)
 if [[ -n "$wt_line" && -z "$projection_line" ]]; then
-  check "Worktree mounts present; _up_prepare_docker_mounts adds no .rc-context projection row" "true"
+  check "Worktree mounts present; _up_prepare_create_mounts adds no .rc-context projection row" "true"
 else
-  check "Worktree mounts present; _up_prepare_docker_mounts adds no .rc-context projection row" "false"
+  check "Worktree mounts present; _up_prepare_create_mounts adds no .rc-context projection row" "false"
 fi
 
 # Test 16: Creation JSON includes worktree metadata (the real create path)
