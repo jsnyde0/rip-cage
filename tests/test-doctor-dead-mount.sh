@@ -20,7 +20,7 @@
 # diagnosis instead of one fixed cause.
 #
 # Tests two pure helpers extracted from rc via the awk-extraction idiom (same
-# as test-doctor-version-skew.sh / test-ls-mode-source.sh), with `msb`
+# as test-run-host-driver.sh F1), with `msb`
 # stubbed via a PATH shim — host-only, no live cage required:
 #   _doctor_dead_file_mounts <name>            — raw enumeration
 #   _doctor_format_dead_mounts <name> <src_path> — doctor-probe display string
@@ -805,7 +805,7 @@ fi
 
 # ---------------------------------------------------------------------------
 # U (rip-cage-r69f.11): a lookup that fails says "could not check". It never
-# reads as absence ("no skills mount", "no .beads/", "no ... mounts to check").
+# reads as absence ("no skills mount", "no ... mounts to check").
 # ---------------------------------------------------------------------------
 echo ""
 echo "-- U: a failed exec or inspect -> could not check, never absence --"
@@ -838,11 +838,11 @@ _u_expect "file mounts, inspect has no config" "$(_u_probe _doctor_format_dead_m
 # Controls: the lookup works and finds nothing -> the old rows.
 _u_same() { if [[ "$2" == "$3"* ]]; then pass "U0 $1 -> unchanged"; else fail "U0 $1 -> unchanged" "got: $2"; fi; }
 _u_same "skills, none mounted" "$(_u_probe _doctor_format_skills_mount_probe ok '{}')" "INFO — no skills mount"
-_u_same "workspace, neither store" "$(_u_probe _doctor_format_workspace_resolution_probe ok '{}')" "INFO — no .beads/ in workspace"
+_u_same "workspace, no git repo" "$(_u_probe _doctor_format_workspace_resolution_probe ok '{}')" "INFO — not a git repo"
 _u_same "file mounts, none" "$(_u_probe _doctor_format_dead_mounts ok '{"config":{"mounts":[]}}')" "OK — no single-file bind mounts"
 # The real `rc doctor` on a running cage no exec reaches (rip-cage-34in.14): one
 # check in cmd_doctor covers every row that execs. The config binds a secret,
-# the host has a bd and the cage a file mount, so no row is n/a for another reason.
+# and the cage has a file mount, so no row is n/a for another reason.
 cat > "${U_DIR}/cage.yaml" <<'YAML'
 image: rip-cage:latest
 env:
@@ -852,8 +852,6 @@ secrets:
     allow: ["example.com"]
 YAML
 echo x > "${U_DIR}/one-file"
-printf '#!/usr/bin/env bash\necho "bd version 9.9.9"\n' > "${U_DIR}/bd"
-chmod +x "${U_DIR}/bd"
 U_CAGE=$(jq -nc --arg d "$U_DIR" '{status: "Running", config: {
   labels: {"rc.source.path": $d, "rc.cage-conf": ($d + "/cage.yaml")},
   mounts: [{type: "Bind", host: ($d + "/one-file"), guest: "/home/agent/one-file"}]}}')
@@ -864,7 +862,7 @@ _u_doctor() { # EXEC -> U_JSON, U_ST: the real rc doctor's JSON and exit status
   U_ST=$?
 }
 _u_doctor fail
-for _row in beads_server auth skills_mount workspace_resolution bd_version_skew cwd dead_mounts; do
+for _row in auth skills_mount workspace_resolution cwd dead_mounts; do
   _got=$(jq -r --arg r "$_row" '.probes[$r]' <<<"$U_JSON" 2>/dev/null)
   if [[ "$_got" == "FAIL — could not check: no exec into the cage" ]]; then pass "U rc doctor, exec fails: ${_row} -> could not check"
   else fail "U rc doctor, exec fails: ${_row} -> could not check" "got: ${_got:-no row} (exit $U_ST)"; fi

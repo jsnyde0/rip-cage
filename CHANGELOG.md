@@ -105,6 +105,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The dotpi-factory recipe also mounts `public/skills` and `public/adapters`** (rip-cage-5bwq). dotpi's skills and two of its pi extensions moved there, so a cage with only the old lines gets dangling links. Add the two lines from the recipe's README to your config, then run `rc up --replace`.
 - **The dotpi-factory recipe links dotpi's CLIs from `public/tools/`** (rip-cage-53ac). dotpi moved `grants`, `seat`, `mail`, `dispatch` and `pacemaker` out of `scripts/`. If you built an image from this recipe: paste the current snippet into your Dockerfile, rebuild, change the config's `<DOTPI>/scripts` mount line to `<DOTPI>/public/tools`, and run `rc up --replace`. Do it before dotpi drops its transition links, or the CLIs in the cage dangle.
 
+### Removed
+
+- **`rc doctor` no longer checks `bd` or Dolt** (rip-cage-x2p1.7). Both are optional tools that neither image ships. The `beads-server` and `bd-version-skew` rows are gone, in JSON `beads_server` and `bd_version_skew`, and `workspace-resolution` runs only `git status`. To check a cage's beads, run `bd status` inside it.
+
 ## [0.16.0] - 2026-12-18
 
 A minor release: a boot entry can now run as a **declared user** other than agent, with a setuid **pane helper** that can only become agent and new floor-probe checks behind both; the agent's sudo shrinks to three sysctl commands, with `rc up` handing mount folders to their user before init (**UPGRADE NOTE**); pi conversations survive `rc up --replace`; and `rc up` refuses a non-local msb backend. Several hardening fixes ride along. **After upgrading, run `rc build`, and rebuild any image you build `FROM rip-cage`.** The herdr recipe that runs herdr as its own declared user (rip-cage-sk79.6) is not in this release; it follows in a later one.

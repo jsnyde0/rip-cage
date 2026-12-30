@@ -161,39 +161,6 @@ _doctor_host() {
 }
 
 
-# _doctor_bd_version_compare <host_version_raw> <cage_version_raw>
-#
-# rip-cage-2cks D3: host-vs-cage bd version-skew comparator for `rc doctor`.
-# Extracts the numeric x.y.z from each raw `bd --version` string (ignoring a
-# trailing build-provenance suffix like "(dev)" or "(Homebrew)" — comparing
-# on provenance would WARN on every single cage, since the in-cage bd is
-# a release binary and the host bd is whatever the operator's package
-# manager shipped; that's noise, not skew) and echoes exactly one of:
-#   ok <host_norm> <cage_norm>     -- numeric versions match
-#   warn <host_norm> <cage_norm>   -- numeric versions differ
-#   skip <reason>                  -- one or both strings didn't parse
-#
-# Deliberately never returns "fail": a bare version mismatch does not by
-# itself prove the store won't parse (rip-cage-aq70's actual symptom) — that
-# invariant belongs to the workspace-resolution check. This function is pure
-# string logic so it's unit-testable without docker (test-doctor-version-skew.sh).
-_doctor_bd_version_compare() {
-  local host_raw="$1" cage_raw="$2"
-  local host_norm cage_norm
-  host_norm=$(echo "$host_raw" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-  cage_norm=$(echo "$cage_raw" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-  if [[ -z "$host_norm" || -z "$cage_norm" ]]; then
-    echo "skip could-not-parse-version (host='${host_raw}' cage='${cage_raw}')"
-    return
-  fi
-  if [[ "$host_norm" == "$cage_norm" ]]; then
-    echo "ok $host_norm $cage_norm"
-  else
-    echo "warn $host_norm $cage_norm"
-  fi
-}
-
-
 # _doctor_dead_file_mounts <name>
 #
 # rip-cage-uben: generic dead-handle detection for single-FILE msb mounts: the
@@ -668,29 +635,6 @@ _doctor_format_host_tools() {
 }
 
 
-# _doctor_format_beads_server_probe NAME — dolt sql-server port file + process.
-_doctor_format_beads_server_probe() {
-  local name="$1" port_file_exists=0 port_val="" port_disp="" dolt_running=0
-  if _msb_exec "$name" -- test -f /workspace/.beads/dolt-server.port >/dev/null 2>&1; then
-    port_file_exists=1
-    port_val=$(_msb_exec "$name" -- cat /workspace/.beads/dolt-server.port 2>/dev/null | tr -d '[:space:]' || true)
-    # rip-cage-p4ss.4: guest-written. Only a 1-5 digit port is trusted; anything
-    # else is shown sanitized and fails the OK branch below.
-    port_disp=$(_rc_sanitize "$port_val")
-    [[ "$port_val" =~ ^[0-9]{1,5}$ ]] || port_val=""
-  fi
-  if _msb_exec "$name" -- pgrep -f 'dolt sql-server' >/dev/null 2>&1; then
-    dolt_running=1
-  fi
-  if [[ "$port_file_exists" -eq 1 && "$dolt_running" -eq 1 && -n "$port_val" ]]; then
-    echo "OK — dolt sql-server on port ${port_val}"
-  elif [[ "$port_file_exists" -eq 0 && "$dolt_running" -eq 0 ]]; then
-    echo "INFO — no beads/dolt server (workspace may not use beads)"
-  else
-    echo "WARN — port_file=${port_file_exists} dolt_running=${dolt_running} port='${port_disp}'"
-  fi
-}
-
 # _doctor_format_skills_mount_probe NAME — entries under the generic skills
 # row /home/agent/.rc-context/skills (the projection-rows `skills` piece),
 # broken symlinks reported. Reads no agent path (rip-cage-13lb).
@@ -724,97 +668,22 @@ _doctor_format_cwd_probe() {
   fi
 }
 
-# _doctor_status_leg NAME PRESENT SKIPTEXT CMD... — run CMD in /workspace when
-# PRESENT is 1 and print "state|leg" (state ok|fail|skip; leg is the text for
-# the workspace-resolution probe). Otherwise print "skip|SKIPTEXT".
+# _doctor_format_workspace_resolution_probe NAME — rip-cage-2cks D2: a git
+# workspace resolves in the cage (`git status` runs there).
 # NOTE: rc runs under `set -euo pipefail`, so a possibly-failing msb exec must
-# use the `var=$(cmd) || rc=$?` idiom (caught live against the aq70 fixture).
-_doctor_status_leg() {
-  local name="$1" present="$2" skiptext="$3"
-  shift 3
-  if [[ "$present" -ne 1 ]]; then
-    echo "skip|${skiptext}"
-    return 0
-  fi
-  local out rc=0
-  out=$(_msb_exec -w /workspace "$name" -- "$@" 2>&1) || rc=$?
-  if [[ "$rc" -eq 0 ]]; then
-    echo "ok|$* OK"
-  else
-    echo "fail|$* failed: $(_rc_sanitize "$(echo "$out" | head -1)")"
-  fi
-}
-
-# _cage_lacks_bd NAME — 0 only when the cage itself answers that it has no bd. A failed
-# exec, or a bd that is there but does not run, is not absence: the caller goes on and
-# reports what bd does (rip-cage-0xm8.2). rc test uses it too.
-_cage_lacks_bd() {
-  local _ans
-  _ans=$(_msb_exec "$1" -- sh -c 'if [ -e /usr/local/bin/bd ] || command -v bd >/dev/null; then echo has-bd; else echo no-bd; fi' 2>/dev/null) || return 1
-  [[ "${_ans%$'\r'}" == no-bd ]]
-}
-
-# _doctor_format_workspace_resolution_probe NAME — rip-cage-2cks D2. Guards
-# rip-cage-aq70: bd reading a store written by a different bd release can
-# schema-error even though the workspace mount is fine. Uses `bd status` (not
-# `bd ready`: it does not exercise the blocked-IDs query that surfaces the
-# mismatch). A workspace with no .beads/ or git repo skips that leg, and so does
-# an image without bd, which is an optional recipe (rip-cage-0xm8.2).
+# use the `var=$(cmd) || rc=$?` idiom.
 _doctor_format_workspace_resolution_probe() {
-  local name="$1" _has_beads=0 _has_git=0 _bd_skip="no .beads/ in workspace (skipped)"
-  if _msb_exec "$name" -- test -d /workspace/.beads >/dev/null 2>&1; then
-    if _cage_lacks_bd "$name"; then
-      _bd_skip="the workspace has a .beads/ but this image has no bd (skipped; examples/beads adds it)"
-    else
-      _has_beads=1
-    fi
+  local name="$1" out rc=0
+  if ! _msb_exec "$name" -- sh -c 'git -C /workspace rev-parse --is-inside-work-tree' >/dev/null 2>&1; then
+    echo "INFO — not a git repo (skipped)"
+    return 0
   fi
-  if _msb_exec "$name" -- sh -c 'git -C /workspace rev-parse --is-inside-work-tree' >/dev/null 2>&1; then
-    _has_git=1
-  fi
-  local _bd _git _bd_state _git_state _bd_leg _git_leg _hint=""
-  _bd=$(_doctor_status_leg "$name" "$_has_beads" "$_bd_skip" bd status)
-  _git=$(_doctor_status_leg "$name" "$_has_git" "not a git repo (skipped)" git status)
-  _bd_state=${_bd%%|*}; _bd_leg=${_bd#*|}
-  _git_state=${_git%%|*}; _git_leg=${_git#*|}
-  if [[ "$_bd_state" == "fail" || "$_git_state" == "fail" ]]; then
-    # The hint is bd's alone: a git failure must not send anyone to rebuild the image.
-    [[ "$_bd_state" != "fail" ]] || _hint=" (likely fix for bd: the image's bd doesn't match the release that wrote this store — rebuild the image with a matching BEADS_VERSION, examples/beads)"
-    echo "FAIL — ${_bd_leg}; ${_git_leg}${_hint}"
-  elif [[ "$_bd_state" == "ok" || "$_git_state" == "ok" ]]; then
-    echo "OK — ${_bd_leg}; ${_git_leg}"
+  out=$(_msb_exec -w /workspace "$name" -- git status 2>&1) || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    echo "OK — git status OK"
   else
-    echo "INFO — ${_bd_leg}; ${_git_leg}"
+    echo "FAIL — git status failed: $(_rc_sanitize "$(echo "$out" | head -1)")"
   fi
-}
-
-# _doctor_format_bd_version_skew_probe NAME — rip-cage-2cks D3. A bare mismatch
-# WARNs only; the workspace-resolution probe owns "does the store parse".
-_doctor_format_bd_version_skew_probe() {
-  local name="$1"
-  if ! command -v bd >/dev/null 2>&1; then
-    echo "INFO — host has no bd on PATH (skipped; can't compare)"
-    return 0
-  fi
-  local _host_bd_raw _cage_bd_raw
-  _host_bd_raw=$(bd --version 2>&1 || true)
-  _cage_bd_raw=$(_msb_exec "$name" -- bd --version 2>&1 || true)
-  if ! _msb_exec "$name" -- sh -c 'command -v bd' >/dev/null 2>&1; then
-    echo "INFO — no bd in-cage (skipped)"
-    return 0
-  fi
-  local _cmp
-  _cmp=$(_doctor_bd_version_compare "$_host_bd_raw" "$_cage_bd_raw")
-  case "$_cmp" in
-    ok\ *)
-      echo "OK — host and in-cage bd both ${_cmp#ok }" ;;
-    warn\ *)
-      local _wh _wc
-      read -r _ _wh _wc <<< "$_cmp"
-      echo "WARN — host bd ${_wh} vs in-cage bd ${_wc} (version skew alone is not a failure — see workspace-resolution probe for whether the store actually parses)" ;;
-    *)
-      echo "INFO — could not parse bd version strings (host='$(_rc_sanitize "$_host_bd_raw")' cage='$(_rc_sanitize "$_cage_bd_raw")')" ;;
-  esac
 }
 
 
@@ -822,9 +691,8 @@ _doctor_format_bd_version_skew_probe() {
 #
 # Complements `msb list` (fleet view) with depth for a single container: posture
 # labels (rc.egress.config-override, rc.source.path) plus live probes when
-# the container is running (msb posture/deny-visibility, beads port, auth
-# creds, skills, cwd floor, workspace resolution, bd version skew —
-# rip-cage-2cks). rip-cage-rj68 (S6): the engine-process probe (in-cage
+# the container is running (msb posture/deny-visibility, auth
+# creds, skills, cwd floor, workspace resolution — rip-cage-2cks). rip-cage-rj68 (S6): the engine-process probe (in-cage
 # egress router) is retired per ADR-029 D2 — containment is now an
 # msb-runtime property verified by the msb effect-probe test suite, not an
 # rc doctor live process check; replaced by _doctor_format_posture_probe
@@ -913,15 +781,13 @@ cmd_doctor() {
   host_auth_probe=$(_doctor_format_host_auth_probe "$name")
 
   # Live probes (only when running). Each probe returns a status string and detail.
-  local beads_probe="not running, no live probe"
   local auth_probe="not running, no live probe"
   local skills_probe="not running, no live probe"
   # rip-cage-uben: generic dead-handle detection over single-file bind mounts.
   local dead_mounts_probe="not running, no live probe"
-  # rip-cage-2cks: runnability probes (cwd floor, workspace resolution, bd version skew).
+  # rip-cage-2cks: runnability probes (cwd floor, workspace resolution).
   local cwd_probe="not running, no live probe"
   local workspace_probe="not running, no live probe"
-  local bd_version_probe="not running, no live probe"
   # rip-cage-rj68 (S6): the new msb posture-inspection probe (bead
   # criterion 4 — replaces the retired in-cage engine-process probe;
   # criterion 5 — surfaces the deny-visibility fix-hint).
@@ -930,19 +796,15 @@ cmd_doctor() {
   [[ "$running" -eq 1 ]] && posture_probe=$(_doctor_format_posture_probe "$name")
 
   # The rows below all exec into the cage. When exec itself fails, each guest
-  # command would read as "absent" (no variable, no bd, a dead mount), so one
+  # command would read as "absent" (no variable, a dead mount), so one
   # check decides for all of them (rip-cage-34in.14).
   if [[ "$running" -eq 1 ]] && ! _msb_exec "$name" -- true >/dev/null 2>&1; then
-    beads_probe="FAIL — could not check: no exec into the cage"
-    auth_probe="$beads_probe"
-    dead_mounts_probe="$beads_probe"
-    skills_probe="$beads_probe"
-    cwd_probe="$beads_probe"
-    workspace_probe="$beads_probe"
-    bd_version_probe="$beads_probe"
+    auth_probe="FAIL — could not check: no exec into the cage"
+    dead_mounts_probe="$auth_probe"
+    skills_probe="$auth_probe"
+    cwd_probe="$auth_probe"
+    workspace_probe="$auth_probe"
   elif [[ "$running" -eq 1 ]]; then
-    beads_probe=$(_doctor_format_beads_server_probe "$name")
-
     # Auth probe: each env var the config binds to a secret is set in-cage
     # (rip-cage-n7kw.16.1 — see _doctor_format_auth_probe).
     auth_probe=$(_doctor_format_auth_probe "$name")
@@ -957,7 +819,6 @@ cmd_doctor() {
     skills_probe=$(_doctor_format_skills_mount_probe "$name")
     cwd_probe=$(_doctor_format_cwd_probe "$name")
     workspace_probe=$(_doctor_format_workspace_resolution_probe "$name")
-    bd_version_probe=$(_doctor_format_bd_version_skew_probe "$name")
   fi
 
   # ADR-032 D7: the host-tool line, beside the egress findings. Host-side
@@ -989,14 +850,12 @@ cmd_doctor() {
       --arg uptime "$uptime" \
       --arg source_path "$source_path" \
       --arg posture_probe "$posture_probe" \
-      --arg beads_probe "$beads_probe" \
       --arg auth_probe "$auth_probe" \
       --arg host_auth_probe "$host_auth_probe" \
       --arg dead_mounts_probe "$dead_mounts_probe" \
       --arg skills_probe "$skills_probe" \
       --arg cwd_probe "$cwd_probe" \
       --arg workspace_probe "$workspace_probe" \
-      --arg bd_version_probe "$bd_version_probe" \
       --arg egress_config_override "$egress_config_override_label" \
       --arg transcript_persistence_probe "$transcript_persistence_probe" \
       --arg source_path_missing_hint "$source_path_missing_hint" \
@@ -1011,15 +870,13 @@ cmd_doctor() {
         },
         probes: {
           posture: $posture_probe,
-          beads_server: $beads_probe,
           auth: $auth_probe,
           host_auth: $host_auth_probe,
           dead_mounts: $dead_mounts_probe,
           transcript_persistence: $transcript_persistence_probe,
           skills_mount: $skills_probe,
           cwd: $cwd_probe,
-          workspace_resolution: $workspace_probe,
-          bd_version_skew: $bd_version_probe
+          workspace_resolution: $workspace_probe
         },
         host_tools: $host_tools
       }
@@ -1037,7 +894,6 @@ cmd_doctor() {
     echo "Live probes:"
     echo "  transcript-persist : $transcript_persistence_probe"
     echo "  posture        : $posture_probe"
-    echo "  beads-server   : $beads_probe"
     echo "  auth           : $auth_probe"
     echo "  auth (host)    : $host_auth_probe"
     echo "  dead-mounts    : $dead_mounts_probe"
@@ -1046,7 +902,6 @@ cmd_doctor() {
     echo "Runnability:"
     echo "  cwd                  : $cwd_probe"
     echo "  workspace-resolution : $workspace_probe"
-    echo "  bd-version-skew      : $bd_version_probe"
     echo ""
     _doctor_format_host_tools "$host_tools_json"
   fi
@@ -1055,9 +910,9 @@ cmd_doctor() {
   # any probe row is FAIL; WARN, INFO and n/a rows keep exit 0. Same status
   # in text and JSON modes.
   local _probe
-  for _probe in "$posture_probe" "$beads_probe" "$auth_probe" "$host_auth_probe" \
+  for _probe in "$posture_probe" "$auth_probe" "$host_auth_probe" \
       "$dead_mounts_probe" "$transcript_persistence_probe" "$skills_probe" \
-      "$cwd_probe" "$workspace_probe" "$bd_version_probe"; do
+      "$cwd_probe" "$workspace_probe"; do
     [[ "$_probe" == FAIL* ]] && exit 1
   done
   return 0

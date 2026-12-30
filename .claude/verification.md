@@ -189,7 +189,7 @@ Tiers: host-only (hermetic, fake shims), live-cage (`NEEDS_CONTAINER` in `tests/
 | Claude home / config seeding / unattended start | `test-claude-home-*.sh`, `test-claude-json-seed-synthesis.sh`, `test-claude-recipe-bypass-preaccept.sh`, `test-claude-unattended-start-live.sh`, `test-init-mount-guard-live.sh` |
 | Pi (install, auth mount, cage context, e2e, no-extensions) | `test-pi-install.sh`, `test-pi-auth-mount.sh`, `test-pi-cage-context.sh`, `test-pi-no-extensions.sh`, `test-pi-e2e.sh` (skips without host auth), `test-provider-env-guest-absent.sh`, `test-up-provider-env-not-forwarded.sh` |
 | DCG guard parity (pi + Claude) | `examples/dcg/smoke.sh` (DCG-PI-* checks; baked as a recipe test, run via `rc test`) |
-| Doctor | `test-doctor-*.sh` (version-skew, runnability, dead-mount, json-doc, transcript-persistence, exec-source-deleted) |
+| Doctor | `test-doctor-*.sh` (exit-contract, runnability, dead-mount, json-doc, transcript-persistence, exec-source-deleted) |
 | Injection-exfil real-cage probes | `test-security-model-injection.sh` via `rc test --e2e-security`; non-possession (secret absent from `/proc/1/environ`) rides msb `--secret`. Real-host flake: httpbin.org to httpbingo.org fallback. Verify green in your OWN shell. |
 | The driver and harness hygiene | `test-run-host-*.sh` (two are manual-only, above), `test-scratch-cage-*.sh`, `test-rc-decomposition-structure.sh`, `test-production-image-tag-write-guard.sh`, `test-image-write-guard.sh`, `test-shared-scratch-path-guard.sh`, `test-real-home-pi-write-guard.sh` |
 | Retired and uncovered | in-cage multiplexer lifecycle, agent-through-the-mux e2e (rip-cage-ely4.7.8), pi-substrate real-cage e2e: no committed test; say so rather than citing a file. Its host tier is covered: `test-up-projection-rows.sh` (the config rows) and `test-pi-hook-moved.sh` L0-L5 (20-pi links each mounted piece) |
@@ -201,7 +201,7 @@ All follow the PASS/FAIL/TOTAL convention; grep for `FAIL` in output.
 ## Runtime / observable
 
 ### `./rc doctor <cage>` — per-cage diagnostic
-- **What it is:** labels plus live probes for one cage (mounts, auth, skills, beads) and three runnability probes: cwd floor (fresh exec cwd == `/workspace`), workspace resolution (`bd status` + `git status`; a bd schema error is a hard FAIL), host-vs-cage bd version skew (WARN-only). Also mines the DNS-denial trace into the exact `network.allow` line to add ("recently denied: ...").
+- **What it is:** labels plus live probes for one cage (mounts, auth, skills) and two runnability probes: cwd floor (fresh exec cwd == `/workspace`) and workspace resolution (`git status`). Also mines the DNS-denial trace into the exact `network.allow` line to add ("recently denied: ...").
 - **Speed:** <5s
 - **Catches:** missing mounts, auth state drift, a cage that composes but does not RUN, which host to allow
 - **Useful when:** a cage is up but misbehaves; post-build proof that a freshly composed cage is runnable (`cage-ops` points here)

@@ -120,6 +120,14 @@ _test_host_tools_host_half() {
   echo "PASS  [0] host-tools: list matches the running gatekeeper's declaration — ${_ntools} tool(s), ${_nverbs} verb(s)"
 }
 
+# _cage_lacks_bd NAME — 0 only when the cage itself answers that it has no bd. A failed
+# exec is not absence: the caller keeps its FAIL (rip-cage-0xm8.2).
+_cage_lacks_bd() {
+  local _ans
+  _ans=$(_msb_exec "$1" -- /bin/sh -c 'if [ -e /usr/local/bin/bd ] || command -v bd >/dev/null; then echo has-bd; else echo no-bd; fi' 2>/dev/null) || return 1
+  [[ "${_ans%$'\r'}" == no-bd ]]
+}
+
 cmd_test() {
   case "${1:-}" in
     --host|--e2e|--e2e-security)

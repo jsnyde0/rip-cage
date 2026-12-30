@@ -10,8 +10,7 @@
 #       pins a sha256 per CPU type and installs the hook 0555.
 #   H   the 40-beads hook against a stub bd: no .beads/, embedded, server mode, and a
 #       failing bd, which warns and still exits 0.
-#   D   rc doctor's workspace-resolution line for a cage whose project has a .beads/
-#       but whose image has no bd: a skip naming the recipe, not a FAIL.
+#   D   rc test's question "does this cage lack bd": only a clear no counts.
 #   R   the A check goes red on a bd install put back.
 # shellcheck disable=SC2015  # the `A && pass || fail` idiom: pass never fails
 set -uo pipefail
@@ -86,39 +85,12 @@ _hook '{"dolt_mode":"server"}'
 _hook '{"dolt_mode":"embedded"}' 3
 [[ $RC -eq 0 && "$OUT" == *WARNING* && "$OUT" != *ready* ]] && pass "H6 a failing bd warns and the hook exits 0" || fail "H6" "exit ${RC}: ${OUT}"
 
-# --- D: rc doctor on a cage with .beads/ and no bd --------------------------------------
-_fn() { awk -v f="^$1\\\\(\\\\)" '$0 ~ f { on = 1 } on { print } on && /^}$/ { exit }' "${REPO}/cli/doctor.sh"; }
-eval "$(_fn _doctor_status_leg)"
-eval "$(_fn _cage_lacks_bd)"
-eval "$(_fn _doctor_format_workspace_resolution_probe)"
-_rc_sanitize() { printf '%s' "$1"; }
-CAGE_HAS_BD=0   # 0 no, 1 yes, broken = the exec fails
-BD_STATUS_RC=0
-GIT_STATUS_RC=0
-_msb_exec() {
-  case "$*" in
-    *"command -v bd"*) case "$CAGE_HAS_BD" in 0) echo no-bd ;; 1) echo has-bd ;; *) return 1 ;; esac ;;
-    *"bd status") echo "bd says ${BD_STATUS_RC}"; return "$BD_STATUS_RC" ;;
-    *"git status") echo "git says ${GIT_STATUS_RC}"; return "$GIT_STATUS_RC" ;;
-    *) return 0 ;;
-  esac
-}
-_out=$(_doctor_format_workspace_resolution_probe c)
-[[ "$_out" == OK* && "$_out" == *"no bd"*"examples/beads"* ]] && pass "D1 no bd in the image is a skip that names the recipe" || fail "D1" "$_out"
-GIT_STATUS_RC=1
-_out=$(_doctor_format_workspace_resolution_probe c)
-[[ "$_out" == FAIL*"git status failed"* && "$_out" != *BEADS_VERSION* ]] && pass "D5 a git failure is not blamed on bd" || fail "D5" "$_out"
-GIT_STATUS_RC=0
-CAGE_HAS_BD=1; BD_STATUS_RC=1
-_out=$(_doctor_format_workspace_resolution_probe c)
-[[ "$_out" == FAIL*BEADS_VERSION* ]] && pass "D2 a bd that cannot read the store still fails and names the version fix" || fail "D2" "$_out"
-BD_STATUS_RC=0
-_out=$(_doctor_format_workspace_resolution_probe c)
-[[ "$_out" == "OK — bd status OK"* ]] && pass "D3 a bd that reads the store is OK" || fail "D3" "$_out"
-
-CAGE_HAS_BD=broken; BD_STATUS_RC=1
-_out=$(_doctor_format_workspace_resolution_probe c)
-[[ "$_out" == FAIL* ]] && pass "D4 a failed question about bd is not read as no bd" || fail "D4" "$_out"
+# --- D: rc test's _cage_lacks_bd --------------------------------------------------------
+eval "$(awk '/^_cage_lacks_bd\(\)/ { on = 1 } on { print } on && /^}$/ { exit }' "${REPO}/cli/test.sh")"
+_msb_exec() { [[ "$ANSWER" != broken ]] && echo "$ANSWER"; }
+ANSWER=no-bd;  _cage_lacks_bd c   && pass "D1 a cage that says it has no bd lacks it" || fail "D1" "not read as absent"
+ANSWER=has-bd; ! _cage_lacks_bd c && pass "D2 a cage with bd does not" || fail "D2" "read as absent"
+ANSWER=broken; ! _cage_lacks_bd c && pass "D3 a failed question is not read as no bd" || fail "D3" "read as absent"
 
 echo "--- Results: ${FAILURES} failure(s) ---"
 [[ $FAILURES -eq 0 ]]
