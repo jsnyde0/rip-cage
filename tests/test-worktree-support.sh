@@ -110,7 +110,7 @@ check "Uses umask 077 for gitfile creation" \
 
 # Test 11: Mounts main .git/ at /workspace/.git-main
 check "Mounts main .git/ at /workspace/.git-main" \
-  "$(grep_check '\.git-main:delegated')"
+  "$(grep_check 'wt_main_git}:/workspace/\.git-main")')"
 
 # Test 12 (RETIRED): test-git-config-cover.sh G17 requires exactly one
 # /workspace/.git:ro mount, rc's own.
@@ -129,7 +129,7 @@ check "Nested hooks mount added after the .git-main mount it nests inside" \
 # before the generic skills/commands/agents block); that block moved into the
 # cage config's rows (rip-cage-1spv), so the invariant is now its absence.
 mounts_fn=$(awk '/^_up_prepare_docker_mounts\(\)/,/^}/ { print NR": "$0 }' "$RC_FILE")
-wt_line=$(echo "$mounts_fn" | grep 'git-main:delegated' | head -1 | cut -d: -f1)
+wt_line=$(echo "$mounts_fn" | grep 'wt_main_git}:/workspace/\.git-main")' | head -1 | cut -d: -f1)
 projection_line=$(echo "$mounts_fn" | grep -v '^[0-9]*: *#' | grep '\.rc-context' | head -1 | cut -d: -f1)
 if [[ -n "$wt_line" && -z "$projection_line" ]]; then
   check "Worktree mounts present; _up_prepare_docker_mounts adds no .rc-context projection row" "true"

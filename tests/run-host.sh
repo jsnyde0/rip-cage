@@ -1115,7 +1115,7 @@ _run_all_tests() {
   run_test "${SCRIPT_DIR}/test-codex-hook-live.sh"  # rip-cage-n7kw.12.7: the codex init hook in a LIVE codex-composed cage (NEEDS_CONTAINER, self-skips without docker+msb)
   run_test "${SCRIPT_DIR}/test-boot-descriptor.sh"      # rip-cage-ely4.11: the boot descriptor's contract in a LIVE cage — a declared daemon starts + health-checks + is a true no-op on re-init; a missing required field fails the boot naming it (NEEDS_CONTAINER, self-skips without docker+msb)
   run_test "${SCRIPT_DIR}/test-tool-launch-wrapper-env.sh" # rip-cage-5ndd (hermetic: wrapper ignores RC_BOOT_DESCRIPTOR, PATH-proof)
-  run_test "${SCRIPT_DIR}/test-up-msb-args-translate.sh"   # rip-cage-b8kd.15.1: mount-flag translator incl. symlink safety, hermetic
+  run_test "${SCRIPT_DIR}/test-up-create-flags.sh"   # rip-cage-x2p1.3: the msb create flags rc's own producers emit, incl. symlink-free mount sources, hermetic
   run_test "${SCRIPT_DIR}/test-herdr-scripted-attach.sh"   # rip-cage-b8kd.15.1: herdr scripted attach, hermetic
   run_test "${SCRIPT_DIR}/test-protected-paths-ro-mount-live.sh" # rip-cage-849o: container-tier half — real rc up boots an ro mount holding a protected file, which reads empty in-guest; a forced cover failure stops the cage before init (NEEDS_CONTAINER, self-skips without docker+msb+image)
   run_test "${SCRIPT_DIR}/test-security-model-injection.sh" # rip-cage-hhh.10 / rip-cage-ely4.7.12: the prompt-injection security model in a LIVE cage — a hostile workspace base-URL is refused host-side (B6), a not-yet-allowed host returns zero bytes and only a host-side config edit + rc up --replace opens it (B8), rc doctor reports the msb-native posture (B11) (NEEDS_CONTAINER, self-skips without docker+msb+image)

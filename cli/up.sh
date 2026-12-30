@@ -371,12 +371,12 @@ _check_lfs_stubs() {
 }
 
 
-# _up_prepare_docker_mounts — build the mount (-v) portion of run_args, plus its
+# _up_prepare_docker_mounts — build the mount (-v) part of _UP_CREATE_FLAGS, plus its
 # --workdir and -e rows. Not a pure builder: it creates the host sources of
 # agent-state rows (_up_precreate_state_sources) and may write a worktree gitfile.
 #
 # Globals read:    wt_detected, wt_name, wt_main_git (set by _up_detect_worktree)
-# Globals written: _UP_RUN_ARGS (appended to)
+# Globals written: _UP_CREATE_FLAGS (appended to)
 # Parameters:
 #   $1  path  — validated workspace path
 #   $2  name  — container name (used for gitfile path)
@@ -389,13 +389,12 @@ _up_prepare_docker_mounts() {
   # Land every in-cage entry mode in the repo, not /home/agent. The image WORKDIR is
   # /home/agent — correct for build-time RUN/CMD, but /workspace is a runtime-only bind
   # mount (from the cage config) that doesn't exist at build time, so the fix belongs at
-  # cage-create time, not in the Dockerfile. This --workdir passes through
-  # _up_translate_docker_args_to_msb into the `msb create` argv, setting the sandbox's
-  # default working dir, so every later `msb exec` into the cage (the boot descriptor's
+  # cage-create time, not in the Dockerfile. This `msb create` flag sets the
+  # sandbox's default working dir, so every later `msb exec` into the cage (the boot descriptor's
   # multiplexer attach hook, the `msb exec <cage> -- zsh` shell rc up prints) defaults
   # into the workspace, and bd/git/rg and all project-relative paths resolve without a
   # per-session `cd /workspace`. (rip-cage-0rng)
-  _UP_RUN_ARGS+=(--workdir /workspace)
+  _UP_CREATE_FLAGS+=(--workdir /workspace)
 
   # THE WORKSPACE MOUNT, THE CONFIG SHADOW-MOUNT AND mounts.mask ALL LEFT HERE
   # (ADR-031 D2). The cage's own msb config file declares the workspace mount,
@@ -422,12 +421,12 @@ _up_prepare_docker_mounts() {
       mkdir -p ~/.cache/rc
       (umask 077; echo "gitdir: /workspace/.git-main/worktrees/${wt_name}" > "$gitfile")
     fi
-    _UP_RUN_ARGS+=(-v "${wt_main_git}:/workspace/.git-main:delegated")
-    _UP_RUN_ARGS+=(-v "${gitfile}:/workspace/.git:ro")
+    _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${wt_main_git}:/workspace/.git-main")")
+    _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${gitfile}:/workspace/.git:ro")")
     local _wt_covers _wt_line _i _kept=()
     _wt_covers=$(_git_exec_ro_covers "${wt_main_git}" /workspace/.git-main) || exit 1
     while IFS= read -r _wt_line; do
-      [[ -n "$_wt_line" ]] && _UP_RUN_ARGS+=("$_wt_line")
+      [[ -n "$_wt_line" ]] && _UP_CREATE_FLAGS+=("$(_up_resolve_mount_source_path "$_wt_line")")
     done <<< "$_wt_covers"
     # _git_exec_covers covered the host's /workspace/.git gitfile; rc's own
     # gitfile above replaces it, so drop that cover (covers mount last).
@@ -478,7 +477,7 @@ _up_prepare_docker_mounts() {
   # success, exactly as everywhere else in this codebase. No current
   # acceptance criterion in this bead depends on this value's live
   # reachability; only the identifier name is fixed here.
-  _UP_RUN_ARGS+=(-e "CAGE_HOST_ADDR=${CAGE_HOST_ADDR:-host.microsandbox.internal}")
+  _UP_CREATE_FLAGS+=(-e "CAGE_HOST_ADDR=${CAGE_HOST_ADDR:-host.microsandbox.internal}")
 
   # rc forwards no agent's variable from the host shell (rip-cage-n7kw.16.1
   # (c), ADR-019 D5): an agent knob is an env: line in the cage config, which
@@ -492,7 +491,7 @@ _up_prepare_docker_mounts() {
   # RC_HOST_WORKSPACE hands init hooks the host project path (ADR-027 D3); the
   # a recipe's init step may derive its tool's per-project key from it.
   _up_precreate_state_sources "${_UP_CAGE_CONF:-}" "${_UP_MOUNT_ROWS:-}"
-  _UP_RUN_ARGS+=(-e "RC_HOST_WORKSPACE=${_path}")
+  _UP_CREATE_FLAGS+=(-e "RC_HOST_WORKSPACE=${_path}")
 
   # THE TOOL-DECLARED DATA MOUNTS WENT WITH THE MANIFEST (ADR-031 D4). A tool
   # that needs a host directory now gets it from the project's own cage config
@@ -512,7 +511,7 @@ _up_prepare_docker_mounts() {
   # ADR-002 D11: a mount rc generated above that lands at or inside a hidden
   # repo is dropped and said so (the operator's own config lines are refused
   # by the classifier instead).
-  _up_drop_hidden_run_args
+  _up_drop_hidden_create_flags
 }
 
 # _up_hidden_repo_at GUEST -- print the host dir of the hidden repo GUEST is at
@@ -529,17 +528,17 @@ _up_hidden_repo_at() {
   return 1
 }
 
-# _up_drop_hidden_run_args -- remove from _UP_RUN_ARGS every "-v SRC:DST[:mode]"
+# _up_drop_hidden_create_flags -- remove from _UP_CREATE_FLAGS every "-v SRC:DST[:mode]"
 # rc generated itself (the worktree mounts and covers) whose DST is at or
 # inside a hidden repo, and print one line per dropped mount through log. A mount inside a
 # hide would abort boot or defeat it; the cage still boots without it.
-_up_drop_hidden_run_args() {
+_up_drop_hidden_create_flags() {
   [[ -n "${_UP_REPO_CLASS:-}" ]] || return 0
   local _i _tok _spec _dst _repo _kept=()
-  for ((_i = 0; _i < ${#_UP_RUN_ARGS[@]}; _i++)); do
-    _tok="${_UP_RUN_ARGS[_i]}"
-    if [[ "$_tok" == "-v" && $((_i + 1)) -lt ${#_UP_RUN_ARGS[@]} ]]; then
-      _spec="${_UP_RUN_ARGS[_i+1]}"
+  for ((_i = 0; _i < ${#_UP_CREATE_FLAGS[@]}; _i++)); do
+    _tok="${_UP_CREATE_FLAGS[_i]}"
+    if [[ "$_tok" == "-v" && $((_i + 1)) -lt ${#_UP_CREATE_FLAGS[@]} ]]; then
+      _spec="${_UP_CREATE_FLAGS[_i+1]}"
       _dst="${_spec#*:}"
       _dst="${_dst%%:*}"
       if _repo="$(_up_hidden_repo_at "$_dst")"; then
@@ -550,13 +549,13 @@ _up_drop_hidden_run_args() {
     fi
     _kept+=("$_tok")
   done
-  _UP_RUN_ARGS=("${_kept[@]+"${_kept[@]}"}")
+  _UP_CREATE_FLAGS=("${_kept[@]+"${_kept[@]}"}")
 }
 
 
-# _up_prepare_environment — build the env (-e), resource-limit, and beads portions of run_args.
+# _up_prepare_environment — build the env (-e), resource-limit, and beads parts of _UP_CREATE_FLAGS.
 #
-# Globals written: _UP_RUN_ARGS (appended to)
+# Globals written: _UP_CREATE_FLAGS (appended to)
 # Parameters:
 #   $1  path          — validated workspace path
 #   $2  port          — optional host port to expose (pass "" to skip)
@@ -571,10 +570,10 @@ _up_prepare_environment() {
   git_name=$(git config user.name 2>/dev/null || true)
   git_email=$(git config user.email 2>/dev/null || true)
   if [[ -n "$git_name" ]]; then
-    _UP_RUN_ARGS+=(-e "GIT_AUTHOR_NAME=${git_name}")
+    _UP_CREATE_FLAGS+=(-e "GIT_AUTHOR_NAME=${git_name}")
   fi
   if [[ -n "$git_email" ]]; then
-    _UP_RUN_ARGS+=(-e "GIT_AUTHOR_EMAIL=${git_email}")
+    _UP_CREATE_FLAGS+=(-e "GIT_AUTHOR_EMAIL=${git_email}")
   fi
 
   # Optional flags
@@ -583,18 +582,23 @@ _up_prepare_environment() {
     # 127.0.0.1 (probed live: ss shows 127.0.0.1:<port>), but its help documents
     # BIND_ADDR:HOST:GUEST without naming the default, so rc pins it rather than
     # inherit a future change that would expose a dev server on the LAN.
-    _UP_RUN_ARGS+=(-p "127.0.0.1:${_port}:${_port}")
+    _UP_CREATE_FLAGS+=(-p "127.0.0.1:${_port}:${_port}")
   fi
   if [[ -n "$_env_file" ]]; then
-    _UP_RUN_ARGS+=(--env-file "$_env_file")
+    # msb create has no --env-file: one -e per line, blank and # lines skipped.
+    local _env_line
+    while IFS= read -r _env_line || [[ -n "$_env_line" ]]; do
+      [[ -z "$_env_line" || "$_env_line" == \#* ]] && continue
+      _UP_CREATE_FLAGS+=(-e "$_env_line")
+    done < "$_env_file" || { echo "Error: cannot read env file: $_env_file" >&2; exit 1; }
   fi
 
   # Resource overrides, only when the operator gave them on the rc up command
   # line (rip-cage-g3ey). msb's --cpus/--memory flags beat the --conf file, so
   # an unconditional default here would silently replace the config's cpus:/
   # memory: lines (ADR-031 D2: the config owns everything rc cannot compute).
-  [[ -n "$_rc_cpus" ]] && _UP_RUN_ARGS+=(--cpus="$_rc_cpus")
-  [[ -n "$_rc_memory" ]] && _UP_RUN_ARGS+=(--memory="$_rc_memory")
+  [[ -n "$_rc_cpus" ]] && _UP_CREATE_FLAGS+=(--cpus="$_rc_cpus")
+  [[ -n "$_rc_memory" ]] && _UP_CREATE_FLAGS+=(--memory="$_rc_memory")
 
   # Beads: configure container based on project's storage mode (metadata.json dolt_mode)
   local beads_dir="${_path}/.beads"
@@ -629,7 +633,7 @@ _up_prepare_environment() {
         log "Beads: resolved redirect → $resolved_beads"
         beads_dir="$resolved_beads"
         # Mount the real .beads/ over the worktree's redirect
-        _UP_RUN_ARGS+=(-v "${resolved_beads}:/workspace/.beads:delegated")
+        _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${resolved_beads}:/workspace/.beads")")
       else
         log "Warning: .beads/redirect points to $redirect_target but could not resolve"
       fi
@@ -669,7 +673,7 @@ _up_prepare_environment() {
     else
       log "Beads: worktree has no runtime data — auto-redirecting to main repo .beads/ ($resolved_main_beads)"
       beads_dir="$resolved_main_beads"
-      _UP_RUN_ARGS+=(-v "${resolved_main_beads}:/workspace/.beads:delegated")
+      _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${resolved_main_beads}:/workspace/.beads")")
     fi
   fi
   # Determine beads storage mode from metadata.json
@@ -684,13 +688,13 @@ _up_prepare_environment() {
     # Server/owned/external mode: connect to host's Dolt server.
     # rip-cage-rj68 (S6): msb's host-gateway hostname — see the
     # CAGE_HOST_ADDR comment above for the same swap + its known limitation.
-    _UP_RUN_ARGS+=(-e "BEADS_DOLT_SERVER_MODE=1")
-    _UP_RUN_ARGS+=(-e "BEADS_DOLT_SERVER_HOST=host.microsandbox.internal")
+    _UP_CREATE_FLAGS+=(-e "BEADS_DOLT_SERVER_MODE=1")
+    _UP_CREATE_FLAGS+=(-e "BEADS_DOLT_SERVER_HOST=host.microsandbox.internal")
     local dolt_port_file="${beads_dir}/dolt-server.port"
     local _dolt_port_env_arg
     _dolt_port_env_arg=$(_bd_dolt_port_inject_arg "$dolt_port_file")
     if [[ -n "$_dolt_port_env_arg" ]]; then
-      _UP_RUN_ARGS+=(-e "$_dolt_port_env_arg")
+      _UP_CREATE_FLAGS+=(-e "$_dolt_port_env_arg")
     fi
     log "Beads: server mode — connecting to host Dolt server"
     # ADR-007 D8: host-side pre-flight — warn if port is missing/stale/corrupt.
@@ -757,15 +761,15 @@ _up_check_no_reload_presence() {
 }
 
 # _up_add_host_tools_labels NAME -- append the host-tool label rows to
-# _UP_RUN_ARGS: rc.host-tools=<present|absent> always, rc.state-dir only when
+# _UP_CREATE_FLAGS: rc.host-tools=<present|absent> always, rc.state-dir only when
 # present. The ONE producer for the real create path and the --dry-run
 # preview, so the two cannot drift.
 _up_add_host_tools_labels() {
   local _name="$1"
   if [[ "${_UP_HOST_TOOLS_PRESENT:-absent}" == "present" ]]; then
-    _UP_RUN_ARGS+=(--label "rc.host-tools=present" --label "rc.state-dir=$(_rc_state_dir "$_name")")
+    _UP_CREATE_FLAGS+=(--label "rc.host-tools=present" --label "rc.state-dir=$(_rc_state_dir "$_name")")
   else
-    _UP_RUN_ARGS+=(--label "rc.host-tools=absent")
+    _UP_CREATE_FLAGS+=(--label "rc.host-tools=absent")
   fi
 }
 
@@ -787,21 +791,20 @@ _up_msb_argv_mount_sources() {
   done
 }
 
-# _up_drop_run_arg_source SRC -- remove the computed -v row whose (resolved)
-# host source is SRC from _UP_RUN_ARGS. Non-zero when no such row exists (the
+# _up_drop_create_mount SRC -- remove the computed -v row whose (resolved)
+# host source is SRC from _UP_CREATE_FLAGS. Non-zero when no such row exists (the
 # source came from a cover or a --mount row, which are not droppable).
-_up_drop_run_arg_source() {
-  local _src="$1" _i=0 _n=${#_UP_RUN_ARGS[@]} _a _spec _s _found=1
+_up_drop_create_mount() {
+  local _src="$1" _i=0 _n=${#_UP_CREATE_FLAGS[@]} _a _spec _found=1
   local _new=()
   while [[ "$_i" -lt "$_n" ]]; do
-    _a="${_UP_RUN_ARGS[$_i]}"
+    _a="${_UP_CREATE_FLAGS[$_i]}"
     if [[ "$_a" == "-v" && $((_i + 1)) -lt "$_n" ]]; then
-      _spec="${_UP_RUN_ARGS[$((_i + 1))]%:delegated}"
-      _s=$(_up_resolve_mount_source_path "$_spec")
-      if [[ "${_s%%:*}" == "$_src" ]]; then
+      _spec="${_UP_CREATE_FLAGS[$((_i + 1))]}"
+      if [[ "${_spec%%:*}" == "$_src" ]]; then
         _found=0
       else
-        _new+=("$_a" "${_UP_RUN_ARGS[$((_i + 1))]}")
+        _new+=("$_a" "${_UP_CREATE_FLAGS[$((_i + 1))]}")
       fi
       _i=$((_i + 2))
     else
@@ -809,13 +812,13 @@ _up_drop_run_arg_source() {
       _i=$((_i + 1))
     fi
   done
-  _UP_RUN_ARGS=(${_new[@]+"${_new[@]}"})
+  _UP_CREATE_FLAGS=(${_new[@]+"${_new[@]}"})
   return "$_found"
 }
 
 # _up_host_tools_site2 NAME -- check site 2 of three (ADR-032 D2): run against
 # the FINAL _UP_MSB_ARGV, immediately before the create argv executes (and in
-# the --dry-run preview). Reads _UP_MSB_ARGV and _UP_RUN_ARGS (the callers'
+# the --dry-run preview). Reads _UP_MSB_ARGV and _UP_CREATE_FLAGS (the callers'
 # locals). 1) every computed mount source (not a config row) is run through
 # the authority-directory predicate: a hit is dropped with the standard
 # warning and the argv rebuilt ONCE; a second hit, or a hit with nothing
@@ -850,14 +853,14 @@ _up_host_tools_site2() {
     # hit that has a computed -v row behind it and refuses any hit that has
     # none, so the rebuilt argv can only hit again if a dropped source is also
     # carried by a cover (covers are appended after the rebuild's -v rows and
-    # are not in _UP_RUN_ARGS). No cover shares a computed mount's source
+    # are not in _UP_CREATE_FLAGS). No cover shares a computed mount's source
     # today, so no test reaches it; it stays so that case refuses, not mounts.
     if [[ "$_pass" -eq 2 ]]; then
       _bad="${_hits%%$'\n'*}"
     else
       while IFS= read -r _src; do
         [[ -n "$_src" ]] || continue
-        if _up_drop_run_arg_source "$_src"; then
+        if _up_drop_create_mount "$_src"; then
           _mount_src_authority_warn "computed mount" "$_src" "${_UP_CONF_DIR:-}" || true
         else
           _bad="$_src"
@@ -872,11 +875,7 @@ _up_host_tools_site2() {
       rm -f "$_mlist"
       return 1
     fi
-    if ! _up_build_msb_create_argv "$_name"; then
-      echo "Error: failed to rebuild the msb create argv for ${_name} after dropping an overlapping mount" >&2
-      rm -f "$_mlist"
-      return 1
-    fi
+    _up_build_msb_create_argv "$_name"
   done
   if [[ "${_UP_HOST_TOOLS_PRESENT:-absent}" == "present" ]]; then
     if ! _host_tools_load "$_UP_HOST_TOOLS_FILE" "$_mlist" >/dev/null; then
@@ -1018,9 +1017,9 @@ _up_hidden_set_sha() {
 }
 
 # _up_add_hidden_repos_label -- append the rc.hidden-repos-sha label row to
-# _UP_RUN_ARGS: the ONE producer for the real create and the --dry-run preview.
+# _UP_CREATE_FLAGS: the ONE producer for the real create and the --dry-run preview.
 _up_add_hidden_repos_label() {
-  _UP_RUN_ARGS+=(--label "rc.hidden-repos-sha=$(_up_hidden_set_sha)")
+  _UP_CREATE_FLAGS+=(--label "rc.hidden-repos-sha=$(_up_hidden_set_sha)")
 }
 
 # _up_hidden_set_change_kind NAME -- print and return 0 when the cage's
@@ -2567,20 +2566,17 @@ _up_pass_on_mount_options() {
 # computed from the host filesystem, and the protected-paths covers. There is
 # NO image positional -- the config's own `image:` key selects the image.
 #
-# Reads globals: _UP_CAGE_CONF, _UP_MSB_REPLACE, _UP_RUN_ARGS,
+# Reads globals: _UP_CAGE_CONF, _UP_MSB_REPLACE, _UP_CREATE_FLAGS,
 # _UP_PROTECTED_COVERS, _UP_BEADS_DIRS, _UP_GIT_ABOVE.
-# Returns 0; non-zero if the mount/env translator fails.
+# Returns 0; a refusal inside it exits rc.
 _up_build_msb_create_argv() {
   local _name="$1"
 
   _UP_MSB_ARGV=(msb create --conf "${_UP_CAGE_CONF}" --name "$_name" --log-level trace)
   [[ "${_UP_MSB_REPLACE:-false}" == "true" ]] && _UP_MSB_ARGV+=(--replace)
 
-  local _translate_out _line
-  _translate_out=$(_up_translate_docker_args_to_msb "${_UP_RUN_ARGS[@]+"${_UP_RUN_ARGS[@]}"}") || return 1
-  if [[ -n "$_translate_out" ]]; then
-    while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_translate_out"
-  fi
+  _UP_MSB_ARGV+=(${_UP_CREATE_FLAGS[@]+"${_UP_CREATE_FLAGS[@]}"})
+  local _line
 
   # The host-tool route (ADR-032 D6): a create-time shape (ADR-031 D3
   # carve-out), appended exactly once -- the array is rebuilt from scratch on
@@ -2794,11 +2790,11 @@ _up_dry_prep_refusal_json() {
 # run:" line; JSON mode prints nothing here, and cmd_up emits its object once
 # this has returned, so a refusal (check site 2, the device ceiling) ends the
 # run the same way in both modes (rip-cage-rsh9.17.3.2). Declares the
-# _UP_RUN_ARGS / _UP_MSB_ARGV the callees fill; reads cmd_up's locals
+# _UP_CREATE_FLAGS / _UP_MSB_ARGV the callees fill; reads cmd_up's locals
 # (wt_detected and the like) by dynamic scope, as the inline block it replaces did.
 _up_dry_run_argv() {
   local name="$1" path="$2" port="$3" env_file="$4" rc_cpus="$5" rc_memory="$6" _quiet="${7:-}"
-  local _UP_RUN_ARGS=()
+  local _UP_CREATE_FLAGS=()
   local _UP_DRY_RUN_NO_SIDE_EFFECTS=1
   local _UP_MSB_ARGV=()
   _up_add_hidden_repos_label
@@ -2811,7 +2807,7 @@ _up_dry_run_argv() {
   # effect, so it writes to fd 7, the real stderr saved here.
   _UP_DRY_PREP_ERR=$(mktemp "${TMPDIR:-/tmp}/rc-dry-prep.XXXXXX")
   # The mount preparation's stdout is held too; only the lines naming a
-  # mount it dropped (_up_drop_hidden_run_args) or a host directory it would
+  # mount it dropped (_up_drop_hidden_create_flags) or a host directory it would
   # create (_up_precreate_one) are replayed below.
   local _UP_DRY_PREP_OUT _dry_drop_line
   _UP_DRY_PREP_OUT=$(mktemp "${TMPDIR:-/tmp}/rc-dry-out.XXXXXX")
@@ -2868,13 +2864,9 @@ _up_dry_run_argv() {
 
 
 # _up_start_container NAME — create the msb sandbox with the prepared
-# _UP_RUN_ARGS (rip-cage-rj68, S6 — REWRITTEN onto msb; was `docker run`).
-#
-# _UP_RUN_ARGS is produced by _up_prepare_docker_mounts and
-# _up_prepare_environment and is still docker -v/-e/--label shape. This
-# function translates it to msb flags (_up_translate_docker_args_to_msb),
-# and runs the `msb create` argv that
-# _up_build_msb_create_argv assembles. Egress and credential bindings are the
+# _UP_CREATE_FLAGS: `msb create` flags appended by _up_create_cage,
+# _up_prepare_docker_mounts and _up_prepare_environment. It runs the argv
+# _up_build_msb_create_argv assembles from them. Egress and credential bindings are the
 # --conf file's own network.allow and secrets: block, not flags.
 #
 # `--log-level trace` is always passed (added by _up_build_msb_create_argv):
@@ -2882,7 +2874,7 @@ _up_dry_run_argv() {
 # available for the fix-hint `rc doctor` mines (via
 # _msb_denied_domains_from_trace_log).
 #
-# Globals read: _UP_RUN_ARGS, OUTPUT_FORMAT
+# Globals read: _UP_CREATE_FLAGS, OUTPUT_FORMAT
 # Parameters: $1 name — container name
 # Returns non-zero on failure (human mode); JSON mode calls json_error,
 # which exits internally and never returns.
@@ -2891,14 +2883,8 @@ _up_start_container() {
 
   _up_prepare_secret_env
 
-  # The builder runs the mount/env translator once and fails if it does.
   local _UP_MSB_ARGV=()
-  if ! _up_build_msb_create_argv "$_name"; then
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      json_error "Failed to translate mount/env args to msb for $_name" "MSB_ARGS_TRANSLATE_FAILED"
-    fi
-    return 1
-  fi
+  _up_build_msb_create_argv "$_name"
 
   # Check site 2: the FINAL argv, immediately before it executes.
   if ! _up_host_tools_site2 "$_name"; then
@@ -3390,10 +3376,9 @@ _up_resolve_resume_image_drift_running() {
 #     that pairing, so the spec is passed through unchanged and msb's own
 #     error stands.
 #
-# This runs in the TRANSLATOR, after every validation pass (mount denylist,
-# the protected-paths check) has already read the ORIGINAL path —
-# so it cannot widen what rc admits. It changes how an already-admitted
-# inode is NAMED to msb, not which inode is mounted.
+# Whoever appends a computed -v row calls this on the spec it has already
+# validated, so it cannot widen what rc admits. It changes how an
+# already-admitted inode is NAMED to msb, not which inode is mounted.
 #
 # `cd && pwd -P` is the bash-3.2-portable resolver (BSD realpath has no -m,
 # and ADR-008 D5 is FIRM on bash 3.2).
@@ -3436,103 +3421,6 @@ _up_resolve_mount_source_path() {
   fi
 
   printf '%s' "${_real}:${_rest}"
-}
-
-# _up_translate_docker_args_to_msb ARGS...
-#
-# rip-cage-rj68 (S6): mechanical translator from the docker-run-argv shape
-# _up_prepare_docker_mounts/_up_prepare_environment build (UNCHANGED by this
-# bead — the worktree, DCG, credential-mount, manifest-mount
-# business logic all stays exactly as it was) into msb-run/msb-create argv.
-# Most flags are byte-identical between the two runtimes (docker's
-# `-v SRC:DST[:OPTIONS]` and msb's `-v SOURCE:DEST[:OPTIONS]` share the same
-# grammar) — this function only transforms the small set of genuine
-# differences. Echoes one output token per line (callers collect it into an array with
-# `while IFS= read -r line; do FLAGS+=("$line"); done < <(_up_translate_docker_args_to_msb
-# "${_UP_RUN_ARGS[@]}")`), bash-3.2-safe per ADR-008 D5.
-#
-# Handles (see module-level docs in tests/test-up-msb-args-translate.sh for
-# the full behavior matrix): -v (strips :delegated, msb doesn't recognize
-# the macOS Docker-Desktop cache-hint option; :ro passthrough), -e/--label/
-# --workdir/-p (byte-identical flag names, straight passthrough), --mount
-# type=bind,src=X,dst=Y[,ro] (docker long-form -> msb --mount-file X:Y[:ro]
-# — the sole caller of this docker long-form is the DCG-config mount),
-# --cpus=/--memory= (byte-identical flag names, passthrough), --memory-swap=
-# (dropped — no msb `create`-time equivalent), --env-file FILE (expanded into individual -e
-# KEY=VALUE tokens, one per non-comment non-blank line, matching docker's
-# own env-file line format).
-#
-# NOT handled here: --name/the trailing IMAGE+override-command positional
-# tokens some callers append to a docker-run argv — this function expects
-# ONLY the flag/value body (name and image are passed to msb create as
-# their own separate arguments by the caller; msb create has no
-# command-override positional at all, so there is nothing to translate
-# there — see cli/lib/msb_runtime.sh's _msb_create_raw).
-#
-# ADR-001 fail-loud: an unrecognized flag aborts loud rather than being
-# silently dropped or silently passed through unmodified (either of which
-# could hide a real msb/docker behavior gap).
-_up_translate_docker_args_to_msb() {
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      -v)
-        local _spec="$2"
-        # Strip a trailing ":delegated" (macOS Docker Desktop cache hint;
-        # msb has no such option and does not recognize the token).
-        _spec="${_spec%:delegated}"
-        _spec=$(_up_resolve_mount_source_path "$_spec")
-        # printf, not echo: several flags translated here (-v, -e, -p) are
-        # literally "-e"/"-p" — bash's echo builtin interprets a bare "-e"
-        # (or "-n"/"-E") as ITS OWN option when it is the sole/first
-        # argument, silently swallowing the token instead of printing it.
-        # printf '%s\n' never interprets its argument as a flag.
-        printf '%s\n' "-v" "$_spec"
-        shift 2
-        ;;
-      -e|--label|--workdir|-p)
-        printf '%s\n' "$1" "$2"
-        shift 2
-        ;;
-      --mount)
-        local _mspec="$2" _msrc="" _mdst="" _mro=""
-        local _mfield
-        IFS=',' read -ra _mfields <<<"$_mspec"
-        for _mfield in "${_mfields[@]}"; do
-          case "$_mfield" in
-            src=*) _msrc="${_mfield#src=}" ;;
-            dst=*) _mdst="${_mfield#dst=}" ;;
-            ro) _mro=":ro" ;;
-          esac
-        done
-        # Same host-source resolution as -v (rip-cage-6v34.7).
-        printf '%s\n' "--mount-file" "$(_up_resolve_mount_source_path "${_msrc}:${_mdst}${_mro}")"
-        shift 2
-        ;;
-      --cpus=*|--memory=*)
-        printf '%s\n' "$1"
-        shift
-        ;;
-      --memory-swap=*)
-        # No msb create-time equivalent (no host-swap-limit concept in the
-        # VM model). Dropped, not translated.
-        shift
-        ;;
-      --env-file)
-        local _ef="$2"
-        local _efline
-        while IFS= read -r _efline || [[ -n "$_efline" ]]; do
-          [[ -z "$_efline" ]] && continue
-          [[ "$_efline" == \#* ]] && continue
-          printf '%s\n' "-e" "$_efline"
-        done < "$_ef"
-        shift 2
-        ;;
-      *)
-        echo "Error: _up_translate_docker_args_to_msb: unrecognized docker arg '$1' -- no known msb translation. Refusing to silently drop or pass it through unmodified." >&2
-        return 1
-        ;;
-    esac
-  done
 }
 
 
@@ -3939,7 +3827,7 @@ _up_preflight_config() {
     [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Nested-repo check refused the cage config ${_UP_CAGE_CONF}: $(_up_refusal_reason _git_classify_repos "$_UP_CAGE_CONF" "$_up_mount_rows")" "NESTED_REPO_REFUSED"
     exit 1
   fi
-  # Held for the mounts rc generates itself (_up_drop_hidden_run_args).
+  # Held for the mounts rc generates itself (_up_drop_hidden_create_flags).
   _UP_REPO_CLASS="$_up_repo_class"
 
   # rip-cage-1spv: the two warnings of the projection check run here, after the
@@ -5226,17 +5114,10 @@ _up_provision_image() {
 # cmd_up's locals by dynamic scope.
 _up_create_cage() {
   log "Creating container $name for $path..."
-  local _UP_RUN_ARGS=()
-  # rip-cage-rj68 (S6): NO "-d --name $name" prefix here (docker-specific —
-  # msb create takes --name as its own argument, passed directly by
-  # _up_start_container below, and has no -d/detach flag to begin with,
-  # `msb create` is inherently background). Everything appended below stays
-  # in docker -v/-e/--label/--workdir/--mount/--cpus shape exactly as
-  # before — _up_translate_docker_args_to_msb converts it at the
-  # _up_start_container call site, not here, so this whole mount/env-
-  # building body (_up_prepare_docker_mounts, _up_prepare_environment,
-  # DCG, manifest mounts) is untouched by the msb cutover.
-  _UP_RUN_ARGS+=(--label "rc.source.path=$path")
+  local _UP_CREATE_FLAGS=()
+  # Every token appended from here on is an `msb create` flag, passed to msb as
+  # it stands (rip-cage-x2p1.3). _up_build_msb_create_argv adds --conf and --name.
+  _UP_CREATE_FLAGS+=(--label "rc.source.path=$path")
 
   # Credential-mount label, a constant: the switches (auth.credential_mounts,
   # auth.per_tool) retired with the schema (ADR-031 D2), and no agent
@@ -5244,18 +5125,18 @@ _up_create_cage() {
   # `secrets:` binding in its own config (ADR-029 D3/D5). The per-agent
   # credential labels are deleted (rip-cage-n7kw.16.1 (d)); nothing in
   # rc reads them, and a cage created before keeps them harmlessly.
-  _UP_RUN_ARGS+=(--label "rc.auth.credential-mounts=real")
+  _UP_CREATE_FLAGS+=(--label "rc.auth.credential-mounts=real")
 
   # The rc.config-mode and rc.config-loaded labels are gone with the file they
   # described (ADR-031 D2). rc.cage-conf replaces them: which config file this
   # cage was launched from, so `rc doctor` and a resume can say where to look.
-  _UP_RUN_ARGS+=(--label "rc.cage-conf=${_UP_CAGE_CONF}")
+  _UP_CREATE_FLAGS+=(--label "rc.cage-conf=${_UP_CAGE_CONF}")
   # ...and its CONTENT hash. This is what makes "has the config changed since
   # this cage was created?" answerable without a merge engine: one file, one
   # sha. It is the termination condition for converge-on-resume (below) and
   # the reason a stopped cage with an unchanged config is RESUMED rather than
   # recreated.
-  _UP_RUN_ARGS+=(--label "rc.cage-conf-sha=$(_up_cage_conf_sha "${_UP_CAGE_CONF}")")
+  _UP_CREATE_FLAGS+=(--label "rc.cage-conf-sha=$(_up_cage_conf_sha "${_UP_CAGE_CONF}")")
   # The hidden-repo set's hash (ADR-002 D11): a stopped cage whose label differs
   # from the current scan is recreated (_up_converge_needed).
   _up_add_hidden_repos_label
@@ -5292,8 +5173,8 @@ _up_create_cage() {
       log "note: this cage keeps multiplexer '${_rc_multiplexer}' from its creation, but its image declares only '${_img_sole_mux}'; to switch: RC_MULTIPLEXER=${_img_sole_mux} rc up --replace ${path}"
     fi
   fi
-  _UP_RUN_ARGS+=(-e "RC_MULTIPLEXER=${_rc_multiplexer}")
-  _UP_RUN_ARGS+=(--label "rc.session.multiplexer=${_rc_multiplexer}")
+  _UP_CREATE_FLAGS+=(-e "RC_MULTIPLEXER=${_rc_multiplexer}")
+  _UP_CREATE_FLAGS+=(--label "rc.session.multiplexer=${_rc_multiplexer}")
   log "session.multiplexer: ${_rc_multiplexer}"
   # rip-cage-1f59.2: _rc_multiplexer intentionally NOT unset here — used by the new-container
   # attach block below. It is unset after that block.
@@ -5320,7 +5201,7 @@ _up_create_cage() {
   # rc doctor can surface the ADR-024 D1 workspace-base-URL-override posture
   # without a per-cage docker exec. (rc.egress.mode retired with the deleted
   # in-cage router — mode was the router's observe/block posture.)
-  _UP_RUN_ARGS+=(--label "rc.egress.config-override=${rc_allow_config_override:-false}")
+  _UP_CREATE_FLAGS+=(--label "rc.egress.config-override=${rc_allow_config_override:-false}")
 
   # DCG POLICY RIDES THE RECIPE'S OWN MOUNT NOW (ADR-025 D1 transport note, as
   # ADR-031 D2 puts it: DCG policy is the recipe's business and was never rc's).

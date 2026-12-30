@@ -285,7 +285,7 @@ site2_both "C4: RC_PYTHON3 under a computed mount source" "RC_PYTHON3=$T/rd/.bea
 
 # C5 and C5b RETIRED by rip-cage-1spv: they dropped rc's computed ~/.claude/commands mount and a
 # skill-symlink parent that overlapped the state root. rc computes neither now; the same
-# drop-with-warning mechanism (_up_drop_run_arg_source) still guards the worktree mount (G2), and
+# drop-with-warning mechanism (_up_drop_create_mount) still guards the worktree mount (G2), and
 # the row rc SUGGESTS for a skill link is never an authority directory (test-up-host-tools-site1.sh F).
 
 # converge + a site-2-only refusal: the old cage is gone and the text says so
