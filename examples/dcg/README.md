@@ -182,7 +182,7 @@ The snippet installs `/etc/rip-cage/init.d/80-dcg-guard`, root-owned 0555. At ev
 checks the `dcg` binary, the `dcg-guard` wrapper, the pinned `config.toml` (must parse), that
 `/etc/claude-code/managed-settings.json` exists, is root-owned and runs `dcg-guard` on Bash as a
 hook that can block (no `async`, `asyncRewake` or `if`, and no `shell` but `bash`), that no
-`managed-settings.d/*.json` beside it sets `disableAllHooks` or is broken JSON (an empty file is
+`managed-settings.d/*.json` beside it sets `disableAllHooks` or is not one JSON object (an empty file is
 fine: Claude Code reads it as `{}`), and, for pi with `dcg-gate.ts` present, that the gate file and
 `/etc/rip-cage/pi` are root-owned, `pi` is the root-owned launch wrapper, and `tools[pi].launch` carries
 `-e /etc/rip-cage/pi/dcg-gate.ts`. Any failed check, unexpected error, or TERM/INT/HUP/PIPE signal exits 100
