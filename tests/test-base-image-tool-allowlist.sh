@@ -259,6 +259,16 @@ _plant "S44 a message piped into a shell is read" cowsay "$DF" \
   '{ print } END { print "RUN echo \"a \\\"b\\\"; npx -y cowsay\" | sh" }'
 _plant "S45 the same through sudo and a path" cowsay "$DF" \
   '{ print } END { print "RUN echo \"npx -y cowsay\" | sudo -u agent /bin/bash" }'
+_plant "S46 a redirect before the pipe into a shell" cowsay "$DF" \
+  '{ print } END { print "RUN echo \"npx -y cowsay\" 2>&1 | sh" }'
+_plant "S47 a message piped with |& is read" cowsay "$DF" \
+  '{ print } END { print "RUN echo \"npx -y cowsay\" |& sh" }'
+_plant "S48 a second echo argument before the pipe" cowsay "$DF" \
+  '{ print } END { print "RUN echo \"npx -y cowsay\" \"done\" | sh" }'
+_plant "S49 a message piped into su is read" cowsay "$DF" \
+  '{ print } END { print "RUN echo \"npx -y cowsay\" | su" }'
+_plant "S50 a message piped through tee into a shell" cowsay "$DF" \
+  '{ print } END { print "RUN echo \"npx -y cowsay\" | tee log | sh" }'
 
 # shellcheck disable=SC2016  # planted text, not for this shell to expand
 {
@@ -291,10 +301,16 @@ _unread "U26 a runner with nothing after it in a JSON list stops it" "which pack
 _unread "U27 a ; in a quote that opens inside a runner's package stops it" "which packages" 'RUN npx git";x" cowsay'
 _unread "U28 the same in an installer's package stops it" "which packages" "RUN pip install git';x' evil-py"
 _unread "U29 the same inside sh -c stops it" "which packages" "RUN sh -c \"pip install git';x' evil-py\""
+_unread "U30 a ; in a second echo argument before a pipe stops it" "which packages" 'RUN echo "npx -y cowsay" "a;b" | sh'
 _quiet "Q1 an install on the last line of a string over several lines" $'COPY planted/multi.sh /x'
 _quiet "Q2 a quoted package after a string that ends in an escaped quote" 'RUN printf "export A=\"b\"" >> /etc/profile && apt-get install -y "git=1:2.*"'
 _quiet "Q3 an echo of an install, inside single quotes" "RUN su agent -c 'echo \"next: npm install -g foo\"'"
 _quiet "Q4 an echo of an install, in a \$(...) in double quotes" 'RUN x="$(echo "next: npm install -g foo")"'
+_quiet "Q5 an echo with a redirect and no pipe, before another command" 'RUN echo "next: npm install -g foo" >&2 && true | cat'
+# Q6-Q8 pin the substitution shapes the reader's docstring names as not seen.
+_quiet "Q6 not seen: an echo in a \$(...) in command position" 'RUN $(echo "npx -y cowsay")'
+_quiet "Q7 not seen: the same in backticks" 'RUN `echo "npx -y cowsay"`'
+_quiet "Q8 not seen: the same handed to eval" 'RUN eval "$(echo "npx -y cowsay")"'
 }
 
 echo "--- Results: ${FAILURES} failure(s) ---"
