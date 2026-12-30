@@ -40,6 +40,11 @@ Filed after this review, from follow-up work:
 |---|---|
 | `rip-cage-rsh9.15` | `rc up` reads the attach hook from the live guest's `boot.json`. **Disposition 2026-12-27:** closed, not a gap. The hook runs inside the guest, and planting it needs guest root. |
 | `rip-cage-rsh9.16` | Two regressions in the folder-handoff step would pass its tests: following a file symlink, and changing the owner by name. **Disposition 2026-12-27:** fixed (`e705997`). Each now turns a test red. |
+| `rip-cage-rsh9.14` | The read-only `.git/config` cover stops upstream tracking and `git remote add` in the cage. **Disposition 2026-11-12:** met for repos cloned onto an agent-owned volume (`rip-cage-rsh9.17`). A mounted repo keeps the cover. |
+| `rip-cage-rsh9.17` | Clone repos onto an agent-owned volume, and hide git repos nested in a mounted folder. **Disposition 2026-11-12:** built (`e54ff604`, `3328cc6f`, `2fbe2755`), with the `examples/workbench` recipe (`88d5c9f3`). |
+| `rip-cage-rsh9.21` | Six tidy-ups to the dcg boot check and the release ceremony. **Disposition 2026-12-30:** fixed (`56898d78`). |
+| `rip-cage-rsh9.22` | `rc up` launched a worktree of the folder `rc` runs from, and its `dns` warning did not say what the rule permits. **Disposition 2026-12-29:** fixed (`5a28674a`). An `rc` that itself runs from a linked worktree is not covered. |
+| `rip-cage-rsh9.23` | The hook tests failed falsely when the suite ran in the background. **Disposition 2026-12-29:** fixed (`bd715cb5`). |
 
 Each bead carries file:line evidence, the gap, a fix direction and its own `## Verification target`.
 
