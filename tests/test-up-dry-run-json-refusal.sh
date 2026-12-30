@@ -12,8 +12,8 @@ set -uo pipefail
 #   J2  json dry run, legitimate redirect     -> exit 0, exactly one plan object
 #       with dry_run true and no error key.
 #   J3  human dry run, refused redirect       -> exit 1, the Error line, no JSON.
-#   J4  json dry run, bad --env-file (unreadable, missing, not a regular file)
-#       -> exit 1, stdout is exactly one JSON error object. These refuse in the
+#   J4  json dry run, bad --env-file (unreadable, missing, not a regular file,
+#       on a protected path) -> exit 1, stdout is exactly one JSON error object. These refuse in the
 #       preflight, before the held-back preparation (rip-cage-x2p1.24).
 #
 # Every run is behind fake docker + msb PATH shims under a temp HOME.
@@ -128,6 +128,14 @@ else
 fi
 _env_case J4-missing "${T}/no-such.env" "env file not found"
 _env_case J4-directory "${T}/bin" "env file is not a regular file"
+mkdir -p "${T}/.aws"
+printf 'A=1\n' > "${T}/.aws/x.env"
+_env_case J4-denylisted "${T}/.aws/x.env" "env file matched secret-path denylist pattern '.aws'"
+if grep -q "^Error: refusing to mount .*/\.aws/x\.env " <<<"$ERR"; then
+  pass "J4-denylisted stderr keeps the Error line"
+else
+  fail "J4-denylisted stderr lost the Error line: ${ERR}"
+fi
 
 echo
 if [[ $FAILURES -gt 0 ]]; then

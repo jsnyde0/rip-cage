@@ -4374,6 +4374,8 @@ _up_preflight_workspace() {
     local _denied_pattern
     if _denied_pattern=$(_protected_paths_path_match "$resolved_env"); then
       _emit_denylist_denial "$resolved_env" "${_denied_pattern}"
+      # After the message: json_error exits, and ADR-023 D6 keeps it on stderr.
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "env file matched secret-path denylist pattern '${_denied_pattern}': $resolved_env" "MOUNT_PREPARATION_REFUSED"
       exit 1
     fi
     env_file="$resolved_env"
