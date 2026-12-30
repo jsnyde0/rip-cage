@@ -4351,22 +4351,17 @@ _up_preflight_workspace() {
 
   # Validate env-file early (before dry-run exit) to catch symlink bypasses
   if [[ -n "$env_file" ]]; then
-    local resolved_env
-    if [[ ! -e "$env_file" ]]; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "env file not found: $env_file" "MOUNT_PREPARATION_REFUSED"
-      echo "Error: env file not found: $env_file" >&2; exit 1
+    local resolved_env="" _env_refusal=""
+    if [[ ! -e "$env_file" ]] || ! resolved_env=$(realpath "$env_file" 2>/dev/null); then
+      _env_refusal="env file not found"
+    elif [[ ! -f "$resolved_env" ]]; then
+      _env_refusal="env file is not a regular file"
+    elif [[ ! -r "$resolved_env" ]]; then
+      _env_refusal="cannot read env file"
     fi
-    resolved_env=$(realpath "$env_file" 2>/dev/null) || {
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "env file not found: $env_file" "MOUNT_PREPARATION_REFUSED"
-      echo "Error: env file not found: $env_file" >&2; exit 1
-    }
-    if [[ ! -f "$resolved_env" ]]; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "env file is not a regular file: $env_file" "MOUNT_PREPARATION_REFUSED"
-      echo "Error: env file is not a regular file: $env_file" >&2; exit 1
-    fi
-    if [[ ! -r "$resolved_env" ]]; then
-      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "cannot read env file: $env_file" "MOUNT_PREPARATION_REFUSED"
-      echo "Error: cannot read env file: $env_file" >&2; exit 1
+    if [[ -n "$_env_refusal" ]]; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "${_env_refusal}: $env_file" "MOUNT_PREPARATION_REFUSED"
+      echo "Error: ${_env_refusal}: $env_file" >&2; exit 1
     fi
     validate_path "$(dirname "$resolved_env")"
     # ADR-023 D6: denylist check — env-file surface (FIRM insertion-point discipline:
