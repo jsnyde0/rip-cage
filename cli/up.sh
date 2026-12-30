@@ -4353,15 +4353,19 @@ _up_preflight_workspace() {
   if [[ -n "$env_file" ]]; then
     local resolved_env
     if [[ ! -e "$env_file" ]]; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "env file not found: $env_file" "MOUNT_PREPARATION_REFUSED"
       echo "Error: env file not found: $env_file" >&2; exit 1
     fi
     resolved_env=$(realpath "$env_file" 2>/dev/null) || {
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "env file not found: $env_file" "MOUNT_PREPARATION_REFUSED"
       echo "Error: env file not found: $env_file" >&2; exit 1
     }
     if [[ ! -f "$resolved_env" ]]; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "env file is not a regular file: $env_file" "MOUNT_PREPARATION_REFUSED"
       echo "Error: env file is not a regular file: $env_file" >&2; exit 1
     fi
     if [[ ! -r "$resolved_env" ]]; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "cannot read env file: $env_file" "MOUNT_PREPARATION_REFUSED"
       echo "Error: cannot read env file: $env_file" >&2; exit 1
     fi
     validate_path "$(dirname "$resolved_env")"
