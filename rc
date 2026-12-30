@@ -235,7 +235,7 @@ case "${1:-}" in
   test)      shift; cmd_test "$@" ;;
   doctor)    shift; cmd_doctor "$@" ;;
   auth)      shift; cmd_auth "$@" ;;
-  __bd-preflight-test) shift; _bd_host_preflight "${1:-}" "${2:-}" --test-mode ;;
+  __bd-preflight-test) shift; _bd_host_preflight "${1:-}" "${2:-}" ;;
   __bd-port-inject-test) shift; _bd_dolt_port_inject_arg "${1:-}" ;;
   *)       usage ;;
 esac

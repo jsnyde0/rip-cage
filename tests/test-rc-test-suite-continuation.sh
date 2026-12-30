@@ -37,11 +37,6 @@
 #   T6 a suite that exits 0 printing only its header (zero checks) -> a FAIL
 #      line naming it and exit 1, in both arms; one printing only a SKIP line
 #      stays green (rip-cage-1as6.13).
-#   T7 the host beads preflight crashes with no output (function overridden
-#      in a sourced rc) -> a FAIL beads-host-dolt line and exit 1, in both
-#      arms (rip-cage-1as6.13).
-#   T7c-e a failing preflight on a cage whose image has no bd is a skip, and
-#      stays a FAIL when the image has bd (rip-cage-0xm8.2).
 #
 # rip-cage-ely4.12 added the floor probe as the suite that runs FIRST; it is
 # stubbed here like the others so this guard covers the shape, not a count.
@@ -80,10 +75,6 @@ if [[ "${RTC_EXEC_DEAD:-0}" == 1 && "${1:-}" == exec ]]; then
 fi
 case " $* " in
   *" /usr/bin/true "*)
-    exit 0
-    ;;
-  *"command -v bd"*)
-    echo "${RTC_BD_ANSWER:-has-bd}"
     exit 0
     ;;
   *" --version"*)
@@ -220,22 +211,6 @@ _run_rc_test_json() {
     "$RC" --output json test "$CAGE_NAME"
 }
 
-# _run_rc_test_preflight_crash ARM -- rc sourced (functions only), then
-# _bd_host_preflight replaced by one that crashes with no output, then
-# cmd_test run under rc's own strict mode. ARM is human or json.
-_run_rc_test_preflight_crash() {
-  (
-    export PATH="${STUB_DIR}:$PATH" XDG_CONFIG_HOME="$XDG_HOME" HOME="$RTC_TMP"
-    set -euo pipefail
-    # shellcheck disable=SC1090
-    source "$RC"
-    # shellcheck disable=SC2034  # read by the sourced cmd_test
-    OUTPUT_FORMAT="$1"
-    _bd_host_preflight() { [[ -z "${RTC_PREFLIGHT_LINE:-}" ]] || echo "$RTC_PREFLIGHT_LINE"; return 3; }
-    cmd_test "$CAGE_NAME"
-  )
-}
-
 # ---------------------------------------------------------------------------
 # T4: the final suite (test-host-tool.sh) forced red.
 # ---------------------------------------------------------------------------
@@ -302,52 +277,6 @@ if [[ "$T6C_EXIT" -eq 0 ]] && ! grep -q 'test-skills: suite exited 0' <<<"$T6C_O
 else
   fail "T6c a suite that reports only a SKIP line is not failed" "exit $T6C_EXIT; output: $T6C_OUT"
 fi
-
-# ---------------------------------------------------------------------------
-# T7: the host beads preflight crashes with no output.
-# ---------------------------------------------------------------------------
-echo ""
-echo "-- T7: crashed host beads preflight --"
-_reset_suites
-T7A_EXIT=0
-T7A_OUT=$(_run_rc_test_preflight_crash human 2>&1) || T7A_EXIT=$?
-if [[ "$T7A_EXIT" -ne 0 ]] && grep -Eq '^FAIL .*beads-host-dolt .*no result line' <<<"$T7A_OUT"; then
-  pass "T7a human arm: crashed preflight -> FAIL beads-host-dolt line, exit non-zero"
-else
-  fail "T7a human arm: crashed preflight -> FAIL beads-host-dolt line, exit non-zero" "exit $T7A_EXIT; output: $T7A_OUT"
-fi
-T7B_EXIT=0
-T7B_OUT=$(_run_rc_test_preflight_crash json 2>/dev/null) || T7B_EXIT=$?
-if [[ "$T7B_EXIT" -ne 0 ]] && [[ "$(jq -r '.overall' <<<"$T7B_OUT" 2>/dev/null)" == "fail" ]] \
-   && jq -e '.checks[] | select(.status == "fail" and .name == "beads-host-dolt")' <<<"$T7B_OUT" >/dev/null 2>&1; then
-  pass "T7b json arm: crashed preflight -> fail beads-host-dolt check, overall fail"
-else
-  fail "T7b json arm: crashed preflight -> fail beads-host-dolt check, overall fail" "exit $T7B_EXIT; output: $T7B_OUT"
-fi
-export RTC_PREFLIGHT_LINE="FAIL  [0] beads-host-dolt — host Dolt server is not running"
-T7C_EXIT=0
-T7C_OUT=$(RTC_BD_ANSWER=no-bd _run_rc_test_preflight_crash human 2>&1) || T7C_EXIT=$?
-if [[ "$T7C_EXIT" -eq 0 ]] && grep -Eq '^PASS .*beads-host-dolt .*no bd' <<<"$T7C_OUT"; then
-  pass "T7c no bd in the image: a failing host preflight is a skip, exit 0"
-else
-  fail "T7c no bd in the image: a failing host preflight is a skip, exit 0" "exit $T7C_EXIT; output: $T7C_OUT"
-fi
-T7D_EXIT=0
-T7D_OUT=$(RTC_BD_ANSWER=has-bd _run_rc_test_preflight_crash human 2>&1) || T7D_EXIT=$?
-if [[ "$T7D_EXIT" -ne 0 ]] && grep -Eq '^FAIL .*beads-host-dolt .*not running' <<<"$T7D_OUT"; then
-  pass "T7d bd in the image: the failing host preflight still fails rc test"
-else
-  fail "T7d bd in the image: the failing host preflight still fails rc test" "exit $T7D_EXIT; output: $T7D_OUT"
-fi
-T7E_EXIT=0
-T7E_OUT=$(RTC_BD_ANSWER=no-bd _run_rc_test_preflight_crash json 2>/dev/null) || T7E_EXIT=$?
-if [[ "$T7E_EXIT" -eq 0 ]] && [[ "$(jq -r '.overall' <<<"$T7E_OUT" 2>/dev/null)" == "pass" ]] \
-   && jq -e '.checks[] | select(.status == "pass" and .name == "beads-host-dolt")' <<<"$T7E_OUT" >/dev/null 2>&1; then
-  pass "T7e json arm: no bd in the image is a skip, overall pass"
-else
-  fail "T7e json arm: no bd in the image is a skip, overall pass" "exit $T7E_EXIT; output: $T7E_OUT"
-fi
-unset RTC_PREFLIGHT_LINE
 
 # ---------------------------------------------------------------------------
 # T8 (rip-cage-xnoq): a cage that cannot be exec'd into is not an image without

@@ -171,9 +171,8 @@ _up_json_output() {
 # _up_detect_worktree — detect and validate a git worktree at the given path.
 #
 # Sets globals: wt_detected, wt_name, wt_main_git, wt_main_beads, wt_error
-# wt_main_beads is the main repo's .beads/ path -- the one resolver cmd_up and
-# cmd_test share. The main repo root is the parent of the main git dir, which
-# also holds for a bare repo (<root>/foo.git -> <root>/.beads).
+# wt_main_beads is the main repo's .beads/ path. The main repo root is the parent
+# of the main git dir, which also holds for a bare repo (<root>/foo.git -> <root>/.beads).
 # Parameter: $1 path — the validated workspace path
 _up_detect_worktree() {
   local _path="$1"
@@ -553,6 +552,176 @@ _up_drop_hidden_create_flags() {
 }
 
 
+# _agent_config_paths_load -- print the agent-config-paths list
+# (_agent_config_paths_resolve, cli/lib/protected_paths.sh), one TAB-separated entry
+# per line: `redirect FILE KEY`, `lock PATH` (as written) or `dotdir PATH` (PATH with
+# `~/` expanded against $HOME, trailing `/` dropped). Grammar: the shipped file's
+# header. No list, an unreadable file, a malformed line or a list with no entries is
+# an error on stderr, return 1.
+_agent_config_paths_load() {
+  local _f _line _n=0 _verb _a _b _c _bad="" _tbl="" _p
+  _f=$(_agent_config_paths_resolve) || return 1
+  if [[ ! -r "$_f" || -d "$_f" ]]; then
+    echo "Error: the agent-config-paths list ${_f} is not a readable file. Refusing to launch: fix its permissions, or point \$RC_AGENT_CONFIG_PATHS at a readable copy." >&2
+    return 1
+  fi
+  while IFS= read -r _line || [[ -n "$_line" ]]; do
+    _n=$((_n + 1))
+    _line="${_line%%#*}"
+    _verb="" _a="" _b="" _c=""
+    read -r _verb _a _b _c <<<"$_line"
+    [[ -n "$_verb" ]] || continue
+    case "$_verb" in
+      redirect)
+        if [[ -z "$_b" || -n "$_c" ]]; then _bad+="  line ${_n}: 'redirect' takes FILE KEY"$'\n'; continue; fi
+        case "/${_a}/" in
+          //*|*/../*|*/./*) _bad+="  line ${_n}: FILE '${_a}' must be relative to the project, with no '.' or '..' component"$'\n'; continue ;;
+        esac
+        [[ "$_b" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+          || { _bad+="  line ${_n}: KEY '${_b}' is not an env var name"$'\n'; continue; }
+        _tbl+="redirect"$'\t'"${_a}"$'\t'"${_b}"$'\n' ;;
+      dotdir)
+        if [[ -z "$_a" || -n "$_b" ]]; then _bad+="  line ${_n}: 'dotdir' takes one PATH"$'\n'; continue; fi
+        _p="$_a"
+        case "$_p" in
+          \~/?*) _p="${HOME}/${_p#\~/}" ;;
+          /?*) ;;
+          *) _bad+="  line ${_n}: PATH '${_p}' is neither ~/... nor absolute"$'\n'; continue ;;
+        esac
+        _tbl+="dotdir"$'\t'"${_p%/}"$'\t'"${_a%/}"$'\n' ;;
+      lock)
+        case "/${_a%/}/" in
+          //*|*//*|*/../*|*/./*|*:*) _bad+="  line ${_n}: 'lock' takes one PATH relative to the project, with no '.', '..' or empty component and no ':'"$'\n'; continue ;;
+        esac
+        if [[ -n "$_b" ]]; then _bad+="  line ${_n}: 'lock' takes one PATH"$'\n'; continue; fi
+        _tbl+="lock"$'\t'"${_a}"$'\n' ;;
+      *) _bad+="  line ${_n}: '${_verb}' is not redirect, dotdir or lock"$'\n' ;;
+    esac
+  done <"$_f"
+  if [[ -n "$_bad" ]]; then
+    { echo "Error: the agent-config-paths list ${_f} has malformed line(s). Refusing to launch before any msb call: a line rc cannot read would drop a safety check in silence. The grammar is in the shipped copy's header (share/rip-cage/agent-config-paths):"; printf '%s' "$_bad"; } >&2
+    return 1
+  fi
+  if [[ -z "$_tbl" ]]; then
+    echo "Error: the agent-config-paths list ${_f} has no entries. Refusing to launch: an empty list switches off the workspace-trust and beads-redirect checks in silence. Restore the entries (the shipped copy has them), or delete the lines you mean to drop one by one." >&2
+    return 1
+  fi
+  printf '%s' "$_tbl"
+}
+
+# _beads_redirect_dotdir_hit TARGET -- echo the display form of the first
+# `dotdir` (agent-config-paths list) that TARGET is, lies inside, or is an
+# ancestor of, compared by realpath (rip-cage-p4ss.12: a dotfiles repo can
+# make one a symlink), lowercased on macOS (case-insensitive APFS). Echo
+# nothing on no hit. Return 1 when the list cannot be loaded.
+_beads_redirect_dotdir_hit() {
+  local _t="$1" _tbl _k _abs _disp _real
+  _tbl=$(_agent_config_paths_load) || return 1
+  [[ "$(uname -s)" == "Darwin" ]] && _t=$(printf '%s' "$_t" | tr '[:upper:]' '[:lower:]')
+  while IFS=$'\t' read -r _k _abs _disp; do
+    [[ "$_k" == dotdir ]] || continue
+    _real=$(realpath "$_abs" 2>/dev/null) || _real="$_abs"
+    [[ "$(uname -s)" == "Darwin" ]] && _real=$(printf '%s' "$_real" | tr '[:upper:]' '[:lower:]')
+    if [[ "$_t" == "$_real" || "$_t" == "$_real"/* || "$_real" == "$_t"/* ]]; then
+      printf '%s\n' "$_disp"
+      return 0
+    fi
+  done <<<"$_tbl"
+  return 0
+}
+
+# _beads_redirect_locked_hit TARGET -- echo the first `lock DIR/` line
+# (agent-config-paths list) whose folder TARGET is or lies inside, in any
+# project: rc locks DIR at the root of every read-write mount, and TARGET may be
+# in a tree this cage does not mount. TARGET is a realpath; compared lowercased
+# on macOS. Echo nothing on no hit. Return 1 when the list cannot be loaded.
+_beads_redirect_locked_hit() {
+  local _t="$1/" _tbl _k _dir _rest _cmp
+  _tbl=$(_agent_config_paths_load) || return 1
+  [[ "$(uname -s)" == "Darwin" ]] && _t=$(printf '%s' "$_t" | tr '[:upper:]' '[:lower:]')
+  while IFS=$'\t' read -r _k _dir _rest; do
+    [[ "$_k" == lock && "$_dir" == */ ]] || continue
+    _cmp="$_dir"
+    [[ "$(uname -s)" == "Darwin" ]] && _cmp=$(printf '%s' "$_cmp" | tr '[:upper:]' '[:lower:]')
+    if [[ "$_t" == *"/$_cmp"* ]]; then
+      printf '%s\n' "$_dir"
+      return 0
+    fi
+  done <<<"$_tbl"
+  return 0
+}
+
+# --------------------------------------------------------------------------
+# _beads_redirect_refusal RESOLVED_TARGET
+#
+# The one home of the .beads/redirect refusal rule. RESOLVED_TARGET is the
+# realpath of an explicit redirect that resolved to an existing directory.
+# Echo why rc refuses to mount it, or nothing when it may be mounted; the
+# caller frames the reason (rc up refuses to launch). The exit status says which
+# advice fits, so callers test it with
+# `reason=$(_beads_redirect_refusal "$t") || status=$?` (rc runs set -e):
+#   0  nothing to refuse, nothing echoed;
+#   1  not a mountable beads dir -- the caller's "point the redirect at the
+#      main repo's .beads, or delete it" advice applies;
+#   2  a real beads dir under a protected or locked path -- the reason carries its own
+#      advice, because pointing at the main repo's .beads is no fix there.
+#
+# The target would be mounted READ-WRITE at /workspace/.beads, and the
+# redirect file is workspace content (ADR-024), so "../../.<agent-dir>" must never
+# reach a host agent dir's hooks. Checked in this order, first hit wins:
+#   1. the realpath carries no control characters (msb argv is one token per
+#      line, so a newline would inject mount tokens) -- rip-cage-p4ss.1;
+#   2. it is a beads dir: named .beads and holding metadata.json;
+#   3. it is not inside a $HOME dotdir, and is not, is not inside and is no
+#      ancestor of a `dotdir` the agent-config-paths list names (by realpath),
+#      nor inside a folder that list locks whole (`lock DIR/`, ADR-002 D11,
+#      rip-cage-p4ss.20); a list rc cannot read refuses, return 2 (fail closed);
+#   4. no component matches the protected-paths list;
+#   5. it does not expose the secrets dir (ADR-031 D5(a));
+#   6. it does not equal or contain an rc authority directory, nor lie inside
+#      the projects dir or the state root (the --conf dir leg is
+#      equals-or-contains only; ADR-032 D2; _UP_CONF_DIR, exported by rc up,
+#      supplies the config dir);
+#   7. it holds no .git entry at any depth, matched case-insensitively
+#      (rip-cage-wz81): the workspace's .git gets covers, this mount none.
+# --------------------------------------------------------------------------
+_beads_redirect_refusal() {
+  local _target="$1" _home_real _pat _list _bd_git _bd_dot="" _bd_lock=""
+  _home_real=$(realpath "$HOME" 2>/dev/null) || _home_real="$HOME"
+  if [[ "$_target" =~ [[:cntrl:]] ]]; then
+    echo "its resolved path contains control characters"
+  elif [[ "$(basename "$_target")" != ".beads" || ! -f "${_target}/metadata.json" ]]; then
+    echo "${_target} is not a .beads dir (needs the name .beads and a metadata.json)"
+  elif [[ "$_target" == "${_home_real}"/.* ]]; then
+    echo "${_target} is inside a home dotdir"
+  elif ! _bd_dot=$(_beads_redirect_dotdir_hit "$_target") || ! _bd_lock=$(_beads_redirect_locked_hit "$_target"); then
+    echo "rc cannot read its agent-config-paths list, so it cannot check ${_target} against the agent dotdirs and locked folders (see the error above). Fix the list, then retry"
+    return 2
+  elif [[ -n "$_bd_dot" ]]; then
+    echo "${_target} is, is inside, or is an ancestor of ${_bd_dot} (compared by realpath, so a symlinked dotdir counts; the agent-config-paths list names it)"
+  elif [[ -n "$_bd_lock" ]]; then
+    echo "${_target} is inside '${_bd_lock}', a folder the agent-config-paths list locks read-only as a whole (ADR-002 D11). Point the redirect at a .beads outside it, or delete it"
+    return 2
+  elif _pat=$(_protected_paths_path_match "$_target"); then
+    _list=$(_protected_paths_resolve 2>/dev/null) || _list="your protected-paths list"
+    echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there; otherwise point the redirect at a .beads outside every protected path, or delete it"
+    return 2
+  elif _mount_src_exposes_secrets_dir "$_target"; then
+    echo "${_target} is or contains $(_protected_paths_secrets_dir) -- the secrets directory msb --secret reads the real token value from, which no cage mount may expose (ADR-031 D5(a)). Point the redirect at a .beads that does not contain it, or delete it"
+    return 2
+  elif _mount_src_overlaps_authority_dir "$_target" "${_UP_CONF_DIR:-}"; then
+    echo "${_target} equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory} (rc's authority directories are the projects directory, the config's directory and the state directory root), which no cage mount may reach (ADR-032 D2). Point the redirect at a .beads outside it, or delete it"
+    return 2
+  elif _bd_git=$(find "$_target" -iname .git -print -quit 2>/dev/null) && [[ -n "${_bd_git}" ]]; then
+    echo "${_target} holds a git repo (${_bd_git}); mounted read-write at /workspace/.beads, its hooks and config would be guest-writable and run by the host's git, and rc covers .git only at the workspace. Point the redirect at a .beads with no .git inside, or delete it"
+    return 2
+  else
+    return 0
+  fi
+  return 1
+}
+
+
 # _up_prepare_environment — build the env (-e), resource-limit, and beads parts of _UP_CREATE_FLAGS.
 #
 # Globals written: _UP_CREATE_FLAGS (appended to)
@@ -617,8 +786,7 @@ _up_prepare_environment() {
       resolved_beads=$(realpath "${_path}/${redirect_target}" 2>/dev/null || true)
       if [[ -n "$resolved_beads" && -d "$resolved_beads" ]]; then
         # VALIDITY BEFORE A READ-WRITE MOUNT: the target is mounted rw at
-        # /workspace/.beads, so _beads_redirect_refusal (cli/lib/protected_paths.sh,
-        # shared with rc test's beads-host check) must find nothing to refuse.
+        # /workspace/.beads, so _beads_redirect_refusal must find nothing to refuse.
         # Any reason is a hard refusal before any msb call; status 2 reasons
         # carry their own advice.
         local _redir_reason _redir_status=0
@@ -3489,27 +3657,17 @@ _bd_dolt_port_inject_arg() {
 }
 
 
-# _bd_host_preflight BEADS_DIR DOLT_MODE [--test-mode]
+# _bd_host_preflight BEADS_DIR DOLT_MODE
 #
-# In normal mode: logs warnings via log(), always returns 0 (warn-and-continue per ADR-007 D8).
-# In --test-mode: emits one PASS|FAIL [0] beads-host-dolt — <detail> line to stdout;
-#                 returns non-zero for cases A/B/C so callers can capture the result.
-#
-# States:
-#   embedded/unset   -> silent (normal) or PASS [0] ... not applicable (test mode)
-#   healthy          -> silent (normal) or PASS [0] ... dolt reachable on 127.0.0.1:<N>
-#   case A (missing) -> warn (normal) or FAIL [0] ... port file missing; run `bd dolt start`
-#   case B (stale)   -> warn (normal) or FAIL [0] ... stale port <N>; run `bd dolt start`
-#   case C (corrupt) -> warn (normal) or FAIL [0] ... corrupt port file; rm + `bd dolt start`
+# Logs a warning via log() when the host Dolt server's port file is missing, corrupt
+# or stale; silent when healthy or the mode is embedded/unset. Always returns 0
+# (warn-and-continue per ADR-007 D8).
 _bd_host_preflight() {
   local beads_dir=$1
   local dolt_mode=$2
-  local test_mode=false
-  [[ "${3:-}" == "--test-mode" ]] && test_mode=true
 
   # Skip entirely for embedded/unset
   if [[ "$dolt_mode" == "embedded" ]] || [[ -z "$dolt_mode" ]]; then
-    $test_mode && echo "PASS [0] beads-host-dolt — not applicable (embedded mode)"
     return 0
   fi
 
@@ -3517,19 +3675,14 @@ _bd_host_preflight() {
 
   # Case A: port file missing
   if [[ ! -f "$port_file" ]]; then
-    if $test_mode; then
-      echo "FAIL [0] beads-host-dolt — port file missing; run \`bd dolt start\`"
-      return 1
-    else
-      log "Warning: beads server-mode enabled but .beads/dolt-server.port is missing.
+    log "Warning: beads server-mode enabled but .beads/dolt-server.port is missing.
   Likely cause: bd server has not been started yet in this project (or has never started successfully).
   Fix: on the host, run \`bd dolt start\` in $(dirname "$beads_dir")
   If that fails with \"database locked\", a stale dolt process is holding the lock.
   Check with: lsof -iTCP -sTCP:LISTEN -P -n | grep dolt
   Then kill the wedged PID and retry.
 Continuing anyway — bd calls inside the container will fail until resolved."
-      return 0
-    fi
+    return 0
   fi
 
   # Read and validate port content
@@ -3538,37 +3691,25 @@ Continuing anyway — bd calls inside the container will fail until resolved."
 
   # Case C: corrupt — empty, non-numeric, zero, or out of range
   if ! [[ "$port" =~ ^[0-9]+$ ]] || (( port <= 0 || port >= 65536 )); then
-    if $test_mode; then
-      echo "FAIL [0] beads-host-dolt — corrupt port file; rm + \`bd dolt start\`"
-      return 1
-    else
-      log "Warning: .beads/dolt-server.port contains invalid content (expected a port number).
+    log "Warning: .beads/dolt-server.port contains invalid content (expected a port number).
   Likely cause: interrupted write, disk issue, or a non-bd writer touched the file.
   Fix: on the host, delete the file and re-run \`bd dolt start\` in $(dirname "$beads_dir"):
     rm \"${beads_dir}/dolt-server.port\"
     bd dolt start
 Continuing anyway — bd calls inside the container will fail until resolved."
-      return 0
-    fi
+    return 0
   fi
 
   # Case B: port present and valid, but nothing listening
   if ! _probe_tcp "127.0.0.1" "$port"; then
-    if $test_mode; then
-      echo "FAIL [0] beads-host-dolt — stale port ${port}; run \`bd dolt start\`"
-      return 1
-    else
-      log "Warning: .beads/dolt-server.port says port ${port}, but nothing is listening there.
+    log "Warning: .beads/dolt-server.port says port ${port}, but nothing is listening there.
   Likely cause: the bd server crashed or was killed; the port file is stale.
   Fix: on the host, run \`bd dolt start\` in $(dirname "$beads_dir")
   (this will rewrite the port file to the new port).
 Continuing anyway — bd calls inside the container will fail until resolved."
-      return 0
-    fi
+    return 0
   fi
 
-  # Healthy
-  $test_mode && echo "PASS [0] beads-host-dolt — dolt reachable on 127.0.0.1:${port}"
   return 0
 }
 

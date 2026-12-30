@@ -261,7 +261,7 @@ All follow the PASS/FAIL/TOTAL convention; grep for `FAIL` in output.
 - **JSON mode:** `rc --output json <cmd>`; `--dry-run` previews `up`/`destroy` without side effects.
 
 ### `bd` (beads) — issue tracking on the host, and in a cage whose image has `examples/beads`
-- **What it is:** the task tracker (see `CLAUDE.md`); host preflight `_bd_host_preflight` runs as part of `rc test`. Single-writer discipline over the msb mount (ADR-029 D7).
+- **What it is:** the task tracker (see `CLAUDE.md`); host preflight `_bd_host_preflight` runs in `rc up` for a server-mode project. Single-writer discipline over the msb mount (ADR-029 D7).
 
 ### Tools assumed present (not pinned)
 - `jq`, `docker` (build-time only), `msb`, `git`; `uv` for Python. A bare `shellcheck` is NOT guaranteed (use `make lint`). Missing ones fail `test-prerequisites.sh`.

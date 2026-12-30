@@ -12,7 +12,7 @@ set -uo pipefail
 # guest canonicalization. Each case pins a branch a one-line mutant flipped
 # without any suite going red; tests/lib/mutate.py is the positive control.
 #
-# Sources cli/lib/protected_paths.sh + cli/lib/git_covers.sh; scratch
+# Sources cli/lib/protected_paths.sh, cli/lib/git_covers.sh and cli/up.sh; scratch
 # HOME/XDG; stub jq/mktemp only on a per-case PATH; no docker, no msb.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -35,6 +35,8 @@ mkdir -p "$HOME"
 source "${REPO_ROOT}/cli/lib/protected_paths.sh"
 # shellcheck source=cli/lib/git_covers.sh
 source "${REPO_ROOT}/cli/lib/git_covers.sh"
+# shellcheck source=cli/up.sh
+source "${REPO_ROOT}/cli/up.sh"   # _beads_redirect_refusal
 EMPTY_INSTALL="${T}/install"
 mkdir -p "$EMPTY_INSTALL"
 SCRIPT_DIR="$EMPTY_INSTALL"

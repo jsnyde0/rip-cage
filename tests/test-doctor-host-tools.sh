@@ -390,19 +390,6 @@ reset_state; mk_decl "$DECL"; mk_inspect Running present; write_tools_json "$SD"
 run_rc --output json test "$NAME"
 jeq "T7 json: the list check is a passing parsed check" '[.checks[] | select(.name | startswith("host-tools: list matches")) | .status]' '["pass"]'
 
-# T8: rule 6 of the beads redirect refusal sees the cage's --conf directory
-# (from the rc.cage-conf label), as rc up does: a redirect INTO that directory
-# is refused. The target is a valid .beads dir that IS the config's directory,
-# outside every other leg, so only the label-derived _UP_CONF_DIR refuses it.
-SAVE_CONF="$CONF"
-mkdir -p "$T/bd/.beads"; printf '{}\n' > "$T/bd/.beads/metadata.json"; : > "$T/bd/.beads/c.yaml"
-CONF="$T/bd/.beads/c.yaml"
-reset_state; mk_inspect Running absent
-mkdir -p "$T/ws/.beads"; printf '../bd/.beads\n' > "$T/ws/.beads/redirect"
-run_rc test "$NAME"
-has "T8 beads redirect to the config's own directory is refused (rule 6)" "ADR-032 D2"
-rm -rf "$T/ws/.beads"; CONF="$SAVE_CONF"
-
 # ============================================================================
 echo "=== S1: static checks ==="
 if grep -q '^COPY tests/test-host-tool.sh /usr/local/lib/rip-cage/test-host-tool.sh' "${REPO_ROOT}/cage/Dockerfile" \

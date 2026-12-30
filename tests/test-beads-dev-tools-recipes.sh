@@ -10,7 +10,7 @@
 #       pins a sha256 per CPU type and installs the hook 0555.
 #   H   the 40-beads hook against a stub bd: no .beads/, embedded, server mode, and a
 #       failing bd, which warns and still exits 0.
-#   D   rc test's question "does this cage lack bd": only a clear no counts.
+#   D   rc test's own code names no bd, Dolt or beads (rip-cage-x2p1.25).
 #   R   the A check goes red on a bd install put back.
 # shellcheck disable=SC2015  # the `A && pass || fail` idiom: pass never fails
 set -uo pipefail
@@ -85,12 +85,9 @@ _hook '{"dolt_mode":"server"}'
 _hook '{"dolt_mode":"embedded"}' 3
 [[ $RC -eq 0 && "$OUT" == *WARNING* && "$OUT" != *ready* ]] && pass "H6 a failing bd warns and the hook exits 0" || fail "H6" "exit ${RC}: ${OUT}"
 
-# --- D: rc test's _cage_lacks_bd --------------------------------------------------------
-eval "$(awk '/^_cage_lacks_bd\(\)/ { on = 1 } on { print } on && /^}$/ { exit }' "${REPO}/cli/test.sh")"
-_msb_exec() { [[ "$ANSWER" != broken ]] && echo "$ANSWER"; }
-ANSWER=no-bd;  _cage_lacks_bd c   && pass "D1 a cage that says it has no bd lacks it" || fail "D1" "not read as absent"
-ANSWER=has-bd; ! _cage_lacks_bd c && pass "D2 a cage with bd does not" || fail "D2" "read as absent"
-ANSWER=broken; ! _cage_lacks_bd c && pass "D3 a failed question is not read as no bd" || fail "D3" "read as absent"
+# --- D: rc test names none of them ------------------------------------------------------
+_hits=$(_named "${REPO}/cli/test.sh" /dev/null)
+[[ -z "$_hits" ]] && pass "D1 cli/test.sh names no bd, Dolt or beads" || fail "D1 cli/test.sh names them" "$_hits"
 
 echo "--- Results: ${FAILURES} failure(s) ---"
 [[ $FAILURES -eq 0 ]]

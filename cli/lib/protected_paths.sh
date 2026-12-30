@@ -210,8 +210,8 @@ _protected_paths_entry_hit() {
 #     .beads, and similar): ADR-023 D6's warn-and-skip, so a protected parent
 #     drops out of the mount set with a warning rather than failing the launch;
 #   - a target the workspace or operator names (an explicit .beads/redirect,
-#     via _beads_redirect_refusal below; an --env-file path or an env-file
-#     pointer, via _emit_denylist_denial in cli/up.sh): a hard refusal.
+#     via _beads_redirect_refusal; an --env-file path or an env-file
+#     pointer, via _emit_denylist_denial; both in cli/up.sh): a hard refusal.
 # The config's own mount list is the strict surface; that is
 # _protected_paths_enforce.
 # --------------------------------------------------------------------------
@@ -398,7 +398,7 @@ _protected_paths_secrets_dir() {
 # $XDG_CONFIG_HOME, or an ancestor of either (the worktree mounts, and the row
 # rc SUGGESTS for a skill symlink, _up_row_suggestable in cli/up.sh -- see the
 # cli/up.sh call sites; the beads redirect mount is checked through
-# _beads_redirect_refusal below). One predicate, one existence
+# _beads_redirect_refusal there). One predicate, one existence
 # rule, one ancestor rule: the too-narrow half of the defect this predicate
 # replaces was exactly that only the config-mount site had ANY secrets-dir
 # check, leaving rc's own generated mounts (e.g. a skill symlink whose target
@@ -632,188 +632,20 @@ _up_projection_rows_resolve() {
 }
 
 # --------------------------------------------------------------------------
-# _agent_config_paths_resolve / _agent_config_paths_load
+# _agent_config_paths_resolve -- print the agent-config-paths list rc reads.
 #
 # The file, key and directory names three safety checks read: the config locks
 # (_up_scan_config_locks in cli/up.sh, rip-cage-p4ss.3), and two older ones
 # (rip-cage-n7kw.16.1 (e), ADR-031 D3): the workspace-trust base-URL check
-# (cli/up.sh, ADR-024 D1) and the beads-redirect dotdir rule below. The checks
-# stay here and fail closed; only the names are data. Precedence and failure
+# (ADR-024 D1) and the beads-redirect dotdir rule. The checks and the loader are
+# in cli/up.sh and fail closed; only the names are data. Precedence and failure
 # shape match _protected_paths_resolve: $RC_AGENT_CONFIG_PATHS, then
 # $XDG_CONFIG_HOME/rip-cage/agent-config-paths, then the shipped copy. A named
-# override that does not exist, no list at all, an unreadable file, a
-# malformed line or a list with no entries is an error on stderr, return 1.
-#
-# _agent_config_paths_load prints one TAB-separated entry per line:
-# `redirect FILE KEY`, `lock PATH` (as written) or `dotdir PATH` (PATH with
-# `~/` expanded against $HOME, trailing `/` dropped). Grammar: the shipped file's header.
+# override that does not exist, or no list at all, is an error on stderr, return 1.
 # --------------------------------------------------------------------------
 _agent_config_paths_resolve() {
   _rc_list_resolve agent-config-paths RC_AGENT_CONFIG_PATHS \
     "falling back to another agent-config-paths list would apply checks you did not ask for."
-}
-
-_agent_config_paths_load() {
-  local _f _line _n=0 _verb _a _b _c _bad="" _tbl="" _p
-  _f=$(_agent_config_paths_resolve) || return 1
-  if [[ ! -r "$_f" || -d "$_f" ]]; then
-    echo "Error: the agent-config-paths list ${_f} is not a readable file. Refusing to launch: fix its permissions, or point \$RC_AGENT_CONFIG_PATHS at a readable copy." >&2
-    return 1
-  fi
-  while IFS= read -r _line || [[ -n "$_line" ]]; do
-    _n=$((_n + 1))
-    _line="${_line%%#*}"
-    _verb="" _a="" _b="" _c=""
-    read -r _verb _a _b _c <<<"$_line"
-    [[ -n "$_verb" ]] || continue
-    case "$_verb" in
-      redirect)
-        if [[ -z "$_b" || -n "$_c" ]]; then _bad+="  line ${_n}: 'redirect' takes FILE KEY"$'\n'; continue; fi
-        case "/${_a}/" in
-          //*|*/../*|*/./*) _bad+="  line ${_n}: FILE '${_a}' must be relative to the project, with no '.' or '..' component"$'\n'; continue ;;
-        esac
-        [[ "$_b" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
-          || { _bad+="  line ${_n}: KEY '${_b}' is not an env var name"$'\n'; continue; }
-        _tbl+="redirect"$'\t'"${_a}"$'\t'"${_b}"$'\n' ;;
-      dotdir)
-        if [[ -z "$_a" || -n "$_b" ]]; then _bad+="  line ${_n}: 'dotdir' takes one PATH"$'\n'; continue; fi
-        _p="$_a"
-        case "$_p" in
-          \~/?*) _p="${HOME}/${_p#\~/}" ;;
-          /?*) ;;
-          *) _bad+="  line ${_n}: PATH '${_p}' is neither ~/... nor absolute"$'\n'; continue ;;
-        esac
-        _tbl+="dotdir"$'\t'"${_p%/}"$'\t'"${_a%/}"$'\n' ;;
-      lock)
-        case "/${_a%/}/" in
-          //*|*//*|*/../*|*/./*|*:*) _bad+="  line ${_n}: 'lock' takes one PATH relative to the project, with no '.', '..' or empty component and no ':'"$'\n'; continue ;;
-        esac
-        if [[ -n "$_b" ]]; then _bad+="  line ${_n}: 'lock' takes one PATH"$'\n'; continue; fi
-        _tbl+="lock"$'\t'"${_a}"$'\n' ;;
-      *) _bad+="  line ${_n}: '${_verb}' is not redirect, dotdir or lock"$'\n' ;;
-    esac
-  done <"$_f"
-  if [[ -n "$_bad" ]]; then
-    { echo "Error: the agent-config-paths list ${_f} has malformed line(s). Refusing to launch before any msb call: a line rc cannot read would drop a safety check in silence. The grammar is in the shipped copy's header (share/rip-cage/agent-config-paths):"; printf '%s' "$_bad"; } >&2
-    return 1
-  fi
-  if [[ -z "$_tbl" ]]; then
-    echo "Error: the agent-config-paths list ${_f} has no entries. Refusing to launch: an empty list switches off the workspace-trust and beads-redirect checks in silence. Restore the entries (the shipped copy has them), or delete the lines you mean to drop one by one." >&2
-    return 1
-  fi
-  printf '%s' "$_tbl"
-}
-
-# _beads_redirect_dotdir_hit TARGET -- echo the display form of the first
-# `dotdir` (agent-config-paths list) that TARGET is, lies inside, or is an
-# ancestor of, compared by realpath (rip-cage-p4ss.12: a dotfiles repo can
-# make one a symlink), lowercased on macOS (case-insensitive APFS). Echo
-# nothing on no hit. Return 1 when the list cannot be loaded.
-_beads_redirect_dotdir_hit() {
-  local _t="$1" _tbl _k _abs _disp _real
-  _tbl=$(_agent_config_paths_load) || return 1
-  [[ "$(uname -s)" == "Darwin" ]] && _t=$(printf '%s' "$_t" | tr '[:upper:]' '[:lower:]')
-  while IFS=$'\t' read -r _k _abs _disp; do
-    [[ "$_k" == dotdir ]] || continue
-    _real=$(realpath "$_abs" 2>/dev/null) || _real="$_abs"
-    [[ "$(uname -s)" == "Darwin" ]] && _real=$(printf '%s' "$_real" | tr '[:upper:]' '[:lower:]')
-    if [[ "$_t" == "$_real" || "$_t" == "$_real"/* || "$_real" == "$_t"/* ]]; then
-      printf '%s\n' "$_disp"
-      return 0
-    fi
-  done <<<"$_tbl"
-  return 0
-}
-
-# _beads_redirect_locked_hit TARGET -- echo the first `lock DIR/` line
-# (agent-config-paths list) whose folder TARGET is or lies inside, in any
-# project: rc locks DIR at the root of every read-write mount, and TARGET may be
-# in a tree this cage does not mount. TARGET is a realpath; compared lowercased
-# on macOS. Echo nothing on no hit. Return 1 when the list cannot be loaded.
-_beads_redirect_locked_hit() {
-  local _t="$1/" _tbl _k _dir _rest _cmp
-  _tbl=$(_agent_config_paths_load) || return 1
-  [[ "$(uname -s)" == "Darwin" ]] && _t=$(printf '%s' "$_t" | tr '[:upper:]' '[:lower:]')
-  while IFS=$'\t' read -r _k _dir _rest; do
-    [[ "$_k" == lock && "$_dir" == */ ]] || continue
-    _cmp="$_dir"
-    [[ "$(uname -s)" == "Darwin" ]] && _cmp=$(printf '%s' "$_cmp" | tr '[:upper:]' '[:lower:]')
-    if [[ "$_t" == *"/$_cmp"* ]]; then
-      printf '%s\n' "$_dir"
-      return 0
-    fi
-  done <<<"$_tbl"
-  return 0
-}
-
-# --------------------------------------------------------------------------
-# _beads_redirect_refusal RESOLVED_TARGET
-#
-# The one home of the .beads/redirect refusal rule. RESOLVED_TARGET is the
-# realpath of an explicit redirect that resolved to an existing directory.
-# Echo why rc refuses to mount it, or nothing when it may be mounted; the
-# caller frames the reason (rc up refuses to launch, rc test reports a FAIL
-# line). The exit status says which advice fits, so callers test it with
-# `reason=$(_beads_redirect_refusal "$t") || status=$?` (rc runs set -e):
-#   0  nothing to refuse, nothing echoed;
-#   1  not a mountable beads dir -- the caller's "point the redirect at the
-#      main repo's .beads, or delete it" advice applies;
-#   2  a real beads dir under a protected or locked path -- the reason carries its own
-#      advice, because pointing at the main repo's .beads is no fix there.
-#
-# The target would be mounted READ-WRITE at /workspace/.beads, and the
-# redirect file is workspace content (ADR-024), so "../../.<agent-dir>" must never
-# reach a host agent dir's hooks. Checked in this order, first hit wins:
-#   1. the realpath carries no control characters (msb argv is one token per
-#      line, so a newline would inject mount tokens) -- rip-cage-p4ss.1;
-#   2. it is a beads dir: named .beads and holding metadata.json;
-#   3. it is not inside a $HOME dotdir, and is not, is not inside and is no
-#      ancestor of a `dotdir` the agent-config-paths list names (by realpath),
-#      nor inside a folder that list locks whole (`lock DIR/`, ADR-002 D11,
-#      rip-cage-p4ss.20); a list rc cannot read refuses, return 2 (fail closed);
-#   4. no component matches the protected-paths list;
-#   5. it does not expose the secrets dir (ADR-031 D5(a));
-#   6. it does not equal or contain an rc authority directory, nor lie inside
-#      the projects dir or the state root (the --conf dir leg is
-#      equals-or-contains only; ADR-032 D2; _UP_CONF_DIR, exported by rc up,
-#      supplies the config dir);
-#   7. it holds no .git entry at any depth, matched case-insensitively
-#      (rip-cage-wz81): the workspace's .git gets covers, this mount none.
-# --------------------------------------------------------------------------
-_beads_redirect_refusal() {
-  local _target="$1" _home_real _pat _list _bd_git _bd_dot="" _bd_lock=""
-  _home_real=$(realpath "$HOME" 2>/dev/null) || _home_real="$HOME"
-  if [[ "$_target" =~ [[:cntrl:]] ]]; then
-    echo "its resolved path contains control characters"
-  elif [[ "$(basename "$_target")" != ".beads" || ! -f "${_target}/metadata.json" ]]; then
-    echo "${_target} is not a .beads dir (needs the name .beads and a metadata.json)"
-  elif [[ "$_target" == "${_home_real}"/.* ]]; then
-    echo "${_target} is inside a home dotdir"
-  elif ! _bd_dot=$(_beads_redirect_dotdir_hit "$_target") || ! _bd_lock=$(_beads_redirect_locked_hit "$_target"); then
-    echo "rc cannot read its agent-config-paths list, so it cannot check ${_target} against the agent dotdirs and locked folders (see the error above). Fix the list, then retry"
-    return 2
-  elif [[ -n "$_bd_dot" ]]; then
-    echo "${_target} is, is inside, or is an ancestor of ${_bd_dot} (compared by realpath, so a symlinked dotdir counts; the agent-config-paths list names it)"
-  elif [[ -n "$_bd_lock" ]]; then
-    echo "${_target} is inside '${_bd_lock}', a folder the agent-config-paths list locks read-only as a whole (ADR-002 D11). Point the redirect at a .beads outside it, or delete it"
-    return 2
-  elif _pat=$(_protected_paths_path_match "$_target"); then
-    _list=$(_protected_paths_resolve 2>/dev/null) || _list="your protected-paths list"
-    echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there; otherwise point the redirect at a .beads outside every protected path, or delete it"
-    return 2
-  elif _mount_src_exposes_secrets_dir "$_target"; then
-    echo "${_target} is or contains $(_protected_paths_secrets_dir) -- the secrets directory msb --secret reads the real token value from, which no cage mount may expose (ADR-031 D5(a)). Point the redirect at a .beads that does not contain it, or delete it"
-    return 2
-  elif _mount_src_overlaps_authority_dir "$_target" "${_UP_CONF_DIR:-}"; then
-    echo "${_target} equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory} (rc's authority directories are the projects directory, the config's directory and the state directory root), which no cage mount may reach (ADR-032 D2). Point the redirect at a .beads outside it, or delete it"
-    return 2
-  elif _bd_git=$(find "$_target" -iname .git -print -quit 2>/dev/null) && [[ -n "${_bd_git}" ]]; then
-    echo "${_target} holds a git repo (${_bd_git}); mounted read-write at /workspace/.beads, its hooks and config would be guest-writable and run by the host's git, and rc covers .git only at the workspace. Point the redirect at a .beads with no .git inside, or delete it"
-    return 2
-  else
-    return 0
-  fi
-  return 1
 }
 
 # --------------------------------------------------------------------------
