@@ -2533,8 +2533,9 @@ _up_beads_argv() {
 # in the host's environment does. Say so when the switch is off here and this
 # cage can write a .beads, or make one: a link that dangles on the host, or a
 # writable project that has none. "On" is what bd takes as true (Go's ParseBool).
-# Reads wt_detected and wt_main_git from cmd_up: a worktree gets the main repo's
-# .beads, and a redirect its target, neither of which the mount scan lists.
+# Reads wt_detected and wt_main_beads: a worktree gets the main repo's
+# .beads unless _beads_redirect_refusal refuses it, and a redirect its target,
+# neither of which the mount scan lists.
 # Reads _UP_MOUNT_ROWS (HOST, GUEST, MODE) for the project with no .beads.
 _up_warn_beads_hooks() {
   local _e _dir="" _can="write in" _h _g _m _t _p _g2 _over
@@ -2544,7 +2545,8 @@ _up_warn_beads_hooks() {
     _dir="${_e#*$'\t'}"; _dir="${_dir%%$'\t'*}"; break
   done
   if [[ -z "$_dir" && -s "$1/.beads/redirect" ]]; then _dir="$1/.beads"; fi
-  if [[ -z "$_dir" && "${wt_detected:-}" == "true" && -d "${wt_main_git%/.git}/.beads" ]]; then _dir="${wt_main_git%/.git}/.beads"; fi
+  if [[ -z "$_dir" && "${wt_detected:-}" == "true" && -d "$wt_main_beads" ]] \
+    && _beads_redirect_refusal "$(realpath "$wt_main_beads")" >/dev/null 2>&1; then _dir="$wt_main_beads"; fi
   if [[ -z "$_dir" ]]; then
     _can="make its own"
     for _e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do

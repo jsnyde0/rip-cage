@@ -262,7 +262,7 @@ if command -v git >/dev/null 2>&1; then
   mkdir -p "$PROJECTS/mainrepo/.beads"
   printf '{}\n' > "$PROJECTS/mainrepo/.beads/metadata.json"
   mk_conf "$T/conf/w.yaml" "$T/wt"
-  run_up -- up --conf "$T/conf/w.yaml" "$T/wt"
+  run_up BD_NO_HOOKS= -- up --conf "$T/conf/w.yaml" "$T/wt"
   CREATE=$(grep '^msb create' "$LOG" || true)
   if [[ "$OUT" == *"Warning: skipping worktree main .git mount"*"$PROJECTS"* && -n "$CREATE" && "$CREATE" != *"/workspace/.git-main"* ]]; then
     pass "G2: worktree main .git warned about naming the authority dir, no .git-main mount in the create argv"
@@ -273,6 +273,11 @@ if command -v git >/dev/null 2>&1; then
     pass "G2: the real launch warns that the main repo's .beads is left out, and does not mount it"
   else
     fail "G2 auto-redirect: ${OUT} / ${CREATE}"
+  fi
+  if [[ "$OUT" != *"this cage can write in $PROJECTS/mainrepo/.beads"* ]]; then
+    pass "G2: no warning claims the cage can write in the .beads it does not get"
+  else
+    fail "G2 still warns of a .beads the cage does not get: ${OUT}"
   fi
   run_up -- up --dry-run --conf "$T/conf/w.yaml" "$T/wt"
   ARGV=$(printf '%s\n' "$OUT" | grep '^Would run: msb create' || true)
