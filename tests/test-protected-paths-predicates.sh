@@ -179,7 +179,7 @@ _res="$(_beads_redirect_refusal "${T}/up/MyAgentReal/.beads")"; rc=$?
 if [[ "$rc" -eq 1 && "$_res" == *"~/.myagent"* ]]; then pass "beads redirect refuses inside the symlinked dotdir's realpath"; else fail "inside symlinked realpath: rc=$rc res=$_res"; fi
 rm -f "${HOME}/.myagent"
 _res="$( RC_AGENT_CONFIG_PATHS="${T}/no-such-list" _beads_redirect_refusal "${T}/MyDots/sub/.beads" 2>/dev/null)"; rc=$?
-if [[ "$rc" -eq 2 && "$_res" == *"agent-config-paths"* ]]; then pass "beads redirect refuses (rc 2) when the agent-config-paths list cannot be read (fail closed)"; else fail "unreadable list: rc=$rc res=$_res"; fi
+if [[ "$rc" -eq 3 && "$_res" == *"agent-config-paths"* ]]; then pass "beads redirect refuses (rc 3) when the agent-config-paths list cannot be read (fail closed)"; else fail "unreadable list: rc=$rc res=$_res"; fi
 mkdir -p "${T}/bd/.beads" "${T}/notbeads"
 printf '{}\n' > "${T}/bd/.beads/metadata.json"
 _res="$(_beads_redirect_refusal "${T}/bd/.beads")"; rc=$?
@@ -196,7 +196,7 @@ _locked() {
   # shellcheck disable=SC2329  # uname is called by the function under test
   _res="$(if [[ -n "${4:-}" ]]; then FAKE_UNAME="$4"; uname() { echo "$FAKE_UNAME"; }; fi; RC_AGENT_CONFIG_PATHS="$LOCK_LIST" _beads_redirect_refusal "$3")"; rc=$?
   if [[ "$1" == - && "$rc" -eq 0 && -z "$_res" ]]; then pass "locked folder: $2 is not refused"
-  elif [[ "$1" != - && "$rc" -eq 2 && "$_res" == "$3 "*"'$1'"*"outside it, or delete it" ]]; then pass "locked folder: $2 is refused, naming $1"
+  elif [[ "$1" != - && "$rc" -eq 2 && "$_res" == "$3 "*"'$1'"* ]]; then pass "locked folder: $2 is refused, naming $1"
   else fail "locked folder: $2: rc=$rc res=$_res"; fi
 }
 _locked .pi/ "a target inside .pi/" "${T}/proj/.pi/.beads"

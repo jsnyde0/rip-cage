@@ -206,7 +206,8 @@ _protected_paths_entry_hit() {
 # This is the single-path form, for paths rc computes from the host filesystem
 # rather than reads from the cage config. Callers split by what a hit means:
 #   - generated best-effort mounts (a worktree's main .git, the worktree
-#     auto-redirect to the main repo's .beads): ADR-023 D6's warn-and-skip, so
+#     auto-redirect to the main repo's .beads, via _beads_redirect_refusal):
+#     ADR-023 D6's warn-and-skip, so
 #     a protected source drops out of the mount set with a warning rather than
 #     failing the launch;
 #   - a target the workspace or operator names (an explicit .beads/redirect,

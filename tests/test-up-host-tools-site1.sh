@@ -260,6 +260,7 @@ if command -v git >/dev/null 2>&1; then
   ( cd "$PROJECTS/mainrepo" && git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
       && git worktree add -q "$T/wt" -b wtbranch ) >/dev/null 2>&1
   mkdir -p "$PROJECTS/mainrepo/.beads"
+  printf '{}\n' > "$PROJECTS/mainrepo/.beads/metadata.json"
   mk_conf "$T/conf/w.yaml" "$T/wt"
   run_up -- up --conf "$T/conf/w.yaml" "$T/wt"
   CREATE=$(grep '^msb create' "$LOG" || true)
@@ -267,6 +268,11 @@ if command -v git >/dev/null 2>&1; then
     pass "G2: worktree main .git warned about naming the authority dir, no .git-main mount in the create argv"
   else
     fail "G2: ${OUT} / ${CREATE}"
+  fi
+  if [[ "$OUT" == *"Warning: worktree auto-redirect"*"$PROJECTS/mainrepo/.beads is "* && "$CREATE" != *":/workspace/.beads"* ]]; then
+    pass "G2: the real launch warns that the main repo's .beads is left out, and does not mount it"
+  else
+    fail "G2 auto-redirect: ${OUT} / ${CREATE}"
   fi
   run_up -- up --dry-run --conf "$T/conf/w.yaml" "$T/wt"
   ARGV=$(printf '%s\n' "$OUT" | grep '^Would run: msb create' || true)

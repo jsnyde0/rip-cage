@@ -21,6 +21,8 @@ set -uo pipefail
 #   V   redirect -> a .beads inside a sibling's .vscode/   -> refused
 #   N   redirect -> a symlink whose realpath has a newline -> refused
 #   R   redirect -> the --conf file's own directory       -> refused
+#   W*  no redirect: a linked worktree's main repo .beads  -> the same rule, but a
+#       refused one is left out with a warning and the launch goes on (p4ss.22)
 #
 # Each refused case fails exactly ONE rule and passes the others, so a refusal
 # proves that rule: D is a real .beads with metadata.json (only the dotdir rule
@@ -230,6 +232,47 @@ if [[ "$UP_DIR" == "$(realpath "$H/code/bare-root/.beads")" ]]; then
 else
   fail "B rc up mounts '${UP_DIR}'"
 fi
+
+echo "=== W: a linked worktree's automatic .beads follows the same rule (rip-cage-p4ss.22) ==="
+# _worktree LABEL MAIN-REPO REASON [CONF-FILE] -- dry-run a linked worktree of MAIN-REPO, whose
+# .beads the caller prepared. Empty REASON: that .beads is mounted, with no warning.
+# Else: exit 0, no mount, and one warning line holding REASON.
+_worktree() {
+  local _l="$1" _main="$2" _reason="$3" _wt="$H/code/wt-$1" _conf="${4:-${T}/conf-$1.yaml}" _warn
+  git -C "$_main" init -q && git -C "$_main" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i
+  git -C "$_main" worktree add -q --detach "$_wt" 2>/dev/null || { fail "${_l} cannot create the worktree"; return; }
+  printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace"\nnetwork:\n  policy: none\n' "$_wt" > "$_conf"
+  : > "$CALL_LOG"
+  OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_conf" PATH="${BIN}:${PATH}" \
+        bash "$RC" up --dry-run "$_wt" 2>&1 </dev/null)
+  RCODE=$?
+  ARGV=$(grep '^Would run: msb create' <<<"$OUT")
+  _warn=$(grep '^Warning: worktree auto-redirect' <<<"$OUT")
+  if [[ $RCODE -eq 0 && -n "$ARGV" ]]; then pass "${_l} the launch goes on"; else fail "${_l} exit ${RCODE}: $(tail -3 <<<"$OUT")"; fi
+  if [[ -z "$_reason" ]]; then
+    if [[ "$ARGV " == *"-v ${_main}/.beads:/workspace/.beads "* && -z "$_warn" ]]; then pass "${_l} the main repo's .beads is mounted, no warning"; else fail "${_l} mount lost or warned: ${_warn} / ${ARGV}"; fi
+  else
+    if [[ "$ARGV " != *":/workspace/.beads "* ]]; then pass "${_l} the main repo's .beads is not mounted"; else fail "${_l} still mounted: ${ARGV}"; fi
+    if [[ "$_warn" == *"$_reason"* ]]; then pass "${_l} the warning names the .beads and the reason"; else fail "${_l} warning: ${_warn:-<none>}"; fi
+    # The worktree has no redirect file, so advice about one would mislead.
+    if [[ "$_warn" != *"the redirect"* && "$_warn" != *"delete it"* ]]; then pass "${_l} the warning gives no redirect-file advice"; else fail "${_l} redirect advice in: ${_warn}"; fi
+  fi
+  _no_mutation "$_l"
+}
+mkdir -p "$H/code/wmain/.beads" "$H/code/wnometa/.beads" "$H/.dots/repo/.beads" \
+  "$H/code/wlock/.vscode/repo/.beads" "$H/code/wgit/.beads/.git" "$H/code/wconf/.beads" "$H/code/wprot" "$H/code/.ssh/.beads"
+for _m in "$H/code/wmain" "$H/.dots/repo" "$H/code/wlock/.vscode/repo" "$H/code/wgit" "$H/code/wconf" "$H/code/.ssh"; do
+  printf '{"dolt_mode":"embedded"}\n' > "$_m/.beads/metadata.json"
+done
+_worktree W "$H/code/wmain" ""
+_worktree WM "$H/code/wnometa" "$H/code/wnometa/.beads is not a .beads dir"
+_worktree WD "$H/.dots/repo" "$H/.dots/repo/.beads is inside a home dotdir"
+_worktree WK "$H/code/wlock/.vscode/repo" "$H/code/wlock/.vscode/repo/.beads is inside '.vscode/'"
+_worktree WG "$H/code/wgit" "$H/code/wgit/.beads holds a git repo"
+# A main repo under .ssh is dropped before this rule; a .beads that links there is not.
+ln -s "$H/code/.ssh/.beads" "$H/code/wprot/.beads"
+_worktree WP "$H/code/wprot" "$H/code/.ssh/.beads matched secret-path denylist pattern '.ssh'"
+_worktree WA "$H/code/wconf" "$H/code/wconf/.beads equals, contains, or lies inside" "$H/code/wconf/.beads/c.yaml"
 
 echo
 if [[ $FAILURES -gt 0 ]]; then

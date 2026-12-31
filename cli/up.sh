@@ -655,17 +655,19 @@ _beads_redirect_locked_hit() {
 # --------------------------------------------------------------------------
 # _beads_redirect_refusal RESOLVED_TARGET
 #
-# The one home of the .beads/redirect refusal rule. RESOLVED_TARGET is the
-# realpath of an explicit redirect that resolved to an existing directory.
-# Echo why rc refuses to mount it, or nothing when it may be mounted; the
-# caller frames the reason (rc up refuses to launch). The exit status says which
-# advice fits, so callers test it with
+# The one home of the .beads redirect refusal rule. RESOLVED_TARGET is the
+# realpath, an existing directory, of an explicit .beads/redirect or of a linked
+# worktree's main repo .beads (ADR-007 D6). Echo why rc refuses to mount it, or
+# nothing when it may be mounted. The caller frames the reason: an explicit
+# redirect refuses the launch, the worktree one warns and skips the mount
+# (rip-cage-p4ss.22). A worktree has no redirect file, so advice about that file
+# is the explicit caller's to add, by exit status; test it with
 # `reason=$(_beads_redirect_refusal "$t") || status=$?` (rc runs set -e):
 #   0  nothing to refuse, nothing echoed;
-#   1  not a mountable beads dir -- the caller's "point the redirect at the
-#      main repo's .beads, or delete it" advice applies;
-#   2  a real beads dir under a protected or locked path -- the reason carries its own
-#      advice, because pointing at the main repo's .beads is no fix there.
+#   1  not a mountable beads dir -- the main repo's .beads is the likely fix;
+#   2  a real beads dir in a place rc never mounts -- pointing at the main
+#      repo's .beads may be no fix;
+#   3  rc cannot read a list the rule needs -- the fix is the list.
 #
 # The target would be mounted READ-WRITE at /workspace/.beads, and the
 # redirect file is workspace content (ADR-024), so "../../.<agent-dir>" must never
@@ -676,7 +678,7 @@ _beads_redirect_locked_hit() {
 #   3. it is not inside a $HOME dotdir, and is not, is not inside and is no
 #      ancestor of a `dotdir` the agent-config-paths list names (by realpath),
 #      nor inside a folder that list locks whole (`lock DIR/`, ADR-002 D11,
-#      rip-cage-p4ss.20); a list rc cannot read refuses, return 2 (fail closed);
+#      rip-cage-p4ss.20); a list rc cannot read refuses, return 3 (fail closed);
 #   4. no component matches the protected-paths list;
 #   5. it does not expose the secrets dir (ADR-031 D5(a));
 #   6. it does not equal or contain an rc authority directory, nor lie inside
@@ -697,24 +699,24 @@ _beads_redirect_refusal() {
     echo "${_target} is inside a home dotdir"
   elif ! _bd_dot=$(_beads_redirect_dotdir_hit "$_target") || ! _bd_lock=$(_beads_redirect_locked_hit "$_target"); then
     echo "rc cannot read its agent-config-paths list, so it cannot check ${_target} against the agent dotdirs and locked folders (see the error above). Fix the list, then retry"
-    return 2
+    return 3
   elif [[ -n "$_bd_dot" ]]; then
     echo "${_target} is, is inside, or is an ancestor of ${_bd_dot} (compared by realpath, so a symlinked dotdir counts; the agent-config-paths list names it)"
   elif [[ -n "$_bd_lock" ]]; then
-    echo "${_target} is inside '${_bd_lock}', a folder the agent-config-paths list locks read-only as a whole (ADR-002 D11). Point the redirect at a .beads outside it, or delete it"
+    echo "${_target} is inside '${_bd_lock}', a folder the agent-config-paths list locks read-only as a whole (ADR-002 D11)"
     return 2
   elif _pat=$(_protected_paths_path_match "$_target"); then
     _list=$(_protected_paths_resolve 2>/dev/null) || _list="your protected-paths list"
-    echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there; otherwise point the redirect at a .beads outside every protected path, or delete it"
+    echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there"
     return 2
   elif _mount_src_exposes_secrets_dir "$_target"; then
-    echo "${_target} is or contains $(_protected_paths_secrets_dir) -- the secrets directory msb --secret reads the real token value from, which no cage mount may expose (ADR-031 D5(a)). Point the redirect at a .beads that does not contain it, or delete it"
+    echo "${_target} is or contains $(_protected_paths_secrets_dir) -- the secrets directory msb --secret reads the real token value from, which no cage mount may expose (ADR-031 D5(a))"
     return 2
   elif _mount_src_overlaps_authority_dir "$_target" "${_UP_CONF_DIR:-}"; then
-    echo "${_target} equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory} (rc's authority directories are the projects directory, the config's directory and the state directory root), which no cage mount may reach (ADR-032 D2). Point the redirect at a .beads outside it, or delete it"
+    echo "${_target} equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory} (rc's authority directories are the projects directory, the config's directory and the state directory root), which no cage mount may reach (ADR-032 D2)"
     return 2
   elif _bd_git=$(find "$_target" -iname .git -print -quit 2>/dev/null) && [[ -n "${_bd_git}" ]]; then
-    echo "${_target} holds a git repo (${_bd_git}); mounted read-write at /workspace/.beads, its hooks and config would be guest-writable and run by the host's git, and rc covers .git only at the workspace. Point the redirect at a .beads with no .git inside, or delete it"
+    echo "${_target} holds a git repo (${_bd_git}); mounted read-write at /workspace/.beads, its hooks and config would be guest-writable and run by the host's git, and rc covers .git only at the workspace"
     return 2
   else
     return 0
@@ -788,15 +790,15 @@ _up_prepare_environment() {
       if [[ -n "$resolved_beads" && -d "$resolved_beads" ]]; then
         # VALIDITY BEFORE A READ-WRITE MOUNT: the target is mounted rw at
         # /workspace/.beads, so _beads_redirect_refusal must find nothing to refuse.
-        # Any reason is a hard refusal before any msb call; status 2 reasons
-        # carry their own advice.
-        local _redir_reason _redir_status=0
+        # Any reason is a hard refusal before any msb call; the status picks the advice.
+        local _redir_reason _redir_status=0 _redir_advice=""
         _redir_reason=$(_beads_redirect_refusal "$resolved_beads") || _redir_status=$?
-        if [[ "$_redir_status" -eq 1 ]]; then
-          echo "Error: .beads/redirect (${beads_dir}/redirect) is refused: ${_redir_reason}. rc mounts a redirect target read-write into the cage, so it must be a real beads dir outside your home dotdirs. Refusing to launch before any msb call (ADR-024). Point the redirect at the main repo's .beads, or delete it." >&2
-          exit 1
-        elif [[ "$_redir_status" -ne 0 ]]; then
-          echo "Error: .beads/redirect (${beads_dir}/redirect) is refused: ${_redir_reason}. Refusing to launch before any msb call (ADR-024)." >&2
+        case "$_redir_status" in
+          1) _redir_advice=" rc mounts a redirect target read-write into the cage, so it must be a real beads dir outside your home dotdirs. Point the redirect at the main repo's .beads, or delete the redirect file." ;;
+          2) _redir_advice=" Point the redirect at a .beads elsewhere, or delete the redirect file." ;;
+        esac
+        if [[ "$_redir_status" -ne 0 ]]; then
+          echo "Error: .beads/redirect (${beads_dir}/redirect) is refused: ${_redir_reason}. Refusing to launch before any msb call (ADR-024).${_redir_advice}" >&2
           exit 1
         fi
         log "Beads: resolved redirect → $resolved_beads"
@@ -818,27 +820,19 @@ _up_prepare_environment() {
     # container would connect to host.microsandbox.internal:0 (no port) or try to
     # use an empty embedded engine. Fix: mount the main repo's .beads/ over
     # the worktree's .beads/, same mechanism as an explicit redirect.
-    local main_beads_dir resolved_main_beads
+    local main_beads_dir resolved_main_beads _wt_beads_reason
     main_beads_dir="$wt_main_beads"
     # Resolve symlinks first: a .beads/ symlink is followed by the bind-mount,
     # so the resolved target is what actually gets shown into the cage. The
     # allowed-roots check that used to follow retired with the guard
-    # (ADR-031 D2); the protected-paths rule is what still refuses a target
-    # aimed at a credential store.
+    # (ADR-031 D2); _beads_redirect_refusal is what still refuses a target.
     resolved_main_beads=$(realpath "$main_beads_dir" 2>/dev/null || true)
     if [[ -z "$resolved_main_beads" || ! -d "$resolved_main_beads" ]]; then
       log "Warning: worktree auto-redirect — main repo .beads/ not found at $main_beads_dir; bd will fail inside the container (see wrapper diagnostic)"
-    elif _wt_beads_pat=$(_protected_paths_path_match "$resolved_main_beads"); then
-      log "Warning: worktree auto-redirect — main repo .beads/ at $resolved_main_beads is a protected path ('${_wt_beads_pat}'); refusing to mount"
-    elif _mount_src_exposes_secrets_dir "$resolved_main_beads"; then
-      # rip-cage-ely4.7.17 fix round 4: same predicate as the explicit
-      # redirect branch above; this branch's own posture is warn-and-skip
-      # (main_beads_dir is derived from the main repo's own git structure,
-      # not raw workspace content), so it stays a warning, not exit 1.
-      log "Warning: worktree auto-redirect — main repo .beads/ at $resolved_main_beads contains $(_protected_paths_secrets_dir), the secrets directory; refusing to mount"
-    elif _mount_src_overlaps_authority_dir "$resolved_main_beads" "${_UP_CONF_DIR:-}"; then
-      # ADR-032 D2: same warn-and-skip posture as the secrets branch above.
-      echo "Warning: worktree auto-redirect — main repo .beads/ at $resolved_main_beads equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory}; refusing to mount" >&2
+    elif ! _wt_beads_reason=$(_beads_redirect_refusal "$resolved_main_beads"); then
+      # Warn and skip, never exit 1: main_beads_dir comes from the main repo's
+      # own git structure, not from raw workspace content.
+      echo "Warning: worktree auto-redirect — not mounting the main repo's .beads/: ${_wt_beads_reason}. bd in the cage will not see the main repo's beads." >&2
     else
       log "Beads: worktree has no runtime data — auto-redirecting to main repo .beads/ ($resolved_main_beads)"
       beads_dir="$resolved_main_beads"
