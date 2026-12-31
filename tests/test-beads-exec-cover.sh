@@ -250,6 +250,7 @@ _run "${H}/code/ws8"; _warns "E13 a redirect: warns"
 W="${H}/code/ws13m"; mkdir -p "$W"; git -C "$W" init -q; _beads "$W"; mkdir "$W/.beads/embeddeddolt"
 git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i; git -C "$W" worktree add -q "${H}/code/ws13w" 2>/dev/null
 _run "${H}/code/ws13w"; _warns "E13 a worktree of a repo with a .beads: warns"
+if grep -qF "this cage can write in ${W}/.beads, " <<<"$OUT"; then pass "E13 and it names the main repo's .beads"; else fail "E13 worktree names another .beads: $(grep -F "could make a bd" <<<"$OUT" | cut -c1-300)"; fi
 # rip-cage-rsh9.22: only a .beads the cage can really make, and every way it can.
 _names() { if grep -qF "this cage can make its own $2, " <<<"$OUT"; then pass "$1"; else fail "$1 (rc ${RCODE}): $(grep -F 'could make a bd' <<<"$OUT" | cut -c1-300)"; fi; }
 W="${T}/ws13f"; mkdir -p "$W"; : > "$W/.beads"
