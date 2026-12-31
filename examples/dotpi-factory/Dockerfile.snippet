@@ -23,10 +23,17 @@ ARG DOTPI_DIR=/home/agent/code/personal/dotpi
 RUN for t in grants seat mail dispatch pacemaker; do ln -sf "${DOTPI_DIR}/public/tools/${t}" "/usr/local/bin/${t}"; done
 
 # Factory state lives in the cage, never on the host: the registry, the mail
-# store, pacemaker state, the clock's timer state (~/.timer), seat briefs.
-# Created agent-owned here so the named volumes the config mounts over them
-# start writable by the agent.
-RUN for d in .grants .dotpi-mail .pacemaker .timer .dotpi; do install -d -o agent -g agent "/home/agent/${d}"; done
+# store, pacemaker state, the clock's timer state, seat briefs. Created
+# agent-owned here so the named volumes the config mounts over them start
+# writable by the agent. The first folder is the shared parent: install owns
+# only the folders it is given, and other tools in the cage write there too.
+RUN install -d -o agent -g agent \
+    /home/agent/.local/state \
+    /home/agent/.local/state/grants \
+    /home/agent/.local/state/mail \
+    /home/agent/.local/state/pacemaker \
+    /home/agent/.local/state/timer \
+    /home/agent/.local/state/seat
 
 COPY boot-fragment.json /tmp/dotpi-factory-boot.json
 RUN rc-boot-merge /tmp/dotpi-factory-boot.json && rm -f /tmp/dotpi-factory-boot.json

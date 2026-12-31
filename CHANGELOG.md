@@ -37,6 +37,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking for cages built from the dotpi-factory recipe: dotpi's state moved under `~/.local/state`** (rip-cage-h3jt). dotpi's tools now refuse to run while an old folder exists, so change the image and the config together, once your dotpi checkout has the move:
+  - Paste the current `examples/dotpi-factory/Dockerfile.snippet` over the old one in your Dockerfile and rebuild the image.
+  - In `~/.config/rip-cage/projects/<cage>.yaml`, change the five volume lines. Grants, mail and pacemaker keep their volume and their data:
+
+    | volume | old target | new line |
+    |---|---|---|
+    | `dotpi-grants-<cage>` | `/home/agent/.grants` | same volume, target `/home/agent/.local/state/grants` |
+    | `dotpi-mail-<cage>` | `/home/agent/.dotpi-mail` | same volume, target `/home/agent/.local/state/mail` |
+    | `dotpi-pacemaker-<cage>` | `/home/agent/.pacemaker` | same volume, target `/home/agent/.local/state/pacemaker` |
+    | `dotpi-timer-<cage>` | `/home/agent/.timer` | new volume `dotpi-clock-<cage>`, target `/home/agent/.local/state/timer` |
+    | `dotpi-home-<cage>` | `/home/agent/.dotpi` | new volume `dotpi-seat-<cage>`, target `/home/agent/.local/state/seat` |
+
+    The last two start empty on purpose. The old clock files name the old folder and could create it again, and the seat folder's layout changed.
+  - If you kept a `model-tiers.json` in the grants volume, mount it read-only at `/home/agent/.config/grants/model-tiers.json` instead. Remove `GRANTS_HOME` and any other variable that moved a dotpi tool's files; the tools no longer read them.
+  - Run `rc up --replace`. Once the cage works, you can remove the two old volumes with `msb volume remove`.
 - **A Homebrew install no longer carries the test suite** (rip-cage-jnxo.7). The release tarball leaves out `tests/`, `history/`, `.beads/` and `.github/`, except the few test files the image build copies. `rc test --host`, `--e2e` and `--e2e-security` need a full checkout and say so. The formula now lives only in the tap repo.
 - **A release can no longer overwrite a published one** (rip-cage-jnxo.6). The release workflow refuses a commit that is not on `main` and a version whose image already exists, and moves `:latest` and `:floor` only forward. A failed release now costs a new patch version; the old advice to re-point its tag is gone.
 - **Breaking: the shipped image no longer has beads (`bd`) or Dolt** (rip-cage-0xm8.2). Both are now the recipe `examples/beads`. A cage on the stock image loses them at its next image pull or `rc build`; an image of your own built `FROM rip-cage:latest` loses them at its next rebuild. Your `.beads/` data is not touched. To get them back, create a Dockerfile holding `FROM ghcr.io/jsnyde0/rip-cage:latest`, outside every directory a cage mounts (or use the one you have). Copy `bd-wrapper.sh`, `claude-hooks.json`, `beads-smoke.sh` and `init.d/` from `examples/beads/` next to it, and paste `examples/beads/Dockerfile.snippet` after its `FROM` line. Check that its `BEADS_VERSION` is your host's `bd` version; step 2 of `examples/beads/README.md` says how to change it. Then run `RC_IMAGE=my-cage:latest rc build --file <it>`, set `image: my-cage:latest` in the cage's config, and run `rc up --replace`. Name your own tag: without `RC_IMAGE` the build replaces `rip-cage:latest`, which every cage on the default config boots.

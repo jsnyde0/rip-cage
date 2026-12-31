@@ -97,19 +97,19 @@ mounts:
 
   # Factory state, cage-local, on named volumes so it survives a recreate.
   - named: "dotpi-grants-<CAGE-NAME>"
-    target: /home/agent/.grants
+    target: /home/agent/.local/state/grants
     create: ensure-exists
   - named: "dotpi-mail-<CAGE-NAME>"
-    target: /home/agent/.dotpi-mail
+    target: /home/agent/.local/state/mail
     create: ensure-exists
   - named: "dotpi-pacemaker-<CAGE-NAME>"
-    target: /home/agent/.pacemaker
+    target: /home/agent/.local/state/pacemaker
     create: ensure-exists
-  - named: "dotpi-timer-<CAGE-NAME>"
-    target: /home/agent/.timer
+  - named: "dotpi-clock-<CAGE-NAME>"
+    target: /home/agent/.local/state/timer
     create: ensure-exists
-  - named: "dotpi-home-<CAGE-NAME>"
-    target: /home/agent/.dotpi
+  - named: "dotpi-seat-<CAGE-NAME>"
+    target: /home/agent/.local/state/seat
     create: ensure-exists
 ```
 
@@ -122,15 +122,19 @@ read-only mount of the whole checkout would boot: rc covers its protected
 `.env` from inside the cage, rip-cage-849o. Narrow mounts still show the cage
 less.)
 
-**Why the named volumes.** The factory writes its grant registry to
-`~/.grants`, its mail store to `~/.dotpi-mail`, pacemaker state to
-`~/.pacemaker`, the clock's timer state and pidfile to `~/.timer`, and seat
-briefs to `~/.dotpi`. Without these lines they live on
-the cage's ephemeral overlay, and `rc up --replace` wipes them. That is the
+**Why the named volumes.** The factory keeps its lasting files in one folder
+per tool under `~/.local/state`: the grant registry in `grants`, the mail store
+in `mail`, pacemaker state in `pacemaker`, the clock's timer state and pidfile
+in `timer`, and seat briefs, locks and logs in `seat`. Without these lines they
+live on the cage's ephemeral overlay, and `rc up --replace` wipes them. That is the
 command you run after every egress fix, so the factory would lose its registry
 each time you widen the allowlist. Named volumes survive it. They also keep
 the cage's factory apart from yours: the host registry and mailbox never see a
 caged grant or letter.
+
+Leave `XDG_STATE_HOME` unset in the cage: it would move these folders away from
+the volumes. A `model-tiers.json` of your own is a setting, not state: `grants`
+reads it from `~/.config/grants/`, so mount a host file there read-only.
 
 `rc destroy` does not remove these volumes. When you retire the cage, list them
 with `msb volume list` and remove each with `msb volume remove <name>`.
@@ -269,5 +273,10 @@ must be clean. If it is not, check that log.
 - **`seat ls` cannot reach herdr**: `HERDR_SOCKET_PATH` is not exported in that
   shell, or herdr's start hook has not run. Check
   `/tmp/rip-cage-mux-herdr.log` in the cage.
+- **A CLI refuses with "files at the old place ..."**: the image or the config
+  still names dotpi's folders from before they moved to `~/.local/state`. Do not
+  run the move command it prints; for a cage the fix is on the host. Paste the
+  current snippet, rebuild, change the five volume lines to match the ones
+  above, and run `rc up --replace`.
 - **The registry is empty after `rc up --replace`**: the named-volume lines are
   missing from the config.

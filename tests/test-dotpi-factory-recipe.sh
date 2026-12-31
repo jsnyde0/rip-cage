@@ -171,18 +171,31 @@ else
 fi
 
 # --- T5: README config lines agree with the snippet --------------------------
-state_dirs=$(sed -n 's/^RUN for d in \(.*\); do install -d -o agent -g agent.*/\1/p' "$SNIPPET")
-if [[ -z "$state_dirs" ]]; then
-  fail "T5 snippet creates agent-owned state dirs" "no install -d line"
+# `install -d -o` owns only the folders it is given, so the shared parent is
+# named too, and first (rip-cage-h3jt).
+state_root=/home/agent/.local/state
+want=$(printf '%s\n' "$state_root" "$state_root"/{grants,mail,pacemaker,timer,seat})
+made=$(sed -n '/^RUN install -d -o agent -g agent /,/[^\\]$/p' "$SNIPPET" | grep -oE '/home/agent/[^ ]+')
+if [[ "$made" == "$want" ]]; then
+  pass "T5 snippet creates ~/.local/state, then its grants, mail, pacemaker, timer and seat folders, agent-owned"
 else
-  pass "T5 snippet creates agent-owned state dirs ($state_dirs)"
-  for d in $state_dirs; do
-    if grep -qE '^ +- named: "' <<<"$(grep -B1 -E "^ +target: /home/agent/${d//./\\.}\$" "$README")"; then
-      pass "T5 README mounts a named volume at ~/${d}"
-    else
-      fail "T5 README mounts a named volume at ~/${d}" "no 'target: /home/agent/${d}' line"
-    fi
-  done
+  fail "T5 snippet creates the agent-owned state dirs, parent first" "got '${made}'"
+fi
+# Every dotpi volume sits on one of those folders, and each folder has one.
+targets=$(grep -A1 -E '^ +- named: "dotpi-' "$README" | sed -n 's/^ *target: //p' | sort)
+if [[ -n "$targets" && "$targets" == "$(tail -n +2 <<<"$want" | sort)" ]]; then
+  pass "T5 README mounts one named volume at each state dir, and no dotpi volume elsewhere"
+else
+  fail "T5 README mounts one named volume at each state dir, and no dotpi volume elsewhere" "targets '${targets}'"
+fi
+# The factory keeps nothing in a home dot-folder of its own: the allowed ones
+# are the standard layout's and Claude's.
+stray=$(grep -ohE '(~|/home/agent)/\.[A-Za-z0-9_-]+' "$SNIPPET" "$README" "$BOOT" "${RECIPE}/cage-reach" \
+  | sed 's|.*/||' | sort -u | grep -vxE '\.(local|config|claude)')
+if [[ -z "$stray" ]]; then
+  pass "T5 the recipe names no home dot-folder outside the standard layout"
+else
+  fail "T5 the recipe names no home dot-folder outside the standard layout" "found: ${stray//$'\n'/ }"
 fi
 for sub in public/tools agent; do
   if grep -qF "\"<DOTPI>/${sub}:<DOTPI_DIR>/${sub}:ro\"" "$README"; then
@@ -218,12 +231,7 @@ else
   pass "T5 README never mounts the whole checkout"
 fi
 
-# --- T5b: the timer state dir is on a named volume; README says how to keep the clock off
-if [[ " $state_dirs " == *" .timer "* ]]; then
-  pass "T5 snippet creates ~/.timer agent-owned (the supervised pidfile's dir)"
-else
-  fail "T5 snippet creates ~/.timer agent-owned" "state dirs: '${state_dirs}'"
-fi
+# --- T5b: README says how to keep the clock off -------------------------------
 # Under restart: always (rip-cage-vpxk) init re-spawns serve after it exits, so
 # disarm only pauses the clock until the respawn, and keeping it off means
 # stopping the supervisor. The README must say all three.
