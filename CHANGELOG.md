@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A git worktree gets its main repo's `.beads` under the same rule as a `.beads/redirect`** (rip-cage-p4ss.22). `rc up` now leaves that mount out, with a warning that says why, when the main `.beads` has no `metadata.json`, links to a folder with another name, lies in a home dotdir or a locked folder, or holds a git repo. The cage still starts. Ordinary worktrees are unchanged.
+
 ## [0.17.0] - 2026-12-31
 
 A minor release that makes the image smaller and closes ways out of a cage onto your host. **Three breaking changes:** the shipped image no longer has beads (`bd`) or Dolt; it no longer has mise or bun; and the floor image no longer has `gh`, `uv` or the C toolchain. Each is now a recipe you add to your own Dockerfile. **`rc up` also locks or refuses things it used to allow:** project files your own tools run commands from (`.claude/settings.json`, `.mcp.json`, `.envrc` and others) are read-only in a cage; and it refuses a config that lets a cage write to the folder `rc` runs from, a cage name another project owns, an msb version it cannot read, and a second path. A stopped cage with a daemon no longer fails to start again. **After upgrading, run `rc build`, rebuild any image you build `FROM rip-cage`, then run `rc up --replace`.**
