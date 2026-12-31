@@ -141,7 +141,7 @@ When `rc up` mounts a git worktree, auto-mount the main repo's `.beads/` over `/
 - A worktree was detected (`wt_detected=true`, `wt_main_git` set)
 - The worktree's `.beads/` has **no** explicit `redirect` file
 - The worktree's `.beads/` has **no** runtime Dolt data: no `dolt-server.port`, no `dolt/` dir, no `embeddeddolt/` dir
-- The main repo's `.beads/` exists and is under `RC_ALLOWED_ROOTS` (ADR-003 D3)
+- The main repo's `.beads/` exists and passes the `.beads` redirect refusal rule (`_beads_redirect_refusal`, the same one an explicit redirect must pass); when it does not, `rc up` warns with the reason and starts without the mount
 
 Explicit `.beads/redirect` files still take precedence — the auto-redirect runs in an `elif` branch.
 
