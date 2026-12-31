@@ -73,7 +73,8 @@ _emit_workspace_config_base_url_warning() {
 
 # _emit_denylist_denial <resolved-path> <matched-pattern>
 #
-# Print the ADR-023 D6 error message to stderr. Does not exit — caller must exit.
+# Print the ADR-023 D6 error message for an --env-file path to stderr. Does not
+# exit — caller must exit.
 #
 # The persistent override NAMES THE FILE THIS RUN READ (rip-cage-ely4.7.14).
 # It used to print a risky-mount-exemption YAML block from the retired rip-cage
@@ -88,15 +89,15 @@ _emit_denylist_denial() {
   _list=$(_protected_paths_resolve 2>/dev/null) || _list=""
   echo "Error: refusing to mount ${_rpath} — matched secret-path denylist pattern '${_pattern}'." >&2
   if [[ -n "$_list" ]]; then
-    echo "  Override (persistent): drop that mount line from this cage's config, or — if you have" >&2
-    echo "                         decided '${_pattern}' is not a secret — remove that line from the" >&2
-    echo "                         protected-paths list this run read:" >&2
-    echo "                           ${_list}" >&2
+    echo "  Override: leave out --env-file or pass a different file. For good: if you have" >&2
+    echo "            decided '${_pattern}' is not a secret, remove that line from the" >&2
+    echo "            protected-paths list this run read:" >&2
+    echo "              ${_list}" >&2
   else
-    echo "  Override (persistent): drop that mount line from this cage's config, or remove" >&2
-    echo "                         '${_pattern}' from your protected-paths list (\$RC_PROTECTED_PATHS," >&2
-    echo "                         \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped" >&2
-    echo "                         beside rc)." >&2
+    echo "  Override: leave out --env-file or pass a different file. For good: remove" >&2
+    echo "            '${_pattern}' from your protected-paths list (\$RC_PROTECTED_PATHS," >&2
+    echo "            \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped" >&2
+    echo "            beside rc)." >&2
   fi
 }
 

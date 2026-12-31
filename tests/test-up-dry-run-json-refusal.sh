@@ -136,6 +136,13 @@ if grep -q "^Error: refusing to mount .*/\.aws/x\.env " <<<"$ERR"; then
 else
   fail "J4-denylisted stderr lost the Error line: ${ERR}"
 fi
+# The file came from a flag, so the hint names the flag and the list, not a
+# config line that does not exist (rip-cage-x2p1.27.7).
+if grep -qF -- '--env-file' <<<"$ERR" && grep -qF 'protected-paths' <<<"$ERR" && ! grep -q 'mount line' <<<"$ERR"; then
+  pass "J4-denylisted hint names --env-file and the protected-paths list, no mount line"
+else
+  fail "J4-denylisted hint is wrong: ${ERR}"
+fi
 
 echo
 if [[ $FAILURES -gt 0 ]]; then
