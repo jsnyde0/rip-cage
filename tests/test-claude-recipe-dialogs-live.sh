@@ -12,8 +12,8 @@
 #   RC_TEST_CONTAINER=<cage> bash tests/test-claude-recipe-dialogs-live.sh
 # Unset -> SKIP. The pin must be a rip-cage cage (cage_require_pinned).
 #
-# It uses two scratch session dirs under the guest's ~/.claude-sessions
-# (n7kw5-fresh, n7kw5-old) and removes them on exit; it touches nothing else.
+# It uses three scratch session dirs under the guest's ~/.claude-sessions
+# (n7kw5-fresh, n7kw5-old, n7kw5-ctl) and removes them on exit; it touches nothing else.
 # tests/fixtures/claude-pty-probe.py drives a bare `claude` in a pty, answers
 # nothing, and prints what rendered. Cases:
 #   R0  positive sentinel: the recipe's wrapper is baked and wired as claude's launch
@@ -24,7 +24,7 @@
 #       two answers stripped by this test; it stands in for a dir whose file never
 #       got them; init does not touch session dirs): same probe, neither dialog;
 #       the file is retrofitted
-#   R3  control: that same stripped dir, with the wrapper bypassed (claude-real on
+#   R3  control: a stripped copy of that dir, with the wrapper bypassed (claude-real on
 #       PATH), DOES render the trust dialog -- proves R1/R2 can catch it
 # LIMIT (measured 2026-09-29): the auto-mode nudge renders only under a real
 # login. The test asks `claude auth status` whether the cage is logged in and says
@@ -67,9 +67,9 @@ fi
 
 LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rc-n7kw5-live-XXXXXX")
 S=/home/agent/.claude-sessions
-cleanup() { gexec 30 sh -c "rm -rf ${S}/n7kw5-fresh ${S}/n7kw5-old /tmp/n7kw5-bin" >/dev/null 2>&1; rm -rf "$LOG_DIR"; }
+cleanup() { gexec 30 sh -c "rm -rf ${S}/n7kw5-fresh ${S}/n7kw5-old ${S}/n7kw5-ctl /tmp/n7kw5-bin" >/dev/null 2>&1; rm -rf "$LOG_DIR"; }
 trap cleanup EXIT
-cleanup_guest="rm -rf ${S}/n7kw5-fresh ${S}/n7kw5-old /tmp/n7kw5-bin"
+cleanup_guest="rm -rf ${S}/n7kw5-fresh ${S}/n7kw5-old ${S}/n7kw5-ctl /tmp/n7kw5-bin"
 gexec 30 sh -c "$cleanup_guest" >/dev/null 2>&1
 
 SCREEN_RE="Claude Code|trust this folder|Quick safety check|bypass permissions on"
@@ -124,9 +124,11 @@ if gexec 60 sh -c "RC_SESSION_NAME=n7kw5-old claude --version >/dev/null 2>&1; f
     fail "R2m pre-change session .claude.json not retrofitted"
   fi
 
-  # R3 -- control: strip again, bypass the wrapper, the dialog must show
-  if gexec 60 sh -c "f=${S}/n7kw5-old/.claude.json; jq 'del(.hasSeenAutoDefaultNudge) | del(.projects[\"/workspace\"])' \$f > \$f.tmp && cp \$f.tmp \$f && rm -f \$f.tmp && mkdir -p /tmp/n7kw5-bin && ln -sf /usr/local/lib/rip-cage/bin/claude-real /tmp/n7kw5-bin/claude"; then
-    probe "${LOG_DIR}/r3.txt" "PATH=/tmp/n7kw5-bin:\$PATH CLAUDE_CONFIG_DIR=${S}/n7kw5-old"
+  # R3 -- control: the answers stripped, the wrapper bypassed, the dialog must show. In its own
+  # dir: the claude R2 killed can still save n7kw5-old/.claude.json, answers included, after a
+  # strip there (measured, rip-cage-9v34).
+  if gexec 60 sh -c "f=${S}/n7kw5-old/.claude.json; mkdir -p ${S}/n7kw5-ctl && jq 'del(.hasSeenAutoDefaultNudge) | del(.projects[\"/workspace\"])' \$f > ${S}/n7kw5-ctl/.claude.json && mkdir -p /tmp/n7kw5-bin && ln -sf /usr/local/lib/rip-cage/bin/claude-real /tmp/n7kw5-bin/claude"; then
+    probe "${LOG_DIR}/r3.txt" "PATH=/tmp/n7kw5-bin:\$PATH CLAUDE_CONFIG_DIR=${S}/n7kw5-ctl"
     if ! grep -qE "$SCREEN_RE" "${LOG_DIR}/r3.txt"; then
       fail "R3 control: probe captured no claude screen (no positive sentinel)" "$(head -c 300 "${LOG_DIR}/r3.txt" | tr '\n' ' ')"
     elif grep -qiE "$TRUST_RE" "${LOG_DIR}/r3.txt"; then
