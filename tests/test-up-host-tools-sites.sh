@@ -262,7 +262,7 @@ if command -v git >/dev/null 2>&1; then
   mkdir -p "$T/mainrepo"
   ( cd "$T/mainrepo" && git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init \
       && git worktree add -q "$T/wt" -b wtbranch ) >/dev/null 2>&1
-  mkdir -p "$T/mainrepo/.beads"
+  mkdir -p "$T/mainrepo/.beads"; printf '{}\n' > "$T/mainrepo/.beads/metadata.json"
   mk_conf "$T/conf/w.yaml" "$T/wt"
   mk_decl "$T/conf/w.tools.yaml" "$T/mainrepo/.beads/x"
   site2_both "C2: literal under the worktree main-repo .beads mount" -- --conf "$T/conf/w.yaml" "$T/wt" :: "Error:" "host-tool declaration" "inside mount source $T/mainrepo/.beads"
