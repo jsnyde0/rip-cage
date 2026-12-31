@@ -12,7 +12,7 @@
 # builder host produces an arm64 binary, an amd64 host an amd64 one — no cross
 # compilation). The toolchain and source tree stay in this discarded stage; only
 # the artifact crosses into the runtime image below.
-FROM rust:1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS dcg-builder
+FROM rust:1-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS dcg-builder
 COPY build-dcg-from-source.sh /rc-build/build.sh
 RUN chmod +x /rc-build/build.sh && /rc-build/build.sh
 
