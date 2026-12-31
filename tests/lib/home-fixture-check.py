@@ -120,7 +120,7 @@ EXEMPT_GIT = {
 }
 
 # The arrays whose content becomes the argv; an append SITE matches is a site.
-ARGV_ARRAYS = ("_UP_RUN_ARGS", "_UP_MSB_ARGV", "_UP_PROTECTED_COVERS")
+ARGV_ARRAYS = ("_UP_CREATE_FLAGS", "_UP_MSB_ARGV", "_UP_PROTECTED_COVERS")
 SITE = re.compile(
     r"(?P<arr>\b(?:" + "|".join(ARGV_ARRAYS) + r")(?:\[(?:[^][]|\[[^][]*\])*\])?\+?=)"
     r"|(?P<other>\b\w+\+?=)(?=\(\s*[\"']?-)"
@@ -128,12 +128,8 @@ SITE = re.compile(
 )
 MSB_FLAGS = {
     "-v", "-e", "-p", "--volume", "--env", "--publish", "--port", "--label", "--workdir",
-    "--mount", "--mount-file", "--mount-dir", "--tmpfs", "--vsock", "--secret", "--env-file",
+    "--mount", "--mount-file", "--mount-dir", "--tmpfs", "--vsock", "--secret",
     "--conf", "--name", "--log-level", "--replace", "--cpus", "--memory", "--user", "--network",
-}
-# Docker-shaped or operator-named flags with no config.md row of their own.
-FLAG_EXEMPT = {
-    "--env-file": "the operator's own --env-file; config.md puts its lines out of scope",
 }
 # Arrays that hold flags for something other than `msb create`.
 OTHER_ARRAYS = {
@@ -159,19 +155,28 @@ OPAQUE_SITES = {
     'lib/protected_paths.sh: _covers+=(--mount-file "${_breadcrumb}:${_guest_target}:ro")': (1, 'row `--mount-file /*/{protected}:ro`; live in the full scenario'),
     'lib/protected_paths.sh: _covers+=(--tmpfs "${_guest_target}")': (1, 'row `--tmpfs /*/{protected}`; live in the full scenario'),
     'up.sh: _UP_MSB_ARGV+=("$_gm_spec")': (1, 'output of _protected_paths_enforce, whose sites are above'),
-    'up.sh: _UP_MSB_ARGV+=("$_line")': (3, '_UP_RUN_ARGS after translation, and the two phases of _up_beads_argv; their sites are read here'),
-    'up.sh: _UP_MSB_ARGV[_i+1]="${_spec}:${_bestq}"': (1, 'a mount already in the argv, given the quota= of its config row; same guest path, test-mount-quota.sh'),
+    'up.sh: _UP_MSB_ARGV+=("$_line")': (2, 'the two phases of _up_beads_argv; their sites are read here'),
+    'up.sh: _UP_MSB_ARGV+=(${_UP_CREATE_FLAGS[@]+"${_UP_CREATE_FLAGS[@]}"})': (1, 'the producers\' array; its sites are read here'),
+    'up.sh: _UP_MSB_ARGV+=(-v "$_a")': (1, 'output of _up_parent_pins: a folder above a mounted repo, a submodule or a .beads pinned over itself, any path, so rows `-v [=/]*/.git` and `-v /*/*/.beads` name it in words; test-git-parent-pins.sh'),
+    'up.sh: _UP_MSB_ARGV[_i+1]="${_spec}:${_besto}"': (1, 'a mount already in the argv, given the quota=, nosuid, noexec and nodev of its config row; same guest path, test-mount-quota.sh'),
+    'up.sh: _UP_MSB_ARGV[_i+1]="${_spec},${_besto}"': (1, 'the same for a read-only mount of rc, without the quota; test-config-locks.sh K13'),
     'up.sh: _UP_MSB_ARGV+=("${_UP_PROTECTED_COVERS[@]}")': (1, 'the covers array; its sites are read here'),
     'up.sh: _UP_PROTECTED_COVERS+=("$_cover_line")': (2, 'output of _protected_paths_enforce and _git_exec_covers, whose sites are above'),
-    'up.sh: _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")': (1, 'the same array with entries dropped'),
-    'up.sh: _UP_RUN_ARGS+=("$_wt_line")': (1, 'output of _git_exec_ro_covers: row `-v /workspace/.git-main/*:ro`; A5'),
-    'up.sh: _UP_RUN_ARGS+=(-e "$_dolt_port_env_arg")': (1, 'BEADS_DOLT_SERVER_PORT from _bd_dolt_port_inject_arg; live in the populated scenario'),
-    'up.sh: _UP_RUN_ARGS=("${_kept[@]+"${_kept[@]}"}")': (1, 'the same array with entries dropped'),
-    'up.sh: _UP_RUN_ARGS=(${_new[@]+"${_new[@]}"})': (1, 'the same array with entries dropped'),
-    'up.sh: printf \'%s\\n\' "--mount-file" "$(_up_resolve_mount_source_path "${_msrc}:${_mdst}${_mro}")"': (1, 'the translator, one _UP_RUN_ARGS entry in and out'),
-    'up.sh: printf \'%s\\n\' "-e" "$_efline"': (1, "the translator: a line of the operator's own --env-file"),
-    'up.sh: printf \'%s\\n\' "-v" "$_spec"': (1, 'the translator, one _UP_RUN_ARGS entry in and out'),
+    'up.sh: _UP_PROTECTED_COVERS+=(-v "$_val")': (1, 'output of _up_scan_config_locks: the config-lock rows; test-config-locks.sh'),
+    'up.sh: _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")': (2, 'the same array with entries dropped'),
+    'up.sh: _UP_CREATE_FLAGS+=("$(_up_resolve_mount_source_path "$_wt_line")")': (1, 'output of _git_exec_ro_covers: row `-v /workspace/.git-main/*:ro`; A5'),
+    'up.sh: _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${wt_main_git}:/workspace/.git-main")")': (1, 'row `-v /workspace/.git-main`; test-up-create-flags.sh W1'),
+    'up.sh: _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${gitfile}:/workspace/.git:ro")")': (1, 'row `-v [=/]*/.git:ro`; test-up-create-flags.sh W1'),
+    'up.sh: _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${resolved_beads}:/workspace/.beads")")': (1, 'row `-v /workspace/.beads`; test-up-create-flags.sh P4'),
+    'up.sh: _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${resolved_main_beads}:/workspace/.beads")")': (1, 'row `-v /workspace/.beads`, a worktree\'s main .beads'),
+    'up.sh: _UP_CREATE_FLAGS+=(-e "$_env_line")': (1, "a line of the operator's own --env-file, which config.md puts out of scope"),
+    'up.sh: _UP_CREATE_FLAGS+=(-e "$_dolt_port_env_arg")': (1, 'BEADS_DOLT_SERVER_PORT from _bd_dolt_port_inject_arg; live in the populated scenario'),
+    'up.sh: _UP_CREATE_FLAGS=("${_kept[@]+"${_kept[@]}"}")': (1, 'the same array with entries dropped'),
+    'up.sh: _UP_CREATE_FLAGS=(${_new[@]+"${_new[@]}"})': (1, 'the same array with entries dropped'),
 }
+
+# First path component of each shipped `lock` line (share/rip-cage/agent-config-paths).
+LOCKED = {".claude", ".mcp.json", ".pi", ".vscode", ".envrc", ".mise.toml"}
 
 DYN = "\0"  # stands for one shell expansion inside a word
 
@@ -509,8 +514,6 @@ def check_arguments(files, cli_dir, rows):
     for f, at, shown, ws in sites(files):
         n += 1
         for flag, key in site_tokens(ws):
-            if flag in FLAG_EXEMPT:
-                continue
             if key is None:
                 opaque.setdefault(f"{os.path.relpath(f, cli_dir)}: {shown}", set()).add(at)
             elif not row_names(rows, flag, key):
@@ -543,7 +546,8 @@ def check_sources(matcher, rows, args):
         # A git cover pins the host path over itself; an empty placeholder is
         # right only for a hidden repo or a protected file, never a .git or .beads piece.
         parts = guest.split("/")
-        if ".git" in parts or ".git-main" in parts or (flag == "-v" and ".beads" in parts):
+        # The same holds for a config lock (LOCKED): the project's own file, read-only.
+        if ".git" in parts or ".git-main" in parts or (flag == "-v" and (".beads" in parts or LOCKED & set(parts))):
             near = max((r for r in roots if under(guest, r[1])), key=lambda r: len(r[1]), default=None)
             want = [near[0] + guest[len(near[1]):]] if near else []
         else:

@@ -12,6 +12,9 @@ set -uo pipefail
 #   J2  json dry run, legitimate redirect     -> exit 0, exactly one plan object
 #       with dry_run true and no error key.
 #   J3  human dry run, refused redirect       -> exit 1, the Error line, no JSON.
+#   J4  json dry run, bad --env-file (unreadable, missing, not a regular file,
+#       on a protected path) -> exit 1, stdout is exactly one JSON error object. These refuse in the
+#       preflight, before the held-back preparation (rip-cage-x2p1.24).
 #
 # Every run is behind fake docker + msb PATH shims under a temp HOME.
 
@@ -46,6 +49,7 @@ chmod +x "${BIN}/docker" "${BIN}/msb"
 printf '{}\n' > "$H/.claude/metadata.json"
 printf '{"dolt_mode":"embedded"}\n' > "$H/code/main/.beads/metadata.json"
 
+UP_ARGS=()   # extra `rc up` flags
 # _run LABEL REDIRECT RC-GLOBAL-ARGS... -> RCODE, OUT (stdout), ERR (stderr)
 _run() {
   local _ws="$H/code/ws-$1" _conf="${T}/conf-$1.yaml" _redirect="$2"
@@ -63,7 +67,7 @@ network:
     - "api.anthropic.com:tcp:443"
 CONF
   HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_conf" PATH="${BIN}:${PATH}" \
-    bash "$RC" "$@" up --dry-run "$_ws" >"${T}/out" 2>"${T}/err" </dev/null
+    bash "$RC" "$@" up --dry-run ${UP_ARGS[@]+"${UP_ARGS[@]}"} "$_ws" >"${T}/out" 2>"${T}/err" </dev/null
   RCODE=$?
   OUT=$(cat "${T}/out")
   ERR=$(cat "${T}/err")
@@ -99,6 +103,45 @@ if [[ $RCODE -eq 1 ]] && grep -q '^Error: \.beads/redirect' <<<"$ERR" && ! grep 
   pass "J3 exits 1 with the Error line and no JSON"
 else
   fail "J3 exit ${RCODE}; stdout '${OUT}'; stderr '${ERR}'"
+fi
+
+# _env_case LABEL ENV-FILE ERROR-PREFIX
+_env_case() {
+  UP_ARGS=(--env-file "$2")
+  _run "$1" "../main/.beads" --output json
+  UP_ARGS=()
+  if [[ $RCODE -eq 1 ]] && jq -se --arg p "$3: " 'length == 1 and .[0].code == "MOUNT_PREPARATION_REFUSED"
+             and (.[0].error | startswith($p))' <<<"$OUT" >/dev/null 2>&1; then
+    pass "$1 exits 1 with one JSON error object: $3"
+  else
+    fail "$1 exit ${RCODE}; stdout '${OUT}'; stderr '${ERR}'"
+  fi
+}
+
+echo "=== J4: json dry run, bad env file ==="
+printf 'A=1\n' > "${T}/unreadable.env"
+chmod 000 "${T}/unreadable.env"
+if [[ -r "${T}/unreadable.env" ]]; then
+  echo "SKIP: J4-unreadable: mode 000 is still readable (running as root)"
+else
+  _env_case J4-unreadable "${T}/unreadable.env" "cannot read env file"
+fi
+_env_case J4-missing "${T}/no-such.env" "env file not found"
+_env_case J4-directory "${T}/bin" "env file is not a regular file"
+mkdir -p "${T}/.aws"
+printf 'A=1\n' > "${T}/.aws/x.env"
+_env_case J4-denylisted "${T}/.aws/x.env" "env file matched secret-path denylist pattern '.aws'"
+if grep -q "^Error: refusing to mount .*/\.aws/x\.env " <<<"$ERR"; then
+  pass "J4-denylisted stderr keeps the Error line"
+else
+  fail "J4-denylisted stderr lost the Error line: ${ERR}"
+fi
+# The file came from a flag, so the hint names the flag and the list, not a
+# config line that does not exist (rip-cage-x2p1.27.7).
+if grep -qF -- '--env-file' <<<"$ERR" && grep -qF 'protected-paths' <<<"$ERR" && ! grep -q 'mount line' <<<"$ERR"; then
+  pass "J4-denylisted hint names --env-file and the protected-paths list, no mount line"
+else
+  fail "J4-denylisted hint is wrong: ${ERR}"
 fi
 
 echo

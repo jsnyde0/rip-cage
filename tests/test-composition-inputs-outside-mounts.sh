@@ -32,6 +32,8 @@ set -uo pipefail
 #       folder inside it, a symlink to it (rip-cage-rsh9.8, ruled 2026-12-27)
 #                                                 -> refused, naming the clone fix
 #   R0  control: that folder read-only, and a second clone writable -> exit 0
+#   R1  a git worktree of that folder                -> refused, same JSON code
+#       control: a worktree of another clone                       -> exit 0
 #
 # Every `rc up` is --dry-run behind fake docker + msb PATH shims under a temp
 # HOME and XDG_CONFIG_HOME.
@@ -263,6 +265,31 @@ for _r in "instparent/rip-cage:/src:ro" "clone:/src"; do
   _dry_run "$T/cfg/r.yaml"
   if [[ $RCODE -eq 0 ]] && ! grep -q '^Error:' <<<"$OUT"; then pass "R0 ($_r) exits 0"; else fail "R0 ($_r) wrongly refused (exit ${RCODE}): $(grep -m2 '^Error' <<<"$OUT")"; fi
 done
+echo "=== R1: a git worktree of the folder rc runs from (rip-cage-rsh9.22) ==="
+# rc mounts a worktree's main .git and .beads read-write itself.
+for _r in instparent/rip-cage clone; do
+  git -C "$T/$_r" init -q
+  git -C "$T/$_r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i
+  git -C "$T/$_r" worktree add -q "$T/wt-${_r##*/}" 2>/dev/null
+done
+# _wt WORKTREE [FLAG...] -> OUT, RCODE
+_wt() {
+  local _w="$1"; shift
+  printf 'image: rip-cage:latest\nmounts:\n  - "%s:/workspace"\nnetwork:\n  policy: none\n' "$_w" > "$T/cfg/w.yaml"
+  OUT=$(env HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$T/cfg/w.yaml" PATH="${BIN}:${PATH}" bash "$RC" "$@" up --dry-run "$_w" 2>&1 </dev/null)
+  RCODE=$?
+}
+_wt "$T/wt-rip-cage"
+if [[ $RCODE -ne 0 ]] && grep -q '^Error:.*is a git worktree of .*the folder this rc runs from.*second clone' <<<"$OUT" && ! grep -q '^Would run' <<<"$OUT"; then
+  pass "R1 refused (exit ${RCODE}), naming the second-clone fix"
+else fail "R1 not refused (exit ${RCODE}): $(tail -2 <<<"$OUT")"; fi
+_wt "$T/wt-rip-cage" --output json
+_j=$(grep '^{' <<<"$OUT")
+if [[ $RCODE -ne 0 ]] && jq -e '.code == "RC_DIR_INSIDE_MOUNT" and (.error | contains("runs from") and contains("Fix: "))' <<<"$_j" >/dev/null 2>&1; then
+  pass "R1 the JSON refusal carries the code, the reason and the fix"
+else fail "R1 json (exit ${RCODE}): ${_j:0:300}"; fi
+_wt "$T/wt-clone"
+if [[ $RCODE -eq 0 ]] && grep -qF -- ":/workspace/.git-main" <<<"$OUT"; then pass "R1 control: a worktree of another clone launches with its main .git"; else fail "R1 control (exit ${RCODE}): $(tail -2 <<<"$OUT")"; fi
 RC="$_rc_save"
 
 echo "=== C: list outside every mount ==="

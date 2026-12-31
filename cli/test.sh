@@ -3,13 +3,8 @@
 # NOTE: sourced by the rc shim; must NOT set -euo pipefail (shim owns strict mode once).
 #
 # rip-cage-tsf2.1 (msb migration epic rip-cage-tsf2): cmd_test's live-probe
-# path REWRITTEN onto msb -- was docker inspect (workspace mount source
-# discovery) + docker exec (in-guest safety/skills/recipe-smoke checks).
-# The workspace mount source is simply the cage's own rc.source.path label
-# (msb's `--mount-dir <path>:/workspace` args are built FROM that path at
-# create time, cli/up.sh's _up_prepare_docker_mounts -- so the label IS the
-# mount source, no need to walk a Mounts array the way docker's inspect
-# shape required).
+# path REWRITTEN onto msb -- was docker exec (in-guest safety/skills/recipe-smoke
+# checks).
 
 
 # _test_floor_probe_missing_line NAME -- when the cage's image predates the floor
@@ -126,126 +121,24 @@ cmd_test() {
       [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "rc test $1 prints plain text only; run it without --output json" "JSON_UNSUPPORTED"
       ;;
   esac
-  if [[ "${1:-}" == "--host" ]]; then
+  local host_suite=""
+  case "${1:-}" in
+    --host)         host_suite=run-host.sh ;;
+    --e2e)          host_suite=test-e2e-lifecycle.sh ;;
+    --e2e-security) host_suite=test-security-model-injection.sh ;;
+  esac
+  if [[ -n "$host_suite" ]]; then
     shift
-    local host_script="${SCRIPT_DIR}/tests/run-host.sh"
-    if [[ ! -f "$host_script" ]]; then
-      echo "Error: run-host.sh not found (expected in a full rip-cage checkout; a Homebrew install does not ship the suite)" >&2
+    if [[ ! -f "${SCRIPT_DIR}/tests/${host_suite}" ]]; then
+      echo "Error: ${host_suite} not found (expected in a full rip-cage checkout; a Homebrew install does not ship the suite)" >&2
       exit 1
     fi
-    exec "$host_script" "$@"
-  fi
-  if [[ "${1:-}" == "--e2e" ]]; then
-    shift
-    local e2e_script="${SCRIPT_DIR}/tests/test-e2e-lifecycle.sh"
-    if [[ ! -f "$e2e_script" ]]; then
-      echo "Error: test-e2e-lifecycle.sh not found (expected in a full rip-cage checkout; a Homebrew install does not ship the suite)" >&2
-      exit 1
-    fi
-    exec "$e2e_script" "$@"
-  fi
-  if [[ "${1:-}" == "--e2e-security" ]]; then
-    shift
-    local sec_script="${SCRIPT_DIR}/tests/test-security-model-injection.sh"
-    if [[ ! -f "$sec_script" ]]; then
-      echo "Error: test-security-model-injection.sh not found (expected in a full rip-cage checkout; a Homebrew install does not ship the suite)" >&2
-      exit 1
-    fi
-    exec "$sec_script" "$@"
+    exec "${SCRIPT_DIR}/tests/${host_suite}" "$@"
   fi
   _one_cage_name test "$@"
   local name
   name=$(resolve_name "${1:-}") || exit 1
   verify_rc_container "$name"
-
-  # ADR-007 D9: host-side bd connectivity check — discover beads_dir from the
-  # container's /workspace mount source, then invoke _bd_host_preflight in
-  # --test-mode to get a PASS|FAIL [0] beads-host-dolt — <detail> line.
-  local ws_source
-  ws_source=$(_msb_label "$name" "rc.source.path" 2>/dev/null || true)
-  # _beads_redirect_refusal rule 6 reads _UP_CONF_DIR, which rc up sets from the
-  # config it launched with. Set it from the cage's rc.cage-conf label so this
-  # check sees the same --conf directory (ADR-032 D2; rip-cage-jdl2.3.1 note).
-  local _tc_conf
-  _tc_conf=$(_msb_label "$name" "rc.cage-conf" 2>/dev/null || true)
-  if [[ -n "$_tc_conf" ]]; then
-    _UP_CONF_DIR="$(dirname "$(_protected_paths_walk_path "$_tc_conf" 2>/dev/null || printf '%s' "$_tc_conf")")"
-  else
-    _UP_CONF_DIR=""
-  fi
-  local preflight_beads_dir="" preflight_dolt_mode=""
-  local preflight_skip_line=""  # if set, skip _bd_host_preflight and use this line
-  if [[ -n "$ws_source" ]]; then
-    preflight_beads_dir="${ws_source}/.beads"
-    # Mirror cli/up.sh's beads resolution, so this check probes the .beads dir
-    # the cage actually mounts: .beads/redirect first, then the worktree
-    # auto-redirect (ADR-007 D6). Where up.sh ignores a redirect with a warning
-    # (absolute path, control chars, target does not resolve), it keeps the
-    # workspace's own .beads, and so does this. Where up.sh refuses to launch,
-    # this reports the same reason as a FAIL.
-    if [[ -s "${preflight_beads_dir}/redirect" ]]; then
-      local redirect_target
-      redirect_target=$(cat "${preflight_beads_dir}/redirect")
-      if [[ "$redirect_target" != /* ]] && [[ ! "$redirect_target" =~ [[:cntrl:]] ]]; then
-        local resolved_redirect redirect_refusal redirect_status=0
-        resolved_redirect=$(realpath "${ws_source}/${redirect_target}" 2>/dev/null || true)
-        if [[ -n "$resolved_redirect" && -d "$resolved_redirect" ]]; then
-          # The rule rc up refuses to launch on, from its one home; status 2
-          # reasons carry their own advice.
-          redirect_refusal=$(_beads_redirect_refusal "$resolved_redirect") || redirect_status=$?
-          if [[ "$redirect_status" -eq 1 ]]; then
-            preflight_skip_line="FAIL [0] beads-host-dolt — .beads/redirect (${preflight_beads_dir}/redirect) is refused: ${redirect_refusal}. rc up refuses to launch with it; point the redirect at the main repo's .beads, or delete it."
-          elif [[ "$redirect_status" -ne 0 ]]; then
-            preflight_skip_line="FAIL [0] beads-host-dolt — .beads/redirect (${preflight_beads_dir}/redirect) is refused: ${redirect_refusal}. rc up refuses to launch with it."
-          else
-            preflight_beads_dir="$resolved_redirect"
-          fi
-        fi
-      fi
-    elif [[ -f "${ws_source}/.git" ]]; then
-      # Worktree detection: check for auto-redirect condition (D6 semantics)
-      _up_detect_worktree "$ws_source" >/dev/null 2>&1
-      # wt_detected and wt_main_beads are globals set by _up_detect_worktree (cli/up.sh).
-      # shellcheck disable=SC2154
-      if [[ "$wt_detected" == "true" ]] \
-         && [[ ! -f "${preflight_beads_dir}/dolt-server.port" ]] \
-         && [[ ! -d "${preflight_beads_dir}/dolt" ]] \
-         && [[ ! -d "${preflight_beads_dir}/embeddeddolt" ]]; then
-        local resolved_main_beads
-        resolved_main_beads=$(realpath "$wt_main_beads" 2>/dev/null || true)
-        # up.sh's posture here is warn-and-skip, not refuse: a missing or
-        # protected main-repo .beads leaves the worktree's own .beads mounted.
-        if [[ -n "$resolved_main_beads" && -d "$resolved_main_beads" ]] \
-           && ! _protected_paths_path_match "$resolved_main_beads" >/dev/null \
-           && ! _mount_src_exposes_secrets_dir "$resolved_main_beads"; then
-          preflight_beads_dir="$resolved_main_beads"
-        fi
-      fi
-    fi
-    if [[ -z "$preflight_skip_line" ]] && [[ -f "${preflight_beads_dir}/metadata.json" ]]; then
-      preflight_dolt_mode=$(jq -r '.dolt_mode // empty' "${preflight_beads_dir}/metadata.json" 2>/dev/null || true)
-    fi
-  fi
-
-  # Capture the host-side preflight line
-  local preflight_line
-  if [[ -n "$preflight_skip_line" ]]; then
-    preflight_line="$preflight_skip_line"
-  elif [[ -n "$preflight_beads_dir" ]]; then
-    local preflight_rc=0
-    preflight_line=$(_bd_host_preflight "$preflight_beads_dir" "$preflight_dolt_mode" --test-mode 2>/dev/null) || preflight_rc=$?
-    if [[ -z "${preflight_line//[[:space:]]/}" ]]; then
-      # It printed nothing (crashed, or its output was lost): an empty line used
-      # to be dropped and read as green (rip-cage-1as6.13).
-      preflight_line="FAIL  [0] beads-host-dolt — the host beads preflight produced no result line (exit ${preflight_rc}); rc test cannot say whether host bd reaches the cage's beads"
-    fi
-    # The host Dolt server serves the cage's bd. No bd in the image: nothing to reach.
-    if [[ "$preflight_line" == FAIL* ]] && _cage_lacks_bd "$name"; then
-      preflight_line="PASS [0] beads-host-dolt — this image has no bd (skipped; examples/beads adds it)"
-    fi
-  else
-    preflight_line="PASS [0] beads-host-dolt — workspace mount not found (skipped)"
-  fi
 
   # The in-guest suites, listed once for both output arms. The floor probe
   # (ADR-031 D5b) runs FIRST, for the same reason init runs it first: when the
@@ -365,9 +258,8 @@ FAIL  [0] ${suite%.sh}: suite exited ${suite_rc} — a suite that exits non-zero
         fi
       fi
     done
-    # Prepend host-side preflight line so the parse loop handles it uniformly
-    output="${preflight_line}
-${ht_lines}
+    # Prepend the host-side lines so the parse loop handles them uniformly
+    output="${ht_lines}
 ${output}"
     # Parse PASS/FAIL lines into JSON array
     local checks="[]" overall="pass"
@@ -395,8 +287,6 @@ ${output}"
     # Exit status agrees with .overall: any FAIL line, parsed or synthetic, fails it.
     [[ "$overall" == "pass" ]] || return 1
   else
-    echo "$preflight_line"
-    [[ "$preflight_line" == FAIL* ]] && overall_rc=1
     # Run every suite unconditionally and collect each exit status: rc runs
     # `set -euo pipefail`, so a bare call would abort on the first suite that
     # exits non-zero and later suites would never run. Mirrors the json arm.

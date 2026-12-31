@@ -181,8 +181,9 @@ example of hand-combining two `-e` contributions into one `launch` string.
 The snippet installs `/etc/rip-cage/init.d/80-dcg-guard`, root-owned 0555. At every boot it
 checks the `dcg` binary, the `dcg-guard` wrapper, the pinned `config.toml` (must parse), that
 `/etc/claude-code/managed-settings.json` exists, is root-owned and runs `dcg-guard` on Bash as a
-hook that can block (no `async`, `asyncRewake` or `if`), that no `managed-settings.d/*.json` beside
-it sets `disableAllHooks`, and, for pi with `dcg-gate.ts` present, that the gate file and
+hook that can block (no `async`, `asyncRewake` or `if`, and no `shell` but `bash`), that no
+`managed-settings.d/*.json` beside it sets `disableAllHooks` or is not one JSON object (an empty file is
+fine: Claude Code reads it as `{}`), and, for pi with `dcg-gate.ts` present, that the gate file and
 `/etc/rip-cage/pi` are root-owned, `pi` is the root-owned launch wrapper, and `tools[pi].launch` carries
 `-e /etc/rip-cage/pi/dcg-gate.ts`. Any failed check, unexpected error, or TERM/INT/HUP/PIPE signal exits 100
 (only SIGKILL escapes), which refuses the boot and names the hook. A healthy composition prints
@@ -192,6 +193,10 @@ it sets `disableAllHooks`, and, for pi with `dcg-gate.ts` present, that the gate
 The settings file is required in every image that has this hook, a pi-only one included. The guard
 must be wired in `managed-settings.json` itself: one wired only in a `managed-settings.d/` file is
 refused, though Claude Code would run it.
+
+Its `matcher` can be a name, a list of names (`Bash|Write`), or a simple regular expression
+(`^(?:Bash|mcp__.*)$`). The hook refuses flags such as `(?i)`, `{}` counts and rarer syntax, even
+some that Claude Code accepts: `jq` checks the matcher, and the two do not read those the same way.
 
 Behaviour change from the checks living in init: a stock image (no dcg recipe) has no hook, so
 two log lines are gone: `INFO: DCG binary not found at /usr/local/bin/dcg ...` and

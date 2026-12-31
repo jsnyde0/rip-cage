@@ -31,7 +31,7 @@
 # (enumeration only, no test execution) and --dry-run (selection + ledger
 # plumbing without executing test bodies) wherever the assertion doesn't
 # specifically need a real PASS/FAIL row; a small number of cases DO invoke a
-# real, fast, host-only test file (test-doctor-version-skew.sh) to prove the
+# real, fast, host-only test file (test-tool-launch-wrapper-env.sh) to prove the
 # ledger captures genuine PASS/FAIL/duration data end-to-end.
 #
 # Coverage:
@@ -57,8 +57,7 @@
 #       sandbox (recording fake msb)
 #   N1-N4  an --only / --expect-no-skip pattern matching no known test exits
 #       non-zero and is named; an empty --batch slice of a known one exits 0
-#   F1  run_test's FAIL branch (same awk-extraction idiom as
-#       test-doctor-version-skew.sh/test-ls-mode-source.sh): extracts the
+#   F1  run_test's FAIL branch (awk extraction): extracts the
 #       REAL run_test/_rh_is_selected/_rh_ledger_row/_is_needs_container
 #       function bodies and calls run_test against a genuine throwaway
 #       always-exits-1 fixture script -- proves the FAIL row + FAILED_TESTS
@@ -189,7 +188,7 @@ chmod +x "$WORKDIR/d2bin/msb"
 : > "$WORKDIR/d2.log"
 printf 'rc-t-d2-stranded\n' > "$WORKDIR/d2.registry"
 PATH="$WORKDIR/d2bin:$PATH" RC_TEST_CAGE_REGISTRY="$WORKDIR/d2.registry" \
-  bash "$RUN_HOST" --only 'test-doctor-version-skew.sh' --dry-run >/dev/null 2>"$WORKDIR/d2.err"
+  bash "$RUN_HOST" --only 'test-tool-launch-wrapper-env.sh' --dry-run >/dev/null 2>"$WORKDIR/d2.err"
 d2_rc=$?
 if [[ "$d2_rc" -eq 0 && "$(cat "$WORKDIR/d2.registry")" == "rc-t-d2-stranded" ]] \
   && ! grep -qE 'd2-stranded|^msb (stop|remove|rm|list)' "$WORKDIR/d2.log" "$WORKDIR/d2.err"; then
@@ -219,7 +218,7 @@ if command -v docker >/dev/null 2>&1; then
 fi
 [[ -z "$independent_digest" ]] && independent_digest="unavailable"
 env -u RC_TEST_STAMP_COMMIT -u RC_TEST_STAMP_IMAGE_DIGEST \
-  bash "$RUN_HOST" --only 'test-doctor-version-skew.sh' --dry-run --ledger "$WORKDIR/p2_ledger" >/dev/null 2>&1
+  bash "$RUN_HOST" --only 'test-tool-launch-wrapper-env.sh' --dry-run --ledger "$WORKDIR/p2_ledger" >/dev/null 2>&1
 p2_header="$(grep '^#RUN' "$WORKDIR/p2_ledger")"
 if [[ "$p2_header" == *"commit=${independent_commit}"* && "$p2_header" == *"image_digest=${independent_digest}"* ]]; then
   pass "P2 REGRESSION: pin env vars unset -> header stamping unchanged (auto-derived commit + image_digest)"
@@ -264,14 +263,14 @@ else
 fi
 
 # --- R1: a real (non-dry) run against a fast host-only test writes a
-# genuine PASS row with a numeric duration. test-doctor-version-skew.sh is a
-# pure _doctor_bd_version_compare unit test (no docker needed), confirmed
+# genuine PASS row with a numeric duration. test-tool-launch-wrapper-env.sh is a
+# hermetic test of the launch wrapper (no docker needed), confirmed
 # PASS in isolation as part of this same change. ---
 real_ledger="$WORKDIR/real.ledger"
-bash "$RUN_HOST" --only 'test-doctor-version-skew.sh' --ledger "$real_ledger" >/tmp/rh_r1_out.txt 2>&1
+bash "$RUN_HOST" --only 'test-tool-launch-wrapper-env.sh' --ledger "$real_ledger" >/tmp/rh_r1_out.txt 2>&1
 real_rc=$?
-real_row="$(grep -v '^#' "$real_ledger" | grep '^test-doctor-version-skew.sh|')"
-if [[ "$real_rc" -eq 0 && "$real_row" == test-doctor-version-skew.sh\|PASS\|*  ]]; then
+real_row="$(grep -v '^#' "$real_ledger" | grep '^test-tool-launch-wrapper-env.sh|')"
+if [[ "$real_rc" -eq 0 && "$real_row" == test-tool-launch-wrapper-env.sh\|PASS\|*  ]]; then
   dur_field="$(printf '%s' "$real_row" | awk -F'|' '{print $3}')"
   if [[ "$dur_field" =~ ^[0-9]+$ ]]; then
     pass "R1 real run writes a genuine PASS row with numeric duration (row=$real_row)"
@@ -377,8 +376,8 @@ fi
 # actually leaves on disk. The aggregator must DETECT this as malformed
 # (not silently accept the glued line as a normal SKIP row via a merely
 # NF>=4 check, and not silently vanish it either). ---
-bash "$RUN_HOST" --only 'test-doctor-version-skew.sh' --dry-run --ledger "$WORKDIR/i1_l1" >/dev/null 2>&1
-bash "$RUN_HOST" --only 'test-doctor-version-skew.sh' --dry-run --ledger "$WORKDIR/i1_l2" >/dev/null 2>&1
+bash "$RUN_HOST" --only 'test-tool-launch-wrapper-env.sh' --dry-run --ledger "$WORKDIR/i1_l1" >/dev/null 2>&1
+bash "$RUN_HOST" --only 'test-tool-launch-wrapper-env.sh' --dry-run --ledger "$WORKDIR/i1_l2" >/dev/null 2>&1
 row1="$(grep -v '^#' "$WORKDIR/i1_l1")"      # command substitution strips the trailing newline
 header2="$(grep '^#RUN' "$WORKDIR/i1_l2")"
 row2="$(grep -v '^#' "$WORKDIR/i1_l2")"
@@ -391,7 +390,7 @@ i1_out="$(bash "$RUN_HOST" --ledger-summary "$WORKDIR/i1_torn" 2>&1)"
 i1_rc=$?
 if [[ "$i1_rc" -ne 0 ]] \
    && grep -qi 'malformed' <<<"$i1_out" \
-   && grep -q 'test-doctor-version-skew.sh' <<<"$i1_out"; then
+   && grep -q 'test-tool-launch-wrapper-env.sh' <<<"$i1_out"; then
   pass "I1 RED CONTROL: a torn (no-newline, header-glued) row is detected as malformed, not silently accepted or vanished"
 else
   fail "I1 RED CONTROL: a torn (no-newline, header-glued) row is detected as malformed, not silently accepted or vanished" "rc=$i1_rc output=$i1_out"
@@ -405,10 +404,10 @@ fi
 # guard against a duplicate basename in the driver's OWN enumeration is L1's
 # no-dupes check on --list output above.) ---
 : > "$WORKDIR/coll_ledger"
-bash "$RUN_HOST" --only 'test-doctor-version-skew.sh' --dry-run --ledger "$WORKDIR/coll_ledger" >/dev/null 2>&1
-printf 'test-doctor-version-skew.sh|FAIL|7||2026-01-01T00:00:00Z\n' >> "$WORKDIR/coll_ledger"
+bash "$RUN_HOST" --only 'test-tool-launch-wrapper-env.sh' --dry-run --ledger "$WORKDIR/coll_ledger" >/dev/null 2>&1
+printf 'test-tool-launch-wrapper-env.sh|FAIL|7||2026-01-01T00:00:00Z\n' >> "$WORKDIR/coll_ledger"
 coll_out="$(bash "$RUN_HOST" --ledger-summary "$WORKDIR/coll_ledger" 2>&1)"
-if grep -q '^test-doctor-version-skew.sh: FAIL' <<<"$coll_out" \
+if grep -q '^test-tool-launch-wrapper-env.sh: FAIL' <<<"$coll_out" \
    && grep -qE '^TOTALS: PASS=0 FAIL=1 ' <<<"$coll_out"; then
   pass "G1 basename collision: same file appearing twice is counted once, latest row wins"
 else
@@ -523,7 +522,7 @@ else
 fi
 
 # --- F1: run_test's FAIL branch, exercised via the REAL extracted function
-# bodies (same idiom as test-doctor-version-skew.sh) against a genuine
+# bodies against a genuine
 # throwaway always-fails fixture. Proves the FAIL row + FAILED_TESTS
 # bookkeeping without relying on some real suite test happening to fail. ---
 _extract_fn() {

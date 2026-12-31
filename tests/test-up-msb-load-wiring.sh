@@ -10,8 +10,8 @@
 #
 # WHY THIS HARNESS SHAPE. `rc up`'s provisioning branch lives inline inside
 # the (very large) cmd_up, not behind its own callable helper, and driving
-# the REAL cmd_up end-to-end would require faking manifest checks, DCG
-# translation, mount building, and a real `msb create` -- none of which this
+# the REAL cmd_up end-to-end would require faking the config checks,
+# mount building, and a real `msb create` -- none of which this
 # bead touches, and the bead's own hard constraint forbids creating a real
 # cage. So instead of a full cmd_up e2e (tests/test-up-run-args-e2e.sh
 # already owns that surface for other concerns), this file EXTRACTS the

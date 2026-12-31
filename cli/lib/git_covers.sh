@@ -233,6 +233,22 @@ _git_classify_repos() {
 #          so no mount and nothing created, only the BD_NO_HOOKS warning. A
 #          guest can already make a .beads where none exists, so refusing this
 #          one would protect nothing
+#   locked  set later, by _up_drop_locked_pins: a full or mount one inside a
+#          folder rc locks; no mount, only the refusal of a symlink in it
+#
+# A guest can also move a folder ABOVE one of these and build the same host path
+# again (rip-cage-p4ss.17). So each place the host's git or bd reaches by itself
+# is also one `--rc-above` line followed by
+# RANK<TAB>HOST_ROOT<TAB>GUEST_ROOT<TAB>RELATIVE_PATH, never an msb token:
+# _up_parent_pins (cli/up.sh) pins the folders between the two. RANK 1, pinned
+# first: a repo that some config line mounts by its own directory. 2: a .beads
+# in use (_beads_in_use) outside every hidden repo (a guest can add these to use
+# up the devices, so they come after). 3: a submodule of a rank 1 repo or of one
+# at a mount root (_git_own_submodule), and its gitdir. Those a deeper line owns,
+# and a .beads under a protected-name tmpfs, are included. No line for a hidden
+# repo, any other .git file or any other .beads: tools keep those in folders they
+# rename into (uv's cache holds an empty .git marker, and unpacked packages that
+# may ship a .beads), and rename(2) onto a pin fails.
 #
 # COSTS, accepted by the human ruling: in-cage git cannot write repo config, so
 # `git push -u`, `--set-upstream-to` and `--track` push or branch but record
@@ -265,7 +281,10 @@ _git_exec_covers() {
   _skip_g="$(_git_class_guests skip "$3")"
   # Every config mount target, whatever its kind (a named volume or tmpfs
   # laid on a nested repo owns it as a bind would).
-  local _tlabel _tlist
+  local _tlabel _tlist _line_phys=$'\n'
+  while IFS=$'\t' read -r _host _guest _mode; do
+    [[ -n "${_host}" && -d "${_host}" ]] && _line_phys+="$(cd -P "${_host}" 2>/dev/null && pwd -P)"$'\n'
+  done <<< "${_mounts}"
   _tlist="$(_protected_paths_conf_targets "${_conf}")" || return 1
   while IFS=$'\t' read -r _tlabel _guest; do
     [[ -n "${_guest}" ]] && _all_targets+="${_guest%/}"$'\n'
@@ -299,6 +318,13 @@ _git_exec_covers() {
         return 1
       fi
       _g="${_guest%/}/${_rel}"
+      if [[ "${_entry##*/}" == .beads ]]; then
+        _beads_in_use "${_entry}" && ! _git_at_or_under "${_g}" "${_hide_g}" && _git_above 2 "${_host}" "${_guest%/}" "${_rel}"
+      elif [[ "${_line_phys}" == *$'\n'"$(cd -P "${_entry%/*}" 2>/dev/null && pwd -P)"$'\n'* ]]; then
+        _git_above 1 "${_host}" "${_guest%/}" "${_rel}"
+      elif _git_own_submodule "${_entry}" "${_line_phys}"; then
+        _git_above 3 "${_host}" "${_guest%/}" "${_rel}"
+      fi
       _git_at_or_under "${_g}" "${_shadow}" && continue
       if [[ "${_entry##*/}" == .beads ]]; then
         [[ -L "${_entry}" || -d "${_entry}" ]] || continue
@@ -354,6 +380,7 @@ _git_exec_covers() {
           _sub="$(dirname "${_sub}")"
           [[ -f "${_sub}/HEAD" && -d "${_sub}/objects" ]] || continue
           _git_exec_covers_one "${_sub}" "${_g}${_sub#"${_entry}"}" || return 1
+          _git_above 3 "${_host}" "${_guest%/}" "${_sub#"${_host}/"}"
         done < <(find "${_entry}/modules" -name objects -prune -o -type f -name config -print 2>/dev/null | LC_ALL=C sort)
       fi
     done < <(find "${_host}" ${_depth_args[@]+"${_depth_args[@]}"} \( -name .git -prune -o -name .beads \) -print 2>/dev/null | LC_ALL=C sort)
@@ -371,6 +398,7 @@ _git_exec_covers() {
         _rel="${_entry#"${_host}/"}"
         [[ "${_rel}" == "${_entry}" ]] && continue
         _g="${_guest%/}/${_rel}"
+        _git_own_submodule "${_entry}" "${_line_phys}" && _git_above 3 "${_host}" "${_guest%/}" "${_rel}"
         _git_at_or_under "${_g}" "${_shadow}" && continue
         _git_at_or_under "${_g%/.git}" "${_hide_g}" && continue
         _git_at_or_under "${_g%/.git}" "${_skip_g}" && continue
@@ -384,6 +412,35 @@ _git_exec_covers() {
     done < <(printf '%s' "${_gitfiles}" | LC_ALL=C sort -u)
   done <<< "${_mounts}"
   return 0
+}
+
+# _git_above RANK HOST_ROOT GUEST_ROOT RELATIVE_PATH -- print one --rc-above pair
+# (_git_exec_covers). None when no folder lies between; a tab would be read as a
+# field separator, so such a path is named instead.
+_git_above() {
+  [[ "$4" == */* ]] || return 0
+  if [[ "$2$3$4" == *$'\t'* ]]; then
+    echo "Warning: rc cannot pin the folders above $2/$4: there is a tab in the path. A cage can move one of them away and build the same path with files the host's git or bd runs commands from (ADR-002 D11). Fix: rename the folder." >&2
+    return 0
+  fi
+  printf '%s\n' --rc-above "$1"$'\t'"$2"$'\t'"$3"$'\t'"$4"
+}
+
+# _git_own_submodule GIT_FILE REPOS -- true when GIT_FILE is the pointer file of a
+# submodule, at any nesting, of a repo in REPOS (physical paths, one per line,
+# newline first): its gitdir lies in that repo's own .git/modules, and the file
+# below that repo. The host's git looks into those by itself.
+_git_own_submodule() {
+  local _gd _top _dir="${1%/*}"
+  [[ -f "$1" ]] || return 1
+  _gd="$(sed -n 's/^gitdir: //p' "$1" 2>/dev/null | head -1)"
+  [[ -n "${_gd}" ]] || return 1
+  [[ "${_gd}" == /* ]] || _gd="${_dir}/${_gd}"
+  _gd="$(cd -P "${_gd}" 2>/dev/null && pwd -P)" || return 1
+  _dir="$(cd -P "${_dir}" 2>/dev/null && pwd -P)" || return 1
+  [[ "${_gd}" == */.git/modules/* ]] || return 1
+  _top="${_gd%%/.git/modules/*}"
+  [[ "${_dir}" == "${_top}/"* && "$2" == *$'\n'"${_top}"$'\n'* ]]
 }
 
 # _git_is_linked_worktree DIR -- DIR/.git is a pointer file to a gitdir that
@@ -407,8 +464,15 @@ _beads_has_db() {
   return 1
 }
 
+# _beads_in_use DIR -- true when DIR is a folder where the operator runs bd: it
+# holds a database, or a redirect to one. rc itself creates empty redirect files,
+# and bd reads an empty one as none, so only a non-empty one counts.
+_beads_in_use() {
+  _beads_has_db "$1" || [[ -f "$1/redirect" && -s "$1/redirect" ]]
+}
+
 # --------------------------------------------------------------------------
-# _beads_exec_covers HOST_BEADS GUEST_BEADS [COVERED]
+# _beads_exec_covers HOST_BEADS GUEST_BEADS [COVERED] [LOCKED]
 #
 # rip-cage-p4ss.14 (ADR-002 D11). Read-only mounts over every file in one
 # .beads directory that makes the host's bd run a script the guest wrote.
@@ -427,6 +491,10 @@ _beads_has_db() {
 # COVERED lists guest paths that already have a protected-paths cover (a .env
 # with content in it): that cover hides the content, so it stays.
 #
+# LOCKED non-empty: the .beads lies in a folder rc makes read-only (a config
+# lock), so nothing is mounted or created. A symlink is still refused: what it
+# leads to may be writable.
+#
 # COST: in a cage, `bd config set` and `bd dolt remote add` cannot write
 # config.yaml. A PARTIAL LAYER: bd must write metadata.json and Dolt's state, and
 # metadata.json can name a data directory elsewhere, whose hooks bd then runs.
@@ -439,6 +507,7 @@ _beads_exec_covers() {
   for _n in hooks redirect .env config.yaml config.local.yaml; do
     _git_set_has "${_g}/${_n}" "${3:-}" && continue
     _p="${_h}/${_n}"
+    [[ -n "${4:-}" && ! -L "${_p}" ]] && continue
     if [[ ! -e "${_p}" && ! -L "${_p}" ]]; then
       # Named here, made by _beads_create_missing once nothing can refuse the
       # launch any more: a preview or a refused launch leaves no file behind.
@@ -474,7 +543,8 @@ _beads_exec_covers() {
 _beads_create_missing() {
   local _t _prev="" _p _created=""
   for _t in "$@"; do
-    if [[ "${_prev}" == "-v" && "${_t}" == *:ro ]]; then
+    # ":ro", or ":ro,noexec" and the like (_up_pass_on_mount_options).
+    if [[ "${_prev}" == "-v" && ( "${_t}" == *:ro || "${_t}" == *:ro,* ) ]]; then
       _p="${_t%%:*}"
       case "${_p}" in
         */.beads/hooks|*/.beads/redirect|*/.beads/.env|*/.beads/config.yaml|*/.beads/config.local.yaml)

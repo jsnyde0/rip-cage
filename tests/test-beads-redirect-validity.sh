@@ -17,7 +17,10 @@ set -uo pipefail
 #   D   redirect -> a .beads inside a $HOME dotdir         -> refused
 #   P   redirect -> a sibling project ROOT (not a .beads)  -> refused
 #   M   redirect -> a .beads dir without metadata.json     -> refused
+#   K   redirect -> a .beads inside the project's .pi/     -> refused
+#   V   redirect -> a .beads inside a sibling's .vscode/   -> refused
 #   N   redirect -> a symlink whose realpath has a newline -> refused
+#   R   redirect -> the --conf file's own directory       -> refused
 #
 # Each refused case fails exactly ONE rule and passes the others, so a refusal
 # proves that rule: D is a real .beads with metadata.json (only the dotdir rule
@@ -75,9 +78,9 @@ mkdir -p "$H/code/evil"$'\n'"dir/.beads"
 printf '{}\n' > "$H/code/evil"$'\n'"dir/.beads/metadata.json"
 ln -s "$H/code/evil"$'\n'"dir" "$H/code/nl-link"
 
-# _dry_run LABEL REDIRECT-CONTENT -> OUT, RCODE, ARGV
+# _dry_run LABEL REDIRECT-CONTENT [CONF-FILE] -> OUT, RCODE, ARGV
 _dry_run() {
-  local _ws="${T}/ws-$1" _conf="${T}/conf-$1.yaml"
+  local _ws="${T}/ws-$1" _conf="${3:-${T}/conf-$1.yaml}"
   mkdir -p "$_ws/.beads"
   printf '%s\n' "$2" > "$_ws/.beads/redirect"
   # The workspace sits at $H/code/ws-<label> so redirects are ../<x> relative.
@@ -157,6 +160,20 @@ echo "=== M: a .beads dir without metadata.json ==="
 _dry_run M "../nometa/.beads"
 _expect_refuse M
 
+echo "=== K, V: a .beads inside a folder the shipped list locks whole (rip-cage-p4ss.20) ==="
+mkdir -p "$H/code/locked/.vscode/x/.beads" "${T}/ws-K/.pi/.beads"
+printf '{}\n' > "$H/code/locked/.vscode/x/.beads/metadata.json"
+printf '{}\n' > "${T}/ws-K/.pi/.beads/metadata.json"
+_dry_run K ".pi/.beads"
+_expect_refuse K
+if [[ "$OUT" == *"${H}/code/ws-K/.pi/.beads is "*"'.pi/'"* ]]; then
+  pass "K the refusal names the target and the locked folder"
+else
+  fail "K message: $(tail -2 <<<"$OUT")"
+fi
+_dry_run V "../locked/.vscode/x/.beads"
+_expect_refuse V
+
 echo "=== N: realpath carries a newline ==="
 _dry_run N "../nl-link/.beads"
 _expect_refuse N
@@ -182,7 +199,19 @@ printf '#!/bin/sh\n' > "$H/code/gitbeads/.beads/.git/hooks/pre-commit"
 _dry_run G "../gitbeads/.beads"
 _expect_refuse G
 
-echo "=== B: bare-repo worktree -- cmd_test and cmd_up resolve the same .beads ==="
+echo "=== R: a redirect to the config's own directory (ADR-032 D2) ==="
+# The target is a valid .beads that is also the --conf directory; no other rule refuses it.
+mkdir -p "$H/code/confbeads/.beads"
+printf '{}\n' > "$H/code/confbeads/.beads/metadata.json"
+_dry_run R "../confbeads/.beads" "$H/code/confbeads/.beads/c.yaml"
+_expect_refuse R
+if [[ "$OUT" == *"ADR-032 D2"* ]]; then
+  pass "R the refusal names the authority-directory rule"
+else
+  fail "R message: $(tail -2 <<<"$OUT")"
+fi
+
+echo "=== B: a bare-repo worktree gets the main repo's .beads ==="
 # A worktree of a bare repo (common dir <root>/foo.git): the main repo's .beads
 # sits beside it at <root>/.beads, which is where cmd_up mounts it.
 mkdir -p "$H/code/bare-src" "$H/code/bare-root/.beads"
@@ -196,18 +225,10 @@ printf 'image: rip-cage:latest\nworkdir: /workspace\nmounts:\n  - "%s:/workspace
 UP_OUT=$(HOME="$H" XDG_CONFIG_HOME="${H}/.config" RC_CAGE_CONF="$_conf" PATH="${BIN}:${PATH}" \
          bash "$RC" up --dry-run "$H/code/bare-root/wt" 2>&1 </dev/null)
 UP_DIR=$(grep -Eo -- '-v [^ ]+:/workspace/\.beads( |$)' <<<"$UP_OUT" | sed -e 's/^-v //' -e 's/:.*//')
-TEST_DIR=$(HOME="$H" PATH="${BIN}:${PATH}" bash -c '
-  source "$1"
-  verify_rc_container() { :; }; resolve_name() { echo cage; }
-  _msb_exec() { return 0; }
-  _test_floor_probe_missing_line() { return 1; }
-  _bd_host_preflight() { echo "PASS [0] beads-dir=$1"; }
-  _msb_label() { echo "$WS"; }
-  WS="$2" cmd_test cage 2>/dev/null | sed -n "s/^PASS \[0\] beads-dir=//p"' _ "$RC" "$H/code/bare-root/wt")
-if [[ -n "$UP_DIR" && "$UP_DIR" == "$TEST_DIR" ]]; then
-  pass "B cmd_up and cmd_test both resolve ${UP_DIR}"
+if [[ "$UP_DIR" == "$(realpath "$H/code/bare-root/.beads")" ]]; then
+  pass "B rc up mounts ${UP_DIR}"
 else
-  fail "B resolvers diverge: cmd_up='${UP_DIR}' cmd_test='${TEST_DIR}'"
+  fail "B rc up mounts '${UP_DIR}'"
 fi
 
 echo

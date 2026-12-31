@@ -5,8 +5,8 @@
 #
 #   G1 _rc_sanitize strips ESC ]52 .. BEL, CSI, C1 (U+009B), CR, DEL; keeps UTF-8
 #   G2 workspace settings.json hostile base-URL error + warning: no 0x1b/0x07
-#   G3 rc doctor through a fake msb: hostile dolt port file, bd status and git
-#      status output reach stdout with no 0x1b/0x07 and the port is not trusted
+#   G3 rc doctor through a fake msb: hostile git status output reaches
+#      stdout with no 0x1b/0x07
 #   G4 examples/tmux/tmux.conf: set-clipboard external, allow-passthrough off,
 #      set-titles off, allow-rename off (and no `set-clipboard on`)
 #
@@ -64,8 +64,6 @@ case "${1:-}" in
   exec)
     all="$*"
     case "$all" in
-      *"cat /workspace/.beads/dolt-server.port"*) printf '%s]52;c;ZXZpbA==%s99999x\n' "$ESC" "$BEL"; exit 0 ;;
-      *"bd status"*) printf '%s]52;c;ZXZpbA==%s bd exploded\n' "$ESC" "$BEL"; exit 1 ;;
       *"git status"*) printf '%s]0;pwned%s git exploded\n' "$ESC" "$BEL"; exit 1 ;;
       *" -- pwd") printf '/tmp%s]0;cwdpwned%s\n' "$ESC" "$BEL"; exit 0 ;;
     esac
@@ -77,8 +75,8 @@ chmod +x "$W/bin/docker" "$W/bin/msb"
 mkdir -p "$W/cagews"
 doc=$(PATH="$W/bin:$PATH" HOME="$W/home" XDG_CONFIG_HOME="$W/home/.config" SANI_WS="$W/cagews" \
   timeout 120 "$RC" doctor "rip-cage-sani" 2>&1 </dev/null) || true
-if grep -qi "dolt\|beads" <<<"$doc" && ! has_ctrl "$doc" && ! grep -q "port 99999" <<<"$doc"; then
-  pass G3 "rc doctor output has no control bytes; hostile port not trusted"
+if grep -qF "git status failed: ]0;pwned git exploded" <<<"$doc" && ! has_ctrl "$doc"; then
+  pass G3 "rc doctor prints the guest's git status error with no control bytes"
 else fail G3 "doctor path" "$(printf %q "$(head -c 1500 <<<"$doc")")"; fi
 # rip-cage-zpvb: the cwd probe's guest pwd reaches the line sanitized.
 if grep -q "fresh exec cwd is '/tmp\]0;cwdpwned'" <<<"$doc"; then

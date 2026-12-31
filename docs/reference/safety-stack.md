@@ -46,13 +46,33 @@ The `permissions.allow` array is therefore documentation of intent rather than a
 
 The host's own tools read files inside the project too, and some of those files name commands. So `rc up` mounts a repo's git config, hooks and pointer files read-only in every read-write mount ([ADR-002](../decisions/ADR-002-rip-cage-containers.md) D11).
 
+Agents, editors and shell tools do the same with files of their own. So `rc up` also makes these read-only where they exist at the root of a read-write mount: `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, `.pi/`, `.vscode/`, `.envrc` and `.mise.toml`. The rest of `.claude`, skills included, stays writable. To change a locked file, or to switch to a branch that changes one, do it on the host. Inside the cage, `git switch` to such a branch goes through but keeps the old file (`unable to unlink old '.mcp.json'`) and shows it as modified, so do not commit it there.
+
+`rc up` locks only a plain file or folder that is there at launch, and creates none. It prints a warning naming the ones that are absent or symlinks, because a cage could create or replace those. It does not look in subfolders. Before you open a project on the host in an agent or editor, look at any such file a cage added or changed. When a file appears later, read it first, since the cage may have written it; then `rc up --replace` locks it. A config line that mounts one of these a second time, such as `<project>/.pi:/pi2`, leaves it writable there; `rc up` names such lines. If a program in the cage must write in a folder inside `.pi/`, give that folder a read-write line of its own, such as `<project>/.pi/factory:/workspace/.pi/factory`. On macOS the locks may miss another spelling, such as `.MCP.json`: that is untested. The list is the `lock` lines of [the agent-config-paths list](cli-reference.md#the-agent-config-paths-list).
+
+**Folders above a repo stay where they are.** A cage could rename a folder above a repo and build the same path again with its own git config, which your git would then run. So `rc up` mounts each folder on the way over itself when it leads to a repo that has a config line of its own, a submodule of a mounted repo, or a `.beads` that holds a database or a `redirect`. The cage can still work inside these folders. It cannot rename or delete them, and a hard link or a program's rename into or out of one fails (`Invalid cross-device link`); the `mv` command copies instead. Each pinned folder may also grow by the project's `quota=` again. When the cage has no devices left for a pin, it starts without it and `rc up` names the place and, where there is one, the config line that closes it. Not pinned: folders above any other repo in a subfolder, above a `.beads` with neither, and above linked worktrees' folders in `.git/worktrees`. A cage can build a repo of its own at such a path, so look before you run git in a subfolder a cage could write. A cage you already have gets the pins at `rc up --replace`.
+
 **If you use `bd` on the host, set `BD_NO_HOOKS=1` there.** `bd create`, `update` and `close` run scripts from a `.beads/hooks` folder, and a cage can write in `.beads`, so one of those commands could run a cage's script as you. Add `export BD_NO_HOOKS=1` to your shell's startup file and restart running programs that use bd. With it on, those three commands run no hook, your own included, whatever a cage wrote. `rc up` warns when a cage can write a `.beads`, or make one in a project that has none yet, and the switch is off where you ran `rc`; it cannot see a program that was started without it.
 
 As a second layer, `rc up` makes five paths in each `.beads` read-only. This stops the direct ways, not all of them. When one is missing, `rc up` creates it empty in your project right before the cage is created, and names it: `.beads/hooks/` (a folder), `.beads/redirect`, `.beads/.env`, `.beads/config.yaml` and `.beads/config.local.yaml`. bd reads an empty one as absent. In a git repo only `config.local.yaml` shows up as untracked. A project without a `.beads` gets none.
 
 `rc up` refuses when `.beads` is a symlink to something that exists on the host, or when one of the five is a symlink, has the wrong type or cannot be created. With `--output json` the code is then `BEADS_COVER_REFUSED`, and `error` carries the reason and the fix. A `.beads` symlink that leads to nothing on the host is treated as no `.beads` yet: the cage starts, nothing is mounted or created for it, and the warning above is printed.
 
-**Still open, switch or not:** after a cage has worked in a repo, a host `bd dolt push` or `bd dolt pull` can run a command the cage chose, through Dolt's own state. Run those two only when you trust what ran in the cage.
+**Syncing beads from the host:** after a cage has worked in a repo, a plain host `bd dolt push` or `bd dolt pull` can run a command the cage chose, through the git cache and the remote URL in Dolt's own state. `BD_NO_HOOKS` does not cover this. Stop the cage, then from the project root:
+
+1. Look at the remote. The `url` of `origin` must be exactly your own: the host is what follows the last `@`, and it must not be this machine. If anything differs, do not sync.
+
+   ```bash
+   bd dolt remote list --json | LC_ALL=C cat -v
+   ```
+
+2. Sync (`pull` works the same way):
+
+   ```bash
+   find -L .beads/embeddeddolt -maxdepth 3 -name git-remote-cache -exec rm -rf {} + && DOLT_SSH_COMMAND=false GIT_ALLOW_PROTOCOL=https:ssh bd dolt push
+   ```
+
+Step 2 deletes Dolt's git cache, which is downloaded again, lets git use only https and ssh, and turns off Dolt's own ssh transport (a `git+ssh://` remote still works). Git settings alone are not enough: at least one command setting in that cache cannot be overridden.
 
 **One user per host.** msb writes each cage's runtime logs readable and writable by every user of the machine (mode 0666, msb 0.8.5); its database is private (0600). `rc doctor` reads those logs. What keeps other users out is your home folder's own mode, so keep it closed to them (`chmod 750 ~` or tighter). rip-cage assumes nobody else on the machine is hostile.
 

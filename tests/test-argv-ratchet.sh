@@ -80,7 +80,9 @@ An rc-added argument above is not named in docs/reference/config.md: add a row (
   _n=$(grep -c '' "$T/dump/populated-home.argv")
   if [[ "$_n" -ge 40 ]]; then pass "A2b the live populated argv has ${_n} lines (not vacuous)"; else fail "A2b" "live populated argv has ${_n} lines"; fi
   _absent=""
-  for _w in "-p" "--cpus=2" "--memory=2G" "--replace" "--vsock" "--tmpfs" "--mount-file" "rc.state-dir=" ":/workspace/nested-repo:ro"; do
+  for _w in "-p" "--cpus=2" "--memory=2G" "--replace" "--vsock" "--tmpfs" "--mount-file" "rc.state-dir=" ":/workspace/nested-repo:ro" \
+    ":/workspace/.claude" ":/workspace/.claude/settings.json:ro" ":/workspace/.claude/settings.local.json:ro" \
+    ":/workspace/.mcp.json:ro" ":/workspace/.pi:ro" ":/workspace/.vscode:ro" ":/workspace/.mise.toml:ro"; do
     grep -qF -- "$_w" "$T/dump/full.argv" || _absent+=" [full.argv lacks $_w]"
   done
   for _w in "-p" "--cpus=2" "--vsock" "--tmpfs" "--mount-file" "--replace"; do
@@ -115,7 +117,8 @@ echo "=== A5: each floor mount comes from the host path its row is about ==="
 # The e2e scrub writes the fixture HOME as <TEST_HOME>.
 _src_args=(--list "$LIST" --root "<TEST_HOME>/workspace=/workspace"
   --hidden-src "<TEST_HOME>/.cache/rc/hidden-repo" --cover-src "<TEST_HOME>/.cache/rc/protected-cover.*.empty")
-_need=('--need-row=-v hidden:*:ro' '--need-row=--mount-file /*/{protected}:ro' '--need-row=-v [=/]*/.git/hooks:ro')
+_need=('--need-row=-v hidden:*:ro' '--need-row=--mount-file /*/{protected}:ro' '--need-row=-v [=/]*/.git/hooks:ro'
+  '--need-row=-v [=/]*/.claude' '--need-row=-v [=/]*/.mcp.json:ro')
 for _d in empty-home populated-home full dry-run; do
   if [[ "$_d" == full || "$_d" == dry-run ]]; then
     run_py "$HOMECHECK" "${_src_args[@]}" --sources "$T/dump/${_d}.argv" "${_need[@]}"
@@ -156,19 +159,19 @@ want_named() {
 # shellcheck disable=SC2016  # literal text of a synthetic cli/ file
 {
   _nl=$'\\\n'   # a backslash line continuation
-  _row='_UP_RUN_ARGS+=(-e "GIT_AUTHOR_NAME=x")'   # a named argument, so only its condition can be red
+  _row='_UP_CREATE_FLAGS+=(-e "GIT_AUTHOR_NAME=x")'   # a named argument, so only its condition can be red
   want_named "A6a an XDG_CONFIG_HOME file test" 'NO-FIXTURE-LINE ${HOME}/.config/zz-tool/on' '[[ -f "${XDG_CONFIG_HOME:-${HOME}/.config}/zz-tool/on" ]] && '"$_row"
   want_named "A6b a git config key" 'NO-FIXTURE-LINE git config user.signingkey' '_k=$(git config --get user.signingkey 2>/dev/null) && '"$_row"
   want_named "A6c an /etc file test" 'NO-FIXTURE-LINE /etc/zz-host' '[[ -r /etc/zz-host ]] && '"$_row"
   want_named "A6d a ~ path" 'NO-FIXTURE-LINE ${HOME}/.zz-tilde' '[[ -e ~/.zz-tilde ]] && '"$_row"
-  want_named "A6e an argument behind an env variable" 'UNNAMED-ARG -e ZZ_NEW=1' '[[ -n "${ZZ:-}" ]] && _UP_RUN_ARGS+=(-e "ZZ_NEW=1")'
-  want_named "A6f an argument behind a workspace file" 'UNNAMED-ARG -v /home/agent/.zz:ro' '[[ -f "${_path}/.zz" ]] && _UP_RUN_ARGS+=(-v "${_path}/.zz:/home/agent/.zz:ro")'
-  want_named "A6g an all-variable argument" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS+=("${_zz[@]}")' '_UP_RUN_ARGS+=("${_zz[@]}")'
+  want_named "A6e an argument behind an env variable" 'UNNAMED-ARG -e ZZ_NEW=1' '[[ -n "${ZZ:-}" ]] && _UP_CREATE_FLAGS+=(-e "ZZ_NEW=1")'
+  want_named "A6f an argument behind a workspace file" 'UNNAMED-ARG -v /home/agent/.zz:ro' '[[ -f "${_path}/.zz" ]] && _UP_CREATE_FLAGS+=(-v "${_path}/.zz:/home/agent/.zz:ro")'
+  want_named "A6g an all-variable argument" 'OPAQUE-SITE a.sh: _UP_CREATE_FLAGS+=("${_zz[@]}")' '_UP_CREATE_FLAGS+=("${_zz[@]}")'
   # Spellings the review of 36d23ba planted, one control per kind.
   want_named "A6i a new file in rc's own config dir" 'NO-FIXTURE-LINE ${HOME}/.config/rip-cage/zz-on' '[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/rip-cage/zz-on" ]] && '"$_row"
-  want_named "A6j a computed env name" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS+=(-e "${_k}=1")' '[[ -n "${ZZ:-}" ]] && _UP_RUN_ARGS+=(-e "${_k}=1")'
-  want_named "A6k a computed guest path" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS+=(-v "${_s}:/workspace/${_n}")' '[[ -n "${ZZ:-}" ]] && _UP_RUN_ARGS+=(-v "${_s}:/workspace/${_n}")'
-  want_named "A6l an append by index" 'OPAQUE-SITE a.sh: _UP_RUN_ARGS[${#_UP_RUN_ARGS[@]}]=-e' '[[ -n "${ZZ:-}" ]] && { _UP_RUN_ARGS[${#_UP_RUN_ARGS[@]}]=-e; }'
+  want_named "A6j a computed env name" 'OPAQUE-SITE a.sh: _UP_CREATE_FLAGS+=(-e "${_k}=1")' '[[ -n "${ZZ:-}" ]] && _UP_CREATE_FLAGS+=(-e "${_k}=1")'
+  want_named "A6k a computed guest path" 'OPAQUE-SITE a.sh: _UP_CREATE_FLAGS+=(-v "${_s}:/workspace/${_n}")' '[[ -n "${ZZ:-}" ]] && _UP_CREATE_FLAGS+=(-v "${_s}:/workspace/${_n}")'
+  want_named "A6l an append by index" 'OPAQUE-SITE a.sh: _UP_CREATE_FLAGS[${#_UP_CREATE_FLAGS[@]}]=-e' '[[ -n "${ZZ:-}" ]] && { _UP_CREATE_FLAGS[${#_UP_CREATE_FLAGS[@]}]=-e; }'
   want_named "A6m \"\$HOME\"/" 'NO-FIXTURE-LINE ${HOME}/.zz-a' '[[ -f "$HOME"/.zz-a ]] && '"$_row"
   want_named "A6n \${HOME:-}/" 'NO-FIXTURE-LINE ${HOME}/.zz-b' '[[ -f "${HOME:-}/.zz-b" ]] && '"$_row"
   want_named "A6o \${HOME%/}/" 'NO-FIXTURE-LINE ${HOME}/.zz-c' '[[ -f ${HOME%/}/.zz-c ]] && '"$_row"

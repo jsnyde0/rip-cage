@@ -168,7 +168,7 @@ On a denylist match, the response depends on whether the matched mount surface (
 
 **Explicit mount-intent surfaces** (`--env-file` source, `.beads/redirect` target) → **fail loud.** `rc up` exits non-zero immediately. The user explicitly asked to mount this path; a denied match means their explicit request is unsafe, and the right response is to stop and tell them. The error message (to stderr) names: (1) the matched path after realpath resolution, (2) the matched pattern, (3) the escape-hatch options.
 
-*The example below is the 2026-05-29 message shape. Its two override blocks are retired (2026-11-03, see **Escape hatches**); the live message points at the mount line and the protected-paths list file instead.*
+*The example below is the 2026-05-29 message shape. Its two override blocks are retired (2026-11-03, see **Escape hatches**); the live message, printed for an `--env-file` path, points at the `--env-file` flag and the protected-paths list file instead.*
 
 ```
 Error: --env-file path matches secret-path denylist pattern '.aws':

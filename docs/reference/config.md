@@ -78,7 +78,7 @@ mounts:
 | Where the cage writes | Limit per start | To change it |
 |---|---|---|
 | The project (`/workspace`) | 20 GB in the shipped template | `quota=` on that line |
-| Each `.git`, submodule git folder and `.beads` in the project | the project's number again, for each one (`rc` mounts them separately and passes `quota=` on) | same line |
+| Each `.git`, submodule git folder and `.beads` in the project, and each folder `rc` pins above one | the project's number again, for each one (`rc` mounts them separately and passes `quota=` on) | same line |
 | Any other host path, session folders included | 4 GB (msb's default) | add `quota=` to its line |
 | The cage's own disk | 4 GB (msb's default) | no config key; msb has only the `--root-disk` flag, which `rc` does not pass |
 | **A named volume** (`rc-state-…`, `rc-history-…`) | **none** | msb refuses `quota` on a config's volume line |
@@ -114,7 +114,7 @@ A cage created before this rule held a seed copied from the host file; its first
 - **Off switch: delete the line.** That piece is absent in the cage and nothing errors. Leave it as a comment and `rc up` stays quiet about that piece; with no mention at all, `rc up` warns that the config declares no row for a piece the host has (the old-config case), naming the exact line. When every row is still commented (the pristine template, the skill not run) `rc up` prints one stderr note, in text and `--output json` alike, saying the cage will have no skills, commands, agents, `CLAUDE.md` or pi text, and to run the cage-config skill's steps.
 - **The source must exist.** A row whose host source is absent fails the msb boot, naming only a mount hash, so `rc up` refuses it when it would create or start the VM and names the row (`MOUNT_SOURCE_ABSENT` under `--output json`). Attaching to a cage that is already running only warns (msb validates sources at boot, and the running cage has booted); the next stop and start, or `--replace`, then refuses. Delete the row or restore the source.
 - **The source must not be, lie inside, or contain the CCTOK secrets dir.** `rc up` refuses such a row (`SECRETS_DIR_INSIDE_MOUNT`), as it refuses a `patches` copy source there. The shipped skill step skips a piece whose resolved source lands inside it.
-- **No write access to the folder `rc` runs from.** `rc up` refuses a read-write row whose source is, contains, or lies inside that folder (`RC_DIR_INSIDE_MOUNT`): an agent in the cage could edit the code and the lists your host runs next. To work on rip-cage in a cage, mount a second clone. A `:ro` row is fine.
+- **No write access to the folder `rc` runs from.** `rc up` refuses a read-write row whose source is, contains, or lies inside that folder (`RC_DIR_INSIDE_MOUNT`): an agent in the cage could edit the code and the lists your host runs next. To work on rip-cage in a cage, mount a second clone. A `:ro` row is fine. A project that is a git worktree of that folder is refused under the same code, because `rc` mounts a worktree's main `.git` read-write itself.
 - **A symlinked source is written at its resolved path** (msb does not follow a host symlink in a mount source); dotpi's `~/.pi/agent/skills` is the usual case.
 - **Never lines:** pi's `settings.json` and `models.json` (they stay the cage's own) and `auth.json` (pi's credential rides `secrets:`).
 - **Mount the staging path, not the destination.** A row at `/home/agent/CLAUDE.md` makes init fail (the destination is read-only); a row at `/home/agent/.claude/skills` leaves init's link out and relative links unresolved.
@@ -234,7 +234,7 @@ This section is the one full list of what `rc up` puts on the `msb create` comma
 
 **Token notation.** The first column is what the test extracts from an argv: `FLAG KEY`. KEY is, for `-v` and `--mount-file`, the guest path plus `:ro` when read-only (prefixed `=` when the host path is the same string, a mirror mount, and `hidden:` when the host side is `rc`'s hidden-repo placeholder); for `--tmpfs`, the guest path; for `-e` and `--label`, `NAME=VALUE`, so a fixed value is part of the row (`-e CAGE_HOST_ADDR=host.microsandbox.internal`) and a computed one is `*`; for `-p`, `PORT:PORT`; for `--vsock`, `PATH:PORT`; for `--workdir` and `--log-level`, the value. A flag whose value `rc` computes per launch (`--conf`, `--name`, `--replace`, `--cpus`, `--memory`) stands alone, its value elided. `*`, `?` and `[...]` are glob characters; a row with one is a pattern for a class `rc` computes from your host, and the "When it appears" cell says what computes it. `[=/]*` opens a guest path: the class matches the leading `=` of a mirror mount or the leading `/` of any other. `{protected}` stands for a name on the protected-paths list. `-v /workspace/.git:ro` and `-v [=/]*/.git:ro` look alike but are different rows: the first is the one worktree pointer file `rc` rewrites (`mechanic`, one fixed path), the second is the read-only cover on any `.git` pointer file `rc` finds in a mounted tree (`floor`, a computed path). The "D5 row" column names the [ADR-027 D5](../decisions/ADR-027-agent-substrate-projection.md) table row a row implements, `-` where none; a D5 projection row would be `default`, never `mechanic`, and none is on the argv.
 
-When the config line a mount sits in carries `quota=`, `rc` adds the same option to its own read-write mounts there (`-v /workspace/.git:quota=20G`); the rows leave it out.
+When the config line a mount sits in carries `quota=`, `nosuid`, `noexec` or `nodev`, `rc` adds the same options to its own `-v` mounts there (`-v /workspace/.git:quota=20G`), except that a read-only one gets no `quota=`; the rows leave them out. `nosuid`, `noexec` and `nodev` work in both forms: `"HOST:GUEST:noexec"` and `{bind: ..., target: ..., noexec: true}`.
 
 **What the matcher refuses.** A row with no literal character in its key (`*`, `*?`, `/*`, `[!x]*`), a flag-less row (`*`, `--*`), and a bare `-v`, `-e` or `--label` are too broad and fail the list. A row whose name has no glob matches one argument per launch (start its last cell with `x2:` to declare two); an identical argument appears once, so a second `--conf`, or a second `-e` for one name, is a duplicate and fails. An argument that mounts a D5 projection guest path must match a `default <bead>` row.
 
@@ -253,7 +253,7 @@ When the config line a mount sits in carries `quota=`, `rc` adds the same option
 | `-v /workspace/.git-main` | mechanic | - | the project is a git worktree: the main `.git` mounted read-write |
 | `-v /workspace/.git:ro` | mechanic | - | the project is a git worktree: the corrected `.git` pointer file |
 | `-v /workspace/.beads` | mechanic | - | the project has a `.beads/`: mounted read-write over itself, so it cannot be renamed; or it is a redirect, or a worktree with no runtime data: the real `.beads/` mounted over it |
-| `-v [=/]*/.git` | floor | - | a repo in a read-write mount (the guest path is the mount's guest root plus the repo's relative path, which `rc` computes): its `.git` directory pinned over itself, so the covers below have a fixed target (ADR-002 D11) |
+| `-v [=/]*/.git` | floor | - | a repo in a read-write mount (the guest path is the mount's guest root plus the repo's relative path, which `rc` computes): its `.git` directory pinned over itself, so the covers below have a fixed target (ADR-002 D11). Each folder between the mount's root and a repo with a config line of its own, a submodule of such a repo or a `.beads` is pinned the same way, so a cage cannot move the folder away and build the same path again. Such a pin has the folder's own path, so no row can name it, and it is one device per folder. Pins that do not fit under the device ceiling are left out, submodules first and `.beads` next, and `rc up` names each place left open |
 | `-v [=/]*/.git/config:ro` | floor | - | a repo in a read-write mount: its git config read-only (ADR-002 D11) |
 | `-v [=/]*/.git/config.worktree:ro` | floor | - | same: `config.worktree`, read when `extensions.worktreeConfig` is on |
 | `-v [=/]*/.git/commondir:ro` | floor | - | same: the `commondir` pointer |
@@ -264,13 +264,21 @@ When the config line a mount sits in carries `quota=`, `rc` adds the same option
 | `-v [=/]*/.git/modules/*` | floor | - | a submodule's gitdir under `.git/modules/<name>`: pinned like the repo's `.git`, and its config, info, hooks read-only (the submodule's name and path are computed, so this one row names the pin and the covers) |
 | `-v [=/]*/.git:ro` | floor | - | a submodule or linked worktree's `.git` pointer file, read-only |
 | `-v /workspace/.git-main/*:ro` | floor | - | worktree mode: the main repo's config, info and hooks read-only |
-| `-v /*/*/.beads` | floor | - | a `.beads/` with a database deeper in a read-write mount: the same pin |
+| `-v /*/*/.beads` | floor | - | a `.beads/` with a database deeper in a read-write mount: the same pin, on it and on each folder above it |
 | `-v /*/.beads:ro` | floor | - | a `.beads/` with no database (below a mount's root, or in a linked worktree): read-only as a whole |
 | `-v /*/.beads/hooks:ro` | floor | - | the scripts the host's `bd` runs on create, update and close (ADR-002 D11); created empty when missing |
 | `-v /*/.beads/redirect:ro` | floor | - | same: names another `.beads/`, whose hooks run; created empty when missing |
 | `-v /*/.beads/.env:ro` | floor | - | same: may set `BEADS_DIR`; created empty when missing |
 | `-v /*/.beads/config.yaml:ro` | floor | - | same: a `db:` key redirects; created empty when missing |
 | `-v /*/.beads/config.local.yaml:ro` | floor | - | same: overrides `config.yaml`; created empty when missing |
+| `-v [=/]*/.claude` | floor | - | a `lock` line of the [agent-config-paths list](cli-reference.md#the-agent-config-paths-list) names a file in this folder, and it exists at the root of a read-write mount: the folder pinned over itself, so it cannot be renamed away (ADR-002 D11). When that mount root also lies inside another read-write mount, each folder from the outer mount down to it is pinned the same way |
+| `-v [=/]*/.claude/settings.json:ro` | floor | - | a `lock` line: project config a host program runs commands from, read-only where it exists at the root of a read-write mount |
+| `-v [=/]*/.claude/settings.local.json:ro` | floor | - | same |
+| `-v [=/]*/.mcp.json:ro` | floor | - | same |
+| `-v [=/]*/.pi:ro` | floor | - | same: the whole folder |
+| `-v [=/]*/.vscode:ro` | floor | - | same: the whole folder |
+| `-v [=/]*/.envrc:ro` | floor | - | same; only when your protected-paths list does not already cover it |
+| `-v [=/]*/.mise.toml:ro` | floor | - | same |
 | `-v hidden:*:ro` | floor | - | a git repo nested in a read-write mount: hidden behind one read-only placeholder (ADR-002 D11) |
 | `--tmpfs /*/{protected}` | floor | - | a directory whose name is a line of the protected-paths list, found inside a mounted tree: covered by an empty tmpfs (the path is computed from the tree; the matcher checks the last name is on that list) |
 | `--mount-file /*/{protected}:ro` | floor | - | a file whose name is a line of the protected-paths list, found inside a read-write mounted tree: covered by an empty read-only file (the matcher checks the guest path's last name is on that list) |

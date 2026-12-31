@@ -177,7 +177,7 @@ Tiers: host-only (hermetic, fake shims), live-cage (`NEEDS_CONTAINER` in `tests/
 |---|---|
 | Image floor / Dockerfile containment property | `test-floor-probe.sh` (live), `test-dockerfile-sudoers.sh` (host; pins the probe's sudo grant against the Dockerfile's) |
 | Claude login via msb `--secret`, `rc auth`, secrets-dir mount refusal | `test-auth-secret.sh` (host), `test-auth-secret-live.sh` (live, scratch `RC_IMAGE` only), `test-doctor-host-auth-scope.sh` |
-| Config to msb argv (egress `network.allow`, secrets, mounts) | `test-up-msb-args-translate.sh`, `test-up-run-args-e2e.sh`, `test-net-strict-default.sh` |
+| Config to msb argv (egress `network.allow`, secrets, mounts) | `test-up-create-flags.sh`, `test-up-run-args-e2e.sh`, `test-net-strict-default.sh` |
 | Egress EFFECT on a live cage | `test-security-model-injection.sh` B8 (live, registered), `test-denial-visibility.sh` (host, stubbed msb). |
 | Protected paths / mount refusal / symlink rows | `test-protected-paths-*.sh` (host + `-live`), `test-up-projection-rows.sh` (rc adds no projection or symlink-parent mount; absent-source refusal; missing-row and uncovered-symlink warnings; the cage-config skill's two steps), `test-hidden-repo-converge.sh`. |
 | msb lifecycle (create, resume, graceful stop, crashed state, version floor) | `test-msb-lifecycle-graceful-stop.sh`, `test-msb-lifecycle-cockpit-reregistration.sh`, `test-msb-crashed-state.sh`, `test-msb-version-floor.sh`, `test-msb-boot-smoke.sh`, `test-image-drift-resume.sh`, `test-build-msb-load.sh`. `test-msb-lifecycle-create-resume.sh`, `test-msb-lifecycle-doctor.sh`. `test-msb-runtime.sh` runs in NO harness (rip-cage-1as6.10) |
@@ -185,11 +185,11 @@ Tiers: host-only (hermetic, fake shims), live-cage (`NEEDS_CONTAINER` in `tests/
 | Boot descriptor / multiplexer selection | `test-boot-descriptor.sh`, `test-multiplexer-composable.sh`, `test-multiplexer-*-at-create.sh`, `test-tool-launch-wrapper-env.sh` |
 | Beads (bd wrapper, host preflight, roundtrip, redirect) | `test-bd-wrapper.sh`, `test-bd-host-preflight.sh`, `test-beads-redirect-validity.sh`; in a cage with the beads recipe, `examples/beads/beads-smoke.sh` |
 | Skills mount / MCP shim | `test-skills.sh`, `tests/test_skill_server.py` (pytest; run via `uv run --with pytest pytest tests/test_skill_server.py`) |
-| Worktree / git mount / covers | `test-worktree-support.sh`, `test-worktree-gitdir-validity.sh`, `test-git-config-cover.sh` (+ `-live`), `test-beads-exec-cover.sh` (+ `-live`), `test-mount-quota.sh` (+ `-live`), `test-guest-file-covers.sh` |
+| Worktree / git mount / covers | `test-worktree-support.sh`, `test-worktree-gitdir-validity.sh`, `test-git-config-cover.sh` (+ `-live`), `test-git-parent-pins.sh` (+ `-live`), `test-config-locks.sh` (+ `-live`), `test-beads-exec-cover.sh` (+ `-live`), `test-mount-quota.sh` (+ `-live`), `test-guest-file-covers.sh` |
 | Claude home / config seeding / unattended start | `test-claude-home-*.sh`, `test-claude-json-seed-synthesis.sh`, `test-claude-recipe-bypass-preaccept.sh`, `test-claude-unattended-start-live.sh`, `test-init-mount-guard-live.sh` |
 | Pi (install, auth mount, cage context, e2e, no-extensions) | `test-pi-install.sh`, `test-pi-auth-mount.sh`, `test-pi-cage-context.sh`, `test-pi-no-extensions.sh`, `test-pi-e2e.sh` (skips without host auth), `test-provider-env-guest-absent.sh`, `test-up-provider-env-not-forwarded.sh` |
 | DCG guard parity (pi + Claude) | `examples/dcg/smoke.sh` (DCG-PI-* checks; baked as a recipe test, run via `rc test`) |
-| Doctor | `test-doctor-*.sh` (version-skew, runnability, dead-mount, json-doc, transcript-persistence, exec-source-deleted) |
+| Doctor | `test-doctor-*.sh` (exit-contract, runnability, dead-mount, json-doc, transcript-persistence, exec-source-deleted) |
 | Injection-exfil real-cage probes | `test-security-model-injection.sh` via `rc test --e2e-security`; non-possession (secret absent from `/proc/1/environ`) rides msb `--secret`. Real-host flake: httpbin.org to httpbingo.org fallback. Verify green in your OWN shell. |
 | The driver and harness hygiene | `test-run-host-*.sh` (two are manual-only, above), `test-scratch-cage-*.sh`, `test-rc-decomposition-structure.sh`, `test-production-image-tag-write-guard.sh`, `test-image-write-guard.sh`, `test-shared-scratch-path-guard.sh`, `test-real-home-pi-write-guard.sh` |
 | Retired and uncovered | in-cage multiplexer lifecycle, agent-through-the-mux e2e (rip-cage-ely4.7.8), pi-substrate real-cage e2e: no committed test; say so rather than citing a file. Its host tier is covered: `test-up-projection-rows.sh` (the config rows) and `test-pi-hook-moved.sh` L0-L5 (20-pi links each mounted piece) |
@@ -201,7 +201,7 @@ All follow the PASS/FAIL/TOTAL convention; grep for `FAIL` in output.
 ## Runtime / observable
 
 ### `./rc doctor <cage>` — per-cage diagnostic
-- **What it is:** labels plus live probes for one cage (mounts, auth, skills, beads) and three runnability probes: cwd floor (fresh exec cwd == `/workspace`), workspace resolution (`bd status` + `git status`; a bd schema error is a hard FAIL), host-vs-cage bd version skew (WARN-only). Also mines the DNS-denial trace into the exact `network.allow` line to add ("recently denied: ...").
+- **What it is:** labels plus live probes for one cage (mounts, auth, skills) and two runnability probes: cwd floor (fresh exec cwd == `/workspace`) and workspace resolution (`git status`). Also mines the DNS-denial trace into the exact `network.allow` line to add ("recently denied: ...").
 - **Speed:** <5s
 - **Catches:** missing mounts, auth state drift, a cage that composes but does not RUN, which host to allow
 - **Useful when:** a cage is up but misbehaves; post-build proof that a freshly composed cage is runnable (`cage-ops` points here)
@@ -261,7 +261,7 @@ All follow the PASS/FAIL/TOTAL convention; grep for `FAIL` in output.
 - **JSON mode:** `rc --output json <cmd>`; `--dry-run` previews `up`/`destroy` without side effects.
 
 ### `bd` (beads) — issue tracking on the host, and in a cage whose image has `examples/beads`
-- **What it is:** the task tracker (see `CLAUDE.md`); host preflight `_bd_host_preflight` runs as part of `rc test`. Single-writer discipline over the msb mount (ADR-029 D7).
+- **What it is:** the task tracker (see `CLAUDE.md`); host preflight `_bd_host_preflight` runs in `rc up` for a server-mode project. Single-writer discipline over the msb mount (ADR-029 D7).
 
 ### Tools assumed present (not pinned)
 - `jq`, `docker` (build-time only), `msb`, `git`; `uv` for Python. A bare `shellcheck` is NOT guaranteed (use `make lint`). Missing ones fail `test-prerequisites.sh`.
@@ -276,7 +276,7 @@ QA kind per dotpi ADR-010 D6: use it / break it / measure it / hand to human / s
 |---|---|---|---|
 | **Containment / security floor** (Dockerfile floor properties, `floor-probe.sh`, protected-paths, mount rules, egress, secret non-possession) | `test-floor-probe.sh`, `test-protected-paths-*.sh`, `rc test <cage>`, then the live egress and non-possession probes | **Break it, with a live cage** | A green structural check does not prove the layer enforces. Plant a hostile workspace file, probe a denied host, try to write a root-owned guard, read `/proc/1/environ`. Trust a probe that asserts the system stayed *correct*, whose checker is out of the agent's reach (the floor probe and `rc test` run root-owned, outside the agent). Add a revert-to-RED positive control. |
 | **`rc` verbs and `cli/*.sh`** (up, build, destroy, doctor, auth, test) | `make test`, `run-host.sh --host-only`, golden-master `--check`, `rc --dry-run up` | **Use it** for flags/UX; **break it** for error paths (bad config, missing msb, denied mount) | Fake-shim tiers are fast and catch parsing and argv; a shim cannot fake msb behavior, so ONE live `rc up` on a fresh config closes the gap. |
-| **Config to msb argv** (`cli/up.sh` `_up_translate_docker_args_to_msb`, config template) | `test-up-msb-args-translate.sh`, `test-up-run-args-e2e.sh` + argv snapshots | **Break it** (hostile/bad config inputs); property-based once Hegel exists | Pure translation with a large input space; snapshots pin known cases only. |
+| **Config to msb argv** (`cli/up.sh` `_up_build_msb_create_argv`, config template) | `test-up-create-flags.sh`, `test-up-run-args-e2e.sh` + argv snapshots | **Break it** (hostile/bad config inputs); property-based once Hegel exists | Pure translation with a large input space; snapshots pin known cases only. |
 | **Skills front door** (`.claude/skills/cage-config`, `cage-image`, `cage-ops`, `docs/reference/`) | A fresh agent follows the skill from scratch to a working cage on a throwaway project | **Use it**, plus **hand to the human** for whether the prose reads right | The skills ARE the how-to; the only real test is an agent composing a config/Dockerfile from them and `rc doctor` going green. |
 | **Image content / boot / init** (`cage/Dockerfile`, `cage/init/`, `cage/boot/`) | `rc build`, `rc up <fresh>`, `rc test`; read init's stdout in order | **Use it** (cold boot) and **break it** (resume, kill, restart) | Init-order bugs are invisible on a warm cage; every resume is a fresh kernel boot. |
 | **Host-tool line** (ADR-032: gatekeeper, `host-tool` client, `<cage>.tools.yaml`) | `test-host-tool*.sh` (fake-gatekeeper fixtures), `rc test <cage>` host-tools arm | **Break it** (undeclared tool, bad argv, oversized line, declaration swap) | The gatekeeper is an input boundary; assert it refuses, not merely that the happy path runs. |

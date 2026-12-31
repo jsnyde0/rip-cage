@@ -29,8 +29,8 @@ The port is the constant **7700**. It lives in two places: `RC_HOST_TOOL_PORT` i
 ## Wire
 
 One request line, one reply line, UTF-8 JSON, each capped at **32 KiB measured
-on the encoded line** (a 64 KiB payload stalls on the measured vsock path, and
-JSON escaping can multiply a raw reply). The tool pages; the line does not stream.
+on the encoded line** (on msb 0.8.5 the vsock path can silently cut off a request
+of about 240 KiB or more, ADR-032 D6, and JSON escaping can multiply a raw reply). The tool pages; the line does not stream.
 
 ```
 call   {"v":1,"tool":"<tool>","verb":"<verb>","args":{"<slot>":<value>,...}}

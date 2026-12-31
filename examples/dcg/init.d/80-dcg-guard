@@ -75,25 +75,30 @@ done
 # Wired: hooks are not switched off, and a PreToolUse entry whose matcher covers Bash runs
 # dcg-guard in a way that can block (a background hook cannot, and an `if` skips commands).
 # Matchers as Claude Code reads them: only letters, digits, _ - space , | is a list of exact
-# names split on | or ,; anything else is an unanchored regular expression.
+# names split on | or ,; anything else is an unanchored JavaScript regular expression. jq's
+# regexes are not JavaScript's, so js_too lets through only syntax both read the same way:
+# names . | ^ $ * + ? ( ) (?: (?= (?! [a-z] [^a-z] and \b \B \w \W \d \D \s \S \. (no {}, no flags).
 # A jq failure counts as "no", whatever it printed first (a stray } after a good document).
 # shellcheck disable=SC2016  # $m is jq's
 _cc_wired_jq='
+  def js_too: test("\\A([|^$]|\\\\[bB]|\\((\\?[:=!])?|(\\)|[A-Za-z0-9_ ,.-]|\\\\[wWdDsS.]|\\[\\^?[A-Za-z0-9_ -]+\\])([*+?]\\??)?)+\\z");
   def covers_bash: . as $m
     | if $m == "" or $m == "*" then true
       elif ($m | test("\\A[A-Za-z0-9_ ,|-]+\\z")) then any($m | splits("[|,]"); gsub("^ +| +$"; "") == "Bash")
-      else ("Bash" | test($m)) end;
-  def can_block: .async != true and .asyncRewake != true and (has("if") | not);
+      else ($m | js_too) and ("Bash" | test($m)) end;
+  def can_block: .async != true and .asyncRewake != true and (has("if") | not)
+    and ((has("shell") | not) or .shell == "bash");
   (.disableAllHooks != true) and any(.hooks.PreToolUse[]?;
     ((.matcher // "") | covers_bash) and any(.hooks[]?;
       .type == "command" and .command == "/usr/local/lib/rip-cage/bin/dcg-guard" and can_block))'
 _cc_wired=$(jq -r "${_cc_wired_jq}" "${_cc_settings}" 2>/dev/null) || _cc_wired=""
 if [ "${_cc_wired}" != "true" ]; then
-  echo "[rip-cage] ERROR: ${_cc_settings} does not run /usr/local/lib/rip-cage/bin/dcg-guard as a blocking PreToolUse hook on Bash (no async, asyncRewake or if) — Claude Code would run without the DCG guard; if another recipe ships its own managed-settings.json, merge both hook lists into one file" >&2
+  echo "[rip-cage] ERROR: ${_cc_settings} does not run /usr/local/lib/rip-cage/bin/dcg-guard as a blocking PreToolUse hook on Bash (no async, asyncRewake or if, no shell but bash, and a matcher that is a plain name, a list, or a simple regex) — Claude Code would run without the DCG guard; if another recipe ships its own managed-settings.json, merge both hook lists into one file" >&2
   exit 100
 fi
 for _cc_path in ${_cc_dropins[@]+"${_cc_dropins[@]}"}; do
-  _cc_off=$(jq -r '.disableAllHooks == true' "${_cc_path}" 2>/dev/null) || _cc_off=""
+  # An empty file is {} to Claude Code; null, a list or a second document stops it from starting.
+  _cc_off=$(jq -rs 'if length == 0 then false elif length == 1 and (.[0] | type) == "object" then .[0].disableAllHooks == true else "invalid" end' "${_cc_path}" 2>/dev/null) || _cc_off=""
   if [ "${_cc_off}" != "false" ]; then
     echo "[rip-cage] ERROR: ${_cc_path} sets disableAllHooks, or is not one valid JSON object — Claude Code would run without the DCG guard, or not start; fix or remove that file" >&2
     exit 100

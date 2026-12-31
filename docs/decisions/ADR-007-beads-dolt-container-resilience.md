@@ -228,24 +228,13 @@ Host-side pre-flight is strictly better-positioned: the host can `lsof`, can rea
 
 ### D9: `rc test` bd-connectivity check
 
-**Firmness: FLEXIBLE**
+> **RETIRED 2026-12-30 (`rip-cage-x2p1.25`):** the check named an optional tool in `rc`, against [ADR-005 D12](ADR-005-ecosystem-tools.md), and neither image ships bd or Dolt. The human ruled the same case in `rc doctor` as delete (`rip-cage-x2p1.7`); brain:rip-cage applied that ruling here.
+
+**Firmness: FLEXIBLE** (retired)
 
 **Added:** 2026-04-22
 
-Add one host-side check to `rc test` with slug `beads-host-dolt`, invoking the same helper as D8. The helper emits a line in the existing `PASS|FAIL [N] slug — detail` format (with `[0]` as a human-readable marker for host-side checks — in-container scripts number from 1, but this is convention only; the JSON parser discards the numeric group); the line is prepended to the `docker exec` output so the existing JSON parser handles it without shape changes. States map to test outcomes:
-
-- Embedded / `dolt_mode` unset → `PASS [0] beads-host-dolt — not applicable (embedded mode)`
-- Server-mode + healthy → `PASS [0] beads-host-dolt — dolt reachable on 127.0.0.1:<N>`
-- Server-mode + port file missing → `FAIL [0] beads-host-dolt — port file missing; run bd dolt start`
-- Server-mode + port file present, port unreachable → `FAIL [0] beads-host-dolt — stale port <N>; run bd dolt start`
-- Server-mode + port file corrupt → `FAIL [0] beads-host-dolt — corrupt port file; rm + bd dolt start`
-- Workspace mount not discoverable → `PASS [0] beads-host-dolt — workspace mount not found (skipped)`
-
-JSON output mode preserves the existing `{name, status, detail}` shape per ADR-003 D1; the state distinction lives in the detail string. `cmd_test` discovers `beads_dir` from a running container via `docker inspect` on the `/workspace` mount source (the local `beads_dir` in `cmd_up` is not in scope here), then applies the same D6 auto-redirect rule so worktree probes match what the container sees.
-
-**Rationale:** `rc test` is the agent-and-human escape hatch for diagnosing a container that's behaving oddly. D8 runs only at creation time; once a container is up, users need a way to re-run the diagnosis on demand — e.g., after restarting the host dolt server and wanting to confirm the fix before attempting bd calls. Adding to `rc test` reuses the existing harness and JSON output contract rather than inventing a new command.
-
-**What would invalidate this:** `rc test` is deprecated in favor of another health mechanism. Or D8 is extended to a watcher that reports continuously, making on-demand redundant.
+`rc test` ran D8's helper on the host and printed one `beads-host-dolt` line, so a user could re-check the host Dolt server while a cage was up. What remains: D8's warning at `rc up`, the wrapper's diagnostic (D7), and `examples/beads/beads-smoke.sh`, which `rc test` runs when the image has the beads recipe.
 
 ## Deferred
 

@@ -73,7 +73,8 @@ _emit_workspace_config_base_url_warning() {
 
 # _emit_denylist_denial <resolved-path> <matched-pattern>
 #
-# Print the ADR-023 D6 error message to stderr. Does not exit — caller must exit.
+# Print the ADR-023 D6 error message for an --env-file path to stderr. Does not
+# exit — caller must exit.
 #
 # The persistent override NAMES THE FILE THIS RUN READ (rip-cage-ely4.7.14).
 # It used to print a risky-mount-exemption YAML block from the retired rip-cage
@@ -88,15 +89,15 @@ _emit_denylist_denial() {
   _list=$(_protected_paths_resolve 2>/dev/null) || _list=""
   echo "Error: refusing to mount ${_rpath} — matched secret-path denylist pattern '${_pattern}'." >&2
   if [[ -n "$_list" ]]; then
-    echo "  Override (persistent): drop that mount line from this cage's config, or — if you have" >&2
-    echo "                         decided '${_pattern}' is not a secret — remove that line from the" >&2
-    echo "                         protected-paths list this run read:" >&2
-    echo "                           ${_list}" >&2
+    echo "  Override: leave out --env-file or pass a different file. For good: if you have" >&2
+    echo "            decided '${_pattern}' is not a secret, remove that line from the" >&2
+    echo "            protected-paths list this run read:" >&2
+    echo "              ${_list}" >&2
   else
-    echo "  Override (persistent): drop that mount line from this cage's config, or remove" >&2
-    echo "                         '${_pattern}' from your protected-paths list (\$RC_PROTECTED_PATHS," >&2
-    echo "                         \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped" >&2
-    echo "                         beside rc)." >&2
+    echo "  Override: leave out --env-file or pass a different file. For good: remove" >&2
+    echo "            '${_pattern}' from your protected-paths list (\$RC_PROTECTED_PATHS," >&2
+    echo "            \$XDG_CONFIG_HOME/rip-cage/protected-paths, or the copy shipped" >&2
+    echo "            beside rc)." >&2
   fi
 }
 
@@ -171,9 +172,8 @@ _up_json_output() {
 # _up_detect_worktree — detect and validate a git worktree at the given path.
 #
 # Sets globals: wt_detected, wt_name, wt_main_git, wt_main_beads, wt_error
-# wt_main_beads is the main repo's .beads/ path -- the one resolver cmd_up and
-# cmd_test share. The main repo root is the parent of the main git dir, which
-# also holds for a bare repo (<root>/foo.git -> <root>/.beads).
+# wt_main_beads is the main repo's .beads/ path. The main repo root is the parent
+# of the main git dir, which also holds for a bare repo (<root>/foo.git -> <root>/.beads).
 # Parameter: $1 path — the validated workspace path
 _up_detect_worktree() {
   local _path="$1"
@@ -303,6 +303,31 @@ _up_detect_worktree() {
 }
 
 
+# _up_refuse_rc_worktree PATH MAIN_GIT -- rip-cage-rsh9.22: for a git worktree rc
+# mounts the main .git, and may mount the main .beads, read-write. When those lie
+# in the folder rc runs from, that is the write access
+# _protected_paths_conf_rc_dir_mount refuses in a config line: exit, same code.
+_up_refuse_rc_worktree() {
+  local _sd _why
+  if ! _sd=$(_protected_paths_rc_dir); then
+    _why="rc could not resolve the folder it runs from (${SCRIPT_DIR:-unset}), so it cannot tell whether the main .git of the worktree $1 lies in it. Refusing to launch (ADR-031 D5(a))."
+  elif [[ "$2" == "${_sd}"/* ]]; then
+    _why="$1 is a git worktree of ${_sd}, the folder this rc runs from. For a worktree rc mounts the main repo's .git and .beads with write access, so an agent inside the cage could write in that folder (ADR-031 D5(a)). Refusing to launch. Fix: use a second clone instead of a worktree (git clone ${_sd} <another folder>) and keep running rc from ${_sd}."
+  else
+    return 0
+  fi
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "$_why" "RC_DIR_INSIDE_MOUNT"
+  echo "Error: ${_why}" >&2
+  exit 1
+}
+
+# _up_refusal_reason CMD [ARGS...] -- run a check that has just refused once more
+# and print the text of its Error lines on one line, for the JSON error: the
+# reason and the fix are otherwise only on stderr.
+_up_refusal_reason() {
+  "$@" 2>&1 >/dev/null | sed -n 's/^Error: //p' | paste -sd' ' -
+}
+
 # _check_lfs_stubs <path>
 # If the project uses git-lfs and has unmaterialized pointer stubs in the
 # working tree, print an advisory warning to stderr. rip-cage cannot fetch
@@ -346,16 +371,16 @@ _check_lfs_stubs() {
 }
 
 
-# _up_prepare_docker_mounts — build the mount (-v) portion of run_args, plus its
+# _up_prepare_create_mounts — build the mount (-v) part of _UP_CREATE_FLAGS, plus its
 # --workdir and -e rows. Not a pure builder: it creates the host sources of
 # agent-state rows (_up_precreate_state_sources) and may write a worktree gitfile.
 #
 # Globals read:    wt_detected, wt_name, wt_main_git (set by _up_detect_worktree)
-# Globals written: _UP_RUN_ARGS (appended to)
+# Globals written: _UP_CREATE_FLAGS (appended to)
 # Parameters:
 #   $1  path  — validated workspace path
 #   $2  name  — container name (used for gitfile path)
-_up_prepare_docker_mounts() {
+_up_prepare_create_mounts() {
   local _path="$1" _name="$2"
 
   # The workspace mount is a line in the cage's own config file now, not a
@@ -364,13 +389,12 @@ _up_prepare_docker_mounts() {
   # Land every in-cage entry mode in the repo, not /home/agent. The image WORKDIR is
   # /home/agent — correct for build-time RUN/CMD, but /workspace is a runtime-only bind
   # mount (from the cage config) that doesn't exist at build time, so the fix belongs at
-  # cage-create time, not in the Dockerfile. This --workdir passes through
-  # _up_translate_docker_args_to_msb into the `msb create` argv, setting the sandbox's
-  # default working dir, so every later `msb exec` into the cage (the boot descriptor's
+  # cage-create time, not in the Dockerfile. This `msb create` flag sets the
+  # sandbox's default working dir, so every later `msb exec` into the cage (the boot descriptor's
   # multiplexer attach hook, the `msb exec <cage> -- zsh` shell rc up prints) defaults
   # into the workspace, and bd/git/rg and all project-relative paths resolve without a
   # per-session `cd /workspace`. (rip-cage-0rng)
-  _UP_RUN_ARGS+=(--workdir /workspace)
+  _UP_CREATE_FLAGS+=(--workdir /workspace)
 
   # THE WORKSPACE MOUNT, THE CONFIG SHADOW-MOUNT AND mounts.mask ALL LEFT HERE
   # (ADR-031 D2). The cage's own msb config file declares the workspace mount,
@@ -397,12 +421,12 @@ _up_prepare_docker_mounts() {
       mkdir -p ~/.cache/rc
       (umask 077; echo "gitdir: /workspace/.git-main/worktrees/${wt_name}" > "$gitfile")
     fi
-    _UP_RUN_ARGS+=(-v "${wt_main_git}:/workspace/.git-main:delegated")
-    _UP_RUN_ARGS+=(-v "${gitfile}:/workspace/.git:ro")
+    _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${wt_main_git}:/workspace/.git-main")")
+    _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${gitfile}:/workspace/.git:ro")")
     local _wt_covers _wt_line _i _kept=()
     _wt_covers=$(_git_exec_ro_covers "${wt_main_git}" /workspace/.git-main) || exit 1
     while IFS= read -r _wt_line; do
-      [[ -n "$_wt_line" ]] && _UP_RUN_ARGS+=("$_wt_line")
+      [[ -n "$_wt_line" ]] && _UP_CREATE_FLAGS+=("$(_up_resolve_mount_source_path "$_wt_line")")
     done <<< "$_wt_covers"
     # _git_exec_covers covered the host's /workspace/.git gitfile; rc's own
     # gitfile above replaces it, so drop that cover (covers mount last).
@@ -453,7 +477,7 @@ _up_prepare_docker_mounts() {
   # success, exactly as everywhere else in this codebase. No current
   # acceptance criterion in this bead depends on this value's live
   # reachability; only the identifier name is fixed here.
-  _UP_RUN_ARGS+=(-e "CAGE_HOST_ADDR=${CAGE_HOST_ADDR:-host.microsandbox.internal}")
+  _UP_CREATE_FLAGS+=(-e "CAGE_HOST_ADDR=${CAGE_HOST_ADDR:-host.microsandbox.internal}")
 
   # rc forwards no agent's variable from the host shell (rip-cage-n7kw.16.1
   # (c), ADR-019 D5): an agent knob is an env: line in the cage config, which
@@ -467,7 +491,7 @@ _up_prepare_docker_mounts() {
   # RC_HOST_WORKSPACE hands init hooks the host project path (ADR-027 D3); the
   # a recipe's init step may derive its tool's per-project key from it.
   _up_precreate_state_sources "${_UP_CAGE_CONF:-}" "${_UP_MOUNT_ROWS:-}"
-  _UP_RUN_ARGS+=(-e "RC_HOST_WORKSPACE=${_path}")
+  _UP_CREATE_FLAGS+=(-e "RC_HOST_WORKSPACE=${_path}")
 
   # THE TOOL-DECLARED DATA MOUNTS WENT WITH THE MANIFEST (ADR-031 D4). A tool
   # that needs a host directory now gets it from the project's own cage config
@@ -487,7 +511,7 @@ _up_prepare_docker_mounts() {
   # ADR-002 D11: a mount rc generated above that lands at or inside a hidden
   # repo is dropped and said so (the operator's own config lines are refused
   # by the classifier instead).
-  _up_drop_hidden_run_args
+  _up_drop_hidden_create_flags
 }
 
 # _up_hidden_repo_at GUEST -- print the host dir of the hidden repo GUEST is at
@@ -504,17 +528,17 @@ _up_hidden_repo_at() {
   return 1
 }
 
-# _up_drop_hidden_run_args -- remove from _UP_RUN_ARGS every "-v SRC:DST[:mode]"
+# _up_drop_hidden_create_flags -- remove from _UP_CREATE_FLAGS every "-v SRC:DST[:mode]"
 # rc generated itself (the worktree mounts and covers) whose DST is at or
 # inside a hidden repo, and print one line per dropped mount through log. A mount inside a
 # hide would abort boot or defeat it; the cage still boots without it.
-_up_drop_hidden_run_args() {
+_up_drop_hidden_create_flags() {
   [[ -n "${_UP_REPO_CLASS:-}" ]] || return 0
   local _i _tok _spec _dst _repo _kept=()
-  for ((_i = 0; _i < ${#_UP_RUN_ARGS[@]}; _i++)); do
-    _tok="${_UP_RUN_ARGS[_i]}"
-    if [[ "$_tok" == "-v" && $((_i + 1)) -lt ${#_UP_RUN_ARGS[@]} ]]; then
-      _spec="${_UP_RUN_ARGS[_i+1]}"
+  for ((_i = 0; _i < ${#_UP_CREATE_FLAGS[@]}; _i++)); do
+    _tok="${_UP_CREATE_FLAGS[_i]}"
+    if [[ "$_tok" == "-v" && $((_i + 1)) -lt ${#_UP_CREATE_FLAGS[@]} ]]; then
+      _spec="${_UP_CREATE_FLAGS[_i+1]}"
       _dst="${_spec#*:}"
       _dst="${_dst%%:*}"
       if _repo="$(_up_hidden_repo_at "$_dst")"; then
@@ -525,13 +549,183 @@ _up_drop_hidden_run_args() {
     fi
     _kept+=("$_tok")
   done
-  _UP_RUN_ARGS=("${_kept[@]+"${_kept[@]}"}")
+  _UP_CREATE_FLAGS=("${_kept[@]+"${_kept[@]}"}")
 }
 
 
-# _up_prepare_environment — build the env (-e), resource-limit, and beads portions of run_args.
+# _agent_config_paths_load -- print the agent-config-paths list
+# (_agent_config_paths_resolve, cli/lib/protected_paths.sh), one TAB-separated entry
+# per line: `redirect FILE KEY`, `lock PATH` (as written) or `dotdir PATH` (PATH with
+# `~/` expanded against $HOME, trailing `/` dropped). Grammar: the shipped file's
+# header. No list, an unreadable file, a malformed line or a list with no entries is
+# an error on stderr, return 1.
+_agent_config_paths_load() {
+  local _f _line _n=0 _verb _a _b _c _bad="" _tbl="" _p
+  _f=$(_agent_config_paths_resolve) || return 1
+  if [[ ! -r "$_f" || -d "$_f" ]]; then
+    echo "Error: the agent-config-paths list ${_f} is not a readable file. Refusing to launch: fix its permissions, or point \$RC_AGENT_CONFIG_PATHS at a readable copy." >&2
+    return 1
+  fi
+  while IFS= read -r _line || [[ -n "$_line" ]]; do
+    _n=$((_n + 1))
+    _line="${_line%%#*}"
+    _verb="" _a="" _b="" _c=""
+    read -r _verb _a _b _c <<<"$_line"
+    [[ -n "$_verb" ]] || continue
+    case "$_verb" in
+      redirect)
+        if [[ -z "$_b" || -n "$_c" ]]; then _bad+="  line ${_n}: 'redirect' takes FILE KEY"$'\n'; continue; fi
+        case "/${_a}/" in
+          //*|*/../*|*/./*) _bad+="  line ${_n}: FILE '${_a}' must be relative to the project, with no '.' or '..' component"$'\n'; continue ;;
+        esac
+        [[ "$_b" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+          || { _bad+="  line ${_n}: KEY '${_b}' is not an env var name"$'\n'; continue; }
+        _tbl+="redirect"$'\t'"${_a}"$'\t'"${_b}"$'\n' ;;
+      dotdir)
+        if [[ -z "$_a" || -n "$_b" ]]; then _bad+="  line ${_n}: 'dotdir' takes one PATH"$'\n'; continue; fi
+        _p="$_a"
+        case "$_p" in
+          \~/?*) _p="${HOME}/${_p#\~/}" ;;
+          /?*) ;;
+          *) _bad+="  line ${_n}: PATH '${_p}' is neither ~/... nor absolute"$'\n'; continue ;;
+        esac
+        _tbl+="dotdir"$'\t'"${_p%/}"$'\t'"${_a%/}"$'\n' ;;
+      lock)
+        case "/${_a%/}/" in
+          //*|*//*|*/../*|*/./*|*:*) _bad+="  line ${_n}: 'lock' takes one PATH relative to the project, with no '.', '..' or empty component and no ':'"$'\n'; continue ;;
+        esac
+        if [[ -n "$_b" ]]; then _bad+="  line ${_n}: 'lock' takes one PATH"$'\n'; continue; fi
+        _tbl+="lock"$'\t'"${_a}"$'\n' ;;
+      *) _bad+="  line ${_n}: '${_verb}' is not redirect, dotdir or lock"$'\n' ;;
+    esac
+  done <"$_f"
+  if [[ -n "$_bad" ]]; then
+    { echo "Error: the agent-config-paths list ${_f} has malformed line(s). Refusing to launch before any msb call: a line rc cannot read would drop a safety check in silence. The grammar is in the shipped copy's header (share/rip-cage/agent-config-paths):"; printf '%s' "$_bad"; } >&2
+    return 1
+  fi
+  if [[ -z "$_tbl" ]]; then
+    echo "Error: the agent-config-paths list ${_f} has no entries. Refusing to launch: an empty list switches off the workspace-trust and beads-redirect checks in silence. Restore the entries (the shipped copy has them), or delete the lines you mean to drop one by one." >&2
+    return 1
+  fi
+  printf '%s' "$_tbl"
+}
+
+# _beads_redirect_dotdir_hit TARGET -- echo the display form of the first
+# `dotdir` (agent-config-paths list) that TARGET is, lies inside, or is an
+# ancestor of, compared by realpath (rip-cage-p4ss.12: a dotfiles repo can
+# make one a symlink), lowercased on macOS (case-insensitive APFS). Echo
+# nothing on no hit. Return 1 when the list cannot be loaded.
+_beads_redirect_dotdir_hit() {
+  local _t="$1" _tbl _k _abs _disp _real
+  _tbl=$(_agent_config_paths_load) || return 1
+  [[ "$(uname -s)" == "Darwin" ]] && _t=$(printf '%s' "$_t" | tr '[:upper:]' '[:lower:]')
+  while IFS=$'\t' read -r _k _abs _disp; do
+    [[ "$_k" == dotdir ]] || continue
+    _real=$(realpath "$_abs" 2>/dev/null) || _real="$_abs"
+    [[ "$(uname -s)" == "Darwin" ]] && _real=$(printf '%s' "$_real" | tr '[:upper:]' '[:lower:]')
+    if [[ "$_t" == "$_real" || "$_t" == "$_real"/* || "$_real" == "$_t"/* ]]; then
+      printf '%s\n' "$_disp"
+      return 0
+    fi
+  done <<<"$_tbl"
+  return 0
+}
+
+# _beads_redirect_locked_hit TARGET -- echo the first `lock DIR/` line
+# (agent-config-paths list) whose folder TARGET is or lies inside, in any
+# project: rc locks DIR at the root of every read-write mount, and TARGET may be
+# in a tree this cage does not mount. TARGET is a realpath; compared lowercased
+# on macOS. Echo nothing on no hit. Return 1 when the list cannot be loaded.
+_beads_redirect_locked_hit() {
+  local _t="$1/" _tbl _k _dir _rest _cmp
+  _tbl=$(_agent_config_paths_load) || return 1
+  [[ "$(uname -s)" == "Darwin" ]] && _t=$(printf '%s' "$_t" | tr '[:upper:]' '[:lower:]')
+  while IFS=$'\t' read -r _k _dir _rest; do
+    [[ "$_k" == lock && "$_dir" == */ ]] || continue
+    _cmp="$_dir"
+    [[ "$(uname -s)" == "Darwin" ]] && _cmp=$(printf '%s' "$_cmp" | tr '[:upper:]' '[:lower:]')
+    if [[ "$_t" == *"/$_cmp"* ]]; then
+      printf '%s\n' "$_dir"
+      return 0
+    fi
+  done <<<"$_tbl"
+  return 0
+}
+
+# --------------------------------------------------------------------------
+# _beads_redirect_refusal RESOLVED_TARGET
 #
-# Globals written: _UP_RUN_ARGS (appended to)
+# The one home of the .beads/redirect refusal rule. RESOLVED_TARGET is the
+# realpath of an explicit redirect that resolved to an existing directory.
+# Echo why rc refuses to mount it, or nothing when it may be mounted; the
+# caller frames the reason (rc up refuses to launch). The exit status says which
+# advice fits, so callers test it with
+# `reason=$(_beads_redirect_refusal "$t") || status=$?` (rc runs set -e):
+#   0  nothing to refuse, nothing echoed;
+#   1  not a mountable beads dir -- the caller's "point the redirect at the
+#      main repo's .beads, or delete it" advice applies;
+#   2  a real beads dir under a protected or locked path -- the reason carries its own
+#      advice, because pointing at the main repo's .beads is no fix there.
+#
+# The target would be mounted READ-WRITE at /workspace/.beads, and the
+# redirect file is workspace content (ADR-024), so "../../.<agent-dir>" must never
+# reach a host agent dir's hooks. Checked in this order, first hit wins:
+#   1. the realpath carries no control characters (msb argv is one token per
+#      line, so a newline would inject mount tokens) -- rip-cage-p4ss.1;
+#   2. it is a beads dir: named .beads and holding metadata.json;
+#   3. it is not inside a $HOME dotdir, and is not, is not inside and is no
+#      ancestor of a `dotdir` the agent-config-paths list names (by realpath),
+#      nor inside a folder that list locks whole (`lock DIR/`, ADR-002 D11,
+#      rip-cage-p4ss.20); a list rc cannot read refuses, return 2 (fail closed);
+#   4. no component matches the protected-paths list;
+#   5. it does not expose the secrets dir (ADR-031 D5(a));
+#   6. it does not equal or contain an rc authority directory, nor lie inside
+#      the projects dir or the state root (the --conf dir leg is
+#      equals-or-contains only; ADR-032 D2; _UP_CONF_DIR, exported by rc up,
+#      supplies the config dir);
+#   7. it holds no .git entry at any depth, matched case-insensitively
+#      (rip-cage-wz81): the workspace's .git gets covers, this mount none.
+# --------------------------------------------------------------------------
+_beads_redirect_refusal() {
+  local _target="$1" _home_real _pat _list _bd_git _bd_dot="" _bd_lock=""
+  _home_real=$(realpath "$HOME" 2>/dev/null) || _home_real="$HOME"
+  if [[ "$_target" =~ [[:cntrl:]] ]]; then
+    echo "its resolved path contains control characters"
+  elif [[ "$(basename "$_target")" != ".beads" || ! -f "${_target}/metadata.json" ]]; then
+    echo "${_target} is not a .beads dir (needs the name .beads and a metadata.json)"
+  elif [[ "$_target" == "${_home_real}"/.* ]]; then
+    echo "${_target} is inside a home dotdir"
+  elif ! _bd_dot=$(_beads_redirect_dotdir_hit "$_target") || ! _bd_lock=$(_beads_redirect_locked_hit "$_target"); then
+    echo "rc cannot read its agent-config-paths list, so it cannot check ${_target} against the agent dotdirs and locked folders (see the error above). Fix the list, then retry"
+    return 2
+  elif [[ -n "$_bd_dot" ]]; then
+    echo "${_target} is, is inside, or is an ancestor of ${_bd_dot} (compared by realpath, so a symlinked dotdir counts; the agent-config-paths list names it)"
+  elif [[ -n "$_bd_lock" ]]; then
+    echo "${_target} is inside '${_bd_lock}', a folder the agent-config-paths list locks read-only as a whole (ADR-002 D11). Point the redirect at a .beads outside it, or delete it"
+    return 2
+  elif _pat=$(_protected_paths_path_match "$_target"); then
+    _list=$(_protected_paths_resolve 2>/dev/null) || _list="your protected-paths list"
+    echo "${_target} matched secret-path denylist pattern '${_pat}' in the protected-paths list this run read, ${_list}. If that tree holds no secret, remove or change the '${_pat}' line there; otherwise point the redirect at a .beads outside every protected path, or delete it"
+    return 2
+  elif _mount_src_exposes_secrets_dir "$_target"; then
+    echo "${_target} is or contains $(_protected_paths_secrets_dir) -- the secrets directory msb --secret reads the real token value from, which no cage mount may expose (ADR-031 D5(a)). Point the redirect at a .beads that does not contain it, or delete it"
+    return 2
+  elif _mount_src_overlaps_authority_dir "$_target" "${_UP_CONF_DIR:-}"; then
+    echo "${_target} equals, contains, or lies inside ${_PP_AUTH_HIT:-an rc authority directory} (rc's authority directories are the projects directory, the config's directory and the state directory root), which no cage mount may reach (ADR-032 D2). Point the redirect at a .beads outside it, or delete it"
+    return 2
+  elif _bd_git=$(find "$_target" -iname .git -print -quit 2>/dev/null) && [[ -n "${_bd_git}" ]]; then
+    echo "${_target} holds a git repo (${_bd_git}); mounted read-write at /workspace/.beads, its hooks and config would be guest-writable and run by the host's git, and rc covers .git only at the workspace. Point the redirect at a .beads with no .git inside, or delete it"
+    return 2
+  else
+    return 0
+  fi
+  return 1
+}
+
+
+# _up_prepare_environment — build the env (-e), resource-limit, and beads parts of _UP_CREATE_FLAGS.
+#
+# Globals written: _UP_CREATE_FLAGS (appended to)
 # Parameters:
 #   $1  path          — validated workspace path
 #   $2  port          — optional host port to expose (pass "" to skip)
@@ -546,10 +740,10 @@ _up_prepare_environment() {
   git_name=$(git config user.name 2>/dev/null || true)
   git_email=$(git config user.email 2>/dev/null || true)
   if [[ -n "$git_name" ]]; then
-    _UP_RUN_ARGS+=(-e "GIT_AUTHOR_NAME=${git_name}")
+    _UP_CREATE_FLAGS+=(-e "GIT_AUTHOR_NAME=${git_name}")
   fi
   if [[ -n "$git_email" ]]; then
-    _UP_RUN_ARGS+=(-e "GIT_AUTHOR_EMAIL=${git_email}")
+    _UP_CREATE_FLAGS+=(-e "GIT_AUTHOR_EMAIL=${git_email}")
   fi
 
   # Optional flags
@@ -558,18 +752,23 @@ _up_prepare_environment() {
     # 127.0.0.1 (probed live: ss shows 127.0.0.1:<port>), but its help documents
     # BIND_ADDR:HOST:GUEST without naming the default, so rc pins it rather than
     # inherit a future change that would expose a dev server on the LAN.
-    _UP_RUN_ARGS+=(-p "127.0.0.1:${_port}:${_port}")
+    _UP_CREATE_FLAGS+=(-p "127.0.0.1:${_port}:${_port}")
   fi
   if [[ -n "$_env_file" ]]; then
-    _UP_RUN_ARGS+=(--env-file "$_env_file")
+    # msb create has no --env-file: one -e per line, blank and # lines skipped.
+    local _env_line
+    while IFS= read -r _env_line || [[ -n "$_env_line" ]]; do
+      [[ -z "$_env_line" || "$_env_line" == \#* ]] && continue
+      _UP_CREATE_FLAGS+=(-e "$_env_line")
+    done < "$_env_file" || { echo "Error: cannot read env file: $_env_file" >&2; exit 1; }
   fi
 
   # Resource overrides, only when the operator gave them on the rc up command
   # line (rip-cage-g3ey). msb's --cpus/--memory flags beat the --conf file, so
   # an unconditional default here would silently replace the config's cpus:/
   # memory: lines (ADR-031 D2: the config owns everything rc cannot compute).
-  [[ -n "$_rc_cpus" ]] && _UP_RUN_ARGS+=(--cpus="$_rc_cpus")
-  [[ -n "$_rc_memory" ]] && _UP_RUN_ARGS+=(--memory="$_rc_memory")
+  [[ -n "$_rc_cpus" ]] && _UP_CREATE_FLAGS+=(--cpus="$_rc_cpus")
+  [[ -n "$_rc_memory" ]] && _UP_CREATE_FLAGS+=(--memory="$_rc_memory")
 
   # Beads: configure container based on project's storage mode (metadata.json dolt_mode)
   local beads_dir="${_path}/.beads"
@@ -588,8 +787,7 @@ _up_prepare_environment() {
       resolved_beads=$(realpath "${_path}/${redirect_target}" 2>/dev/null || true)
       if [[ -n "$resolved_beads" && -d "$resolved_beads" ]]; then
         # VALIDITY BEFORE A READ-WRITE MOUNT: the target is mounted rw at
-        # /workspace/.beads, so _beads_redirect_refusal (cli/lib/protected_paths.sh,
-        # shared with rc test's beads-host check) must find nothing to refuse.
+        # /workspace/.beads, so _beads_redirect_refusal must find nothing to refuse.
         # Any reason is a hard refusal before any msb call; status 2 reasons
         # carry their own advice.
         local _redir_reason _redir_status=0
@@ -604,7 +802,7 @@ _up_prepare_environment() {
         log "Beads: resolved redirect → $resolved_beads"
         beads_dir="$resolved_beads"
         # Mount the real .beads/ over the worktree's redirect
-        _UP_RUN_ARGS+=(-v "${resolved_beads}:/workspace/.beads:delegated")
+        _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${resolved_beads}:/workspace/.beads")")
       else
         log "Warning: .beads/redirect points to $redirect_target but could not resolve"
       fi
@@ -617,7 +815,7 @@ _up_prepare_environment() {
     # (no port file, no server dolt/ dir, no embedded dolt dir). A fresh git
     # worktree inherits tracked .beads/ files (metadata.json, config.yaml) but
     # not the gitignored runtime files. Without this fallback, bd inside the
-    # container would connect to host.docker.internal:0 (no port) or try to
+    # container would connect to host.microsandbox.internal:0 (no port) or try to
     # use an empty embedded engine. Fix: mount the main repo's .beads/ over
     # the worktree's .beads/, same mechanism as an explicit redirect.
     local main_beads_dir resolved_main_beads
@@ -644,7 +842,7 @@ _up_prepare_environment() {
     else
       log "Beads: worktree has no runtime data — auto-redirecting to main repo .beads/ ($resolved_main_beads)"
       beads_dir="$resolved_main_beads"
-      _UP_RUN_ARGS+=(-v "${resolved_main_beads}:/workspace/.beads:delegated")
+      _UP_CREATE_FLAGS+=(-v "$(_up_resolve_mount_source_path "${resolved_main_beads}:/workspace/.beads")")
     fi
   fi
   # Determine beads storage mode from metadata.json
@@ -659,13 +857,13 @@ _up_prepare_environment() {
     # Server/owned/external mode: connect to host's Dolt server.
     # rip-cage-rj68 (S6): msb's host-gateway hostname — see the
     # CAGE_HOST_ADDR comment above for the same swap + its known limitation.
-    _UP_RUN_ARGS+=(-e "BEADS_DOLT_SERVER_MODE=1")
-    _UP_RUN_ARGS+=(-e "BEADS_DOLT_SERVER_HOST=host.microsandbox.internal")
+    _UP_CREATE_FLAGS+=(-e "BEADS_DOLT_SERVER_MODE=1")
+    _UP_CREATE_FLAGS+=(-e "BEADS_DOLT_SERVER_HOST=host.microsandbox.internal")
     local dolt_port_file="${beads_dir}/dolt-server.port"
     local _dolt_port_env_arg
     _dolt_port_env_arg=$(_bd_dolt_port_inject_arg "$dolt_port_file")
     if [[ -n "$_dolt_port_env_arg" ]]; then
-      _UP_RUN_ARGS+=(-e "$_dolt_port_env_arg")
+      _UP_CREATE_FLAGS+=(-e "$_dolt_port_env_arg")
     fi
     log "Beads: server mode — connecting to host Dolt server"
     # ADR-007 D8: host-side pre-flight — warn if port is missing/stale/corrupt.
@@ -732,15 +930,15 @@ _up_check_no_reload_presence() {
 }
 
 # _up_add_host_tools_labels NAME -- append the host-tool label rows to
-# _UP_RUN_ARGS: rc.host-tools=<present|absent> always, rc.state-dir only when
+# _UP_CREATE_FLAGS: rc.host-tools=<present|absent> always, rc.state-dir only when
 # present. The ONE producer for the real create path and the --dry-run
 # preview, so the two cannot drift.
 _up_add_host_tools_labels() {
   local _name="$1"
   if [[ "${_UP_HOST_TOOLS_PRESENT:-absent}" == "present" ]]; then
-    _UP_RUN_ARGS+=(--label "rc.host-tools=present" --label "rc.state-dir=$(_rc_state_dir "$_name")")
+    _UP_CREATE_FLAGS+=(--label "rc.host-tools=present" --label "rc.state-dir=$(_rc_state_dir "$_name")")
   else
-    _UP_RUN_ARGS+=(--label "rc.host-tools=absent")
+    _UP_CREATE_FLAGS+=(--label "rc.host-tools=absent")
   fi
 }
 
@@ -762,21 +960,20 @@ _up_msb_argv_mount_sources() {
   done
 }
 
-# _up_drop_run_arg_source SRC -- remove the computed -v row whose (resolved)
-# host source is SRC from _UP_RUN_ARGS. Non-zero when no such row exists (the
-# source came from a cover or a --mount row, which are not droppable).
-_up_drop_run_arg_source() {
-  local _src="$1" _i=0 _n=${#_UP_RUN_ARGS[@]} _a _spec _s _found=1
+# _up_drop_create_mount SRC -- remove the computed -v row whose (resolved)
+# host source is SRC from _UP_CREATE_FLAGS. Non-zero when no such row exists (the
+# source came from a cover, which is not droppable).
+_up_drop_create_mount() {
+  local _src="$1" _i=0 _n=${#_UP_CREATE_FLAGS[@]} _a _spec _found=1
   local _new=()
   while [[ "$_i" -lt "$_n" ]]; do
-    _a="${_UP_RUN_ARGS[$_i]}"
+    _a="${_UP_CREATE_FLAGS[$_i]}"
     if [[ "$_a" == "-v" && $((_i + 1)) -lt "$_n" ]]; then
-      _spec="${_UP_RUN_ARGS[$((_i + 1))]%:delegated}"
-      _s=$(_up_resolve_mount_source_path "$_spec")
-      if [[ "${_s%%:*}" == "$_src" ]]; then
+      _spec="${_UP_CREATE_FLAGS[$((_i + 1))]}"
+      if [[ "${_spec%%:*}" == "$_src" ]]; then
         _found=0
       else
-        _new+=("$_a" "${_UP_RUN_ARGS[$((_i + 1))]}")
+        _new+=("$_a" "${_UP_CREATE_FLAGS[$((_i + 1))]}")
       fi
       _i=$((_i + 2))
     else
@@ -784,17 +981,17 @@ _up_drop_run_arg_source() {
       _i=$((_i + 1))
     fi
   done
-  _UP_RUN_ARGS=(${_new[@]+"${_new[@]}"})
+  _UP_CREATE_FLAGS=(${_new[@]+"${_new[@]}"})
   return "$_found"
 }
 
 # _up_host_tools_site2 NAME -- check site 2 of three (ADR-032 D2): run against
 # the FINAL _UP_MSB_ARGV, immediately before the create argv executes (and in
-# the --dry-run preview). Reads _UP_MSB_ARGV and _UP_RUN_ARGS (the callers'
+# the --dry-run preview). Reads _UP_MSB_ARGV and _UP_CREATE_FLAGS (the callers'
 # locals). 1) every computed mount source (not a config row) is run through
 # the authority-directory predicate: a hit is dropped with the standard
 # warning and the argv rebuilt ONCE; a second hit, or a hit with nothing
-# droppable behind it (a cover, an explicit --mount row), refuses. 2) with a
+# droppable behind it (a cover), refuses. 2) with a
 # declaration present: the declaration is loaded against that source list, the
 # python3 prerequisite is checked against it, and the socket path is rechecked
 # with the FINAL cage name (site 1 saw the pre-disambiguation one). Returns 1
@@ -825,14 +1022,14 @@ _up_host_tools_site2() {
     # hit that has a computed -v row behind it and refuses any hit that has
     # none, so the rebuilt argv can only hit again if a dropped source is also
     # carried by a cover (covers are appended after the rebuild's -v rows and
-    # are not in _UP_RUN_ARGS). No cover shares a computed mount's source
+    # are not in _UP_CREATE_FLAGS). No cover shares a computed mount's source
     # today, so no test reaches it; it stays so that case refuses, not mounts.
     if [[ "$_pass" -eq 2 ]]; then
       _bad="${_hits%%$'\n'*}"
     else
       while IFS= read -r _src; do
         [[ -n "$_src" ]] || continue
-        if _up_drop_run_arg_source "$_src"; then
+        if _up_drop_create_mount "$_src"; then
           _mount_src_authority_warn "computed mount" "$_src" "${_UP_CONF_DIR:-}" || true
         else
           _bad="$_src"
@@ -847,11 +1044,7 @@ _up_host_tools_site2() {
       rm -f "$_mlist"
       return 1
     fi
-    if ! _up_build_msb_create_argv "$_name"; then
-      echo "Error: failed to rebuild the msb create argv for ${_name} after dropping an overlapping mount" >&2
-      rm -f "$_mlist"
-      return 1
-    fi
+    _up_build_msb_create_argv "$_name"
   done
   if [[ "${_UP_HOST_TOOLS_PRESENT:-absent}" == "present" ]]; then
     if ! _host_tools_load "$_UP_HOST_TOOLS_FILE" "$_mlist" >/dev/null; then
@@ -993,9 +1186,9 @@ _up_hidden_set_sha() {
 }
 
 # _up_add_hidden_repos_label -- append the rc.hidden-repos-sha label row to
-# _UP_RUN_ARGS: the ONE producer for the real create and the --dry-run preview.
+# _UP_CREATE_FLAGS: the ONE producer for the real create and the --dry-run preview.
 _up_add_hidden_repos_label() {
-  _UP_RUN_ARGS+=(--label "rc.hidden-repos-sha=$(_up_hidden_set_sha)")
+  _UP_CREATE_FLAGS+=(--label "rc.hidden-repos-sha=$(_up_hidden_set_sha)")
 }
 
 # _up_hidden_set_change_kind NAME -- print and return 0 when the cage's
@@ -1126,6 +1319,11 @@ _up_converge_needed() {
   local _hidden_kind
   if _hidden_kind=$(_up_hidden_set_change_kind "$_name"); then
     _up_hidden_set_reason "$_name" "$_hidden_kind"
+    return 0
+  fi
+
+  # A config lock whose host file is gone: msb cannot start this cage as it is.
+  if _up_config_locks_gone "$_name"; then
     return 0
   fi
 
@@ -1345,10 +1543,13 @@ _up_warn_weak_allow_rules() {
       _why="an address, so no DNS or request-host check applies"
     elif [[ "$_target" == "host.microsandbox.internal" ]]; then
       _why="reaches services on this host"
+    elif [[ "$_target" == "dns" ]]; then
+      # Measured, msb 0.8.5: every name resolves; a connection to one is still denied.
+      _why="a DNS lookup of any name, and a lookup can carry data out. It opens no connection to that name"
     elif [[ "$_target" != *.* ]]; then
       _why="a whole group of addresses, not one host"
     fi
-    if [[ "$_rest" != "tcp:443" ]]; then
+    if [[ "$_target" != "dns" && "$_rest" != "tcp:443" ]]; then
       _why="${_why:+${_why}; }not tcp:443, so msb does not check which host the request names"
     fi
     [[ -n "$_why" ]] && _out+="         ${_rule}: ${_why}"$'\n'
@@ -2326,6 +2527,7 @@ _up_beads_argv() {
       dirs:full) printf '%s\n' -v "${_h}:${_g}" ;;
       dirs:ro) printf '%s\n' -v "${_h}:${_g}:ro" ;;
       covers:full|covers:mount) _beads_exec_covers "${_h}" "${_g}" "${_BEADS_COVERED:-}" || return 1 ;;
+      covers:locked) _beads_exec_covers "${_h}" "${_g}" "${_BEADS_COVERED:-}" locked || return 1 ;;
     esac
   done
   return 0
@@ -2341,7 +2543,7 @@ _up_beads_argv() {
 # .beads, and a redirect its target, neither of which the mount scan lists.
 # Reads _UP_MOUNT_ROWS (HOST, GUEST, MODE) for the project with no .beads.
 _up_warn_beads_hooks() {
-  local _e _dir="" _can="write in" _h _g _m
+  local _e _dir="" _can="write in" _h _g _m _t _p _g2 _over
   case "${BD_NO_HOOKS:-}" in 1|t|T|true|TRUE|True) return 0 ;; esac
   for _e in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
     [[ "$_e" == full$'\t'* || "$_e" == mount$'\t'* ]] || continue
@@ -2356,9 +2558,22 @@ _up_warn_beads_hooks() {
       _dir="${_e#*$'\t'}"; _dir="${_dir%%$'\t'*}"; break
     done
   fi
-  if [[ -z "$_dir" && ! -e "$1/.beads" && ! -L "$1/.beads" ]]; then
+  # The project, or a folder of it that is mounted on its own, where the cage can
+  # make a .beads directory: none there yet, and no deeper mount or hide over it.
+  if [[ -z "$_dir" ]]; then
+    _t=$(_protected_paths_conf_targets "$_UP_CAGE_CONF" 2>/dev/null | cut -f2) || _t=""
     while IFS=$'\t' read -r _h _g _m; do
-      if [[ -n "$_h" && "$_m" == rw && "$1/" == "${_h%/}/"* ]]; then _dir="$1/.beads"; break; fi
+      _h="${_h%/}"; _g="${_g%/}"
+      [[ -d "$_h" && "$_m" == rw ]] || continue
+      if [[ "$1/" == "${_h}/"* ]]; then _p="$1"; _g2="${_g}${1#"$_h"}"
+      elif [[ "$_h" == "$1/"* ]]; then _p="$_h"; _g2="$_g"
+      else continue; fi
+      [[ ! -d "$_p/.beads" ]] || continue
+      _over=$(while IFS= read -r _e; do [[ "$_e" == "${_g}/"* ]] && printf "%s\n" "${_e%/}"; done <<< "$_t"; true)
+      _git_at_or_under "${_g2}/.beads" "$_over" && continue
+      _up_in_config_lock "${_g2}/.beads" "$(_up_locked_guests)" "$_t" && continue
+      _up_hidden_repo_at "$_g2" >/dev/null && continue
+      _dir="$_p/.beads"; break
     done <<< "${_UP_MOUNT_ROWS:-}"
   fi
   [[ -n "$_dir" ]] || return 0
@@ -2368,32 +2583,143 @@ _up_warn_beads_hooks() {
 }
 
 
-# _up_pass_on_quotas CONF -- rip-cage-p4ss.6. msb counts each mount on its own,
-# and caps one that names no quota at 4 GiB of growth per run. rc lays its own
-# read-write mounts (.git, .git-main, .beads) over part of a config mount, so
-# without this they would not follow the number the config sets. Give each
-# read-write -v in _UP_MSB_ARGV that has no options the quota= of the deepest
-# config mount its guest path lies in. Rows without quota= change nothing.
-_up_pass_on_quotas() {
-  local _rows _i _spec _g _t _q _best _bestq
+# _up_parent_pins PLACES TARGETS ROOM ARGV... -- rip-cage-p4ss.17 (ADR-002 D11):
+# for every folder strictly between a mount root and a place below it that the
+# host's git or bd reaches by itself, print `pin<TAB>HOST:GUEST`. A mount point
+# cannot be renamed, so a guest cannot move the folder away and build the same
+# host path again with its own files (measured: without the pin it can, though the
+# .git itself is pinned). PLACES: the --rc-above lines of _git_exec_covers,
+# RANK<TAB>HOST_ROOT<TAB>GUEST_ROOT<TAB>RELATIVE_PATH; TARGETS: every mount target
+# of the config; ARGV: the msb argv so far. A pin is a writable mount, so there is
+# none where it would open or replace something: at or under a deeper config line,
+# on a mount already in ARGV, or where the deepest ARGV mount above it inside this
+# view is read-only, a tmpfs, or another host folder.
+#
+# Each pin is one device, and ROOM is how many are free (empty: no known limit). A
+# guest can make folders, so a pin never costs the launch: places are taken by
+# RANK, then by depth, and one whose pins do not all fit gets none (a chain with
+# a hole holds nothing) and is printed as `open<TAB>PLACE<TAB>HOST<TAB>GUEST`,
+# HOST and GUEST being its topmost unpinned folder. Non-zero when a place did not
+# come through, so a broken step cannot pass for "nothing to pin".
+_up_parent_pins() {
+  local _places="$1" _targets="$2" _room="$3" _line _n=0 _out; shift 3
+  [[ -n "${_places}" ]] || return 0
+  _out=$({
+    while IFS= read -r _line; do printf 'T\t%s\n' "$_line"; done <<< "${_targets}"
+    printf 'A\t%s\n' "$@"
+    while IFS= read -r _line; do [[ -n "$_line" ]] && printf 'P\t%s\n' "$_line"; done <<< "${_places}"
+    true
+  } | awk -F'\t' -v room="${_room:--}" '
+    function under(p, top) { return p == top || index(p, top "/") == 1 }
+    function owned(g, view,   t) {
+      for (t in own) if (index(t, view "/") == 1 && under(g, t)) return 1
+      return 0
+    }
+    $1 == "T" && $2 != "" { t = $2; sub(/\/+$/, "", t); own[t] = 1 }
+    $1 == "A" {
+      if (flag == "-v" || flag == "--mount-file") {
+        split($2, f, ":"); src[f[2]] = f[1]; ro[f[2]] = ("," f[3] ",") ~ /,ro,/
+      } else if (flag == "--tmpfs") { split($2, f, ":"); src[f[1]] = ""; ro[f[1]] = 1 }
+      flag = (flag ~ /^(-v|--mount-file|--tmpfs)$/) ? "" : $2
+    }
+    $1 == "P" && NF == 5 {
+      np++; rank[np] = $2; hr[np] = $3; gr[np] = $4; rel[np] = $5
+      deep[np] = split($5, d, "/"); if (deep[np] > most) most = deep[np]
+    }
+    function place(p,   n, i, h, g, m, top, k) {
+      n = split(rel[p], d, "/"); h = hr[p]; g = gr[p]; k = 0
+      for (i = 1; i < n; i++) {
+        h = h "/" d[i]; g = g "/" d[i]
+        if (g in done) continue
+        if (owned(g, gr[p])) break
+        if (g in src) continue
+        top = ""
+        for (m in src) if (index(m, gr[p] "/") == 1 && under(g, m) && length(m) > length(top)) top = m
+        if (top != "" && (ro[top] || src[top] substr(g, length(top) + 1) != h)) break
+        k++; needh[k] = h; needg[k] = g
+      }
+      if (k == 0) return
+      if (room != "-" && k > room) { print "open\t" hr[p] "/" rel[p] "\t" needh[1] "\t" needg[1]; return }
+      if (room != "-") room -= k
+      for (i = 1; i <= k; i++) { done[needg[i]] = 1; print "pin\t" needh[i] ":" needg[i] }
+    }
+    END {
+      for (r = 1; r <= 3; r++) for (l = 1; l <= most; l++) for (p = 1; p <= np; p++)
+        if (rank[p] == r && deep[p] == l) { place(p); seen++ }
+      print "end\t" seen + 0
+    }') || return 1
+  while IFS= read -r _line; do [[ -n "$_line" ]] && _n=$((_n + 1)); done <<< "${_places}"
+  [[ "${_out##*$'\n'}" == "end"$'\t'"${_n}" ]] || return 1
+  _out="${_out%"end"$'\t'"${_n}"}"
+  printf '%s' "${_out}"
+}
+
+# _up_add_parent_pins -- append the pins of _up_parent_pins to _UP_MSB_ARGV and
+# name what stays open for want of devices, once per view and run (the argv is built twice
+# on --replace). Exits when the pins cannot be worked out. When the cage is past
+# the ceiling without any pin, _up_device_ceiling_check refuses it: say nothing.
+_up_add_parent_pins() {
+  local _targets _out _counts _room="" _kind _a _h _g
+  [[ -n "${_UP_GIT_ABOVE:-}" ]] || return 0
+  _room=$(_up_device_ceiling)
+  if [[ -n "$_room" ]] && _counts=$(_up_device_count "$_UP_CAGE_CONF"); then
+    _room=$((_room - ${_counts% *} - ${_counts#* }))
+  fi
+  if ! _targets=$(_protected_paths_conf_targets "$_UP_CAGE_CONF") \
+      || ! _out=$(_up_parent_pins "$_UP_GIT_ABOVE" "$(cut -f2 <<<"$_targets")" "$_room" "${_UP_MSB_ARGV[@]}"); then
+    _a="rc could not work out which folders to pin above the repos and .beads directories in ${_UP_CAGE_CONF}. A guest could move such a folder away and give the host's git a config of its own. Refusing to launch (ADR-002 D11, fail closed)."
+    [[ "${OUTPUT_FORMAT:-}" == "json" ]] && json_error "$_a" "GIT_COVER_REFUSED"
+    echo "Error: $_a" >&2
+    exit 1
+  fi
+  while IFS=$'\t' read -r _kind _a _h _g; do
+    if [[ "$_kind" == pin ]]; then
+      _UP_MSB_ARGV+=(-v "$_a")
+    elif [[ "$_kind" == open && "${_room:-0}" -ge 0 && "${_UP_PINS_OPEN_SAID:-}" != *$'\n'"${_a}"$'\t'"${_g}"$'\n'* ]]; then
+      _UP_PINS_OPEN_SAID="${_UP_PINS_OPEN_SAID:-$'\n'}${_a}"$'\t'"${_g}"$'\n'
+      # A folder in a .git cannot become a config line of its own.
+      _h="- \"${_h}:${_g}:ro\""; [[ "$_g/" == */.git/* ]] && _h=""
+      echo "Warning: rc cannot pin the folders above ${_a}, from ${_g} down in the cage: the cage has no devices left for them. The cage starts, but it can move one of them away and build the same path with files the host's git or bd runs commands from (ADR-002 D11).${_h:+ If the cage need not write there, this line under mounts: in ${_UP_CAGE_CONF} closes it (the line may itself need a free device): ${_h}}" >&2
+    fi
+  done <<< "$_out"
+  return 0
+}
+
+# _up_pass_on_mount_options CONF -- rip-cage-p4ss.6, rip-cage-u105. rc lays its
+# own read-write mounts (.git, .git-main, .beads) over part of a config mount,
+# and msb treats each mount on its own: without this they would lose the limits
+# the config line sets. Give each read-write -v in _UP_MSB_ARGV that has no
+# options the quota=, nosuid, noexec and nodev of the deepest config mount its
+# guest path lies in. (msb caps a mount that names no quota at 4 GiB of growth
+# per run.) Rows with none of these change nothing. A read-only -v of rc's own
+# gets the three flags after its ro, and no quota: nothing is written there
+# (rip-cage-p4ss.19).
+_up_pass_on_mount_options() {
+  local _rows _i _spec _g _t _o _best _besto
   _rows=$(yq -o=json '.mounts // []' "$1" 2>/dev/null | jq -r "${_PP_JQ_CANON}"'
     .[]?
     | if type == "string" then split(":") | select(length > 1)
-        | [ (.[1] | canon), ((.[2] // "") | split(",") | map(select(startswith("quota="))) | first // "-") ]
-      elif type == "object" then [ ((.target // "") | canon), "-" ]
+        | [ (.[1] | canon), ((.[2] // "") | split(",") | map(select(startswith("quota=") or IN("nosuid", "noexec", "nodev")))) ]
+      elif type == "object" then . as $m
+        | [ ((.target // "") | canon), (["nosuid", "noexec", "nodev"] | map(select($m[.] == true))) ]
       else empty end
-    | select(.[0] != "") | @tsv' 2>/dev/null) || return 0
-  [[ "$_rows" == *quota=* ]] || return 0
+    | select(.[0] != "") | [ .[0], (.[1] | if . == [] then "-" else join(",") end) ] | @tsv' 2>/dev/null) || return 0
   for ((_i = 0; _i < ${#_UP_MSB_ARGV[@]} - 1; _i++)); do
     [[ "${_UP_MSB_ARGV[_i]}" == "-v" ]] || continue
     _spec="${_UP_MSB_ARGV[_i+1]}"
-    _g="${_spec#*:}"
+    _g="${_spec#*:}"; _g="${_g%:ro}"
     [[ "$_g" == /* && "$_g" != *:* ]] || continue
-    _best="" _bestq="-"
-    while IFS=$'\t' read -r _t _q; do
-      [[ -n "$_t" && ( "$_g" == "$_t" || "$_g" == "$_t"/* ) && ${#_t} -gt ${#_best} ]] && { _best="$_t"; _bestq="$_q"; }
+    _best="" _besto="-"
+    while IFS=$'\t' read -r _t _o; do
+      [[ -n "$_t" && ( "$_g" == "$_t" || "$_g" == "$_t"/* ) && ${#_t} -gt ${#_best} ]] && { _best="$_t"; _besto="$_o"; }
     done <<< "$_rows"
-    [[ "$_bestq" == "-" ]] || _UP_MSB_ARGV[_i+1]="${_spec}:${_bestq}"
+    [[ "$_besto" == "-" ]] && continue
+    if [[ "$_spec" == *:ro ]]; then
+      _besto=$(jq -rn --arg o "$_besto" '$o | split(",") | map(select(startswith("quota=") | not)) | join(",")')
+      [[ -z "$_besto" ]] || _UP_MSB_ARGV[_i+1]="${_spec},${_besto}"
+    else
+      _UP_MSB_ARGV[_i+1]="${_spec}:${_besto}"
+    fi
   done
   return 0
 }
@@ -2409,20 +2735,17 @@ _up_pass_on_quotas() {
 # computed from the host filesystem, and the protected-paths covers. There is
 # NO image positional -- the config's own `image:` key selects the image.
 #
-# Reads globals: _UP_CAGE_CONF, _UP_MSB_REPLACE, _UP_RUN_ARGS,
-# _UP_PROTECTED_COVERS, _UP_BEADS_DIRS.
-# Returns 0; non-zero if the mount/env translator fails.
+# Reads globals: _UP_CAGE_CONF, _UP_MSB_REPLACE, _UP_CREATE_FLAGS,
+# _UP_PROTECTED_COVERS, _UP_BEADS_DIRS, _UP_GIT_ABOVE.
+# Returns 0; a refusal inside it exits rc.
 _up_build_msb_create_argv() {
   local _name="$1"
 
   _UP_MSB_ARGV=(msb create --conf "${_UP_CAGE_CONF}" --name "$_name" --log-level trace)
   [[ "${_UP_MSB_REPLACE:-false}" == "true" ]] && _UP_MSB_ARGV+=(--replace)
 
-  local _translate_out _line
-  _translate_out=$(_up_translate_docker_args_to_msb "${_UP_RUN_ARGS[@]+"${_UP_RUN_ARGS[@]}"}") || return 1
-  if [[ -n "$_translate_out" ]]; then
-    while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_translate_out"
-  fi
+  _UP_MSB_ARGV+=(${_UP_CREATE_FLAGS[@]+"${_UP_CREATE_FLAGS[@]}"})
+  local _line
 
   # The host-tool route (ADR-032 D6): a create-time shape (ADR-031 D3
   # carve-out), appended exactly once -- the array is rebuilt from scratch on
@@ -2516,7 +2839,11 @@ _up_build_msb_create_argv() {
   if [[ -n "$_bd_out" ]]; then
     while IFS= read -r _line; do _UP_MSB_ARGV+=("$_line"); done <<< "$_bd_out"
   fi
-  _up_pass_on_quotas "$_UP_CAGE_CONF"
+
+  # Last, because each depends on every mount above; msb mounts by depth, so a
+  # pin does not hide what is mounted below it.
+  _up_add_parent_pins
+  _up_pass_on_mount_options "$_UP_CAGE_CONF"
   return 0
 }
 
@@ -2530,6 +2857,12 @@ _up_build_msb_create_argv() {
 # RegisterGenerationDevice(IrqsExhausted)). Other platforms
 # have no measured ceiling; rc prints the count and proceeds there.
 _RC_DEVICE_CEILING_LINUX_X86_64=104
+
+# _up_device_ceiling -- the measured ceiling of this platform; nothing when there is none.
+_up_device_ceiling() {
+  [[ "$(uname -s) $(uname -m)" == "Linux x86_64" ]] && printf '%s\n' "$_RC_DEVICE_CEILING_LINUX_X86_64"
+  return 0
+}
 
 # _up_device_count CONF -- print "CONF_N ARGV_N", the cage's device count split: the config file's bind
 # mounts and named volumes (its tmpfs lines cost none; the config's own mounts
@@ -2577,9 +2910,7 @@ _up_device_ceiling_check() {
   read -r _conf_n _argv_n <<<"$_counts"
   _count=$((_conf_n + _argv_n))
   _platform="$(uname -s) $(uname -m)"
-  case "$_platform" in
-    "Linux x86_64") _ceiling="$_RC_DEVICE_CEILING_LINUX_X86_64" ;;
-  esac
+  _ceiling=$(_up_device_ceiling)
   if [[ -n "$_ceiling" ]]; then
     _over=false
     [[ "$_count" -gt "$_ceiling" ]] && _over=true
@@ -2628,11 +2959,11 @@ _up_dry_prep_refusal_json() {
 # run:" line; JSON mode prints nothing here, and cmd_up emits its object once
 # this has returned, so a refusal (check site 2, the device ceiling) ends the
 # run the same way in both modes (rip-cage-rsh9.17.3.2). Declares the
-# _UP_RUN_ARGS / _UP_MSB_ARGV the callees fill; reads cmd_up's locals
+# _UP_CREATE_FLAGS / _UP_MSB_ARGV the callees fill; reads cmd_up's locals
 # (wt_detected and the like) by dynamic scope, as the inline block it replaces did.
 _up_dry_run_argv() {
   local name="$1" path="$2" port="$3" env_file="$4" rc_cpus="$5" rc_memory="$6" _quiet="${7:-}"
-  local _UP_RUN_ARGS=()
+  local _UP_CREATE_FLAGS=()
   local _UP_DRY_RUN_NO_SIDE_EFFECTS=1
   local _UP_MSB_ARGV=()
   _up_add_hidden_repos_label
@@ -2645,7 +2976,7 @@ _up_dry_run_argv() {
   # effect, so it writes to fd 7, the real stderr saved here.
   _UP_DRY_PREP_ERR=$(mktemp "${TMPDIR:-/tmp}/rc-dry-prep.XXXXXX")
   # The mount preparation's stdout is held too; only the lines naming a
-  # mount it dropped (_up_drop_hidden_run_args) or a host directory it would
+  # mount it dropped (_up_drop_hidden_create_flags) or a host directory it would
   # create (_up_precreate_one) are replayed below.
   local _UP_DRY_PREP_OUT _dry_drop_line
   _UP_DRY_PREP_OUT=$(mktemp "${TMPDIR:-/tmp}/rc-dry-out.XXXXXX")
@@ -2657,7 +2988,7 @@ _up_dry_run_argv() {
   _rc_dry_preparing=1
   _rc_dry_status=0
   trap '_rc_dry_status=$?; if [[ $_rc_dry_status -ne 0 ]]; then cat "$_UP_DRY_PREP_ERR" >&7 || true; if [[ -n "$_rc_dry_preparing" && "$OUTPUT_FORMAT" == "json" ]]; then _up_dry_prep_refusal_json >&8 || true; fi; fi; rm -f "$_UP_DRY_PREP_ERR" "$_UP_DRY_PREP_OUT"; exit $_rc_dry_status' EXIT
-  if _up_prepare_docker_mounts "$path" "$name" >"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
+  if _up_prepare_create_mounts "$path" "$name" >"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
       && _up_prepare_environment "$path" "$port" "$env_file" "$rc_cpus" "$rc_memory" >>"$_UP_DRY_PREP_OUT" 2>>"$_UP_DRY_PREP_ERR" \
       && _rc_dry_preparing="" \
       && _up_build_msb_create_argv "$name"; then
@@ -2702,13 +3033,9 @@ _up_dry_run_argv() {
 
 
 # _up_start_container NAME — create the msb sandbox with the prepared
-# _UP_RUN_ARGS (rip-cage-rj68, S6 — REWRITTEN onto msb; was `docker run`).
-#
-# _UP_RUN_ARGS is produced by _up_prepare_docker_mounts and
-# _up_prepare_environment and is still docker -v/-e/--label shape. This
-# function translates it to msb flags (_up_translate_docker_args_to_msb),
-# and runs the `msb create` argv that
-# _up_build_msb_create_argv assembles. Egress and credential bindings are the
+# _UP_CREATE_FLAGS: `msb create` flags appended by _up_create_cage,
+# _up_prepare_create_mounts and _up_prepare_environment. It runs the argv
+# _up_build_msb_create_argv assembles from them. Egress and credential bindings are the
 # --conf file's own network.allow and secrets: block, not flags.
 #
 # `--log-level trace` is always passed (added by _up_build_msb_create_argv):
@@ -2716,7 +3043,7 @@ _up_dry_run_argv() {
 # available for the fix-hint `rc doctor` mines (via
 # _msb_denied_domains_from_trace_log).
 #
-# Globals read: _UP_RUN_ARGS, OUTPUT_FORMAT
+# Globals read: _UP_CREATE_FLAGS, OUTPUT_FORMAT
 # Parameters: $1 name — container name
 # Returns non-zero on failure (human mode); JSON mode calls json_error,
 # which exits internally and never returns.
@@ -2725,14 +3052,8 @@ _up_start_container() {
 
   _up_prepare_secret_env
 
-  # The builder runs the mount/env translator once and fails if it does.
   local _UP_MSB_ARGV=()
-  if ! _up_build_msb_create_argv "$_name"; then
-    if [[ "$OUTPUT_FORMAT" == "json" ]]; then
-      json_error "Failed to translate mount/env args to msb for $_name" "MSB_ARGS_TRANSLATE_FAILED"
-    fi
-    return 1
-  fi
+  _up_build_msb_create_argv "$_name"
 
   # Check site 2: the FINAL argv, immediately before it executes.
   if ! _up_host_tools_site2 "$_name"; then
@@ -3224,10 +3545,9 @@ _up_resolve_resume_image_drift_running() {
 #     that pairing, so the spec is passed through unchanged and msb's own
 #     error stands.
 #
-# This runs in the TRANSLATOR, after every validation pass (mount denylist,
-# the protected-paths check) has already read the ORIGINAL path —
-# so it cannot widen what rc admits. It changes how an already-admitted
-# inode is NAMED to msb, not which inode is mounted.
+# Whoever appends a computed -v row calls this on the spec it has already
+# validated, so it cannot widen what rc admits. It changes how an
+# already-admitted inode is NAMED to msb, not which inode is mounted.
 #
 # `cd && pwd -P` is the bash-3.2-portable resolver (BSD realpath has no -m,
 # and ADR-008 D5 is FIRM on bash 3.2).
@@ -3270,103 +3590,6 @@ _up_resolve_mount_source_path() {
   fi
 
   printf '%s' "${_real}:${_rest}"
-}
-
-# _up_translate_docker_args_to_msb ARGS...
-#
-# rip-cage-rj68 (S6): mechanical translator from the docker-run-argv shape
-# _up_prepare_docker_mounts/_up_prepare_environment build (UNCHANGED by this
-# bead — the worktree, DCG, credential-mount, manifest-mount
-# business logic all stays exactly as it was) into msb-run/msb-create argv.
-# Most flags are byte-identical between the two runtimes (docker's
-# `-v SRC:DST[:OPTIONS]` and msb's `-v SOURCE:DEST[:OPTIONS]` share the same
-# grammar) — this function only transforms the small set of genuine
-# differences. Echoes one output token per line (callers collect it into an array with
-# `while IFS= read -r line; do FLAGS+=("$line"); done < <(_up_translate_docker_args_to_msb
-# "${_UP_RUN_ARGS[@]}")`), bash-3.2-safe per ADR-008 D5.
-#
-# Handles (see module-level docs in tests/test-up-msb-args-translate.sh for
-# the full behavior matrix): -v (strips :delegated, msb doesn't recognize
-# the macOS Docker-Desktop cache-hint option; :ro passthrough), -e/--label/
-# --workdir/-p (byte-identical flag names, straight passthrough), --mount
-# type=bind,src=X,dst=Y[,ro] (docker long-form -> msb --mount-file X:Y[:ro]
-# — the sole caller of this docker long-form is the DCG-config mount),
-# --cpus=/--memory= (byte-identical flag names, passthrough), --memory-swap=
-# (dropped — no msb `create`-time equivalent), --env-file FILE (expanded into individual -e
-# KEY=VALUE tokens, one per non-comment non-blank line, matching docker's
-# own env-file line format).
-#
-# NOT handled here: --name/the trailing IMAGE+override-command positional
-# tokens some callers append to a docker-run argv — this function expects
-# ONLY the flag/value body (name and image are passed to msb create as
-# their own separate arguments by the caller; msb create has no
-# command-override positional at all, so there is nothing to translate
-# there — see cli/lib/msb_runtime.sh's _msb_create_raw).
-#
-# ADR-001 fail-loud: an unrecognized flag aborts loud rather than being
-# silently dropped or silently passed through unmodified (either of which
-# could hide a real msb/docker behavior gap).
-_up_translate_docker_args_to_msb() {
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      -v)
-        local _spec="$2"
-        # Strip a trailing ":delegated" (macOS Docker Desktop cache hint;
-        # msb has no such option and does not recognize the token).
-        _spec="${_spec%:delegated}"
-        _spec=$(_up_resolve_mount_source_path "$_spec")
-        # printf, not echo: several flags translated here (-v, -e, -p) are
-        # literally "-e"/"-p" — bash's echo builtin interprets a bare "-e"
-        # (or "-n"/"-E") as ITS OWN option when it is the sole/first
-        # argument, silently swallowing the token instead of printing it.
-        # printf '%s\n' never interprets its argument as a flag.
-        printf '%s\n' "-v" "$_spec"
-        shift 2
-        ;;
-      -e|--label|--workdir|-p)
-        printf '%s\n' "$1" "$2"
-        shift 2
-        ;;
-      --mount)
-        local _mspec="$2" _msrc="" _mdst="" _mro=""
-        local _mfield
-        IFS=',' read -ra _mfields <<<"$_mspec"
-        for _mfield in "${_mfields[@]}"; do
-          case "$_mfield" in
-            src=*) _msrc="${_mfield#src=}" ;;
-            dst=*) _mdst="${_mfield#dst=}" ;;
-            ro) _mro=":ro" ;;
-          esac
-        done
-        # Same host-source resolution as -v (rip-cage-6v34.7).
-        printf '%s\n' "--mount-file" "$(_up_resolve_mount_source_path "${_msrc}:${_mdst}${_mro}")"
-        shift 2
-        ;;
-      --cpus=*|--memory=*)
-        printf '%s\n' "$1"
-        shift
-        ;;
-      --memory-swap=*)
-        # No msb create-time equivalent (no host-swap-limit concept in the
-        # VM model). Dropped, not translated.
-        shift
-        ;;
-      --env-file)
-        local _ef="$2"
-        local _efline
-        while IFS= read -r _efline || [[ -n "$_efline" ]]; do
-          [[ -z "$_efline" ]] && continue
-          [[ "$_efline" == \#* ]] && continue
-          printf '%s\n' "-e" "$_efline"
-        done < "$_ef"
-        shift 2
-        ;;
-      *)
-        echo "Error: _up_translate_docker_args_to_msb: unrecognized docker arg '$1' -- no known msb translation. Refusing to silently drop or pass it through unmodified." >&2
-        return 1
-        ;;
-    esac
-  done
 }
 
 
@@ -3435,27 +3658,17 @@ _bd_dolt_port_inject_arg() {
 }
 
 
-# _bd_host_preflight BEADS_DIR DOLT_MODE [--test-mode]
+# _bd_host_preflight BEADS_DIR DOLT_MODE
 #
-# In normal mode: logs warnings via log(), always returns 0 (warn-and-continue per ADR-007 D8).
-# In --test-mode: emits one PASS|FAIL [0] beads-host-dolt — <detail> line to stdout;
-#                 returns non-zero for cases A/B/C so callers can capture the result.
-#
-# States:
-#   embedded/unset   -> silent (normal) or PASS [0] ... not applicable (test mode)
-#   healthy          -> silent (normal) or PASS [0] ... dolt reachable on 127.0.0.1:<N>
-#   case A (missing) -> warn (normal) or FAIL [0] ... port file missing; run `bd dolt start`
-#   case B (stale)   -> warn (normal) or FAIL [0] ... stale port <N>; run `bd dolt start`
-#   case C (corrupt) -> warn (normal) or FAIL [0] ... corrupt port file; rm + `bd dolt start`
+# Logs a warning via log() when the host Dolt server's port file is missing, corrupt
+# or stale; silent when healthy or the mode is embedded/unset. Always returns 0
+# (warn-and-continue per ADR-007 D8).
 _bd_host_preflight() {
   local beads_dir=$1
   local dolt_mode=$2
-  local test_mode=false
-  [[ "${3:-}" == "--test-mode" ]] && test_mode=true
 
   # Skip entirely for embedded/unset
   if [[ "$dolt_mode" == "embedded" ]] || [[ -z "$dolt_mode" ]]; then
-    $test_mode && echo "PASS [0] beads-host-dolt — not applicable (embedded mode)"
     return 0
   fi
 
@@ -3463,19 +3676,14 @@ _bd_host_preflight() {
 
   # Case A: port file missing
   if [[ ! -f "$port_file" ]]; then
-    if $test_mode; then
-      echo "FAIL [0] beads-host-dolt — port file missing; run \`bd dolt start\`"
-      return 1
-    else
-      log "Warning: beads server-mode enabled but .beads/dolt-server.port is missing.
+    log "Warning: beads server-mode enabled but .beads/dolt-server.port is missing.
   Likely cause: bd server has not been started yet in this project (or has never started successfully).
   Fix: on the host, run \`bd dolt start\` in $(dirname "$beads_dir")
   If that fails with \"database locked\", a stale dolt process is holding the lock.
   Check with: lsof -iTCP -sTCP:LISTEN -P -n | grep dolt
   Then kill the wedged PID and retry.
 Continuing anyway — bd calls inside the container will fail until resolved."
-      return 0
-    fi
+    return 0
   fi
 
   # Read and validate port content
@@ -3484,37 +3692,25 @@ Continuing anyway — bd calls inside the container will fail until resolved."
 
   # Case C: corrupt — empty, non-numeric, zero, or out of range
   if ! [[ "$port" =~ ^[0-9]+$ ]] || (( port <= 0 || port >= 65536 )); then
-    if $test_mode; then
-      echo "FAIL [0] beads-host-dolt — corrupt port file; rm + \`bd dolt start\`"
-      return 1
-    else
-      log "Warning: .beads/dolt-server.port contains invalid content (expected a port number).
+    log "Warning: .beads/dolt-server.port contains invalid content (expected a port number).
   Likely cause: interrupted write, disk issue, or a non-bd writer touched the file.
   Fix: on the host, delete the file and re-run \`bd dolt start\` in $(dirname "$beads_dir"):
     rm \"${beads_dir}/dolt-server.port\"
     bd dolt start
 Continuing anyway — bd calls inside the container will fail until resolved."
-      return 0
-    fi
+    return 0
   fi
 
   # Case B: port present and valid, but nothing listening
   if ! _probe_tcp "127.0.0.1" "$port"; then
-    if $test_mode; then
-      echo "FAIL [0] beads-host-dolt — stale port ${port}; run \`bd dolt start\`"
-      return 1
-    else
-      log "Warning: .beads/dolt-server.port says port ${port}, but nothing is listening there.
+    log "Warning: .beads/dolt-server.port says port ${port}, but nothing is listening there.
   Likely cause: the bd server crashed or was killed; the port file is stale.
   Fix: on the host, run \`bd dolt start\` in $(dirname "$beads_dir")
   (this will rewrite the port file to the new port).
 Continuing anyway — bd calls inside the container will fail until resolved."
-      return 0
-    fi
+    return 0
   fi
 
-  # Healthy
-  $test_mode && echo "PASS [0] beads-host-dolt — dolt reachable on 127.0.0.1:${port}"
   return 0
 }
 
@@ -3770,10 +3966,10 @@ _up_preflight_config() {
   # to both enforcers below as an argument (they run inside $(...)).
   local _up_repo_class
   if ! _up_repo_class="$(_git_classify_repos "$_UP_CAGE_CONF" "$_up_mount_rows")"; then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Nested-repo check refused the cage config ${_UP_CAGE_CONF}" "NESTED_REPO_REFUSED"
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Nested-repo check refused the cage config ${_UP_CAGE_CONF}: $(_up_refusal_reason _git_classify_repos "$_UP_CAGE_CONF" "$_up_mount_rows")" "NESTED_REPO_REFUSED"
     exit 1
   fi
-  # Held for the mounts rc generates itself (_up_drop_hidden_run_args).
+  # Held for the mounts rc generates itself (_up_drop_hidden_create_flags).
   _UP_REPO_CLASS="$_up_repo_class"
 
   # rip-cage-1spv: the two warnings of the projection check run here, after the
@@ -3819,25 +4015,330 @@ _up_preflight_config() {
   # host's git runs (rip-cage-rsh9.2). Same before-any-msb-call floor.
   local _git_covers_out
   if ! _git_covers_out=$(_git_exec_covers "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_repo_class"); then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the cage config ${_UP_CAGE_CONF}" "GIT_COVER_REFUSED"
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the cage config ${_UP_CAGE_CONF}: $(_up_refusal_reason _git_exec_covers "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_repo_class")" "GIT_COVER_REFUSED"
     exit 1
   fi
   # A "--rc-beads ENTRY" pair is a .beads directory (rip-cage-p4ss.14), held for
   # _up_build_msb_create_argv: it never reaches the msb argv as is.
+  # So is a "--rc-above PLACE" pair, whose parent folders get pins there
+  # (rip-cage-p4ss.17).
   _UP_BEADS_DIRS=()
+  _UP_GIT_ABOVE=""
   if [[ -n "$_git_covers_out" ]]; then
-    local _cover_beads_next=false
+    local _cover_held=""
     while IFS= read -r _cover_line; do
-      if [[ "$_cover_beads_next" == true ]]; then
-        _UP_BEADS_DIRS+=("$_cover_line")
-        _cover_beads_next=false
-      elif [[ "$_cover_line" == "--rc-beads" ]]; then
-        _cover_beads_next=true
-      else
-        _UP_PROTECTED_COVERS+=("$_cover_line")
-      fi
+      case "$_cover_held" in
+        --rc-beads) _UP_BEADS_DIRS+=("$_cover_line"); _cover_held=""; continue ;;
+        --rc-above) _UP_GIT_ABOVE+="$_cover_line"$'\n'; _cover_held=""; continue ;;
+      esac
+      case "$_cover_line" in
+        --rc-beads|--rc-above) _cover_held="$_cover_line" ;;
+        *) _UP_PROTECTED_COVERS+=("$_cover_line") ;;
+      esac
     done <<< "$_git_covers_out"
   fi
+  _up_load_config_locks "$_UP_CAGE_CONF" "$_up_mount_rows" "$_up_repo_class" "$path"
+}
+
+# --------------------------------------------------------------------------
+# Config locks (ADR-002 D11, rip-cage-p4ss.3): project config files that a
+# program on the host runs commands from by itself, made read-only at the root
+# of every read-write mount. Which files is data: the `lock` lines of the
+# agent-config-paths list.
+#
+# _up_scan_config_locks CONF ROWS CLASS PATH COVERED
+#
+# For each lock path that exists at the root of a read-write mount, print msb
+# argv tokens, one per line:
+#   -v HOST:GUEST      a PIN on each folder between the root and the path: a
+#                      mount point cannot be renamed, so the guest cannot move
+#                      the folder away and put its own in place (measured: EBUSY)
+#   -v HOST:GUEST:ro   the file, or the whole folder for a `lock DIR/` line
+# msb mounts by depth, not argv order (measured, 0.8.5), so a mount or cover
+# below one of these stays visible.
+#
+# What cannot be locked is printed as a pair, never an msb token:
+#   --rc-lock-open ROOT<TAB>PATH   absent. A mount needs its target to exist, and rc makes
+#                         no file in a project, so the guest can create it.
+#                         Printed only for a project: the mount PATH is in, or
+#                         one with a .git at its root
+#   --rc-lock-odd ROOT<TAB>PATH    a symlink (the guest can replace the link itself), the
+#                         wrong type, or a ':' in the path (msb has no escape)
+#   --rc-lock-view HOST<TAB>GUEST<TAB>PATHS   a read-write line of the config whose
+#                         source is a lock path, or a folder holding some, of another
+#                         read-write mount: at GUEST they stay writable, which is
+#                         the operator's choice. A line for something inside a
+#                         locked folder is not reported
+#
+# A mount root that also lies inside another read-write mount is locked at that
+# second guest path too, or the outer view would undo the lock. There every
+# folder from the outer mount down to that root is pinned as well: the guest
+# could move one away and build the same host path again with its own files.
+# No pin is printed at or under a folder that is locked read-only in that view.
+# Left alone: anything at or under a guest path in COVERED (newline-separated:
+# protected-paths covers), a hidden or skipped repo, or a deeper line of the
+# operator's own config, which owns its subtree.
+# NOT locked: a listed file in a plain subfolder (ADR-024 residual).
+# --------------------------------------------------------------------------
+_up_scan_config_locks() {
+  local _conf="$1" _rows="$2" _path="$4" _covers="$5" _tbl _locks _targets _owned _seen=$'\n' _held="" _ro=""
+  _tbl=$(_agent_config_paths_load) || return 1
+  _locks=$(printf '%s\n' "${_tbl}" | awk -F'\t' '$1 == "lock" { print $2 }')
+  [[ -n "${_locks}" && -n "${_rows}" ]] || return 0
+  _targets="$(_protected_paths_conf_targets "${_conf}" | cut -f2)" || return 1
+  _owned="$5"$'\n'"$(_git_class_guests hide "$3")"$'\n'"$(_git_class_guests skip "$3")"
+
+  local _host _guest _mode _phys _g2 _p2 _report _roots="" _files="" _l _names
+  while IFS=$'\t' read -r _host _guest _mode; do
+    [[ -n "${_host}" && "${_mode}" != "ro" ]] || continue
+    if [[ -d "${_host}" ]]; then
+      _roots+="$(cd -P "${_host}" 2>/dev/null && pwd -P)"$'\t'"${_guest%/}"$'\n'
+    elif [[ -f "${_host}" ]]; then
+      _files+="$(cd -P "$(dirname "${_host}")" 2>/dev/null && pwd -P)/${_host##*/}"$'\t'"${_guest%/}"$'\n'
+    fi
+  done <<< "${_rows}"
+
+  while IFS=$'\t' read -r _phys _guest; do
+    [[ -n "${_phys}" ]] || continue
+    _report=""
+    [[ "${_path%/}/" == "${_phys%/}/"* || -e "${_phys}/.git" ]] && _report=1
+    _up_scan_config_locks_at "${_phys%/}" "${_guest}" "${_guest}" || return 1
+    _report=""
+    while IFS=$'\t' read -r _p2 _g2; do
+      [[ -n "${_p2}" && "${_p2}" == "${_phys%/}/"* ]] || continue
+      _up_scan_config_locks_at "${_p2}" "${_guest}/${_p2#"${_phys%/}/"}" "${_guest}" "${_phys%/}" || return 1
+    done <<< "${_roots}"
+    while IFS=$'\t' read -r _p2 _g2; do
+      [[ -n "${_p2}" && "${_p2}" == "${_phys%/}/"* ]] || continue
+      _names=""
+      while IFS= read -r _l; do
+        _l="${_l%/}"
+        [[ "${_phys%/}/${_l}/" == "${_p2}/"* && -e "${_phys%/}/${_l}" && ! -L "${_phys%/}/${_l}" ]] && _names+=" ${_l}"
+      done <<< "${_locks}"
+      [[ -z "${_names}" ]] || _up_scan_config_locks_once --rc-lock-view "${_p2}"$'\t'"${_g2}"$'\t'"${_names}"
+    done <<< "${_roots}${_files}"
+  done <<< "${_roots}"
+  # Last, when every read-only path is known: one may come from a later root.
+  _up_scan_config_locks_pins "${_held}"
+}
+
+# _up_scan_config_locks_at HOST GUEST VIEW [OUTER] -- the locks of one root HOST seen at
+# GUEST, through the mount whose target is VIEW. OUTER is that mount's host folder
+# when HOST lies below it: with anything locked or covered here, each folder from
+# OUTER down to HOST is pinned. Reads _locks, _targets, _owned, _covers and
+# _report, keeps _seen, and adds its pins to _held and its read-only guest paths to
+# _ro, all in _up_scan_config_locks.
+_up_scan_config_locks_at() {
+  local _h="$1" _g="$2" _t _shadow="${_owned}"$'\n' _l _dir _rel _cur _rest _odd _pins _above=""
+  while IFS= read -r _t; do
+    [[ -n "${_t}" && "${_t%/}" == "$3/"* ]] && _shadow+="${_t%/}"$'\n'
+  done <<< "${_targets}"
+  # All of this view is someone else's: a pin here would lay HOST over it.
+  _git_at_or_under "${_g}" "${_shadow}" && return 0
+  if [[ -n "${4:-}" ]]; then
+    _cur="$4" _rest="${_h#"$4"/}/"
+    while [[ -n "${_rest}" ]]; do
+      _cur+="/${_rest%%/*}"; _rest="${_rest#*/}"
+      _above+="${_cur}:$3${_cur#"$4"}"$'\n'
+    done
+  fi
+  while IFS= read -r _l; do
+    _dir=""; [[ "${_l}" == */ ]] && _dir=1
+    _rel="${_l%/}"
+    if _git_at_or_under "${_g}/${_rel}" "${_shadow}"; then
+      # A protected-paths cover on the path itself needs the pins as a lock does.
+      _git_set_has "${_g}/${_rel}" "${_covers}" && _held+="${_above}"
+      continue
+    fi
+    # Walk down from the root: each folder on the way must be a real one.
+    _cur="" _rest="${_rel}" _odd="" _pins=""
+    while [[ "${_rest}" == */* ]]; do
+      _cur+="/${_rest%%/*}"; _rest="${_rest#*/}"
+      if [[ -L "${_h}${_cur}" || ( -e "${_h}${_cur}" && ! -d "${_h}${_cur}" ) ]]; then _odd="${_h}${_cur}"; break; fi
+      _pins+="${_h}${_cur}:${_g}${_cur}"$'\n'
+    done
+    _cur="${_h}/${_rel}"
+    if [[ -z "${_odd}" ]]; then
+      if [[ -L "${_cur}" ]]; then _odd="${_cur}"
+      elif [[ ! -e "${_cur}" ]]; then
+        [[ -n "${_report}" ]] && _up_scan_config_locks_once --rc-lock-open "${_h}"$'\t'"${_rel}"
+        continue
+      elif [[ -n "${_dir}" && ! -d "${_cur}" ]] || [[ -z "${_dir}" && ! -f "${_cur}" ]] || [[ "${_cur}${_g}" == *:* ]]; then
+        _odd="${_cur}"
+      fi
+    fi
+    if [[ -n "${_odd}" ]]; then _up_scan_config_locks_once --rc-lock-odd "${_h}"$'\t'"${_odd#"${_h}/"}"; continue; fi
+    _held+="${_above}${_pins}"
+    _ro+="${_g}/${_rel}"$'\n'
+    _up_scan_config_locks_once -v "${_cur}:${_g}/${_rel}:ro"
+  done <<< "${_locks}"
+  return 0
+}
+
+# _up_scan_config_locks_pins SPECS -- print each HOST:GUEST line as a pin, unless
+# GUEST is at or under a path in _ro: a pin is writable, so it would reopen that
+# folder. A line of the operator's own (_targets) below the locked folder starts a
+# writable view of its own, where pins are still needed.
+_up_scan_config_locks_pins() {
+  local _s
+  while IFS= read -r _s; do
+    [[ -n "${_s}" ]] || continue
+    _up_in_config_lock "${_s##*:}" "${_ro}" "${_targets}" || _up_scan_config_locks_once -v "${_s}"
+  done <<< "$1"
+  return 0
+}
+
+# _up_in_config_lock GUEST LOCKED TARGETS -- true when GUEST is at or under one of
+# LOCKED (guest paths rc makes read-only) and no line of the operator's own config
+# (TARGETS) below that one opens it again.
+_up_in_config_lock() {
+  local _r _t _own
+  while IFS= read -r _r; do
+    _git_at_or_under "$1" "${_r}" || continue
+    _own=""
+    while IFS= read -r _t; do
+      [[ "${_t%/}" == "${_r}/"* ]] && _own+="${_t%/}"$'\n'
+    done <<< "$3"
+    _git_at_or_under "$1" "${_own}" || return 0
+  done <<< "$2"
+  return 1
+}
+
+# _up_locked_guests -- the guest paths of _UP_CONFIG_LOCKS (HOST:GUEST:ro), one per line.
+_up_locked_guests() {
+  sed -n 's/:ro$//; s/.*://p' <<< "${_UP_CONFIG_LOCKS:-}"
+}
+
+# _up_drop_locked_pins CONF -- rip-cage-p4ss.19: the .git and .beads mounts were
+# worked out before the locks were known. Drop each writable one inside a locked
+# folder, which would reopen that part. A .beads there is read-only already: no
+# mount and no file created, but a symlink there is still refused, because what it
+# leads to may be writable.
+_up_drop_locked_pins() {
+  local _i _v _locked _targets _kept=()
+  _locked=$(_up_locked_guests)
+  [[ -n "$_locked" ]] || return 0
+  _targets="$(_protected_paths_conf_targets "$1" | cut -f2)" || return 1
+  for ((_i = 0; _i < ${#_UP_PROTECTED_COVERS[@]}; _i++)); do
+    _v="${_UP_PROTECTED_COVERS[_i+1]:-}"
+    if [[ "${_UP_PROTECTED_COVERS[_i]}" == "-v" && "$_v" != *:ro ]] && _up_in_config_lock "${_v#*:}" "$_locked" "$_targets"; then
+      _i=$((_i + 1))
+      continue
+    fi
+    _kept+=("${_UP_PROTECTED_COVERS[_i]}")
+  done
+  _UP_PROTECTED_COVERS=("${_kept[@]+"${_kept[@]}"}")
+  _kept=()
+  for _v in ${_UP_BEADS_DIRS[@]+"${_UP_BEADS_DIRS[@]}"}; do
+    if _up_in_config_lock "${_v##*$'\t'}" "$_locked" "$_targets"; then
+      case "$_v" in
+        full$'\t'*|mount$'\t'*) _v="locked"$'\t'"${_v#*$'\t'}" ;;
+        ro$'\t'*) continue ;;
+      esac
+    fi
+    _kept+=("$_v")
+  done
+  _UP_BEADS_DIRS=(${_kept[@]+"${_kept[@]}"})
+}
+
+# _up_scan_config_locks_once TOKEN VALUE -- print the pair unless VALUE was printed already.
+_up_scan_config_locks_once() {
+  [[ "${_seen}" == *$'\n'"$2"$'\n'* ]] && return 0
+  _seen+="$2"$'\n'
+  printf '%s\n' "$1" "$2"
+}
+
+# _up_load_config_locks CONF ROWS CLASS PATH -- rip-cage-p4ss.3 (ADR-002 D11):
+# add the config locks (_up_scan_config_locks) to _UP_PROTECTED_COVERS, keep
+# the read-only ones in _UP_CONFIG_LOCKS for the resume checks, and warn about
+# what a mount cannot lock. Exits when the list cannot be read.
+_up_load_config_locks() {
+  local _out _tok _val _covered="" _open="" _views="" _note _last="" _list _i
+  for ((_i = 0; _i < ${#_UP_PROTECTED_COVERS[@]} - 1; _i++)); do
+    _val="${_UP_PROTECTED_COVERS[_i+1]}"
+    case "${_UP_PROTECTED_COVERS[_i]}" in
+      --tmpfs) _covered+="${_val}"$'\n' ;;
+      --mount-file) _val="${_val%:ro}"; _covered+="${_val##*:}"$'\n' ;;
+    esac
+  done
+  _UP_CONFIG_LOCKS=""
+  if ! _out=$(_up_scan_config_locks "$1" "$2" "$3" "$4" "$_covered"); then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Config locks refused the cage config $1 -- see stderr" "CONFIG_LOCK_REFUSED"
+    exit 1
+  fi
+  while IFS= read -r _tok && IFS= read -r _val; do
+    case "$_tok" in
+      --rc-lock-view)
+        _note="${_val#*$'\t'}"
+        _views+=$'\n'"  ${_val%%$'\t'*} at ${_note%%$'\t'*}:${_note#*$'\t'}" ;;
+      --rc-lock-*)
+        _note="not there yet"; [[ "$_tok" == --rc-lock-odd ]] && _note="a symlink or not the expected type"
+        _note=$'\n'"  ${_val%%$'\t'*}: ${_note}:"
+        [[ "$_note" == "$_last" ]] || _open+="$_note"
+        _last="$_note"; _open+=" ${_val#*$'\t'}" ;;
+      -v)
+        _UP_PROTECTED_COVERS+=(-v "$_val")
+        [[ "$_val" == *:ro ]] && _UP_CONFIG_LOCKS+="${_val}"$'\n' ;;
+    esac
+  done <<< "$_out"
+  if ! _up_drop_locked_pins "$1"; then
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Config locks refused the cage config $1 -- see stderr" "CONFIG_LOCK_REFUSED"
+    exit 1
+  fi
+  if ! _agent_config_paths_load 2>/dev/null | grep -c '^lock' >/dev/null; then
+    _list=$(_agent_config_paths_resolve 2>/dev/null) || _list="the agent-config-paths list"
+    echo "Warning: ${_list} has no lock lines, so a cage can write the project config files that programs on this host run commands from. Copy the lock lines from the shipped list beside rc (share/rip-cage/agent-config-paths), or keep it so knowingly." >&2
+  elif [[ -n "$_open" ]]; then
+    echo "Warning: this cage can write project config that programs on this host (agents, editors, shell tools) may run commands from. rc locks only a plain file or folder that exists at launch. Look at any of these that appear or change before you use the project on this host (docs/reference/safety-stack.md):${_open}" >&2
+  fi
+  [[ -z "$_views" ]] || echo "Warning: these lines of the cage config $1 mount project config read-write that programs on this host may run commands from, so the cage can change it there. rc keeps your lines as they are. If you did not mean that, make each one read-only (:ro) or drop it:${_views}" >&2
+  return 0
+}
+
+# _up_config_locks_gone NAME -- 0, naming them through log, when cage NAME was
+# created with a config lock or pin whose host path is gone or is a symlink now
+# (a branch switch does that): msb cannot start on it, and rc makes no file in a
+# project, so the cage has to be recreated.
+_up_config_locks_gone() {
+  local _h _g _l _gone=""
+  while IFS=$'\t' read -r _h _g; do
+    [[ -n "$_h" ]] || continue
+    [[ -L "$_h" || ! -e "$_h" ]] || continue
+    while IFS=$'\t' read -r _l _l; do
+      _l="${_l%/}"
+      while [[ -n "$_l" ]]; do
+        if [[ "$_g" == */"$_l" && "$_h" == */"$_l" ]]; then _gone+=" ${_h}"; break 2; fi
+        [[ "$_l" == */* ]] || break
+        _l="${_l%/*}"
+      done
+    done < <(_agent_config_paths_load 2>/dev/null | grep '^lock')
+  done < <(_msb_inspect_json "$1" 2>/dev/null | jq -r '.config.mounts[]? | [.host // "", .guest // ""] | @tsv' 2>/dev/null)
+  [[ -n "$_gone" ]] || return 1
+  log "Cage $1 was created with these mounted read-only, and they are gone from this host (or are symlinks now):${_gone}. It cannot start on them."
+}
+
+# _up_check_no_reload_locks NAME -- --no-reload cannot start such a cage: one
+# Error: line and return 1. Same shape as _up_check_no_reload_hidden.
+_up_check_no_reload_locks() {
+  _up_config_locks_gone "$1" || return 0
+  [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "--no-reload cannot resume cage $1: a read-only config mount it was created with is gone from the host" "CONFIG_LOCK_NO_RELOAD"
+  echo "Error: --no-reload was given, but cage $1 has to be recreated to start without them. Drop --no-reload, or put them back." >&2
+  return 1
+}
+
+# _up_report_config_locks NAME -- on resume or attach: a cage keeps the mounts it
+# was created with, so say which locks of the current scan it lacks.
+_up_report_config_locks() {
+  local _guests _l _lack=""
+  [[ -n "${_UP_CONFIG_LOCKS:-}" ]] || return 0
+  _guests=$(_msb_inspect_json "$1" 2>/dev/null | jq -r '.config.mounts[]?.guest // empty' 2>/dev/null) || return 0
+  while IFS= read -r _l; do
+    [[ -n "$_l" ]] || continue
+    _l="${_l%:ro}"
+    _git_set_has "${_l##*:}" "$_guests" || _lack+=" ${_l%:*}"
+  done <<< "$_UP_CONFIG_LOCKS"
+  [[ -z "$_lack" ]] || echo "Warning: cage $1 was created without a read-only mount on these, so it can still write them, and programs on this host may run commands from them:${_lack}. If they appeared after the cage was created, the cage may have written them. Read them first, then lock them with rc up --replace." >&2
+  return 0
 }
 
 # _up_preflight_workspace: stage B2 of cmd_up (workspace checks before any image or cage work).
@@ -3851,15 +4352,17 @@ _up_preflight_workspace() {
 
   # Validate env-file early (before dry-run exit) to catch symlink bypasses
   if [[ -n "$env_file" ]]; then
-    local resolved_env
-    if [[ ! -e "$env_file" ]]; then
-      echo "Error: env file not found: $env_file" >&2; exit 1
+    local resolved_env="" _env_refusal=""
+    if [[ ! -e "$env_file" ]] || ! resolved_env=$(realpath "$env_file" 2>/dev/null); then
+      _env_refusal="env file not found"
+    elif [[ ! -f "$resolved_env" ]]; then
+      _env_refusal="env file is not a regular file"
+    elif [[ ! -r "$resolved_env" ]]; then
+      _env_refusal="cannot read env file"
     fi
-    resolved_env=$(realpath "$env_file" 2>/dev/null) || {
-      echo "Error: env file not found: $env_file" >&2; exit 1
-    }
-    if [[ ! -f "$resolved_env" ]]; then
-      echo "Error: env file is not a regular file: $env_file" >&2; exit 1
+    if [[ -n "$_env_refusal" ]]; then
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "${_env_refusal}: $env_file" "MOUNT_PREPARATION_REFUSED"
+      echo "Error: ${_env_refusal}: $env_file" >&2; exit 1
     fi
     validate_path "$(dirname "$resolved_env")"
     # ADR-023 D6: denylist check — env-file surface (FIRM insertion-point discipline:
@@ -3867,6 +4370,8 @@ _up_preflight_workspace() {
     local _denied_pattern
     if _denied_pattern=$(_protected_paths_path_match "$resolved_env"); then
       _emit_denylist_denial "$resolved_env" "${_denied_pattern}"
+      # After the message: json_error exits, and ADR-023 D6 keeps it on stderr.
+      [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "env file matched secret-path denylist pattern '${_denied_pattern}': $resolved_env" "MOUNT_PREPARATION_REFUSED"
       exit 1
     fi
     env_file="$resolved_env"
@@ -4187,10 +4692,11 @@ _up_resolve_cage() {
 
   # Git worktree: fix .git pointer for container (the .git file contains host-absolute paths)
   _up_detect_worktree "$path"
+  [[ "$wt_detected" == "true" ]] && _up_refuse_rc_worktree "$path" "$wt_main_git"
   # D11: worktree mode covers the main .git rc mounts itself. Refuse here,
   # where stderr is visible; the dry-run mount preview below silences it.
   if [[ "$wt_detected" == "true" ]] && ! _git_exec_ro_covers "${wt_main_git}" /workspace/.git-main >/dev/null; then
-    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the worktree's main .git ${wt_main_git}" "GIT_COVER_REFUSED"
+    [[ "$OUTPUT_FORMAT" == "json" ]] && json_error "Git config cover refused the worktree's main .git ${wt_main_git}: $(_up_refusal_reason _git_exec_ro_covers "${wt_main_git}" /workspace/.git-main)" "GIT_COVER_REFUSED"
     exit 1
   fi
 
@@ -4334,6 +4840,7 @@ _up_dry_run_plan_stopped() {
       if [[ -n "$rc_up_no_reload" ]]; then
         _up_check_no_reload_presence "$name" || exit 1
         _up_check_no_reload_hidden "$name" || exit 1
+        _up_check_no_reload_locks "$name" || exit 1
       fi
       if [[ -z "$rc_up_no_reload" ]] && _up_converge_needed "$name" "$_UP_CAGE_CONF"; then
         # A recreate fixes a STALE image but cannot fix an ABSENT one, so the
@@ -4441,7 +4948,7 @@ _up_dry_run_report_human() {
   fi
   echo "Would mount $path -> /workspace"
   if [[ "$wt_detected" == "true" ]]; then
-    # Mirror of the skip in _up_prepare_docker_mounts (ADR-032 D2).
+    # Mirror of the skip in _up_prepare_create_mounts (ADR-032 D2).
     if ! _mount_src_authority_warn "worktree main .git mount" "$wt_main_git" "${_UP_CONF_DIR:-}" "$_UP_WT_SKIP_NOTE"; then
       echo "Would mount worktree main .git/ ($wt_main_git) -> /workspace/.git-main (writable)"
       echo "Would mount corrected .git pointer -> /workspace/.git:ro"
@@ -4469,7 +4976,7 @@ _up_dry_run_report_human() {
   # _UP_DRY_RUN_NO_SIDE_EFFECTS (set in _up_dry_run_argv) makes the shared
   # preparation write nothing outside its own temp files: the worktree gitfile
   # and the state-source mkdir both read it (ADR-003 D2). A new host-side
-  # write in _up_prepare_docker_mounts / _up_prepare_environment must read it too.
+  # write in _up_prepare_create_mounts / _up_prepare_environment must read it too.
   if [[ "$would_action" == "would_create" || "$would_action" == "would_converge" ]]; then
     # rip-cage-n7kw.16.3: the create path's state warning, previewed (a read only).
     _up_state_decls_load "$(_up_conf_image "$_UP_CAGE_CONF")" || true
@@ -4520,6 +5027,7 @@ _up_attach_running() {
     # ADR-002 D11: which repos this cage was created hiding; the scan may have
     # moved on. log keeps it off stdout under --output json.
     _up_report_hidden_repos "$name"
+    _up_report_config_locks "$name"
     if [[ "$OUTPUT_FORMAT" == "json" ]]; then
       _up_json_output "$name" "attached" "$path" "running"
       return
@@ -4548,6 +5056,7 @@ _up_resume_stopped() {
     if [[ -n "$rc_up_no_reload" ]]; then
       _up_check_no_reload_presence "$name" || exit 1
       _up_check_no_reload_hidden "$name" || exit 1
+      _up_check_no_reload_locks "$name" || exit 1
     fi
     if [[ -z "$rc_up_no_reload" ]] && _up_converge_needed "$name" "$_UP_CAGE_CONF"; then
         # Same split as the dry-run mirror above: stale is converge-able,
@@ -4604,6 +5113,7 @@ _up_resume_stopped() {
     log "Resuming stopped container $name..."
     _up_warn_create_only_flags "$name"
     _up_report_hidden_repos "$name"
+    _up_report_config_locks "$name"
     # rip-cage-3y9g: RESUME-GUARDS-REAL-STOPPED BEGIN (mirrored by the
     # dry-run stopped sub-branch above — see RESUME-GUARDS-DRY-RUN-STOPPED)
     # rip-cage-jnvb / D-b, D-f: image-ID drift guard — FIRST, before any other
@@ -4750,17 +5260,10 @@ _up_provision_image() {
 # cmd_up's locals by dynamic scope.
 _up_create_cage() {
   log "Creating container $name for $path..."
-  local _UP_RUN_ARGS=()
-  # rip-cage-rj68 (S6): NO "-d --name $name" prefix here (docker-specific —
-  # msb create takes --name as its own argument, passed directly by
-  # _up_start_container below, and has no -d/detach flag to begin with,
-  # `msb create` is inherently background). Everything appended below stays
-  # in docker -v/-e/--label/--workdir/--mount/--cpus shape exactly as
-  # before — _up_translate_docker_args_to_msb converts it at the
-  # _up_start_container call site, not here, so this whole mount/env-
-  # building body (_up_prepare_docker_mounts, _up_prepare_environment,
-  # DCG, manifest mounts) is untouched by the msb cutover.
-  _UP_RUN_ARGS+=(--label "rc.source.path=$path")
+  local _UP_CREATE_FLAGS=()
+  # Every token appended from here on is an `msb create` flag, passed to msb as
+  # it stands (rip-cage-x2p1.3). _up_build_msb_create_argv adds --conf and --name.
+  _UP_CREATE_FLAGS+=(--label "rc.source.path=$path")
 
   # Credential-mount label, a constant: the switches (auth.credential_mounts,
   # auth.per_tool) retired with the schema (ADR-031 D2), and no agent
@@ -4768,18 +5271,18 @@ _up_create_cage() {
   # `secrets:` binding in its own config (ADR-029 D3/D5). The per-agent
   # credential labels are deleted (rip-cage-n7kw.16.1 (d)); nothing in
   # rc reads them, and a cage created before keeps them harmlessly.
-  _UP_RUN_ARGS+=(--label "rc.auth.credential-mounts=real")
+  _UP_CREATE_FLAGS+=(--label "rc.auth.credential-mounts=real")
 
   # The rc.config-mode and rc.config-loaded labels are gone with the file they
   # described (ADR-031 D2). rc.cage-conf replaces them: which config file this
   # cage was launched from, so `rc doctor` and a resume can say where to look.
-  _UP_RUN_ARGS+=(--label "rc.cage-conf=${_UP_CAGE_CONF}")
+  _UP_CREATE_FLAGS+=(--label "rc.cage-conf=${_UP_CAGE_CONF}")
   # ...and its CONTENT hash. This is what makes "has the config changed since
   # this cage was created?" answerable without a merge engine: one file, one
   # sha. It is the termination condition for converge-on-resume (below) and
   # the reason a stopped cage with an unchanged config is RESUMED rather than
   # recreated.
-  _UP_RUN_ARGS+=(--label "rc.cage-conf-sha=$(_up_cage_conf_sha "${_UP_CAGE_CONF}")")
+  _UP_CREATE_FLAGS+=(--label "rc.cage-conf-sha=$(_up_cage_conf_sha "${_UP_CAGE_CONF}")")
   # The hidden-repo set's hash (ADR-002 D11): a stopped cage whose label differs
   # from the current scan is recreated (_up_converge_needed).
   _up_add_hidden_repos_label
@@ -4816,8 +5319,8 @@ _up_create_cage() {
       log "note: this cage keeps multiplexer '${_rc_multiplexer}' from its creation, but its image declares only '${_img_sole_mux}'; to switch: RC_MULTIPLEXER=${_img_sole_mux} rc up --replace ${path}"
     fi
   fi
-  _UP_RUN_ARGS+=(-e "RC_MULTIPLEXER=${_rc_multiplexer}")
-  _UP_RUN_ARGS+=(--label "rc.session.multiplexer=${_rc_multiplexer}")
+  _UP_CREATE_FLAGS+=(-e "RC_MULTIPLEXER=${_rc_multiplexer}")
+  _UP_CREATE_FLAGS+=(--label "rc.session.multiplexer=${_rc_multiplexer}")
   log "session.multiplexer: ${_rc_multiplexer}"
   # rip-cage-1f59.2: _rc_multiplexer intentionally NOT unset here — used by the new-container
   # attach block below. It is unset after that block.
@@ -4828,7 +5331,7 @@ _up_create_cage() {
   _up_state_decls_load "$(_up_conf_image "$_UP_CAGE_CONF")" || true
   _up_warn_unpersisted_state "$_UP_CAGE_CONF" "${_UP_MOUNT_ROWS:-}"
 
-  _up_prepare_docker_mounts "$path" "$name"
+  _up_prepare_create_mounts "$path" "$name"
 
   # The absent-source refusal preflight deferred (see _up_check_mount_sources),
   # now final: state sources exist, so an absent row is a real miss.
@@ -4844,7 +5347,7 @@ _up_create_cage() {
   # rc doctor can surface the ADR-024 D1 workspace-base-URL-override posture
   # without a per-cage docker exec. (rc.egress.mode retired with the deleted
   # in-cage router — mode was the router's observe/block posture.)
-  _UP_RUN_ARGS+=(--label "rc.egress.config-override=${rc_allow_config_override:-false}")
+  _UP_CREATE_FLAGS+=(--label "rc.egress.config-override=${rc_allow_config_override:-false}")
 
   # DCG POLICY RIDES THE RECIPE'S OWN MOUNT NOW (ADR-025 D1 transport note, as
   # ADR-031 D2 puts it: DCG policy is the recipe's business and was never rc's).

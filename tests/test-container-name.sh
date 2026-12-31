@@ -15,7 +15,7 @@
 #       json` path (not a reimplementation) via a docker+msb PATH-shim mock
 #       — precedent: tests/test-image-drift-resume.sh.
 #   T3  The resulting rc-state-<name> / rc-history-<name> volume mount args
-#       (as produced by the REAL _up_prepare_docker_mounts) are distinct for
+#       (as produced by the REAL _up_prepare_create_mounts) are distinct for
 #       the two projects' names.
 #
 # Host-only: no real docker/msb daemon or sandboxes — driven entirely
@@ -254,7 +254,7 @@ test_t2_disambiguation_fires() {
 # T3 — every named volume is KEYED ON THE CAGE NAME, so no two cages share one.
 #
 # RE-POINTED TWICE by rip-cage-ely4.9, and the second move is the honest one.
-# This case used to read volume flags out of _up_prepare_docker_mounts. rc no
+# This case used to read volume flags out of _up_prepare_create_mounts. rc no
 # longer emits them: spike rip-cage-ely4.16 Q4 measured msb 0.6.18 accepting a
 # named volume in a --conf file, so the shipped template declares them and the
 # launcher generates nothing (ADR-031 D2). The obvious replacement — assert on

@@ -158,6 +158,7 @@ for _case in \
   '*.example.org:tcp:443|every name under this suffix' \
   'private:tcp:443|a whole group' \
   'host|a whole group' \
+  'dns|a DNS lookup of any name, and a lookup can carry data out' \
   'host.microsandbox.internal:tcp:443|reaches services on this host' \
   '149.154.160.0/20:tcp:80|an address, so no DNS or request-host check applies; not tcp:443'; do
   _rule="${_case%%|*}"; _words="${_case#*|}"

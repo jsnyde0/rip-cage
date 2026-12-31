@@ -132,7 +132,7 @@ _git -C "$MAIN" worktree add "$WS_G" -b wt-good
 if [[ -f "$WS_G/.git" ]]; then
   _dry_run "$WS_G"
   if [[ $RCODE -eq 0 ]]; then pass "G rc up --dry-run exits 0"; else fail "G exit ${RCODE}: $(tail -3 <<<"$OUT")"; fi
-  # Read-write = no :ro suffix (the msb translation drops docker's :delegated).
+  # Read-write = no :ro suffix.
   if grep -Eq -- "-v ${MAIN}/\.git:/workspace/\.git-main( |$)" <<<"$ARGV"; then
     pass "G argv mounts the real main .git read-write at /workspace/.git-main"
   else

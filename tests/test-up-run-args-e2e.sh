@@ -10,7 +10,7 @@
 # proof -- a rule-presence assertion on dead code (adversarial review
 # finding, 2026-07-13). THIS test drives the REAL `cmd_up` (never a
 # hand-copy) and captures the REAL `msb create` argv, so it already covers
-# the full post-translation msb-flag surface with strictly higher fidelity
+# the full msb-flag surface with strictly higher fidelity
 # than the retired replica ever had.
 #
 # Drives a REAL `rc --output json up <fixture>` through the content-keyed
@@ -368,6 +368,10 @@ populate_full_sandbox() {
   HOME="$h" XDG_CONFIG_HOME="$h/.config" git -C "$TEST_WS/nested-repo" init -q 2>/dev/null
   echo "x" > "$TEST_WS/.ssh/known"
   echo "SECRET=1" > "$TEST_WS/.env"
+  # project config a host program runs commands from: the config locks (rip-cage-p4ss.3)
+  mkdir -p "$TEST_WS/.claude" "$TEST_WS/.pi" "$TEST_WS/.vscode"
+  echo '{}' > "$TEST_WS/.claude/settings.json"; echo '{}' > "$TEST_WS/.claude/settings.local.json"
+  echo '{}' > "$TEST_WS/.mcp.json"; echo '[tools]' > "$TEST_WS/.mise.toml"
 }
 
 if [[ -n "${RC_ARGV_DUMP_DIR:-}" ]]; then
