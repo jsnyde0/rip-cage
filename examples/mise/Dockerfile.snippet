@@ -15,9 +15,9 @@ USER root
 
 # The release binary, checked against a pinned sha256 per CPU type. The weekly PR moves
 # the version and both sums together.
-ARG MISE_VERSION=2026.12.18
-ARG MISE_SHA256_AMD64=242c1857896a8784cc23591a21edbd31cfe868e362946e01e5afee5106bb7b23
-ARG MISE_SHA256_ARM64=b5879cc14029d1841f5ef1123052fb4ab1ac0feb720ed1a7e4fd034553963e63
+ARG MISE_VERSION=2026.12.22
+ARG MISE_SHA256_AMD64=e810b35ce0d97bb8c8d06c4f2eff8561c3106086d95dc910f9da4f1c4c85a991
+ARG MISE_SHA256_ARM64=095acb0362c8f4170fb629baf2526bcb27fe3d26d330fbd6f1d903722ff704c8
 RUN case "$(dpkg --print-architecture)" in \
       amd64) cpu=x64 sum="$MISE_SHA256_AMD64" ;; \
       arm64) cpu=arm64 sum="$MISE_SHA256_ARM64" ;; \
